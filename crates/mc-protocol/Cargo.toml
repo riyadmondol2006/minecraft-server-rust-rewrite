@@ -1,0 +1,10 @@
+[package]
+name = "mc-protocol"
+description = "Minecraft Java Edition network protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mc-data.workspace = true
+mc-nbt.workspace = true

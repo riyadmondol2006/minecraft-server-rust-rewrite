@@ -1,0 +1,12 @@
+[package]
+name = "mc-worldgen"
+description = "Vanilla-exact world generation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mc-data.workspace = true
+mc-world.workspace = true
+mc-registry.workspace = true
+serde_json.workspace = true

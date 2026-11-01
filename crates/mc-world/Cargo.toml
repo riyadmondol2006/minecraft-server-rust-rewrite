@@ -1,0 +1,12 @@
+[package]
+name = "mc-world"
+description = "Core world types: positions, paletted containers, chunk sections, chunks, heightmaps, light"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mc-data.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"

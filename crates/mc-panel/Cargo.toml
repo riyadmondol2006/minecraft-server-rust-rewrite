@@ -1,0 +1,12 @@
+[package]
+name = "mc-panel"
+description = "Web administration dashboard and server supervisor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "mcrs-panel"
+path = "src/main.rs"
+
+[dependencies]

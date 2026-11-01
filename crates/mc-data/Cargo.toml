@@ -1,0 +1,12 @@
+[package]
+name = "mc-data"
+description = "Generated vanilla data tables: block states, static registries, packet ids, version constants"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ahash.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"

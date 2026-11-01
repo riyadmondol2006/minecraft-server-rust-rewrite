@@ -1,0 +1,11 @@
+[package]
+name = "mc-anvil"
+description = "Anvil region files, chunk NBT serialization, level.dat and player data"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mc-data.workspace = true
+mc-nbt.workspace = true
+mc-world.workspace = true

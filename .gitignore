@@ -1,0 +1,12 @@
+/target
+/reference/
+*.jar
+!/tools/java-extractor/**/*.jar.placeholder
+/run/
+/runs/
+/bench-results/raw/
+node_modules/
+/web/dist/
+*.log
+.DS_Store
+/.cache/

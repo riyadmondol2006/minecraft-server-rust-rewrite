@@ -1,0 +1,13 @@
+[package]
+name = "mc-nbt"
+description = "Java Edition NBT: binary (file + network), modified UTF-8, SNBT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+indexmap = "2"
+thiserror.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
