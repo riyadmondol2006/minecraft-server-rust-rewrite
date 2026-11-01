@@ -1,0 +1,7 @@
+gamerule random_tick_speed 0
+gamerule fire_spread_radius_around_player 0
+gamerule spawn_mobs false
+# bottom slabs at local y=0 of section 10 over the all-air section 9 (fillFrom/update disagree)
+setblock 100 160 -100 minecraft:oak_slab[type=bottom]
+fill 120 160 -120 123 160 -117 minecraft:oak_slab[type=bottom]
+setblock -150 176 150 minecraft:stone_stairs[half=bottom]

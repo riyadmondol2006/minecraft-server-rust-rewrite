@@ -1467,7 +1467,32 @@ dependencies = [
  "mc-world",
  "serde_json",
  "thiserror",
+ "tracing",
  "xxhash-rust",
+]
+
+[[package]]
+name = "mc-bench"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "futures-util",
+ "libc",
+ "mc-anvil",
+ "mc-data",
+ "mc-nbt",
+ "mc-protocol",
+ "mc-registry",
+ "mc-world",
+ "mc-worldgen",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite 0.29.0",
+ "toml",
+ "uuid",
 ]
 
 [[package]]
@@ -1475,6 +1500,19 @@ name = "mc-data"
 version = "0.1.0"
 dependencies = [
  "ahash",
+]
+
+[[package]]
+name = "mc-light"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "lz4_flex",
+ "mc-data",
+ "mc-nbt",
+ "mc-protocol",
+ "mc-world",
+ "rayon",
 ]
 
 [[package]]
@@ -1584,6 +1622,7 @@ dependencies = [
  "mc-nbt",
  "mc-protocol",
  "mc-registry",
+ "mc-skins",
  "mc-world",
  "mc-worldgen",
  "md-5",
@@ -1635,6 +1674,7 @@ dependencies = [
 name = "mc-worldgen"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "mc-data",
  "mc-nbt",
  "mc-registry",

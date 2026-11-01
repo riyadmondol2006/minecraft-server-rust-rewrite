@@ -469,6 +469,51 @@ mc-skins records them as `originalValue` (the mod loses them); corrupt skin file
 ## Benchmarks
 ❌ not started
 
+## Lighting
+Crate `mc-light` (new; API, integration guide, numbers and reproduction in `crates/mc-light/README.md`).
+- 🔬 Port of 26.3 `LevelLightEngine` (block + sky engines, `LayerLightSectionStorage` /
+  `SkyLightSectionStorage` incl. neighbour-counted section states, queued/retained data, top
+  sections, light-enabled columns), `ChunkSkyLightSources`, `DataLayer` (unmaterialized/empty
+  layers), queue-based decrease/increase, directional shape occlusion, light sections one below
+  and one above the world, vanilla's saved/sent layer selection; `ThreadedLevelLightEngine`
+  entry points (`initialize_light`, `light`, unload, load of saved light, block change).
+- 🔬 Differential vs the official server (all JVMs stopped; port 25760): relight from scratch vs
+  vanilla `--forceUpgrade --eraseCache --recreateRegionFiles` relighting the same worlds (normal,
+  large biomes, amplified, LZ4 + quirk world; overworld, nether, end): **7,905 lit chunks,
+  1,329,414,144 nibbles, 100.000 %**, saved form (layer presence + bytes) identical. Incremental:
+  vanilla console `/setblock`/`/fill` scripts (torches, holes, glowstone/lava in caves, shafts
+  into caves, roofs, slabs/stairs/leaves/glass, sea lanterns, place-then-remove, floating
+  platforms over empty sections, a platform built and removed; 113–1,737 block changes) replayed
+  through the vanilla load path + `block_changed`: 3 × 1,305 chunks **100.000 % of values**
+  (saved form 99.94–100 % of sections; rest = zero layers vanilla materialized in intermediate
+  states). Network: light data of **213/213** captured vanilla `level_chunk_with_light` packets
+  byte-identical to `packet_data()` (all four masks + arrays). Properties: 35,723 states × 6 face
+  shapes and 4,540 face-pair occlusion results identical to the jar (Java oracle).
+- 🔬 Vanilla path dependence reproduced: a bottom slab/stairs at local y 0 over an all-air
+  section shadows the sky when placed incrementally (`ChunkSkyLightSources.update`) but not after
+  a fresh relight (`fillFrom`); vanilla gives 14 vs 15, mcrs gives the same on each path.
+  Not reproducible by design: vanilla's worldgen race (a neighbour's features write into a
+  proto-chunk between `initializeLightSources()` and its status flip) — on generation-time worlds
+  mcrs matches 99.99984 % of nibbles (4,371/4,408 finalized chunks); all differences vanish when
+  vanilla relights the same blocks. Also found: vanilla's `--eraseCache` skips the rest of a
+  region file after an already-clean chunk unless `--recreateRegionFiles` is given.
+- ✅ Performance (release; normal overworld, 1,479 chunks): initial lighting 4,084 chunks/s on 1
+  thread, 6,661 / 10,342 / 14,611 on 2 / 4 / 8 threads (`light_chunks_parallel`, tile-parallel,
+  result identical); 14,593 block updates/s with a full `run_updates` after each; nether
+  ≈1,000–1,700 chunks/s, end ≈50,000. Allocation-free hot loops (packed positions/queue entries,
+  slab columns with lookup cache, precomputed face-occlusion table, 27-bit affected masks).
+- ✅ Tests: `cargo test -p mc-light` — 5 unit, 7 synthetic (incl. 2,400 random edits checked
+  against fresh relights, unload/reload, packet masks, no-sky dimension), 5 vanilla-reference
+  tests that **fail when `run/light` data is missing** (regenerate with
+  `crates/mc-light/tools/make_reference.sh`, ~15 min). Clippy clean (`--all-targets`).
+- ❌ Not integrated into mc-server (cross-team request below; mcrs still sends its simplified
+  sky light). `useShapeForLightOcclusion` comes from a generated table in mc-light until mc-data
+  has it. Gaps: zero-layer materialization after long incremental histories can differ from
+  vanilla (values identical); no async light thread (timing only); only 26.3's three dimension
+  types compared.
+- Build note: `crates/mc-datafix` (another agent's, no Cargo.toml yet) breaks the workspace;
+  mc-light was built and tested from a private workspace (`run/light/ws`, symlinked crates).
+
 ## Cross-team requests
 (append-only: `- [from area → to area] request`)
 - [coordinator → server, panel] Built-in skin restoring (docs/skins.md): integrate `mc-skins` into mc-server (login hook, /skin, refresh sequence, `mcrs:skins/*` RPC) and add the panel "Skins" page with on/off switch. Scheduled as a follow-up once the current server and panel tasks finish.
@@ -501,6 +546,8 @@ mc-skins records them as `originalValue` (the mod loses them); corrupt skin file
 - [skins-int → panel] Implemented in mcrs: `mcrs:players/*` exactly as docs/panel-players.md (+ `teleport {spawn: true}`; `details` reports unmodelled values as `null` and names them in `unsupported`; unsupported actions return error `not implemented yet: …`), `mcrs:notification/players/updated` (params[0] = array of `{uuid,name,op_level,game_mode,dimension,pos,health,max_health,food,ping_ms}`), `mcrs:skins/{config,config/set,get,set,reset,list}` as in crates/mc-skins/README.md plus `mcrs:skins/upload {player, png: <base64 PNG ≤ 1 MiB>, variant?}`. Validation errors of `config/set`: code -32602, `error.data` = `[{field, message}]`.
 
 - [storage → server] Storage fix APIs for mc-server (all additive): (1) `RegionStorage::flush_all()` for `save-all flush` and `close_all()` at shutdown (fsync; `Drop` also fsyncs unsynced handles); (2) `RegionStorage::with_options(dir, RegionStorageOptions { sync, compression: Compression::from_property(region-file-compression).unwrap_or(Zlib), compression_level: storage.compression-level, cache_size: cache.region-cache-size, .. })` makes those mcrs.toml/server.properties keys effective; (3) `LevelData::load(world)` instead of `LevelData::read` gives vanilla's level.dat_old fallback (call under the session lock); (4) `SessionLock::check()` before saves (vanilla `checkLock`); (5) `PlayerData::load`/`write` implement `PlayerDataStorage` incl. `.dat_old` fallback/`_corrupted_` copies if you want to replace the server's own players/data code; (6) `RegionStorage::write` now returns `Error::Protected` for a chunk whose read failed or that has another DataVersion (mc-server already never writes those); (7) `tags_for_sync()` is pre-filtered to network-safe registries (`all_tags()` has the rest).
+- [light → server] Replace the simplified lighting with `mc-light` (vanilla-exact, verified): one `LevelLight` per dimension, `initialize_light` on insert, `light_chunks`/`light_chunks_parallel` once the 8 neighbours are initialized (send only lit chunks), `block_changed` after every `set_block`, `run_updates` + `take_changed_filters` → `light_update` packets each tick, `packet_data` for chunk packets, `load_chunk_light`/`saved_sections` incl. the light-only sections, `unload_chunk` after saving. Step-by-step guide with code: `crates/mc-light/README.md` "Integrating into mc-server".
+- [light → coordinator/extractor] Please add `use_shape_for_light_occlusion` (vanilla `BlockState.useShapeForLightOcclusion()`) to mc-data's per-state properties; mc-light carries a generated range table (`crates/mc-light/src/generated.rs`, 136 ranges / 9,598 states, oracle `crates/mc-light/tools/LightProps.java`) meanwhile.
 
 ## Known issues
 - ~~[review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`~~ **Resolved** (storage fix): `players/data/<uuid>.dat`, see storage-review.md C1.

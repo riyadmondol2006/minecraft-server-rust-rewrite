@@ -1,0 +1,28 @@
+# floating structures far above the terrain: sections between them and the ground have no light data
+gamerule random_tick_speed 0
+gamerule fire_spread_radius_around_player 0
+gamerule spawn_mobs false
+# A: 24x24 stone platform at y=240 across chunk borders, with a 1x1 and a 2x3 hole
+fill -40 240 -40 -17 240 -17 minecraft:stone
+setblock -30 240 -30 minecraft:air
+fill -22 240 -35 -21 240 -33 minecraft:air
+# glowstone hanging below A, and a lantern far below it in the empty air
+setblock -33 239 -25 minecraft:glowstone
+setblock -28 205 -28 minecraft:glowstone
+# B: glass platform (propagates skylight) and leaves platform, overlapping columns
+fill 20 200 20 35 200 35 minecraft:glass
+fill 25 220 25 40 220 40 minecraft:oak_leaves[persistent=true]
+# C: bottom slabs and top slabs at section borders (y=224 is local 0, y=223 local 15)
+fill -64 224 40 -49 224 55 minecraft:oak_slab[type=bottom]
+fill -60 223 44 -53 223 51 minecraft:stone_slab[type=top]
+# D: pillar crossing several sections
+fill 60 120 -60 60 250 -60 minecraft:stone
+# E: build then remove a platform (sections become empty again: layers removed)
+fill 80 230 80 103 230 103 minecraft:stone
+sleep 2
+fill 80 230 80 103 230 103 minecraft:air
+# F: thin roof exactly on a section boundary over open ground, then a hole in it
+fill -100 192 -100 -85 192 -85 minecraft:stone
+setblock -92 192 -92 minecraft:air
+# G: remove part of platform A again (decrease + increase through empty sections)
+fill -40 240 -40 -29 240 -29 minecraft:air

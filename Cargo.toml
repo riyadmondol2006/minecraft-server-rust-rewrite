@@ -1,6 +1,22 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+# Explicit list: a half-created crate directory must never break everyone else's build.
+# New crates are added here by the coordinator when they are integrated.
+members = [
+    "crates/mc-anvil",
+    "crates/mc-bench",
+    "crates/mc-data",
+    "crates/mc-light",
+    "crates/mc-nbt",
+    "crates/mc-panel",
+    "crates/mc-protocol",
+    "crates/mc-registry",
+    "crates/mc-server",
+    "crates/mc-skins",
+    "crates/mc-world",
+    "crates/mc-worldgen",
+    "crates/mc-worldgen-diff",
+]
 
 [workspace.package]
 version = "0.1.0"

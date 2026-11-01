@@ -1,0 +1,24 @@
+[package]
+name = "mc-light"
+description = "Vanilla-exact 26.3 sky/block light engine (LevelLightEngine port)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["parallel"]
+# Tile-parallel initial lighting (`LevelLight::light_chunks_parallel`).
+parallel = ["dep:rayon"]
+
+[dependencies]
+mc-data.workspace = true
+mc-world.workspace = true
+rayon = { workspace = true, optional = true }
+
+[dev-dependencies]
+# Region/NBT reading for the differential tests is done locally (not via mc-anvil) so the
+# tests do not depend on the storage crates' build state.
+mc-nbt.workspace = true
+flate2.workspace = true
+lz4_flex = "0.11.5"
+mc-protocol.workspace = true
