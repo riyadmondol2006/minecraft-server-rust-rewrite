@@ -45,6 +45,11 @@ Java-vs-Rust benchmark suite. Read `docs/ARCHITECTURE.md` before writing code.
   run them in a temp directory under `run/<your-area>/` (gitignored), and always kill them before
   you finish.
 
+- Disk space on this machine is limited (~20 GB free, shared by many agents). Keep test worlds
+  small, delete large temporary artefacts (worlds, dumps, downloaded jars you no longer need)
+  before you finish, and never leave multi-GB outputs in `/tmp`. Reference dumps that your
+  committed tests read must stay under `run/<your-area>/` and be documented in your README.
+
 ## Definition of done for a task
 - Code compiles without warnings in your crates, tests pass, clippy is clean or justified.
 - Real tests: unit tests plus, where possible, differential tests against the official server/data.
