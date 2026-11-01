@@ -15,6 +15,14 @@ pub trait ResourceSource: Send + Sync {
     fn read_json(&self, path: &str) -> Option<serde_json::Value> {
         serde_json::from_slice(&self.read(path)?).ok()
     }
+
+    /// The vanilla known pack (`KnownPack`) that provides `path`, if it comes from one. Registry
+    /// entries from a known pack that the client also has are not sent with data
+    /// (`RegistrySynchronization.packRegistry`). Sources of unknown origin return `None`, so
+    /// their entries are always sent in full.
+    fn known_pack(&self, _path: &str) -> Option<crate::KnownPack> {
+        None
+    }
 }
 
 /// Resources from a directory containing `data/` (e.g. `reference/generated` or an extracted jar).

@@ -1,10 +1,12 @@
-use crate::{DirSource, Error, JarSource, ResourceSource, Result};
+use crate::{CORE_PACK, Error, FeatureSet, KnownPack, ResourceSource, Result};
 use regex::Regex;
 use std::{collections::BTreeSet, path::Path, sync::Arc};
 struct Layer {
     source: Arc<dyn ResourceSource>,
     prefix: String,
     filters: Vec<(Regex, Regex)>,
+    /// Vanilla known pack this layer is, if any (`Pack.getKnownPackInfo`).
+    known: Option<KnownPack>,
 }
 /// Increasing-priority pack layers. Tag stacks retain all surviving definitions.
 #[derive(Default)]
@@ -18,93 +20,62 @@ impl PackStack {
                 source: vanilla,
                 prefix: String::new(),
                 filters: vec![],
+                known: Some(CORE_PACK),
             }],
         }
     }
+    pub(crate) fn push_vanilla(&mut self, vanilla: Arc<dyn ResourceSource>) {
+        self.layers.push(Layer { source: vanilla, prefix: String::new(), filters: vec![], known: Some(CORE_PACK) });
+    }
+    /// Add a data pack (world pack or built-in feature pack) on top. `features` in its
+    /// `pack.mcmeta` are accepted here (selection/compatibility is the caller's concern, see
+    /// [`crate::PackRepository`]); unknown feature ids invalidate the pack.
     pub fn push(&mut self, source: Arc<dyn ResourceSource>) -> Result<()> {
-        let meta = source
-            .read_json("pack.mcmeta")
-            .ok_or_else(|| Error("missing/invalid pack.mcmeta".into()))?;
-        let pack = &meta["pack"];
-        if !supports(pack, false)? {
+        self.push_known(source, None)
+    }
+    pub(crate) fn push_known(&mut self, source: Arc<dyn ResourceSource>, known: Option<KnownPack>) -> Result<()> {
+        let meta = parse_meta(source.as_ref())?;
+        if !meta.compatible {
             return Err(Error("pack does not support data format 121.0".into()));
         }
-        if meta.get("features").is_some() {
-            return Err(Error("unimplemented: feature-flag pack activation".into()));
-        }
-        let mut filters = Vec::new();
-        if let Some(blocks) = meta["filter"]["block"].as_array() {
-            for b in blocks {
-                let compile = |v: &serde_json::Value| {
-                    Regex::new(&format!("^(?:{})$", v.as_str().unwrap_or(".*")))
-                        .map_err(|e| Error(e.to_string()))
-                };
-                filters.push((compile(&b["namespace"])?, compile(&b["path"])?));
-            }
-        }
-        let mut overlays = Vec::new();
-        if let Some(entries) = meta["overlays"]["entries"].as_array() {
-            for e in entries {
-                if !supports(e, true)? {
-                    continue;
-                }
-                let d = e["directory"]
-                    .as_str()
-                    .ok_or_else(|| Error("missing overlay directory".into()))?;
-                if d.is_empty()
-                    || !d
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
-                {
-                    return Err(Error("invalid overlay directory".into()));
-                }
-                overlays.push(format!("{d}/"));
-            }
-        }
         let mut prefixes = vec![String::new()];
-        prefixes.extend(overlays);
+        prefixes.extend(meta.overlays);
         self.layers.push(Layer {
             source: Arc::new(OverlaySource { source, prefixes }),
             prefix: String::new(),
-            filters,
+            filters: meta.filters,
+            known,
         });
         Ok(())
     }
-    /// Enabled IDs are level.dat DataPacks.Enabled order, e.g. vanilla, file/example.zip.
+    /// Known packs of all layers (what the server offers in `clientbound select known packs`).
+    pub fn known_packs(&self) -> Vec<KnownPack> {
+        let mut out: Vec<KnownPack> = Vec::new();
+        for l in &self.layers {
+            if let Some(k) = &l.known
+                && !out.contains(k) {
+                    out.push(k.clone());
+                }
+        }
+        out
+    }
+    /// Enabled IDs are level.dat DataPacks.Enabled order, e.g. `vanilla`, `trade_rebalance`
+    /// (built-in feature pack of the vanilla jar), `file/example.zip` (world pack).
     pub fn from_world(
         vanilla: Arc<dyn ResourceSource>,
         world: &Path,
         enabled: &[String],
         disabled: &[String],
     ) -> Result<Self> {
-        let mut out = Self::default();
-        for id in enabled {
-            if disabled.contains(id) {
-                continue;
+        let mut repo = crate::PackRepository::new(vanilla, Some(&world.join("datapacks")))?;
+        let selected: Vec<String> = enabled.iter().filter(|id| !disabled.contains(id)).cloned().collect();
+        for id in &selected {
+            if !repo.is_available(id) {
+                return Err(Error(format!("data pack {id} is not available")));
             }
-            if id == "vanilla" {
-                out.layers.push(Layer {
-                    source: vanilla.clone(),
-                    prefix: String::new(),
-                    filters: vec![],
-                });
-                continue;
-            }
-            let name = id
-                .strip_prefix("file/")
-                .ok_or_else(|| Error(format!("unimplemented: built-in pack {id}")))?;
-            if name.contains('/') || name.contains('\\') || name == ".." {
-                return Err(Error("invalid datapack name".into()));
-            }
-            let path = world.join("datapacks").join(name);
-            let source: Arc<dyn ResourceSource> = if path.is_dir() {
-                Arc::new(DirSource::new(path))
-            } else {
-                Arc::new(JarSource::new(path).map_err(|e| Error(e.to_string()))?)
-            };
-            out.push(source)?;
         }
-        Ok(out)
+        repo.set_selected(&selected);
+        repo.build_stack()
     }
 }
 impl ResourceSource for PackStack {
@@ -128,6 +99,14 @@ impl ResourceSource for PackStack {
         }
         out
     }
+    fn known_pack(&self, path: &str) -> Option<KnownPack> {
+        // the topmost layer providing the resource decides (a pack override replaces the entry)
+        self.layers
+            .iter()
+            .rev()
+            .find(|l| l.source.read(&format!("{}{path}", l.prefix)).is_some())
+            .and_then(|l| l.known.clone())
+    }
     fn list(&self, prefix: &str) -> Vec<String> {
         let mut paths = BTreeSet::new();
         for layer in &self.layers {
@@ -142,6 +121,57 @@ impl ResourceSource for PackStack {
             .filter(|p| self.read(p).is_some())
             .collect()
     }
+}
+
+pub(crate) struct ParsedMeta {
+    pub compatible: bool,
+    pub features: FeatureSet,
+    pub filters: Vec<(Regex, Regex)>,
+    pub overlays: Vec<String>,
+}
+
+/// Parse `pack.mcmeta` (format range, `features.enabled`, `filter.block`, `overlays`).
+pub(crate) fn parse_meta(source: &dyn ResourceSource) -> Result<ParsedMeta> {
+    let meta = source
+        .read_json("pack.mcmeta")
+        .ok_or_else(|| Error("missing/invalid pack.mcmeta".into()))?;
+    let pack = &meta["pack"];
+    let compatible = supports(pack, false)?;
+    let features = match meta.get("features") {
+        None => FeatureSet::EMPTY,
+        Some(f) => {
+            let names: Vec<String> = f["enabled"]
+                .as_array()
+                .ok_or_else(|| Error("features.enabled must be a list".into()))?
+                .iter()
+                .map(|v| v.as_str().map(str::to_string).ok_or_else(|| Error("feature id must be a string".into())))
+                .collect::<Result<_>>()?;
+            FeatureSet::from_names(&names)?
+        }
+    };
+    let mut filters = Vec::new();
+    if let Some(blocks) = meta["filter"]["block"].as_array() {
+        for b in blocks {
+            let compile = |v: &serde_json::Value| {
+                Regex::new(&format!("^(?:{})$", v.as_str().unwrap_or(".*"))).map_err(|e| Error(e.to_string()))
+            };
+            filters.push((compile(&b["namespace"])?, compile(&b["path"])?));
+        }
+    }
+    let mut overlays = Vec::new();
+    if let Some(entries) = meta["overlays"]["entries"].as_array() {
+        for e in entries {
+            if !supports(e, true)? {
+                continue;
+            }
+            let d = e["directory"].as_str().ok_or_else(|| Error("missing overlay directory".into()))?;
+            if d.is_empty() || !d.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)) {
+                return Err(Error("invalid overlay directory".into()));
+            }
+            overlays.push(format!("{d}/"));
+        }
+    }
+    Ok(ParsedMeta { compatible, features, filters, overlays })
 }
 
 fn supports(v: &serde_json::Value, overlay: bool) -> Result<bool> {

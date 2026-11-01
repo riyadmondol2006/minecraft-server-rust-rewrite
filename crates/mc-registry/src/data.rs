@@ -16,10 +16,18 @@ pub struct SyncedRegistry {
     pub id: String,
     pub entries: Vec<RegistryEntry>,
 }
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct DataRegistries {
     pub registries: BTreeMap<String, BTreeMap<String, Value>>,
     tags: TagPayload,
+    /// Known pack of the pack that provided each entry (`RegistrationInfo.knownPackInfo`).
+    origins: BTreeMap<(String, String), KnownPack>,
+}
+impl PartialEq for DataRegistries {
+    /// Content equality; provenance is metadata of the source, not of the data.
+    fn eq(&self, other: &Self) -> bool {
+        self.registries == other.registries && self.tags == other.tags
+    }
 }
 pub fn qualified(s: &str) -> String {
     if s.contains(':') {
@@ -33,6 +41,7 @@ impl DataRegistries {
         let mut out = Self {
             registries: BTreeMap::new(),
             tags: BTreeMap::new(),
+            origins: BTreeMap::new(),
         };
         let paths = source.list("data/");
         for &registry in WORLD_REGISTRIES.iter().chain(DIMENSION_REGISTRIES) {
@@ -52,7 +61,11 @@ impl DataRegistries {
                         .ok_or_else(|| Error(format!("missing {path}")))?;
                     let value = serde_json::from_slice(&bytes)
                         .map_err(|e| Error(format!("{path}: {e}")))?;
-                    entries.insert(format!("{ns}:{id}"), value);
+                    let key = format!("{ns}:{id}");
+                    if let Some(k) = source.known_pack(path) {
+                        out.origins.insert((registry.to_string(), key.clone()), k);
+                    }
+                    entries.insert(key, value);
                 }
             }
             out.registries.insert(registry.into(), entries);
@@ -114,9 +127,50 @@ impl DataRegistries {
             })
             .collect()
     }
-    /// Full network codec encoding is not yet implemented; never substitute generic JSON NBT.
+    /// Every synchronized entry with its network NBT (a client that knows no packs).
     pub fn synced_with_data(&self) -> Result<Vec<SyncedRegistry>> {
-        Err(Error("unimplemented: registry-specific network NBT codecs; client must acknowledge minecraft:core/26.3".into()))
+        self.synced_for(&[])
+    }
+
+    /// `RegistrySynchronization.packRegistries`: entries provided by a known pack that the client
+    /// also has are sent without data; all others carry their network-codec NBT. Entries whose
+    /// data cannot be encoded fail the whole call with the registry and entry id.
+    pub fn synced_for(&self, client_known: &[KnownPack]) -> Result<Vec<SyncedRegistry>> {
+        let mut out = Vec::new();
+        for &registry in SYNCHRONIZED_REGISTRIES {
+            let mut entries = Vec::new();
+            let codec = crate::netcodec::network_codec(registry);
+            let Some(all) = self.registries.get(registry) else {
+                out.push(SyncedRegistry { id: registry.into(), entries });
+                continue;
+            };
+            for id in ordered(all) {
+                let known = self.origins.get(&(registry.to_string(), id.clone()));
+                let skip = known.is_some_and(|k| client_known.contains(k));
+                let data = if skip {
+                    None
+                } else {
+                    let codec = codec.as_ref().ok_or_else(|| Error(format!("unimplemented: network codec of {registry}")))?;
+                    let json = &all[id];
+                    Some(crate::netcodec::encode(codec, json).map_err(|e| Error(format!("{registry} {id}: {}", e.0)))?)
+                };
+                entries.push(RegistryEntry { id: id.clone(), data });
+            }
+            out.push(SyncedRegistry { id: registry.into(), entries });
+        }
+        Ok(out)
+    }
+
+    /// Known packs that provided entries of this data set (offer these in
+    /// `clientbound select known packs`).
+    pub fn known_packs_in_use(&self) -> Vec<KnownPack> {
+        let mut out: Vec<KnownPack> = Vec::new();
+        for k in self.origins.values() {
+            if !out.contains(k) {
+                out.push(k.clone());
+            }
+        }
+        out
     }
     pub fn tags_for_sync(&self) -> &TagPayload {
         &self.tags

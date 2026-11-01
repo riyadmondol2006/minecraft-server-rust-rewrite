@@ -12,6 +12,9 @@ fn invalid(e: impl ToString) -> io::Error {
 /// In-memory ZIP resources. Supports both the official bundler and ordinary pack ZIPs.
 pub struct JarSource {
     files: BTreeMap<String, Vec<u8>>,
+    /// True for the official server jar (contains `data/minecraft/...` resources and a
+    /// `version.json`), false for ordinary data-pack ZIPs.
+    is_vanilla: bool,
 }
 impl JarSource {
     pub fn new(path: impl AsRef<Path>) -> io::Result<Self> {
@@ -37,6 +40,7 @@ impl JarSource {
     fn load<R: Read + std::io::Seek>(mut zip: zip::ZipArchive<R>) -> io::Result<Self> {
         let mut files = BTreeMap::new();
         let mut total = 0;
+        let zip_has_version_json = zip.file_names().any(|n| n == "version.json");
         if zip.len() > 200_000 {
             return Err(invalid("too many ZIP entries"));
         }
@@ -44,7 +48,10 @@ impl JarSource {
             let f = zip.by_index(i).map_err(invalid)?;
             let name = f.name().to_owned();
             if f.is_dir()
-                || !(name.starts_with("data/") || name.contains("/data/") || name == "pack.mcmeta")
+                || !(name.starts_with("data/")
+                    || name.contains("/data/")
+                    || name == "pack.mcmeta"
+                    || name.ends_with("/pack.mcmeta"))
             {
                 continue;
             }
@@ -59,7 +66,8 @@ impl JarSource {
             }
             files.insert(name, bytes);
         }
-        Ok(Self { files })
+        let is_vanilla = zip_has_version_json;
+        Ok(Self { files, is_vanilla })
     }
 }
 impl ResourceSource for JarSource {
@@ -72,5 +80,9 @@ impl ResourceSource for JarSource {
             .filter(|p| p.starts_with(prefix))
             .cloned()
             .collect()
+    }
+    /// A server jar / bundler is the vanilla `minecraft:core` pack.
+    fn known_pack(&self, path: &str) -> Option<crate::KnownPack> {
+        (self.is_vanilla && self.files.contains_key(path)).then_some(crate::CORE_PACK)
     }
 }

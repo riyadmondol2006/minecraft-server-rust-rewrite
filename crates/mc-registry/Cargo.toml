@@ -8,7 +8,7 @@ license.workspace = true
 [dependencies]
 mc-data.workspace = true
 mc-nbt.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 thiserror.workspace = true
 zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
 regex = "1.11.1"
