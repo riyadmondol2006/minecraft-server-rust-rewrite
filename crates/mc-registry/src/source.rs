@@ -7,6 +7,11 @@ pub trait ResourceSource: Send + Sync {
     /// All resource paths under `prefix` (recursive), sorted.
     fn list(&self, prefix: &str) -> Vec<String>;
 
+    /// Resources in increasing pack priority (tags merge this stack).
+    fn read_stack(&self, path: &str) -> Vec<Vec<u8>> {
+        self.read(path).into_iter().collect()
+    }
+
     fn read_json(&self, path: &str) -> Option<serde_json::Value> {
         serde_json::from_slice(&self.read(path)?).ok()
     }
@@ -23,14 +28,20 @@ impl DirSource {
     }
 }
 
-fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) {
+fn walk(base: &Path, dir: &Path, out: &mut Vec<String>, depth: usize) {
+    if depth > 128 || out.len() >= 200_000 {
+        return;
+    }
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
     for e in rd.flatten() {
         let p = e.path();
+        if e.file_type().map(|t| t.is_symlink()).unwrap_or(true) {
+            continue;
+        }
         if p.is_dir() {
-            walk(base, &p, out);
+            walk(base, &p, out, depth + 1);
         } else if let Ok(rel) = p.strip_prefix(base) {
             out.push(rel.to_string_lossy().replace('\\', "/"));
         }
@@ -39,15 +50,39 @@ fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) {
 
 impl ResourceSource for DirSource {
     fn read(&self, path: &str) -> Option<Vec<u8>> {
-        if path.contains("..") {
+        if !safe_path(path) {
             return None;
         }
-        std::fs::read(self.root.join(path)).ok()
+        let root = self.root.canonicalize().ok()?;
+        let path = self.root.join(path).canonicalize().ok()?;
+        if !path.starts_with(root) || std::fs::metadata(&path).ok()?.len() > 64 * 1024 * 1024 {
+            return None;
+        }
+        std::fs::read(path).ok()
     }
     fn list(&self, prefix: &str) -> Vec<String> {
+        if !safe_path(prefix) {
+            return Vec::new();
+        }
         let mut out = Vec::new();
-        walk(&self.root, &self.root.join(prefix), &mut out);
+        let Ok(root) = self.root.canonicalize() else {
+            return out;
+        };
+        let Ok(dir) = self.root.join(prefix).canonicalize() else {
+            return out;
+        };
+        if !dir.starts_with(&root) {
+            return out;
+        }
+        walk(&root, &dir, &mut out, 0);
         out.sort();
         out
     }
+}
+
+fn safe_path(path: &str) -> bool {
+    !Path::new(path).is_absolute()
+        && Path::new(path)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
 }

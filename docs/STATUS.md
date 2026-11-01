@@ -45,8 +45,8 @@ Honest, per-area status. Each agent updates only its own section. Legend:
   times, block entities and ticks. Full raw compound retains structures, postprocessing,
   carving masks, extra sections and unmodeled keys; normalized palettes use actual
   26.3 compact strings / {id, properties} with mixed-list NbtOps wrappers. Palette
-  entry-internal unknown keys are not retained. mc-world lacks minecraft:terrain;
-  typed conversion explicitly refuses it (cross-team request below).
+  entry-internal unknown keys are not retained. `minecraft:terrain` proto-chunks now
+  convert (mc-world enum fixed by coordinator).
 - ✅ LevelData raw root/Data and pack accessors; PlayerData raw NBT with position,
   dimension, inventory and gamemode accessors; session.lock OS/Java POSIX record
   lock interoperability design. Entity wrappers and POI payloads supported raw.
@@ -57,8 +57,9 @@ Honest, per-area status. Each agent updates only its own section. Legend:
   settings creation/defaults and validation beyond structural NBT remain incomplete.
 - 🔬 Created run/storage/vanilla with official server, seed 12345, offline loopback
   port 25640; force-loaded all three dimensions, saved/stopped. Differential harness
-  rewrote every record: 2,285 across 16 files, 2,172 mc-world terrain conversions,
-  107 unsupported terrain-status records retained raw, 6 raw entity records. Block
+  rewrote every record: 2,285 across 16 files, 2,279 typed chunk conversions (incl.
+  terrain-status proto-chunks, re-verified by coordinator after the enum fix and
+  reloaded cleanly by the official server), 6 raw entity records. Block
   and biome arrays match; non-palette NBT is semantically equal after documented
   normalization. level.dat round-tripped and backed up. Validation reports no issues.
   Vanilla restarted this rewritten world, saved/stopped, with no error/corruption
@@ -126,9 +127,9 @@ Honest, per-area status. Each agent updates only its own section. Legend:
 
 ## Cross-team requests
 (append-only: `- [from area → to area] request`)
-- [storage → coordinator/mc-world] 26.3 ChunkStatus.java has TERRAIN (`minecraft:terrain`) after BIOMES; Noise/Surface/Carvers are absent. Please add Terrain to mc_world::ChunkStatus and update its order/name/parser. Storage explicitly refuses terrain conversion until that stable API is corrected.
+- [storage → coordinator/mc-world] 26.3 ChunkStatus.java has TERRAIN (`minecraft:terrain`) after BIOMES; Noise/Surface/Carvers are absent. Please add Terrain to mc_world::ChunkStatus and update its order/name/parser. **Resolved** (coordinator, commit after 29b61e8).
 
 - [extractor → coordinator] Foundation's has_fluid heuristic note is now stale: mc-data uses exact extracted fluid states. Please update your section.
-- [extractor → worldgen/coordinator] Vanilla 26.3 ChunkStatus has TERRAIN (no separate NOISE/SURFACE/CARVERS). Oracle supports terrain and fails those old status requests. mc-world's status enum still uses the old sequence; please reconcile in your area. Dump format and Rust adapter are documented in tools/java-extractor/README.md.
+- [extractor → worldgen/coordinator] Vanilla 26.3 ChunkStatus has TERRAIN (no separate NOISE/SURFACE/CARVERS). Oracle supports terrain and fails those old status requests. **Resolved**: mc-world enum updated. Dump format and Rust adapter are documented in tools/java-extractor/README.md.
 
 ## Known issues

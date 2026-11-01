@@ -9,3 +9,11 @@ license.workspace = true
 mc-data.workspace = true
 mc-nbt.workspace = true
 mc-world.workspace = true
+flate2 = "1.1.2"
+thiserror = "2.0.12"
+lz4_flex = "0.11.5"
+xxhash-rust = { version = "0.8.15", features = ["xxh32"] }
+fs2 = "0.4.3"
+libc = "0.2.172"
+[dev-dependencies]
+mc-registry = { path = "../mc-registry" }
