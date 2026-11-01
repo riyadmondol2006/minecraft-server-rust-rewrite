@@ -6,6 +6,7 @@ members = [
     "crates/mc-anvil",
     "crates/mc-bench",
     "crates/mc-data",
+    "crates/mc-datafix",
     "crates/mc-light",
     "crates/mc-nbt",
     "crates/mc-panel",

@@ -1503,6 +1503,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mc-datafix"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "indexmap",
+ "mc-nbt",
+ "thiserror",
+]
+
+[[package]]
 name = "mc-light"
 version = "0.1.0"
 dependencies = [

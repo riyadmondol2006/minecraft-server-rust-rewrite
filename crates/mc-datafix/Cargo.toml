@@ -1,0 +1,19 @@
+[package]
+name = "mc-datafix"
+description = "Vanilla DataFixerUpper upgrades of older Minecraft Java Edition records to DataVersion 5023 (26.3)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mc-nbt.workspace = true
+indexmap = "2"
+thiserror.workspace = true
+
+[dev-dependencies]
+# Region files are read by a small local reader in the tests so they do not depend on the
+# storage crates' build state.
+flate2.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
