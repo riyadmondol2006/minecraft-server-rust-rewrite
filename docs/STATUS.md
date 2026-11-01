@@ -107,9 +107,13 @@ Crate `mc-worldgen` (details, reproduction steps and numbers in `crates/mc-world
   sound events, biome codec/climate data, and registry names. Output is gitignored
   `reference/extracted/*.json`. Context-sensitive block properties use an empty world
   at origin; they are samples, not runtime neighbour/entity-dependent evaluators.
+  (Review fix: offset blocks' shapes were stored moved by the origin offset, wrong at
+  almost every other position — e.g. bamboo/pointed dripstone/sulfur spike collision.
+  Now unmoved base shapes + per-kind offset flags + max offsets; `BlockState::offset`
+  and `*_shapes_at` match vanilla bit-exactly for 151 offset states x 1000 positions.)
 - ✅ Additive mc-data properties/accessors and exact `BlockState::has_fluid`; existing
-  BlockState/Block/registries/packets APIs preserved. Generated source: 10,391,546 bytes,
-  35,723 u16 state indexes, 13,482 deduplicated property records, 949 shared AABB shapes.
+  BlockState/Block/registries/packets APIs preserved. Generated source (after review fix):
+  12,089,651 bytes, 35,723 u16 state indexes, 13,482 property records, 941 shared shapes.
   Item component JSON and entity default attributes are included. Sound/biome data
   remain extracted JSON; food/tool rule-specific Rust structs are not implemented.
 - 🔬 Real DedicatedServer chunk pipeline oracle: `worldgen --seed --dimension --status
@@ -117,8 +121,12 @@ Crate `mc-worldgen` (details, reproduction steps and numbers in `crates/mc-world
   One JVM per inclusive range; uncompressed named NBT `c.X.Z.nbt` contains global state
   ids, chunk-local biome-name palette, sections, absolute first-free-Y heightmaps.
   Full format, commands and position-dependent property caveats are documented in
-  `tools/java-extractor/README.md`. Full runs use normal spawn initialization;
-  lower statuses skip spawn search and reject unexpectedly advanced snapshots.
+  `tools/java-extractor/README.md`. All statuses skip spawn search and reject
+  unexpectedly advanced snapshots. (Review: `full` was NOT reproducible — two runs
+  differed in 47/81 chunks because vanilla decorates neighbours in scheduler order;
+  now a fixed z-then-x decoration order over the range plus a 1-chunk margin, three runs
+  identical. `full` dumps are pre-postProcessGeneration and pre-tick. Exports longer
+  than 60 s were killed by the vanilla watchdog and left partial dumps; fixed.)
 - 🔬 Ran seed 12345 overworld chunks -4..4 (81 each) at biomes, terrain and full;
   End chunk 0,0 at features. Vanilla pack overlay verified with custom `oracle:constant`
   density function returning 0.25 at two positions. Router-field density samples,
@@ -131,7 +139,7 @@ Crate `mc-worldgen` (details, reproduction steps and numbers in `crates/mc-world
 - 🔬 Comparator read all 81 full dumps in a self-comparison; an injected one-block
   mutation was located at (0,-64,0) and returned exit 1. Unit tests cover palette
   reordering, invalid palette indexes, mismatches and the Rust generator dump adapter.
-  `cargo test -p mc-data -p mc-worldgen-diff --all-features`: 9 tests pass;
+  `cargo test -p mc-data -p mc-worldgen-diff --all-features`: 11 tests pass (after review);
   `cargo clippy -p mc-data -p mc-worldgen-diff --all-features --no-deps -- -D warnings`
   clean. Strict clippy without --no-deps encounters pre-existing mc-nbt
   `chunks_exact_to_as_chunks` warnings; no other team's code was changed.
@@ -140,9 +148,16 @@ Crate `mc-worldgen` (details, reproduction steps and numbers in `crates/mc-world
   The current Rust worldgen only exposes superflat, so vanilla noise parity and a complete
   oracle-vs-Rust pipeline run remain pending its dump executable. No such parity is claimed.
   Legacy RNG helpers and specialized food/tool-rule Rust types remain unimplemented.
-  Worldgen temporarily binds loopback port 25620; run invocations sequentially. All
-  verification JVMs have stopped. End-to-end `extract-data.sh` report regeneration was
+  Worldgen binds loopback `$MCRS_ORACLE_PORT` (default 25620); parallel runs need
+  distinct ports. All verification JVMs have stopped. End-to-end `extract-data.sh` report regeneration was
   not repeated; its appended extractor and datagen steps were run directly.
+- 🔬 Independent review (docs/reviews/extractor-review.md): oracle vs official server,
+  seed 12345, same chunks: biomes 100% (all 386 compared chunks); terrain-status blocks 0 differences
+  in 2,050,560 blocks ≥12 blocks from decorated chunks (nearer blocks carry neighbours'
+  features in vanilla too); unticked FULL chunks 99.47% blocks (region B 99.97%), versus
+  99.80% between two official-server runs — FULL equality with "vanilla" is only defined
+  for a fixed decoration order. Tables vs jar: all 35,723 states x 32 fields, 1,658 items
+  and 161 entities bit-exact. Comparator: 28/28 mutation cases behave as specified.
 
 ## Skins
 🟡 `crates/mc-skins` (new, independent of mc-server; API + integration contract in `crates/mc-skins/README.md`).
@@ -242,6 +257,7 @@ mc-skins records them as `originalValue` (the mod loses them); corrupt skin file
 
 - [panel → server] mcrs needs, for the panel: (1) vanilla-compatible console (stdin commands, `Done (…)! For help` line, `save-off`/`save-all flush`/`save-on` replies "Automatic saving is now disabled" / "Saved the game" / "Automatic saving is now enabled", `stop`); (2) the vanilla Management Protocol incl. `minecraft:server/status` → `{started}` and `server/started` notification; (3) `mcrs:metrics` and `mcrs:pregen/*` exactly as in the panel task (shapes in docs/panel.md); (4) read `mcrs.toml` with the keys in docs/mcrs-toml.md (or tell the panel agent which names you chose); (5) document the `mcrs` command line (the panel runs `<binary> <engine_args…> <server_args…>` in the instance dir).
 - [panel → storage] FYI: `Long.parseLong` accepts Unicode decimal digits (Character.digit), e.g. "١٢" parses as 12; mc-anvil `seed::java_parse_long` is ASCII-only. The panel's `world::java_parse_long` handles BMP Nd digits if you want to compare.
+- [extractor review → server] `player_intersects_block` (crates/mc-server/src/game/mod.rs:1090) uses `collision_shapes()`, which is the unmoved base shape; bamboo, pointed dripstone and sulfur spike collide at `BlockState::collision_shapes_at(x, y, z)` (vanilla getOffset). Please switch collision/outline consumers to the `*_at` accessors.
 
 ## Known issues
 - [review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`, but 26.3 uses `players/data/<uuid>.dat`, so every existing player loads as new. See docs/reviews/storage-review.md C1.

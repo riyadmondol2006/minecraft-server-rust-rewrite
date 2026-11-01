@@ -1,0 +1,114 @@
+# mcrs-panel REST API (`/api/v1`)
+
+JSON in, JSON out. Errors: HTTP status + `{"error": "<code>", "message": "..."}` (codes include
+`unauthorized`, `mfa_required`, `csrf`, `forbidden`, `not_found`, `conflict`, `bad_request`,
+`validation` (422), `unsupported` (501, feature not available for this instance type),
+`unavailable` (503, e.g. server not running), `rpc_error`/`server_error` (502), `rate_limited`/`locked` (429)).
+
+**Authentication**: session cookie `mcrs_session` (from `/auth/login`) plus header
+`X-CSRF-Token: <csrf>` on every non-GET request, or `Authorization: Bearer mcp_…` (API token, no
+CSRF needed). Role requirements: **V** viewer, **O** operator, **A** admin (per instance, see
+docs/panel.md), **P** panel admin (global admin/owner).
+
+## Setup and authentication
+
+| Method | Path | Auth | Body / notes |
+|---|---|---|---|
+| GET | `/health` | – | `{ok, version}` |
+| GET | `/setup` | – | `{needed, token_required}` |
+| POST | `/setup` | – | `{setup_token, username, password}` → creates the owner, sets the cookie, `{csrf}`; 409 once done |
+| POST | `/auth/login` | – | `{username, password}` → `{mfa_required, csrf}` + cookie |
+| POST | `/auth/2fa` | pending session | `{code}` or `{recovery_code}` → `{csrf}` |
+| POST | `/auth/logout` | session | revokes the session |
+| GET | `/auth/me` | any | `{user, csrf, require_2fa, must_setup_2fa, recovery_codes_left, tls, capabilities}` |
+
+## Account
+
+| Method | Path | Body |
+|---|---|---|
+| POST | `/account/password` | `{current, new}` (revokes other sessions) |
+| POST | `/account/2fa/setup` | `{password}` → `{secret, otpauth_url, qr_svg}` |
+| POST | `/account/2fa/enable` | `{code}` → `{recovery_codes}` |
+| POST | `/account/2fa/disable` | `{password, code}` (blocked when 2FA is mandatory) |
+| POST | `/account/2fa/recovery-codes` | `{password}` → `{recovery_codes}` |
+| GET / DELETE | `/account/sessions`, `/account/sessions/{id}` | list / revoke (id = 16 hex chars) |
+| GET / POST / DELETE | `/account/tokens`, `/account/tokens/{id}` | `{name, read_only, expires_days}` → `{token}` (shown once) |
+
+## Users, audit, alerts, panel (P unless noted)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET / POST | `/users` | `{username, password, role}` |
+| PATCH / DELETE | `/users/{id}` | `{role?, disabled?, password?, unlock?}` |
+| PUT | `/users/{id}/access` | `{"<instance>": "viewer"|"operator"|null, ...}` |
+| POST | `/users/{id}/reset-2fa`; DELETE `/users/{id}/sessions` | |
+| GET | `/audit?limit&before&user&action&instance` | any user; non-admins see only their own entries |
+| GET | `/alerts?instance&unacked&limit` | any user (filtered by access) |
+| POST | `/alerts/ack` | `{ids:[…]}` or `{all:true}` |
+| GET / POST / PATCH / DELETE | `/webhooks[/{id}]` | `{name, url, kind:"discord"|"generic", events:["*"|kind…], enabled}` |
+| POST | `/webhooks/{id}/test` | sends a test alert |
+| GET / PUT | `/settings` | `{require_2fa}` (listener/TLS are read-only, from panel.toml) |
+| GET | `/host`, `/host/metrics?range|from&to&tier&points` | any user |
+| GET | `/bench`, `/bench/{file}` | any user; see bench-results-schema.md |
+| GET | `/meta/properties`, `/meta/gamerules`, `/meta/mcrs-toml` | schemas |
+| GET | `/jobs` | all visible jobs |
+
+## Instances
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/instances` | V | summaries (status, pid, rpc, game metrics, latest sample, role) |
+| POST | `/instances` | P | `{name, kind:"java"|"rust", id?, dir?, adopt_existing?, server_jar (java), java_path?, xms_mb?, xmx_mb?, binary (rust), rpc_port?, server_port?, online_mode?, motd?, accept_eula}` |
+| GET | `/instances/{id}` | V | summary + `config`, `eula_accepted`, `features` (honest support flags), `capabilities` |
+| PATCH | `/instances/{id}` | A | any InstanceConfig field except id/kind |
+| DELETE | `/instances/{id}?confirm={id}&delete_files&delete_backups` | A | must be stopped |
+| POST | `/instances/{id}/start` · `/stop` · `/restart` · `/kill` | O | stop → `{result: "stopped via management protocol"|"…console"|"…SIGTERM…"|"killed…"}` |
+| POST | `/instances/{id}/eula` | A | `{accept: true}` |
+| GET | `/instances/{id}/console?after&limit` | V | ring-buffer lines `{seq, ts, stream, text, probe}` |
+| POST | `/instances/{id}/command` | O | `{command}` (one line, ≤ 1000 chars) |
+| POST | `/instances/{id}/message` | O | `{message, overlay?}` via `minecraft:server/system_message` |
+| GET | `/instances/{id}/metrics?range|from&to&tier&points` | V | `{tier, resolution_secs, ts:[…], series:{field:[…]}}` |
+| GET | `/instances/{id}/logs`, `/logs/file?source&name&tail`, `/logs/search?q&regex&case&limit` | V | sources `server` (logs/) and `panel` (captures) |
+| GET | `/instances/{id}/diagnostics`, `/crash-reports/{name}` | V | |
+| GET / PUT | `/instances/{id}/properties` | V / A | PUT `{changes:{key: value|null}, apply_live?}` → `{diff, applied_live, restart_required}` |
+| POST | `/instances/{id}/properties/preview` | A | `{changes}` → `{errors, diff, live_applicable}` |
+| GET / PUT | `/instances/{id}/mcrs-toml`, POST `/mcrs-toml/preview` | V / A | mcrs only (501 for Java); `{changes}` or `{text}` |
+| GET / PUT | `/instances/{id}/gamerules` | V / A | PUT `{key, value}`; live via RPC, else game_rules.dat |
+| GET | `/instances/{id}/profile` | A | export |
+| POST | `/instances/{id}/profile/preview`, `/profile/apply` | A | body = profile JSON |
+| GET / POST | `/instances/{id}/pregen` | V / O | mcrs only; POST `{dimension, center_x, center_z, radius_chunks}` |
+| POST | `/instances/{id}/pregen/{task}/{pause|resume|cancel}` | O | |
+| GET / POST | `/instances/{id}/jobs` | V / A | `{name, kind, cron, params, enabled}` |
+| PATCH / DELETE | `/instances/{id}/jobs/{jid}`; POST `/jobs/{jid}/run` | A / O | |
+| GET / POST | `/instances/{id}/backups` | V / O | POST `{scope?, note?}` → 202 (progress via WebSocket `backup` events) |
+| DELETE | `/instances/{id}/backups/{bid}` | A | |
+| GET | `/instances/{id}/backups/{bid}/download` | A | streamed |
+| POST | `/instances/{id}/backups/{bid}/verify` | O | checksum + archive read-back |
+| POST | `/instances/{id}/backups/{bid}/restore` | A | `{confirm: true}` → 202 |
+| GET | `/instances/{id}/players`, `/players/sessions` | V | |
+| POST | `/instances/{id}/players/kick` | O | `{name, id?, message?}` |
+| GET / POST | `/instances/{id}/lists/{allowlist|operators|bans|ip_bans}` | V / O | POST `{name}` / `{name, level}` / `{name, reason, expires}` / `{ip, reason}`; response `source: live|file` |
+| POST | `/instances/{id}/lists/{list}/remove` | O | `{name|id|ip}` |
+| GET / POST | `/instances/{id}/worlds` | V / A | POST `{name, seed, level_type, generator_settings, difficulty, gamemode, hardcore, generate_structures}` |
+| POST | `/instances/{id}/worlds/import?name&activate&deep` | A | raw archive body (`application/octet-stream`) |
+| POST | `/instances/{id}/worlds/{w}/activate` · `/clone` · `/rename` | A | `{new_name}` for clone/rename |
+| DELETE | `/instances/{id}/worlds/{w}?confirm={w}&backup_first` | A | |
+| GET | `/instances/{id}/worlds/{w}/export` | A | streamed zip |
+| GET | `/instances/{id}/worlds/{w}/validate?deep=true` | V | |
+| POST | `/instances/{id}/worlds/{w}/reset-dimension` | A | `{dimension, confirm: true, backup_first}` |
+| GET / POST | `/instances/{id}/worlds/{w}/datapacks[?name=x.zip]` | V / A | POST = raw zip upload |
+| POST / DELETE | `/instances/{id}/worlds/{w}/datapacks/{pack-id}` | A | POST `{enabled}`; pack id URL-encoded (`file%2Fx.zip`) |
+| POST | `/instances/{id}/border`, `/spawn` | A | `{center_x, center_z, size, seconds}` / `{x, y, z}`; running only |
+| GET / DELETE | `/instances/{id}/files?path&recursive` | A | list / delete |
+| GET / PUT | `/instances/{id}/files/content?path` | A | text ≤ 2 MiB; PUT `{content}` |
+| GET | `/instances/{id}/files/download?path` | A | |
+| POST | `/instances/{id}/files/upload?path&overwrite` | A | raw body |
+| POST | `/instances/{id}/files/mkdir?path`, `/files/rename` | A | rename `{from, to}` |
+
+## WebSocket `/api/v1/ws`
+
+Cookie or bearer auth; Origin must match for cookie sessions. Send
+`{"subscribe": ["<instance>", ...]}` (`"*"` = all visible instances; console lines are only sent for
+explicitly listed instances, with a `console_backlog` event on subscribe). Events:
+`{instance, kind, ts, data}` with `kind` ∈ `console`, `status`, `metrics`, `host`, `alert`,
+`notification` (raw management notifications), `pregen`, `backup`, `job`.

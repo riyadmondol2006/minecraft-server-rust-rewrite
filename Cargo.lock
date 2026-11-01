@@ -1597,9 +1597,11 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-tungstenite 0.29.0",
+ "toml",
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "zip 2.6.1",
 ]
 
 [[package]]
