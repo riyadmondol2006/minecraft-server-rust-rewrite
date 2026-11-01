@@ -10,6 +10,9 @@ mc-data.workspace = true
 mc-world.workspace = true
 mc-registry.workspace = true
 serde_json.workspace = true
+# structure templates (gzip NBT) and structure NBT; added by the structure module
+mc-nbt.workspace = true
+flate2.workspace = true
 
 [dev-dependencies]
 mc-nbt.workspace = true

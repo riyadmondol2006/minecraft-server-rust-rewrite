@@ -228,6 +228,26 @@ impl BiomeSource {
         }
     }
 
+    /// vanilla: `BiomeSource.possibleBiomes()` (distinct, in `collectPossibleBiomes` order).
+    pub fn possible_biomes(&self) -> Vec<u16> {
+        let mut out: Vec<u16> = Vec::new();
+        let mut push = |b: u16| {
+            if !out.contains(&b) {
+                out.push(b);
+            }
+        };
+        match self {
+            BiomeSource::MultiNoise(list) => list.entries.iter().for_each(|(_, b)| push(*b)),
+            BiomeSource::TheEnd { end, highlands, midlands, islands, barrens } => {
+                for b in [*end, *highlands, *midlands, *islands, *barrens] {
+                    push(b);
+                }
+            }
+            BiomeSource::Fixed(b) => push(*b),
+        }
+        out
+    }
+
     /// vanilla: `TheEndBiomeSource.getNoiseBiome`.
     fn end_biome(&self, state: &NoiseState, ctx: &mut SamplerContext, qx: i32, qy: i32, qz: i32) -> u16 {
         let BiomeSource::TheEnd { end, highlands, midlands, islands, barrens } = *self else { unreachable!() };

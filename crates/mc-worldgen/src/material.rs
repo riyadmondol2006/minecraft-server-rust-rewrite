@@ -30,7 +30,7 @@ pub enum Anchor {
     RelativeToSeaLevel(i32),
 }
 
-fn parse_anchor(v: &Value) -> PResult<Anchor> {
+pub(crate) fn parse_anchor(v: &Value) -> PResult<Anchor> {
     let o = v.as_object().ok_or_else(|| DfError("vertical anchor must be an object".into()))?;
     if let Some(x) = o.get("absolute") {
         return Ok(Anchor::Absolute(int_value(x)?));
@@ -491,7 +491,7 @@ impl MaterialSystem {
             noise2d: Vec::new(),
             noise3d: Vec::new(),
         };
-        let mut rule = compile_rule(&self.rule, &mut ctx, &possible);
+        let mut rule = compile_rule(&self.rule, &mut ctx, Some(&possible));
 
         for x in 0..16 {
             for z in 0..16 {
@@ -543,6 +543,10 @@ impl MaterialSystem {
                             && let Some(s) = rule.try_apply(&mut ctx, bx, y, bz)
                         {
                             chunk.set_block_state(x, y, z, s, motion);
+                            // BlockColumn.setBlock: fluids are marked for post-processing.
+                            if s.has_fluid() {
+                                chunk.mark_post_processing(x, y, z);
+                            }
                         }
                     }
                     y -= 1;
@@ -556,8 +560,78 @@ impl MaterialSystem {
         }
     }
 
+    /// vanilla: `MaterialSystem.topMaterial` (used by carvers to re-surface dirt under carved
+    /// grass/mycelium). `biome_at` is the region biome manager re-sourced to the uncached biome
+    /// resolver (`biomeManager.withDifferentSource(biomeResolver)`), densities come from the noise
+    /// chunk's caching samplers and the gradient from the chunk's live `WORLD_SURFACE_WG`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn top_material(
+        &self,
+        core: &GeneratorCore,
+        chunk: &mut ProtoChunk,
+        nc: &mut NoiseChunk,
+        biome_at: &dyn Fn(i32, i32, i32) -> u16,
+        x: i32,
+        y: i32,
+        z: i32,
+        under_fluid: bool,
+    ) -> Option<BlockState> {
+        let prog = &*core.state.program;
+        let motion = &core.terrain.motion;
+        let expected = DensityVolume::unit(1, 1, 1, x, y, z);
+        let gen_ctx = GenContext {
+            min_gen_y: chunk.min_y.max(core.settings.noise.min_y),
+            gen_depth: chunk.height.min(core.settings.noise.height),
+            sea_level: core.settings.sea_level,
+        };
+        let mut ctx = RuleCtx {
+            sys: self,
+            prog,
+            sc: &mut nc.ctx,
+            reg: &core.biomes,
+            biome_at,
+            genctx: gen_ctx,
+            expected,
+            prelim_volume: DensityVolume::unit(1, 1, 1, x, 0, z),
+            prelim_buffer: None,
+            prelim_node: core.state.router.chunk_surface_level,
+            last_xz: i64::MIN + 1,
+            last_y: i64::MIN + 1,
+            block_x: 0,
+            block_z: 0,
+            gradient_x: 0,
+            gradient_z: 0,
+            surface_depth: 0,
+            last_secondary: i64::MIN,
+            secondary: 0.0,
+            last_min_surface: i64::MIN,
+            min_surface: 0,
+            biome: None,
+            block_y: 0,
+            water_height: 0,
+            stone_below: 0,
+            stone_above: 0,
+            noise2d: Vec::new(),
+            noise3d: Vec::new(),
+        };
+        let mut rule = compile_rule(&self.rule, &mut ctx, None);
+        let (lx, lz) = (x & 15, z & 15);
+        let gx = chunk.get_height(Hm::WorldSurfaceWg, (lx + 1).min(15), lz, motion)
+            - chunk.get_height(Hm::WorldSurfaceWg, (lx - 1).max(0), lz, motion);
+        let gz = chunk.get_height(Hm::WorldSurfaceWg, lx, (lz + 1).min(15), motion)
+            - chunk.get_height(Hm::WorldSurfaceWg, lx, (lz - 1).max(0), motion);
+        ctx.update_xz(x, z, gx, gz);
+        ctx.update_y(1, 1, if under_fluid { y + 1 } else { i32::MIN }, y);
+        rule.try_apply(&mut ctx, x, y, z)
+    }
+
+    /// Zoom seed for the region `BiomeManager` (`BiomeManager.obfuscateSeed(seed)`).
+    pub fn zoom_seed(&self) -> i64 {
+        self.zoom_seed
+    }
+
     /// vanilla: `MaterialSystem.erodedBadlandsExtension`.
-    fn eroded_badlands_extension(&self, prog: &Program, chunk: &mut ProtoChunk, motion: &crate::tags::BlockSet, bx: i32, bz: i32, height: i32) {
+    fn eroded_badlands_extension(&self, prog: &Program, chunk: &mut ProtoChunk, motion: &crate::proto::HmPreds, bx: i32, bz: i32, height: i32) {
         let n = &prog.noises;
         let pillar_buffer = mth::min_d(
             (n[self.noises.badlands_surface as usize].get(bx as f64, 0.0, bz as f64) as f64 * 8.25).abs(),
@@ -599,7 +673,7 @@ impl MaterialSystem {
         &self,
         prog: &Program,
         chunk: &mut ProtoChunk,
-        motion: &crate::tags::BlockSet,
+        motion: &crate::proto::HmPreds,
         sb: &SurfaceBlocks,
         min_surface: i32,
         climate: crate::biome::BiomeClimate,
@@ -884,7 +958,7 @@ enum Cond {
     AbovePreliminarySurface,
 }
 
-fn compile_rule(r: &RuleDef, ctx: &mut RuleCtx, possible: &[bool]) -> Rule {
+fn compile_rule(r: &RuleDef, ctx: &mut RuleCtx, possible: Option<&[bool]>) -> Rule {
     match r {
         RuleDef::Block(s) => Rule::Block(*s),
         RuleDef::Bandlands => Rule::Bandlands,
@@ -910,17 +984,20 @@ fn compile_rule(r: &RuleDef, ctx: &mut RuleCtx, possible: &[bool]) -> Rule {
     }
 }
 
-fn compile_cond(c: &CondDef, ctx: &mut RuleCtx, possible: &[bool]) -> Cond {
+fn compile_cond(c: &CondDef, ctx: &mut RuleCtx, possible: Option<&[bool]>) -> Cond {
     let lazy_y = |kind| Cond::Lazy { kind, per_y: true, last: ctx.last_y - 1, result: false };
     match c {
         CondDef::Biome(set) => {
-            let never = !set.iter().any(|&b| possible.get(b as usize).copied().unwrap_or(false));
-            if never {
-                return Cond::Const(false);
-            }
-            let always = possible.iter().enumerate().all(|(i, &p)| !p || set.contains(&(i as u16)));
-            if always {
-                return Cond::Const(true);
+            // vanilla folds only when the possible-biome set is known (`topMaterial` passes null).
+            if let Some(possible) = possible {
+                let never = !set.iter().any(|&b| possible.get(b as usize).copied().unwrap_or(false));
+                if never {
+                    return Cond::Const(false);
+                }
+                let always = possible.iter().enumerate().all(|(i, &p)| !p || set.contains(&(i as u16)));
+                if always {
+                    return Cond::Const(true);
+                }
             }
             lazy_y(LazyKind::Biome(set.clone()))
         }

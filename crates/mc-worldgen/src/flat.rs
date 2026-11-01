@@ -47,7 +47,10 @@ impl ChunkGenerator for FlatGenerator {
                 y += 1;
             }
         }
-        for t in HeightmapType::ALL {
+        // A FULL chunk keeps only the four final heightmaps (vanilla drops the *_WG ones after
+        // FEATURES). Known approximation: every type uses "not air", exact for solid layers but
+        // not for water/leaves layers (OCEAN_FLOOR / *_NO_LEAVES need the heightmap block tags).
+        for t in [HeightmapType::WorldSurface, HeightmapType::OceanFloor, HeightmapType::MotionBlocking, HeightmapType::MotionBlockingNoLeaves] {
             c.recompute_heightmap(t, |s| !s.is_air());
         }
         c.status = ChunkStatus::Full;

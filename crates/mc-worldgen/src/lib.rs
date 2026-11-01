@@ -4,22 +4,30 @@
 //! See `README.md` in this crate for the architecture and the differential tests.
 
 pub mod aquifer;
+pub mod bbox;
 pub mod biome;
+pub mod carver;
 pub mod climate;
 pub mod density;
+pub mod feature;
 pub mod flat;
 pub mod generator;
 pub mod hash;
+pub mod holder;
+pub mod hooks;
 pub mod interval;
 pub mod material;
 pub mod mth;
 pub mod noise;
 pub mod proto;
 pub mod random;
+pub mod region;
 pub mod settings;
 pub mod state;
+pub mod structure;
 pub mod tags;
 pub mod terrain;
+pub mod valueprov;
 pub mod volume;
 
 pub use generator::NoiseChunkGenerator;

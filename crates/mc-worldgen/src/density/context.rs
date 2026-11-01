@@ -18,20 +18,27 @@ impl CacheCell {
     }
 }
 
+/// A sampler bound into the sampling context (vanilla `ContextBoundSampler` user field such as
+/// `Beardifier.CONTEXT_KEY`); the structure module implements it for the beardifier. Same trait
+/// as `crate::hooks::ContextSampler`, so `StructureHooks::beardifier` results plug in directly.
+pub use crate::hooks::ContextSampler;
+
 /// Per-task sampling state. Not shared between threads; create one per chunk task.
 pub struct SamplerContext {
     cells: Option<Vec<CacheCell>>,
     pool: Vec<Vec<f32>>,
+    /// vanilla `Beardifier.CONTEXT_KEY` field; `None` = `Beardifier.EMPTY` (the node's fallback).
+    pub beardifier: Option<std::sync::Arc<dyn ContextSampler>>,
 }
 
 impl SamplerContext {
     /// `SamplerContext.builder().enableCaches().build()`.
     pub fn new_cached() -> Self {
-        SamplerContext { cells: Some(Vec::new()), pool: Vec::new() }
+        SamplerContext { cells: Some(Vec::new()), pool: Vec::new(), beardifier: None }
     }
     /// `SamplerContext.EMPTY_UNCACHED`.
     pub fn new_uncached() -> Self {
-        SamplerContext { cells: None, pool: Vec::new() }
+        SamplerContext { cells: None, pool: Vec::new(), beardifier: None }
     }
 
     /// Acquire a scratch buffer of exactly `size` elements (contents unspecified but initialized).

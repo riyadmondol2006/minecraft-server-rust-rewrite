@@ -619,6 +619,20 @@ fn parity_normalization_factor(base_amplitude: f64, count: i32, mods: &[f64]) ->
     base_amplitude * 0.5 * 0.3333333333333333 / (0.1 * (1.0 + 1.0 / (span.wrapping_add(1)) as f64))
 }
 
+/// vanilla: `NormalNoise.createParity(firstOctave, amplitudes...)` (geodes).
+pub fn create_parity(first_octave: i32, amplitudes: &[f64]) -> Result<NormalNoiseDef, String> {
+    if amplitudes.is_empty() {
+        return Err("Need at least 1 amplitude".into());
+    }
+    let count = amplitudes.len() as i32;
+    let octaves = build_octaves(first_octave, 1.0, count, true, amplitudes);
+    let target = mth::java_double_sum(octaves.iter().map(|o| o.amplitude.abs()));
+    let new_nf = normalization_factor_for(target, &octaves);
+    let base = if new_nf == 0.0 { 1.0 } else { parity_normalization_factor(1.0, count, amplitudes) / new_nf };
+    let mods: Vec<f64> = if amplitudes.iter().all(|&a| a == 1.0) { Vec::new() } else { amplitudes.to_vec() };
+    NormalNoiseDef::new(base, first_octave, count, Normalization::Enabled, mods)
+}
+
 impl NormalNoiseDef {
     /// vanilla: `NormalNoise(Parameters)` constructor.
     pub fn new(

@@ -383,7 +383,10 @@ impl Program {
                 let ub = self.sample_value(ctx, upper, x, y, z);
                 self.find_surface(ctx, density, lower, cell_height, x, z, ub) as f32
             }
-            Node::ContextBound(_, fallback) => fallback,
+            Node::ContextBound(key, fallback) => match (key, &ctx.beardifier) {
+                (ContextKey::Beardifier, Some(b)) => b.sample_value(x, y, z),
+                _ => fallback,
+            },
         }
     }
 
@@ -800,7 +803,10 @@ impl Program {
                     }
                 }
             }
-            Node::ContextBound(_, fallback) => out.fill(fallback),
+            Node::ContextBound(key, fallback) => match (key, &ctx.beardifier) {
+                (ContextKey::Beardifier, Some(b)) => b.sample_volume(out, vol),
+                _ => out.fill(fallback),
+            },
         }
     }
 

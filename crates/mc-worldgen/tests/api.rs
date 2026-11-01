@@ -11,6 +11,14 @@ fn generated() -> Option<std::path::PathBuf> {
     p.exists().then_some(p)
 }
 
+/// The generator (incl. carver and feature data) is shared by the server's worker threads.
+#[test]
+fn generator_is_send_and_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<NoiseChunkGenerator>();
+    assert_send_sync::<mc_worldgen::proto::ProtoChunk>();
+}
+
 #[test]
 fn generate_matches_proto_and_maps_biome_ids() {
     let Some(g) = generated() else { return };
@@ -24,6 +32,7 @@ fn generate_matches_proto_and_maps_biome_ids() {
     let generator = NoiseChunkGenerator::new(&src, "minecraft:overworld", 42, id_of).unwrap();
     assert_eq!(generator.implemented_stages(), &[ChunkStatus::Empty, ChunkStatus::Biomes]);
     assert_eq!(generator.partial_stages()[0].0, ChunkStatus::Terrain);
+    assert_eq!(generator.partial_stages()[1].0, ChunkStatus::Features);
     for pos in [ChunkPos::new(0, 0), ChunkPos::new(-37, 912)] {
         let chunk = generator.generate(pos);
         let proto = generator.generate_proto(pos);

@@ -104,7 +104,9 @@ pub enum Mode {
     Biomes,
     Noise,
     Surface,
-    /// Full public `generate_proto` path (biome cache + noise + surface), chunk by chunk.
+    /// Whole vanilla `terrain` step: noise + surface + carvers + final heightmap priming.
+    Carvers,
+    /// Full public `generate_proto` path (biome cache + noise + surface + carvers), chunk by chunk.
     Generate,
 }
 
@@ -140,13 +142,19 @@ pub fn compare_dir(generated: &Path, dir: &Path, dim: &str, seed: i64, mode: Mod
             if mode != Mode::Biomes
                 && mode != Mode::Generate
                 && let Some(mut nc) = generator.fill_noise(&mut chunk)
-                && mode == Mode::Surface
+                && (mode == Mode::Surface || mode == Mode::Carvers)
             {
                 let center = ProtoChunk::biome_only(chunk.pos, chunk.min_y, chunk.height, chunk.biomes.clone());
                 let region = |cx: i32, cz: i32| -> Option<&ProtoChunk> {
                     if cx == x && cz == z { Some(&center) } else { protos.get(&(cx, cz)) }
                 };
                 generator.build_surface(&mut chunk, &mut nc, &region);
+                if mode == Mode::Carvers {
+                    generator.generate_carvers(&mut chunk, &mut nc);
+                }
+            }
+            if mode == Mode::Carvers {
+                chunk.finish_terrain(&generator.core.terrain.motion);
             }
             let mut s = Stats { chunks: 1, ..Default::default() };
             let sections = jc.blocks.len();
@@ -186,8 +194,17 @@ pub fn compare_dir(generated: &Path, dir: &Path, dim: &str, seed: i64, mode: Mod
                 }
             }
             if mode != Mode::Biomes {
-                for (key, hm) in [("WORLD_SURFACE_WG", Hm::WorldSurfaceWg), ("OCEAN_FLOOR_WG", Hm::OceanFloorWg)] {
-                    if let (Some(jh), Some(rh)) = (jc.heightmaps.get(key), chunk.heightmap_values(hm)) {
+                for hm in Hm::ALL {
+                    let key = hm.serialization_key();
+                    let (jh, rh) = (jc.heightmaps.get(key), chunk.heightmap_values(hm));
+                    if jh.is_some() != rh.is_some() {
+                        s.height_diff += 256;
+                        s.heights += 256;
+                        if s.first_diffs.len() < 8 {
+                            s.first_diffs.push(format!("heightmap {key} chunk ({x},{z}): present in java {} rust {}", jh.is_some(), rh.is_some()));
+                        }
+                    }
+                    if let (Some(jh), Some(rh)) = (jh, rh) {
                         for i in 0..256 {
                             s.heights += 1;
                             if jh[i] != rh[i] {

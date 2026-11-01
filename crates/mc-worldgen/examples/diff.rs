@@ -31,8 +31,9 @@ fn main() {
                     "biomes" => Mode::Biomes,
                     "noise" => Mode::Noise,
                     "surface" => Mode::Surface,
+                    "carvers" => Mode::Carvers,
                     "generate" => Mode::Generate,
-                    _ => panic!("mode must be biomes|noise|surface|generate"),
+                    _ => panic!("mode must be biomes|noise|surface|carvers|generate"),
                 }
             }
             "--java" => {

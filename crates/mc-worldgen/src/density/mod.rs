@@ -12,7 +12,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use crate::noise::NormalNoiseDef;
-pub use context::SamplerContext;
+pub use context::{ContextSampler, SamplerContext};
 pub use sampler::{NodeId, Program};
 
 pub const AXIS_X: u8 = 1;

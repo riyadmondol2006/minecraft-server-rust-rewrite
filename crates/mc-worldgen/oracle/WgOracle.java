@@ -38,6 +38,7 @@ public class WgOracle {
             switch (a[0]) {
                 case "vectors" -> vectors();
                 case "paramlist" -> paramlist();
+                case "blockclasses" -> blockClasses();
                 case "baseheight" -> baseheight(a[1], Long.parseLong(a[2]));
                 case "density" -> density(a[1], Long.parseLong(a[2]), Path.of(a[3]));
                 case "chunks" -> chunks(a[1], Long.parseLong(a[2]), Integer.parseInt(a[3]), Integer.parseInt(a[4]),
@@ -173,6 +174,34 @@ public class WgOracle {
         return sb.toString();
     }
 
+
+    // ---------------------------------------------------------------- block behaviour classes
+    /** name, class chain up to Block, and the private TagKey/Block fields of the instance. */
+    static void blockClasses() throws Exception {
+        Field ignite = net.minecraft.world.level.block.FireBlock.class.getDeclaredField("igniteOdds");
+        ignite.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var igniteOdds = (it.unimi.dsi.fastutil.objects.Object2IntMap<Block>) ignite.get(net.minecraft.world.level.block.Blocks.FIRE);
+        for (Block b : net.minecraft.core.registries.BuiltInRegistries.BLOCK) {
+            StringBuilder sb = new StringBuilder(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(b).toString());
+            for (Class<?> c = b.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+                sb.append(' ').append(c.getSimpleName().isEmpty() ? c.getName() : c.getSimpleName());
+                if (c == Block.class) break;
+            }
+            for (Class<?> c = b.getClass(); c != null && c != Block.class; c = c.getSuperclass()) {
+                for (Field f : c.getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                    f.setAccessible(true);
+                    Object v = f.get(b);
+                    if (v instanceof net.minecraft.tags.TagKey<?> t) sb.append(" @").append(f.getName()).append('=').append('#').append(t.location());
+                    else if (v instanceof Block ob) sb.append(" @").append(f.getName()).append('=').append(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(ob));
+                }
+            }
+            if (igniteOdds.getInt(b) > 0) sb.append(" @ignite=").append(igniteOdds.getInt(b));
+            out.println(sb);
+        }
+    }
+
     // ---------------------------------------------------------------- world bootstrap
     static Object invokeMain(String name, Object... args) throws Exception {
         Method m = Arrays.stream(Main.class.getDeclaredMethods()).filter(x -> x.getName().equals(name)).findFirst().orElseThrow();
@@ -288,10 +317,12 @@ public class WgOracle {
         Method doCreateBiomes = method(ChunkGenerator.class, "doCreateBiomes");
         Method doFill = method(NoiseBasedChunkGenerator.class, "doFill");
         Method buildSurface = method(NoiseBasedChunkGenerator.class, "buildSurface");
+        Method generateCarvers = method(NoiseBasedChunkGenerator.class, "generateCarvers");
         Aquifer.FluidPicker picker = (Aquifer.FluidPicker) method(NoiseBasedChunkGenerator.class, "createFluidPicker").invoke(null, settings);
         long zoomSeed = BiomeManager.obfuscateSeed(seed);
         boolean biomesOnly = mode.equals("biomes");
         boolean noSurface = mode.equals("noise");
+        boolean carvers = mode.equals("carvers");
         // 1) biomes for the range expanded by one chunk, z-major then x, on this thread
         long tBiomes = System.nanoTime();
         Map<Long, ProtoChunk> chunkMap = new HashMap<>();
@@ -326,11 +357,17 @@ public class WgOracle {
                             for (int dz = -1; dz <= 1; dz++)
                                 for (int dx = -1; dx <= 1; dx++) chunkMap.get(ChunkPos.pack(x + dx, z + dz)).collectBiomesInPalette(possible);
                             buildSurface.invoke(gen, c, nc, rs, bm, possible, rule);
+                            if (carvers) {
+                                // vanilla buildTerrain: carvers last (null region = uncached carver biomes, same result),
+                                // then ChunkStatusTasks.buildTerrain primes the final heightmaps.
+                                generateCarvers.invoke(gen, c, Blender.empty(), nc, rs, bm, null, rule);
+                                Heightmap.primeHeightmaps(c, EnumSet.of(Heightmap.Types.MOTION_BLOCKING, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Heightmap.Types.OCEAN_FLOOR, Heightmap.Types.WORLD_SURFACE));
+                            }
                         }
                     }
                 }
                 tTerrain += System.nanoTime() - t0;
-                dump(c, x, z, outDir, biomesOnly ? "biomes" : noSurface ? "mcrs:noise" : "mcrs:noise_surface");
+                dump(c, x, z, outDir, biomesOnly ? "biomes" : noSurface ? "mcrs:noise" : carvers ? "terrain" : "mcrs:noise_surface");
             }
         System.err.printf("timing: biomes %.1f ms total (%d chunks), terrain %.2f ms/chunk%n", tBiomes / 1e6, chunkMap.size(), tTerrain / 1e6 / ((x1 - x0 + 1) * (z1 - z0 + 1)));
         out.println("ok");

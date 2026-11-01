@@ -17,13 +17,24 @@ use crate::tags::BlockSet;
 use crate::terrain::{NoiseChunk, TerrainConfig};
 use crate::ChunkGenerator;
 
-/// Stages implemented completely. Vanilla 26.3's `terrain` step = noise + surface + carvers;
-/// carvers are not implemented yet, so `terrain` is reported via `partial_stages`.
+/// Stages implemented completely. Vanilla 26.3's `terrain` step = noise + surface + carvers
+/// (+ beardifier from structures, owned by the structure module), reported via `partial_stages`.
 pub const IMPLEMENTED: &[ChunkStatus] = &[ChunkStatus::Empty, ChunkStatus::Biomes];
-pub const PARTIAL: &[(ChunkStatus, &str)] =
-    &[(ChunkStatus::Terrain, "noise + surface (material rules, ore veins) only; carvers and structures (beardifier) not implemented")];
+pub const PARTIAL: &[(ChunkStatus, &str)] = &[
+    (
+        ChunkStatus::Terrain,
+        "noise + surface + carvers (vanilla-exact); structure terrain adaptation comes from StructureHooks::beardifier (structure module)",
+    ),
+    (
+        ChunkStatus::Features,
+        "decorate/decorate_area: applyBiomeDecoration (vanilla-exact); fossil and template features need structure templates (structure module)",
+    ),
+];
 
 /// Everything derived from data + seed; immutable and shareable across threads.
+/// A decoration centre and its 3x3 neighbourhood (z-major), taken out of the chunk map.
+type DecorationTask = ((i32, i32), Vec<ProtoChunk>);
+
 pub struct GeneratorCore {
     pub dimension: String,
     pub seed: i64,
@@ -31,6 +42,8 @@ pub struct GeneratorCore {
     pub state: NoiseState,
     pub dim_min_y: i32,
     pub dim_height: i32,
+    /// `dimension_type.has_skylight` (decoration-time brightness, see `WorldGenRegion::raw_brightness`).
+    pub has_skylight: bool,
     pub terrain: TerrainConfig,
     pub biomes: BiomeRegistry,
     pub biome_source: BiomeSource,
@@ -39,6 +52,68 @@ pub struct GeneratorCore {
     pub biome_ids: Vec<u16>,
     /// Memoized chunk biomes (bounded FIFO).
     pub biome_cache: std::sync::Mutex<BiomeCache>,
+    /// Carvers per biome + carving blocks.
+    pub carvers: crate::carver::CarverData,
+    /// Memoized carver source-chunk biomes (vanilla `ChunkAccess.carverBiome`), bounded FIFO.
+    pub carver_biome_cache: std::sync::Mutex<FifoCache<(i32, i32), u16>>,
+    /// Placed features per biome, the global step order and block tags (features step).
+    pub features: crate::feature::FeatureData,
+    /// Structure module hooks (`None` = vanilla `generate-structures=false`).
+    pub structure_hooks: Option<Arc<dyn crate::hooks::StructureHooks>>,
+}
+
+impl GeneratorCore {
+    /// vanilla: `new WorldGenerationContext(generator, chunk.getHeightAccessorForGeneration())`.
+    /// vanilla `ChunkGenerator.getGenDepth()` (noise settings height).
+    pub fn gen_depth(&self) -> i32 {
+        self.settings.noise.height
+    }
+
+    pub fn gen_context(&self) -> crate::valueprov::GenContext {
+        crate::valueprov::GenContext {
+            min_y: self.dim_min_y.max(self.settings.noise.min_y),
+            height: self.dim_height.min(self.settings.noise.height),
+            sea_level: self.settings.sea_level,
+        }
+    }
+
+    /// Biome used to pick the carvers of a source chunk: uncached resolver at quart
+    /// `(minBlockX >> 2, 0, minBlockZ >> 2)` (vanilla `getBiomeGenerationSettingsForCarver`).
+    pub fn carver_biome(&self, pos: ChunkPos) -> u16 {
+        let key = (pos.x, pos.z);
+        if let Some(b) = self.carver_biome_cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            return b;
+        }
+        let b = self.biome_source.biome_at(&self.state, (pos.x * 16) >> 2, 0, (pos.z * 16) >> 2);
+        self.carver_biome_cache.lock().unwrap_or_else(|e| e.into_inner()).insert(key, b);
+        b
+    }
+}
+
+/// Bounded FIFO cache.
+pub struct FifoCache<K, V> {
+    map: std::collections::HashMap<K, V>,
+    order: std::collections::VecDeque<K>,
+    cap: usize,
+}
+
+impl<K: std::hash::Hash + Eq + Copy, V: Clone> FifoCache<K, V> {
+    pub fn new(cap: usize) -> Self {
+        FifoCache { map: Default::default(), order: Default::default(), cap }
+    }
+    pub fn get(&self, k: &K) -> Option<V> {
+        self.map.get(k).cloned()
+    }
+    pub fn insert(&mut self, k: K, v: V) {
+        if self.map.insert(k, v).is_none() {
+            self.order.push_back(k);
+            while self.order.len() > self.cap {
+                if let Some(old) = self.order.pop_front() {
+                    self.map.remove(&old);
+                }
+            }
+        }
+    }
 }
 
 /// Bounded FIFO cache of per-chunk biome arrays.
@@ -110,9 +185,14 @@ impl NoiseChunkGenerator {
             default_block: settings.default_block,
             picker: FluidPicker::new(settings.sea_level, settings.default_fluid, &blocks),
             blocks,
-            motion: BlockSet::load(&loader, "minecraft:blocks_motion_in_heightmap")?,
+            motion: crate::proto::HmPreds {
+                motion: BlockSet::load(&loader, "minecraft:blocks_motion_in_heightmap")?,
+                motion_no_leaves: BlockSet::load(&loader, "minecraft:blocks_motion_in_heightmap_no_leaves")?,
+            },
             aquifer_random: state.random.from_hash_of("minecraft:aquifer").fork_positional(),
         };
+        let carvers = crate::carver::CarverData::load(&loader, &biomes)?;
+        let features = crate::feature::FeatureData::load(&loader, &biomes, &biome_source.possible_biomes())?;
         let core = GeneratorCore {
             dimension: dimension.to_string(),
             seed,
@@ -120,12 +200,17 @@ impl NoiseChunkGenerator {
             state,
             dim_min_y: dim.min_y,
             dim_height: dim.height,
+            has_skylight: dim.has_skylight,
             terrain,
             biomes,
             biome_source,
             material,
             biome_ids: ids,
             biome_cache: std::sync::Mutex::new(BiomeCache::new(2048)),
+            carvers,
+            carver_biome_cache: std::sync::Mutex::new(FifoCache::new(1 << 16)),
+            features,
+            structure_hooks: None,
         };
         Ok(NoiseChunkGenerator { core: Arc::new(core) })
     }
@@ -148,6 +233,8 @@ impl NoiseChunkGenerator {
             return None;
         }
         let mut nc = NoiseChunk::new(&c.state, &c.terrain, chunk.pos);
+        // vanilla createNoiseChunk: Beardifier.forStructuresInChunk (EMPTY without structures).
+        nc.ctx.beardifier = c.structure_hooks.as_ref().and_then(|h| h.beardifier(chunk.pos));
         nc.fill(&c.state, &c.terrain, chunk);
         Some(nc)
     }
@@ -185,6 +272,11 @@ impl NoiseChunkGenerator {
             }
         }
         let mut center = self.new_proto(pos);
+        if let Some(h) = &self.core.structure_hooks {
+            // structure_starts / structure_references statuses (memoized by the structure module)
+            h.create_starts(&mut center);
+            h.create_references(&mut center);
+        }
         center.biomes = views[4].biomes.clone();
         if let Some(mut nc) = self.fill_noise(&mut center) {
             let region = |x: i32, z: i32| -> Option<&ProtoChunk> {
@@ -196,8 +288,122 @@ impl NoiseChunkGenerator {
                 Some(&views[((dz + 1) * 3 + (dx + 1)) as usize])
             };
             self.build_surface(&mut center, &mut nc, &region);
+            self.generate_carvers(&mut center, &mut nc);
         }
+        center.finish_terrain(&self.core.terrain.motion);
         center
+    }
+
+    /// vanilla: `NoiseBasedChunkGenerator.generateCarvers` (last part of the `terrain` step; must
+    /// reuse the noise chunk of `fill_noise`/`build_surface`).
+    pub fn generate_carvers(&self, chunk: &mut ProtoChunk, nc: &mut NoiseChunk) {
+        let core = &*self.core;
+        crate::carver::generate_carvers(core, chunk, nc, &|p| core.carver_biome(p));
+    }
+
+    /// Install the structure module (see README "Structures ⇄ features seam"). Must be called
+    /// before generation starts; returns a generator sharing nothing mutable with `self`.
+    pub fn with_structure_hooks(self, hooks: Arc<dyn crate::hooks::StructureHooks>) -> Result<Self, Self> {
+        match Arc::try_unwrap(self.core) {
+            Ok(mut core) => {
+                core.structure_hooks = Some(hooks);
+                Ok(NoiseChunkGenerator { core: Arc::new(core) })
+            }
+            Err(core) => Err(NoiseChunkGenerator { core }),
+        }
+    }
+
+    /// vanilla `features` status for `chunks[4]`: `applyBiomeDecoration` over the 3x3
+    /// neighbourhood `chunks` (z-major: index `(dz + 1) * 3 + (dx + 1)`), all at `terrain` or
+    /// later. Writes land in all nine chunks; see README "Scheduling" for the ordering rule.
+    pub fn decorate(&self, chunks: [&mut ProtoChunk; 9]) -> crate::region::RegionStats {
+        let core = &*self.core;
+        let mut region = crate::region::WorldGenRegion::new(core, chunks);
+        crate::feature::apply_biome_decoration(&mut region, core.structure_hooks.as_deref());
+        region.stats()
+    }
+
+    /// Decorate (vanilla `features` status) every chunk of the box `[x0, x1] x [z0, z1]` in mcrs's
+    /// deterministic order, using up to `threads` worker threads. `chunks` must contain the box
+    /// grown by one chunk at `terrain` status or later.
+    ///
+    /// The result equals decorating one chunk at a time in z-then-x order (the order the
+    /// differential oracle uses). Parallel waves: chunk `(x, z)` runs in wave `3z + x`; two chunks
+    /// of one wave are at least 3 chunks apart (disjoint 3x3 neighbourhoods), and every chunk that
+    /// precedes `(x, z)` in z-then-x order and shares a neighbourhood chunk with it (Chebyshev
+    /// distance <= 2) lies in an earlier wave.
+    pub fn decorate_area(
+        &self,
+        chunks: &mut std::collections::HashMap<(i32, i32), ProtoChunk>,
+        (x0, z0, x1, z1): (i32, i32, i32, i32),
+        threads: usize,
+    ) -> Result<crate::region::RegionStats, String> {
+        let mut total = crate::region::RegionStats::default();
+        if x1 < x0 || z1 < z0 {
+            return Ok(total);
+        }
+        let threads = threads.max(1);
+        for wave in 3 * z0 + x0..=3 * z1 + x1 {
+            let centers: Vec<(i32, i32)> = (z0..=z1).map(|z| (wave - 3 * z, z)).filter(|&(x, _)| (x0..=x1).contains(&x)).collect();
+            let mut tasks: Vec<DecorationTask> = Vec::with_capacity(centers.len());
+            for &(cx, cz) in &centers {
+                let mut nine = Vec::with_capacity(9);
+                for dz in -1..=1 {
+                    for dx in -1..=1 {
+                        match chunks.remove(&(cx + dx, cz + dz)) {
+                            Some(c) => nine.push(c),
+                            None => {
+                                // put back what was taken before failing
+                                for (i, c) in nine.into_iter().enumerate() {
+                                    chunks.insert((cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1), c);
+                                }
+                                for ((tx, tz), t) in tasks {
+                                    for (i, c) in t.into_iter().enumerate() {
+                                        chunks.insert((tx + i as i32 % 3 - 1, tz + i as i32 / 3 - 1), c);
+                                    }
+                                }
+                                return Err(format!("chunk {},{} missing for decoration of {cx},{cz}", cx + dx, cz + dz));
+                            }
+                        }
+                    }
+                }
+                tasks.push(((cx, cz), nine));
+            }
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            let work: Vec<std::sync::Mutex<&mut DecorationTask>> = tasks.iter_mut().map(std::sync::Mutex::new).collect();
+            let stats: Vec<crate::region::RegionStats> = std::thread::scope(|s| {
+                let handles: Vec<_> = (0..threads.min(work.len()).max(1))
+                    .map(|_| {
+                        let (work, next) = (&work, &next);
+                        s.spawn(move || {
+                            let mut out = Vec::new();
+                            loop {
+                                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                let Some(slot) = work.get(i) else { break };
+                                let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+                                let mut it = guard.1.iter_mut();
+                                let refs: [&mut ProtoChunk; 9] = std::array::from_fn(|_| it.next().expect("nine chunks"));
+                                out.push(self.decorate(refs));
+                            }
+                            out
+                        })
+                    })
+                    .collect();
+                handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+            });
+            drop(work);
+            for st in stats {
+                total.far_reads += st.far_reads;
+                total.far_writes += st.far_writes;
+                total.unimplemented_attempts += st.unimplemented_attempts;
+            }
+            for ((cx, cz), nine) in tasks {
+                for (i, c) in nine.into_iter().enumerate() {
+                    chunks.insert((cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1), c);
+                }
+            }
+        }
+        Ok(total)
     }
 
     /// Sample a named density function (registry id) at a block position, uncached.
@@ -210,15 +416,12 @@ impl NoiseChunkGenerator {
         Ok(b.compiler.program.sample_value(&mut ctx, n, x, y, z))
     }
 
-    /// vanilla: `NoiseBasedChunkGenerator.getBaseHeight` for `WORLD_SURFACE_WG` / `OCEAN_FLOOR_WG`
+    /// vanilla: `NoiseBasedChunkGenerator.getBaseHeight` (any heightmap type's predicate)
     /// (first free y above the highest matching block of the noise column, or the minimum y).
     pub fn base_height(&self, x: i32, z: i32, heightmap: crate::proto::Hm) -> i32 {
         let c = &*self.core;
         let motion = &c.terrain.motion;
-        let r = match heightmap {
-            crate::proto::Hm::WorldSurfaceWg => crate::terrain::base_height(&c.state, &c.terrain, x, z, |s| !s.is_air()),
-            crate::proto::Hm::OceanFloorWg => crate::terrain::base_height(&c.state, &c.terrain, x, z, |s| motion.contains(s.block())),
-        };
+        let r = crate::terrain::base_height(&c.state, &c.terrain, x, z, |s| motion.opaque(heightmap, s));
         r.unwrap_or(c.dim_min_y)
     }
 

@@ -143,6 +143,8 @@ impl NoiseGeneratorSettings {
 pub struct DimensionDef {
     pub min_y: i32,
     pub height: i32,
+    /// `dimension_type.has_skylight`.
+    pub has_skylight: bool,
     pub settings_name: String,
     pub biome_source: Value,
 }
@@ -164,6 +166,7 @@ pub fn load_dimension(loader: &Loader, preset: &str, dimension: &str) -> PResult
     };
     let min_y = int_value(field(&ty_v, "min_y")?)?;
     let height = int_value(field(&ty_v, "height")?)?;
+    let has_skylight = ty_v.get("has_skylight").and_then(|v| v.as_bool()).unwrap_or(true);
     let generator = field(stem, "generator")?;
     let gtype = normalize_id(field(generator, "type")?.as_str().unwrap_or(""));
     if gtype != "minecraft:noise" {
@@ -173,5 +176,5 @@ pub fn load_dimension(loader: &Loader, preset: &str, dimension: &str) -> PResult
         Value::String(s) => normalize_id(s),
         _ => return Err(DfError("unimplemented: inline noise settings in world preset".into())),
     };
-    Ok(DimensionDef { min_y, height, settings_name, biome_source: field(generator, "biome_source")?.clone() })
+    Ok(DimensionDef { min_y, height, has_skylight, settings_name, biome_source: field(generator, "biome_source")?.clone() })
 }

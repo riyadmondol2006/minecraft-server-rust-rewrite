@@ -1,0 +1,10 @@
+# dimension seed x0 z0 x1 z1 name   (chunk ranges; 256x256 chunks = 4096x4096 blocks)
+minecraft:overworld 12345 -128 -128 127 127 ow_12345
+minecraft:the_nether 12345 -128 -128 127 127 nether_12345
+minecraft:the_end 12345 -128 -128 127 127 end_12345
+minecraft:overworld -4172144997902289642 -128 -128 127 127 ow_m4172
+minecraft:the_nether -4172144997902289642 -128 -128 127 127 nether_m4172
+minecraft:the_end -4172144997902289642 -128 -128 127 127 end_m4172
+minecraft:overworld 987654321 -128 -128 127 127 ow_987654321
+minecraft:the_nether 987654321 -128 -128 127 127 nether_987654321
+minecraft:the_end 987654321 -128 -128 127 127 end_987654321

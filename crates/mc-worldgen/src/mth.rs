@@ -139,6 +139,18 @@ pub fn lerp_d(alpha: f64, p0: f64, p1: f64) -> f64 {
     p0 + alpha * (p1 - p0)
 }
 
+/// vanilla: `Mth.ceil(float)` (`(int) Math.ceil(v)`).
+#[inline]
+pub fn ceil_f(v: f32) -> i32 {
+    (v as f64).ceil() as i32
+}
+
+/// vanilla: `Mth.ceil(double)`.
+#[inline]
+pub fn ceil(v: f64) -> i32 {
+    v.ceil() as i32
+}
+
 /// vanilla: `Mth.lerp2(float...)`.
 #[inline(always)]
 pub fn lerp2_f(a1: f32, a2: f32, x00: f32, x10: f32, x01: f32, x11: f32) -> f32 {

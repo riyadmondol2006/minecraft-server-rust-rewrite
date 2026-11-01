@@ -9,7 +9,6 @@ use crate::proto::{Hm, ProtoChunk};
 use crate::random::PositionalRandomFactory;
 use crate::settings::NoiseSettings;
 use crate::state::NoiseState;
-use crate::tags::BlockSet;
 use crate::volume::DensityVolume;
 
 /// Shared, immutable terrain configuration.
@@ -18,7 +17,8 @@ pub struct TerrainConfig {
     pub default_block: BlockState,
     pub picker: FluidPicker,
     pub blocks: Blocks,
-    pub motion: BlockSet,
+    /// Heightmap predicates (`blocks_motion_in_heightmap[_no_leaves]`).
+    pub motion: crate::proto::HmPreds,
     pub aquifer_random: PositionalRandomFactory,
 }
 
@@ -30,8 +30,8 @@ pub struct NoiseChunk {
 }
 
 impl NoiseChunk {
-    /// vanilla: `NoiseBasedChunkGenerator.createNoiseChunk` (no structures / blending yet:
-    /// `Beardifier.EMPTY`, `Blender.empty()`).
+    /// vanilla: `NoiseBasedChunkGenerator.createNoiseChunk` (`Blender.empty()`; the generator puts
+    /// the structure module's beardifier into `ctx.beardifier`, `Beardifier.EMPTY` when absent).
     pub fn new(state: &NoiseState, cfg: &TerrainConfig, pos: ChunkPos) -> NoiseChunk {
         let volume = DensityVolume::unit(16, cfg.noise.height, 16, pos.x * 16, cfg.noise.min_y, pos.z * 16);
         Self::with_volume(state, cfg, volume)
@@ -77,6 +77,9 @@ impl NoiseChunk {
                         chunk.set_raw(x, by, z, s);
                         chunk.heightmap_update(Hm::OceanFloorWg, x, by, z, s, &cfg.motion);
                         chunk.heightmap_update(Hm::WorldSurfaceWg, x, by, z, s, &cfg.motion);
+                        if self.aquifer.should_schedule_fluid_update() && s.has_fluid() {
+                            chunk.mark_post_processing(bx, by, bz);
+                        }
                     }
                 }
             }

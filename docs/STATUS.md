@@ -151,14 +151,92 @@ Crate `mc-worldgen` (details, reproduction steps and numbers in `crates/mc-world
   blocks + biomes + heightmaps (overworld 692 chunks/68.0 M blocks, nether 217, end 306; 3 seeds;
   rare-biome regions, outer End islands, |x| up to 320 000) + 64 noise-only chunks; the public
   `generate()` path is exact on the 959 campaign chunks (`tests/chunk_diff.rs`, `examples/diff.rs`).
-- ✅ `NoiseChunkGenerator` implements `ChunkGenerator` (`Send + Sync`); `implemented_stages` =
-  Empty, Biomes; `partial_stages` = Terrain (no carvers). Throughput (full generate, overworld):
-  98 chunks/s on 1 thread, 555 chunks/s on 8 threads; vanilla oracle noise+surface 17.4 ms/chunk
-  vs 12.5 ms in Rust (single thread).
-- ❌ Carvers, features, structures (beardifier hook present, empty), lighting, old-chunk blending,
-  `BelowZeroRetrogen`, checkerboard biome source, spawn search (`NoiseSpawnFinder`).
+- 🔬 Carvers (cave, nether cave, canyon; `CarvingMask`, aquifer substance, grass/mycelium top
+  material, post-processing of carved fluids) inside the TERRAIN step: **1955/1955 chunks
+  100.00000 % exact** (overworld 1428, nether 233, end 294; blocks, biomes, all six heightmaps;
+  3 seeds) vs vanilla `generateCarvers` (reflection oracle) and the real-server terrain dumps
+  (`tests/chunk_diff.rs`).
+- 🔬 Features (`applyBiomeDecoration`: FeatureSorter, decoration/feature seeds, every placement
+  modifier and every feature type in the 26.3 data except `fossil`/`template`; trees with all
+  trunk/foliage/root placers and decorators, `updateLeaves`, `updateShapeAtEdge` +
+  `BlockState.updateShape`; sculk spreader; Java `HashSet<BlockPos>` order incl. tree bins).
+  Verified against the real server (`oracle/WgPipeline.java`: `DedicatedServer`,
+  `generate-structures=false`, fixed z-then-x decoration order) on 1784 chunks (seed 12345: every
+  overworld biome, 5 nether biomes, 6 End regions; seed 987654321: 48 more regions): **1781
+  chunks fully exact** (overworld 1389/1392, nether 160/160, end 232/232) — blocks, heightmaps, biomes, block entities incl. loot seeds / spawner
+  mobs / bees, entities (End crystals), scheduled block+fluid ticks, post-processing marks. The 3
+  other chunks differ only by a vanilla fossil (needs structure templates). `tests/features_diff.rs`
+  fails on any other difference (and when dumps are missing).
+- ✅ Deterministic parallel decoration: `decorate_area` runs mcrs's z-then-x order in waves
+  `t = 3z + x` (proved equivalent; verified bit-identical to the sequential order). Scheduling
+  rule for servers in the README ("Scheduling"). Throughput to `features` status, 8 threads on the
+  shared 16-core box: overworld 161 chunks/s end-to-end (terrain 313/s, decoration 240/s on one
+  thread, 407/s on 8), nether 483/s, end 2066/s; vanilla spent 20–35 ms per overworld chunk on
+  decoration in the oracle vs 4.2 ms here.
+- ✅ `NoiseChunkGenerator` implements `ChunkGenerator` (`Send + Sync`, tested); `implemented_stages` =
+  Empty, Biomes; `partial_stages` = Terrain (beardifier comes from the structure module) and
+  Features (fossil/template missing). Throughput (full generate, overworld): 98 chunks/s on 1
+  thread, 555 chunks/s on 8 threads; vanilla oracle noise+surface 17.4 ms/chunk vs 12.5 ms in Rust
+  (single thread). `StructureHooks` are called for starts/references, the beardifier
+  (`fill_noise`) and structure placement in decoration; with hooks installed, exactness of
+  structure-dependent output is the structure module's verification.
+- ❌ `fossil` and `template` features (desert well, sulfur spring, fossils: need the structure
+  module's `StructureTemplate` placement; log `unimplemented`, place nothing), `bonus_chest`
+  (spawn only), `updateShape` of blocks that never neighbour trees without structures (signs,
+  rails, stairs, walls, …; logged if reached), planted huge fungus (`destroyBlock` drops), lighting,
+  old-chunk blending, `BelowZeroRetrogen`, checkerboard biome source, spawn search
+  (`NoiseSpawnFinder`).
+- ✅ `FlatGenerator` FULL chunks now carry only the four final heightmaps (extractor review
+  request); all four still use a "not air" predicate (exact for solid layers, approximate for
+  water/leaves layers).
+- Known: vanilla itself is not deterministic at FEATURES (neighbour decoration order depends on
+  its scheduler; two official runs agreed on 99.803 %), so exactness is measured under a fixed
+  order. Equal-hash tie-breaks inside Java tree bins use `System.identityHashCode` (not
+  reproducible, none observed); a few features call `Math.sin/cos/pow/log` (Rust libm, ulp
+  differences possible, none observed). Biome R-tree ties depend on per-thread history in vanilla
+  too (seen once as a 1-biome difference when regions of two seeds ran in one test process).
 - Known: `pow`/`log` density functions (unused by vanilla data) call Rust libm; Java's intrinsics
   may differ by 1 ulp before the float narrowing.
+
+### World generation — structures (structure agent, `mc-worldgen/src/structure`)
+Details, reproduction and numbers: `crates/mc-worldgen/README.md` ("Structures").
+- 🔬 Structure sets and starts for every 26.3 structure: random-spread / concentric-ring /
+  dimension-origin placements (frequency reductions, exclusion zones, biome-directed rings),
+  `createStructures` / `createReferences`, all jigsaw structures (villages, outposts, bastions,
+  ancient cities, trail ruins, trial chambers, abandoned camps) and every hand-written layout
+  (stronghold, fortress, monument, mansion, mineshafts, temples, swamp hut, igloo, shipwrecks,
+  ocean ruins, ruined portals, buried treasure, end city, nether fossils). Verified against vanilla
+  `createStructures` for 3 seeds × 3 dimensions × 256×256 chunks: **7,110/7,110 starts and
+  191,057/191,057 pieces exact** (type, box, orientation, depth, every NBT field); 384 stronghold
+  ring positions exact (`tests/structure_starts.rs`).
+- 🔬 Beardifier wired into the density engine's `minecraft:beardifier` node: terrain next to
+  structures 100 % exact (578 chunks, 56.8 M blocks; `tests/structure_terrain.rs`).
+- 🔬 Placement through the features stage (`StructureHooks` → `StructureStart.placeInChunk`):
+  templates (`placeInWorld`: processors, waterlogging, block entities + loot seeds, entities,
+  `updateShapeAtEdge`, data markers, jigsaw final states), pool elements (single/legacy/list/
+  feature), every hand-written `postProcess` and `afterPlace`. Real-server comparison on a
+  structures-only world (28 structures, 2 seeds, 3 dimensions): **48,267,264 blocks, 190 differ**,
+  block entities incl. loot seeds 554/558 (`tests/structure_place.rs`). Known residuals: an ancient
+  city's `sculk_patch` feature pool element (179 blocks + 4 sculk sensors), one mineshaft corridor
+  crossing a stronghold (10 blocks, unexplained), one hay block where a village street overlaps a
+  desert pyramid (decoration order).
+- 🔬 `/locate structure` (`findNearestMapStructure`, `createReference = false`): 100/100 vanilla
+  answers (`tests/structure_locate.rs`).
+- 🔬 Chunk NBT: `StructureManager::chunk_structures_nbt` writes vanilla's `structures`
+  (`starts` + `References`, references in vanilla `LongOpenHashSet` order);
+  `load_chunk_structures` reads it back. All 7,110 vanilla starts of the campaign survive
+  load → save byte-for-byte (canonical NBT comparison, `tests/structure_starts.rs`).
+- ⚠️ Partial: entity NBT from structures is minimal (id, `Pos`, `PersistenceRequired`, template
+  entity tags); vanilla's `finalizeSpawn` randomisation (level random) and the allay count of
+  mansion markers are not reproduced. Template block-entity NBT is stored verbatim (vanilla
+  round-trips it through the block entity class). Desert pyramid/igloo/scattered heights read
+  `MOTION_BLOCKING_NO_LEAVES`, which depends on neighbour decoration order like in vanilla.
+- ❌ Not implemented: `createReference = true` locate bookkeeping (maps, eyes of ender:
+  `StructureStart.references`), template placement for the `fossil` / `template` features
+  (requested by the features agent), vanilla's FULL-status post-processing (features agent /
+  server; see cross-team requests).
+- Performance: starts 11.5 s per 65,536 overworld chunks single-threaded (vanilla 14.3 s), 5 s on
+  8 threads; nether 1.3 s (vanilla 3.1 s); placement ≈ 1.2 ms/chunk.
 
 ## Storage & registries
 - ✅ `mc-registry`: retained ResourceSource/DirSource API, additive resource stacks,
@@ -548,6 +626,20 @@ Crate `mc-light` (new; API, integration guide, numbers and reproduction in `crat
 - [storage → server] Storage fix APIs for mc-server (all additive): (1) `RegionStorage::flush_all()` for `save-all flush` and `close_all()` at shutdown (fsync; `Drop` also fsyncs unsynced handles); (2) `RegionStorage::with_options(dir, RegionStorageOptions { sync, compression: Compression::from_property(region-file-compression).unwrap_or(Zlib), compression_level: storage.compression-level, cache_size: cache.region-cache-size, .. })` makes those mcrs.toml/server.properties keys effective; (3) `LevelData::load(world)` instead of `LevelData::read` gives vanilla's level.dat_old fallback (call under the session lock); (4) `SessionLock::check()` before saves (vanilla `checkLock`); (5) `PlayerData::load`/`write` implement `PlayerDataStorage` incl. `.dat_old` fallback/`_corrupted_` copies if you want to replace the server's own players/data code; (6) `RegionStorage::write` now returns `Error::Protected` for a chunk whose read failed or that has another DataVersion (mc-server already never writes those); (7) `tags_for_sync()` is pre-filtered to network-safe registries (`all_tags()` has the rest).
 - [light → server] Replace the simplified lighting with `mc-light` (vanilla-exact, verified): one `LevelLight` per dimension, `initialize_light` on insert, `light_chunks`/`light_chunks_parallel` once the 8 neighbours are initialized (send only lit chunks), `block_changed` after every `set_block`, `run_updates` + `take_changed_filters` → `light_update` packets each tick, `packet_data` for chunk packets, `load_chunk_light`/`saved_sections` incl. the light-only sections, `unload_chunk` after saving. Step-by-step guide with code: `crates/mc-light/README.md` "Integrating into mc-server".
 - [light → coordinator/extractor] Please add `use_shape_for_light_occlusion` (vanilla `BlockState.useShapeForLightOcclusion()`) to mc-data's per-state properties; mc-light carries a generated range table (`crates/mc-light/src/generated.rs`, 136 ranges / 9,598 states, oracle `crates/mc-light/tools/LightProps.java`) meanwhile.
+
+- [bench → server] **Movement kick (vanilla deviation)**: `received_position_this_tick` is reset in `tick_players` (game/mod.rs) instead of on `client_tick_end` like vanilla 26.3 (`ServerGamePacketListenerImpl.handleClientTickEnd` resets `receivedPositionThisTick`; `handlers.rs` ignores `ClientTickEnd`). Whenever one server tick takes longer than a client tick, every moving player has two positions in that tick and is kicked with "Invalid move player packet received". Reproduced: 10 walking bots all kicked at once after a 255 ms tick (`mcrs:metrics` mspt.max) while they joined; 2 bots kicked within 1 s of joining a fresh world. The official server accepts the same bots. mcrs-bench works around it by sending positions at 2 Hz (docs/benchmarks.md); please fix so real clients (20 Hz) are safe.
+- [bench → server] For identical MSPT statistics on both servers: implement vanilla `tick query` (same output lines: "Average time per tick: …ms", "Percentiles: P50: …ms P95: …ms P99: …ms. Sample: 100") or expose per-tick history in `mcrs:metrics` (e.g. `mspt_history`); today mcrs percentiles cover 1200 ticks vs Java's 100-tick windows.
+- [bench → server] With the default `mcrs.toml` (skins enabled) an offline-mode login waited 10.0 s for the skin auto-fetch before `login_finished` (bench bot "BenchA", smoke run 2026-11-02); vanilla does no lookup in offline mode. Benchmarks run with `[skins] enabled = false`; consider not blocking offline logins on the fetch.
+- [bench → panel] `bench-results/*.json` now use the additive fields documented in docs/bench-results-schema.md ("Additive fields"): please show `conditions.label` prominently, side `na` reasons instead of empty cells, metric `note`, `min`/`max`/`n`, and flag files whose `conditions.noisy_workloads` is non-empty.
+- [bench → worldgen] FYI: crates/mc-worldgen README and STATUS still say "no carvers", but the working tree's `generate_proto` runs carvers (uncommitted, and mid-edit builds currently fail). Benchmarks measure the committed HEAD via `git archive`; please update the docs when carvers land so benchmark labels stay correct.
+
+- [worldgen-features → structure] Please provide template placement for the `minecraft:fossil` and `minecraft:template` features (desert well, sulfur spring, fossils), e.g. an additive `StructureHooks` method `place_template_feature(&self, region: &mut WorldGenRegion, feature_json: &serde_json::Value, origin: (i32, i32, i32), random: &mut WorldgenRandom) -> bool` backed by `structure::template` + processors (vanilla `FossilFeature.place` / `TemplateFeature.place`). The features side counts placements that reach these types (`RegionStats::unimplemented_attempts`) and will dispatch to the hook once it exists. `feature::shape::{update_shape, update_shape_at_edge}` (ported `BlockState.updateShape` + `StructureTemplate.updateShapeAtEdge`) are public for reuse in `placeInWorld`.
+- [worldgen-features → server] Carvers and features are in: `generate_proto`/`generate` run noise + surface + carvers (TERRAIN); FEATURES = `NoiseChunkGenerator::decorate([&mut ProtoChunk; 9])` for one centre (3x3 neighbourhood at TERRAIN+) or `decorate_area(&mut HashMap<(x,z), ProtoChunk>, (x0,z0,x1,z1), threads)`. Scheduling rule: never decorate two chunks whose 3x3 neighbourhoods overlap (Chebyshev distance <= 2) at the same time; mcrs's deterministic order is z-then-x (`decorate_area` waves `3z + x`). Decorated chunks carry block entities (`ProtoChunk::block_entities`, `DUMMY` = create from state), entities (End crystals), scheduled block/fluid ticks and post-processing marks to carry into the full chunk. Install the structure module with `with_structure_hooks` for structures.
+- [worldgen-features → bench] README/STATUS of mc-worldgen updated for carvers + features (and `examples/features_bench.rs` for generation throughput).
+
+- [worldgen-structures → worldgen-features] `hooks::ContextSampler` and `density::ContextSampler` are now one trait (`density/context.rs` re-exports `crate::hooks::ContextSampler`). Structure placement needs `updateShape` for more block classes than `feature::shape` covers; `structure::shape` adds `StairBlock`, `FenceBlock`, `IronBarsBlock`, `WallBlock`, `ChestBlock` (used by `structure::integration::RegionLevel` before delegating) — consider moving them into `feature::shape`'s class dispatch so fossils/templates get them too. README "Not implemented" still lists structures. FULL-status `LevelChunk.postProcessGeneration` (shape updates + fluid ticks at post-processing marks, bubble columns) is required for vanilla-equal full chunks (714 differences in the structure comparison come from it).
+- [worldgen-structures → worldgen-features / storage] `proto::BlockEntity` cannot hold arbitrary template block-entity NBT; the structure adapter stores extra keys as SNBT in `BlockEntity.extra` (`mc_nbt::parse_snbt` to restore). A `nbt: mc_nbt::Compound` field would be cleaner. Template placement for the `fossil`/`template` features (requested above) is not done yet.
+- [worldgen-structures → storage/server] Chunk `structures` NBT: write `mc_worldgen::structure::integration::StructureManager::chunk_structures_nbt(pos)` into the chunk compound and hand it back with `load_chunk_structures(pos, &structures)` before the chunk (or a neighbour within 8 chunks) is generated further; `forget(pos)` after saving bounds memory.
 
 ## Known issues
 - ~~[review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`~~ **Resolved** (storage fix): `players/data/<uuid>.dat`, see storage-review.md C1.

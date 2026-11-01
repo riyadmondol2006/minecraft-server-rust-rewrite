@@ -1,0 +1,8 @@
+# terrain (noise + surface + beardifier) around structures: dimension seed x0 z0 x1 z1 name
+minecraft:overworld 12345 -13 -57 -8 -49 village_plains
+minecraft:overworld 12345 110 -17 117 -7 village_snowy
+minecraft:overworld 12345 -26 -26 -10 -11 ancient_city
+minecraft:overworld 12345 10 -128 20 -120 trial_chambers
+minecraft:overworld 12345 89 -92 94 -89 trail_ruins
+minecraft:overworld 12345 15 -62 19 -58 pillager_outpost
+minecraft:overworld 12345 9 -89 12 -86 abandoned_camp
