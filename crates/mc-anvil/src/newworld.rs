@@ -106,7 +106,9 @@ pub fn builtin_preset(p: &WorldPreset) -> Option<WorldDimensions> {
         WorldPreset::LargeBiomes => overworld(overworld_noise(), "minecraft:large_biomes"),
         WorldPreset::Amplified => overworld(overworld_noise(), "minecraft:amplified"),
         WorldPreset::SingleBiomeSurface => overworld(BiomeSource::Fixed(named("minecraft:plains")), "minecraft:overworld"),
-        WorldPreset::Flat => LevelStem { dimension_type: named("minecraft:overworld"), generator: Generator::Flat(default_flat_settings()) },
+        WorldPreset::Flat => {
+            LevelStem { dimension_type: named("minecraft:overworld"), generator: Generator::Flat(default_flat_settings()) }
+        }
         WorldPreset::Debug => LevelStem { dimension_type: named("minecraft:overworld"), generator: Generator::Debug },
         WorldPreset::Custom(_) => return None,
     };
@@ -198,6 +200,79 @@ pub struct WorldSettings {
     pub borders: Vec<(String, WorldBorderSettings)>,
     /// Unmodeled keys of `level.dat`'s `Data`, rewritten untouched by `save`.
     level_root: Option<LevelData>,
+    /// `world_gen_settings.dat` `data` as read; keys the typed model does not know are merged
+    /// back by `save` (see [`merge_unknown_world_gen_keys`]).
+    world_gen_raw: Option<mc_nbt::Compound>,
+}
+
+const WG_ROOT_KEYS: &[&str] = &["seed", "generate_structures", "bonus_chest", "legacy_custom_options", "dimensions"];
+const WG_STEM_KEYS: &[&str] = &["type", "generator"];
+const WG_FLAT_KEYS: &[&str] = &["structure_overrides", "layers", "lakes", "features", "biome"];
+fn known_generator_keys(ty: &str) -> Option<&'static [&'static str]> {
+    match ty {
+        "minecraft:noise" => Some(&["type", "biome_source", "settings"]),
+        "minecraft:flat" => Some(&["type", "settings"]),
+        "minecraft:debug" => Some(&["type"]),
+        _ => None,
+    }
+}
+fn known_biome_source_keys(ty: &str) -> Option<&'static [&'static str]> {
+    match ty {
+        "minecraft:multi_noise" => Some(&["type", "preset", "biomes"]),
+        "minecraft:fixed" => Some(&["type", "biome"]),
+        "minecraft:checkerboard" => Some(&["type", "biomes", "scale"]),
+        "minecraft:the_end" => Some(&["type"]),
+        _ => None,
+    }
+}
+fn type_of(c: &mc_nbt::Compound) -> Option<String> {
+    c.get("type").and_then(|t| t.as_str()).and_then(|t| normalize_id(t).ok())
+}
+/// Copy keys of `orig` that are not in `known` (and not already in `out`) into `out`.
+fn keep_unknown(orig: &mc_nbt::Compound, out: &mut mc_nbt::Compound, known: &[&str]) {
+    for (k, v) in orig {
+        if !known.contains(&k.as_str()) && !out.contains_key(k) {
+            out.insert(k.clone(), v.clone());
+        }
+    }
+}
+fn compound_mut<'a>(c: &'a mut mc_nbt::Compound, k: &str) -> Option<&'a mut mc_nbt::Compound> {
+    match c.get_mut(k) {
+        Some(mc_nbt::Tag::Compound(v)) => Some(v),
+        _ => None,
+    }
+}
+/// The typed `WorldGenSettings` model only knows the vanilla 26.3 codec fields; keys it does not
+/// model (mods, future versions) are carried over from the file that was read, at the root, per
+/// dimension stem, per generator and biome source of the same type, and in flat settings.
+/// Dimensions removed in the typed model stay removed; known optional keys the model omits stay
+/// omitted.
+pub fn merge_unknown_world_gen_keys(orig: &mc_nbt::Compound, out: &mut mc_nbt::Compound) {
+    keep_unknown(orig, out, WG_ROOT_KEYS);
+    let (Some(od), Some(nd)) = (orig.get("dimensions").and_then(|t| t.as_compound()), compound_mut(out, "dimensions")) else {
+        return;
+    };
+    for (dim, ostem) in od {
+        let (Some(ostem), Some(nstem)) = (ostem.as_compound(), compound_mut(nd, dim)) else { continue };
+        keep_unknown(ostem, nstem, WG_STEM_KEYS);
+        let (Some(og), Some(ng)) = (ostem.get("generator").and_then(|t| t.as_compound()), compound_mut(nstem, "generator")) else {
+            continue;
+        };
+        let Some(ty) = type_of(og).filter(|t| type_of(ng).as_ref() == Some(t)) else { continue };
+        let Some(known) = known_generator_keys(&ty) else { continue };
+        keep_unknown(og, ng, known);
+        if ty == "minecraft:flat"
+            && let (Some(os), Some(ns)) = (og.get("settings").and_then(|t| t.as_compound()), compound_mut(ng, "settings"))
+        {
+            keep_unknown(os, ns, WG_FLAT_KEYS);
+        }
+        if let (Some(ob), Some(nb)) = (og.get("biome_source").and_then(|t| t.as_compound()), compound_mut(ng, "biome_source"))
+            && let Some(bt) = type_of(ob).filter(|t| type_of(nb).as_ref() == Some(t))
+            && let Some(known) = known_biome_source_keys(&bt)
+        {
+            keep_unknown(ob, nb, known);
+        }
+    }
 }
 
 /// `NotFound` I/O errors become `None`; everything else propagates.
@@ -216,7 +291,8 @@ impl WorldSettings {
         let level_root = LevelData::read(world)?;
         let level = level_root.settings()?;
         let gen_file = global_data_path(world, "minecraft:world_gen_settings")?;
-        let world_gen = WorldGenSettings::from_nbt(&read_saved_data(&gen_file)?)?;
+        let world_gen_raw = read_saved_data(&gen_file)?;
+        let world_gen = WorldGenSettings::from_nbt(&world_gen_raw)?;
         let game_rules = match read_saved_data(&global_data_path(world, "minecraft:game_rules")?) {
             Ok(d) => GameRules::from_nbt(&d, &level.enabled_features)?,
             Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => GameRules::new(&level.enabled_features),
@@ -230,7 +306,16 @@ impl WorldSettings {
                 borders.push((dim.clone(), b));
             }
         }
-        Ok(Self { level, world_gen, game_rules, weather, clocks, borders, level_root: Some(level_root) })
+        Ok(Self {
+            level,
+            world_gen,
+            game_rules,
+            weather,
+            clocks,
+            borders,
+            level_root: Some(level_root),
+            world_gen_raw: Some(world_gen_raw),
+        })
     }
 
     /// Write all held settings (level.dat keeps its backup behavior and unknown keys).
@@ -238,7 +323,11 @@ impl WorldSettings {
         let mut level = self.level_root.clone().unwrap_or_else(|| LevelData::from_settings(&self.level));
         level.set_settings(&self.level)?;
         level.write(world, sync)?;
-        write_saved_data(&global_data_path(world, "minecraft:world_gen_settings")?, &self.world_gen.to_nbt(), sync)?;
+        let mut world_gen = self.world_gen.to_nbt();
+        if let Some(orig) = &self.world_gen_raw {
+            merge_unknown_world_gen_keys(orig, &mut world_gen);
+        }
+        write_saved_data(&global_data_path(world, "minecraft:world_gen_settings")?, &world_gen, sync)?;
         write_saved_data(&global_data_path(world, "minecraft:game_rules")?, &self.game_rules.to_nbt(), sync)?;
         if let Some(w) = &self.weather {
             w.write(world, sync)?;
@@ -260,10 +349,8 @@ pub fn features_for_packs(enabled_packs: &[String]) -> Vec<String> {
     let mut out = default_features();
     for p in enabled_packs {
         let id = format!("minecraft:{}", p.strip_prefix("minecraft:").unwrap_or(p));
-        if matches!(
-            id.as_str(),
-            "minecraft:trade_rebalance" | "minecraft:redstone_experiments" | "minecraft:minecart_improvements"
-        ) && !out.contains(&id)
+        if matches!(id.as_str(), "minecraft:trade_rebalance" | "minecraft:redstone_experiments" | "minecraft:minecart_improvements")
+            && !out.contains(&id)
         {
             out.push(id);
         }
@@ -272,10 +359,7 @@ pub fn features_for_packs(enabled_packs: &[String]) -> Vec<String> {
 }
 
 fn now_millis() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
 /// Create a world folder at `dir` with exactly the settings in `opts` and return what was
@@ -300,7 +384,12 @@ pub fn create_new_world(dir: &Path, opts: &NewWorldOptions, resources: Option<st
     }
     let seed = opts.seed.resolve();
     let world_gen = WorldGenSettings {
-        options: WorldOptions { seed, generate_structures: opts.generate_structures, bonus_chest: opts.bonus_chest, legacy_custom_options: None },
+        options: WorldOptions {
+            seed,
+            generate_structures: opts.generate_structures,
+            bonus_chest: opts.bonus_chest,
+            legacy_custom_options: None,
+        },
         dimensions,
     };
     let (data_packs, enabled_features) = match (resources.as_ref(), &opts.data_packs) {
@@ -364,6 +453,7 @@ pub fn create_new_world(dir: &Path, opts: &NewWorldOptions, resources: Option<st
         clocks,
         borders: opts.world_borders.clone(),
         level_root: None,
+        world_gen_raw: None,
     };
     std::fs::create_dir_all(dir)?;
     settings.save(dir, true)?;
@@ -394,7 +484,12 @@ mod tests {
         .enumerate()
         {
             let d = tmp(&format!("p{i}"));
-            let o = NewWorldOptions { preset: preset.clone(), seed: SeedInput::Numeric(i as i64 * 1000 - 5), hardcore: i % 2 == 0, ..Default::default() };
+            let o = NewWorldOptions {
+                preset: preset.clone(),
+                seed: SeedInput::Numeric(i as i64 * 1000 - 5),
+                hardcore: i % 2 == 0,
+                ..Default::default()
+            };
             let c = create_new_world(&d, &o, None).unwrap();
             let back = WorldSettings::load(&d).unwrap();
             assert_eq!(back.world_gen, c.settings.world_gen);
@@ -457,7 +552,10 @@ mod tests {
             day_time: Some(13000),
             game_time: 99,
             weather: Some(Weather { raining: true, rain_time: 1000, ..Default::default() }),
-            world_borders: vec![("minecraft:overworld".into(), WorldBorderSettings { size: 1000.0, lerp_target: 1000.0, ..Default::default() })],
+            world_borders: vec![(
+                "minecraft:overworld".into(),
+                WorldBorderSettings { size: 1000.0, lerp_target: 1000.0, ..Default::default() },
+            )],
             spawn: Some(RespawnData { pos: [5, 70, -5], ..Default::default() }),
             ..Default::default()
         };
@@ -486,6 +584,46 @@ mod tests {
         let s = WorldSettings::load(&d).unwrap();
         assert!(s.level.enabled_features.contains(&"minecraft:minecart_improvements".to_string()));
         assert_eq!(s.game_rules.get_int("max_minecart_speed"), Some(20));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    /// Review follow-up: re-encoding world_gen_settings.dat from the typed model must not drop
+    /// keys it does not model.
+    #[test]
+    fn world_gen_unknown_keys_survive_save() {
+        use mc_nbt::{CompoundExt, Tag};
+        let d = tmp("wgkeys");
+        create_new_world(&d, &NewWorldOptions { seed: SeedInput::Numeric(5), ..Default::default() }, None).unwrap();
+        let file = global_data_path(&d, "minecraft:world_gen_settings").unwrap();
+        let mut data = read_saved_data(&file).unwrap();
+        data.insert("mod:root".into(), Tag::Int(1));
+        {
+            let dims = compound_mut(&mut data, "dimensions").unwrap();
+            let ow = compound_mut(dims, OVERWORLD).unwrap();
+            ow.insert("mod:stem".into(), Tag::Int(2));
+            let g = compound_mut(ow, "generator").unwrap();
+            g.insert("mod:gen".into(), Tag::Int(3));
+            compound_mut(g, "biome_source").unwrap().insert("mod:bs".into(), Tag::Int(4));
+        }
+        write_saved_data(&file, &data, false).unwrap();
+        let mut s = WorldSettings::load(&d).unwrap();
+        s.world_gen.options.seed = 6;
+        s.save(&d, false).unwrap();
+        let back = read_saved_data(&file).unwrap();
+        assert_eq!(back.get_i64("seed"), Some(6));
+        assert_eq!(back.get("mod:root"), Some(&Tag::Int(1)));
+        let ow = back.get_compound("dimensions").unwrap().get_compound(OVERWORLD).unwrap();
+        assert_eq!(ow.get("mod:stem"), Some(&Tag::Int(2)));
+        let g = ow.get_compound("generator").unwrap();
+        assert_eq!(g.get("mod:gen"), Some(&Tag::Int(3)));
+        assert_eq!(g.get_compound("biome_source").unwrap().get("mod:bs"), Some(&Tag::Int(4)));
+        // switching the generator type does not carry the old generator's keys over
+        let mut s = WorldSettings::load(&d).unwrap();
+        s.world_gen.dimensions.set_overworld_generator(Generator::Flat(default_flat_settings()));
+        s.save(&d, false).unwrap();
+        let back = read_saved_data(&file).unwrap();
+        let ow = back.get_compound("dimensions").unwrap().get_compound(OVERWORLD).unwrap();
+        assert!(ow.get_compound("generator").unwrap().get("mod:gen").is_none());
+        assert_eq!(ow.get("mod:stem"), Some(&Tag::Int(2)));
         std::fs::remove_dir_all(d).unwrap();
     }
     #[test]

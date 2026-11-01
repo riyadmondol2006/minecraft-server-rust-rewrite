@@ -1,18 +1,18 @@
-use crate::{MAX_NBT_BYTES, Result, decode_nbt, encode_nbt, invalid};
+use crate::{Error, Limits, Result, VersionStatus, decode_nbt_with, encode_nbt, invalid, version_status};
 use flate2::{
     Compression as Flate,
     read::{GzDecoder, ZlibDecoder},
     write::{GzEncoder, ZlibEncoder},
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{File, OpenOptions},
     io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Compression {
     Gzip = 1,
@@ -20,41 +20,49 @@ pub enum Compression {
     None = 3,
     Lz4 = 4,
 }
-fn bounded(mut r: impl Read) -> Result<Vec<u8>> {
+impl Compression {
+    /// `region-file-compression` server property (`RegionFileVersion.getCompressionFormat`).
+    pub fn from_property(name: &str) -> Option<Self> {
+        match name {
+            "deflate" => Some(Compression::Zlib),
+            "lz4" => Some(Compression::Lz4),
+            "none" => Some(Compression::None),
+            _ => None,
+        }
+    }
+}
+fn bounded(r: impl Read, limit: usize) -> Result<Vec<u8>> {
     let mut v = Vec::new();
-    r.by_ref()
-        .take(MAX_NBT_BYTES as u64 + 1)
-        .read_to_end(&mut v)?;
-    if v.len() > MAX_NBT_BYTES {
-        return Err(invalid("chunk exceeds byte limit"));
+    r.take((limit as u64).saturating_add(1)).read_to_end(&mut v)?;
+    if v.len() > limit {
+        return Err(Error::TooLarge(format!("chunk exceeds {limit} decompressed bytes")));
     }
     Ok(v)
 }
-fn decompress(id: u8, bytes: &[u8]) -> Result<Vec<u8>> {
+fn decompress(id: u8, bytes: &[u8], limit: usize) -> Result<Vec<u8>> {
     match id {
-        1 => bounded(GzDecoder::new(bytes)),
-        2 => bounded(ZlibDecoder::new(bytes)),
-        3 => bounded(bytes),
-        4 => lz4_decode(bytes),
-        127 => Err(invalid(
-            "unimplemented: custom compression 127 (vanilla also rejects it)",
-        )),
+        1 => bounded(GzDecoder::new(bytes), limit),
+        2 => bounded(ZlibDecoder::new(bytes), limit),
+        3 => bounded(bytes, limit),
+        4 => lz4_decode(bytes, limit),
+        127 => Err(invalid("unimplemented: custom compression 127 (vanilla also rejects it)")),
         _ => Err(invalid(format!("unknown compression {id}"))),
     }
 }
-fn compress(c: Compression, bytes: &[u8]) -> Result<Vec<u8>> {
-    if bytes.len() > MAX_NBT_BYTES {
-        return Err(invalid("chunk exceeds byte limit"));
+fn compress(c: Compression, level: Option<u32>, bytes: &[u8]) -> Result<Vec<u8>> {
+    if bytes.len() > crate::MAX_NBT_BYTES {
+        return Err(Error::TooLarge("chunk exceeds byte limit".into()));
     }
+    let level = level.map(|l| Flate::new(l.min(9))).unwrap_or_default();
     Ok(match c {
         Compression::None => bytes.to_vec(),
         Compression::Gzip => {
-            let mut e = GzEncoder::new(Vec::new(), Flate::default());
+            let mut e = GzEncoder::new(Vec::new(), level);
             e.write_all(bytes)?;
             e.finish()?
         }
         Compression::Zlib => {
-            let mut e = ZlibEncoder::new(Vec::new(), Flate::default());
+            let mut e = ZlibEncoder::new(Vec::new(), level);
             e.write_all(bytes)?;
             e.finish()?
         }
@@ -62,18 +70,12 @@ fn compress(c: Compression, bytes: &[u8]) -> Result<Vec<u8>> {
             let mut out = Vec::new();
             for b in bytes.chunks(65536) {
                 let packed = lz4_flex::block::compress(b);
-                let (method, data) = if packed.len() < b.len() {
-                    (0x26, packed.as_slice())
-                } else {
-                    (0x16, b)
-                };
+                let (method, data) = if packed.len() < b.len() { (0x26, packed.as_slice()) } else { (0x16, b) };
                 out.extend_from_slice(b"LZ4Block");
                 out.push(method);
                 out.extend_from_slice(&(data.len() as u32).to_le_bytes());
                 out.extend_from_slice(&(b.len() as u32).to_le_bytes());
-                out.extend_from_slice(
-                    &(xxhash_rust::xxh32::xxh32(b, 0x9747b28c) & 0x0fffffff).to_le_bytes(),
-                );
+                out.extend_from_slice(&(xxhash_rust::xxh32::xxh32(b, 0x9747b28c) & 0x0fffffff).to_le_bytes());
                 out.extend_from_slice(data);
             }
             out.extend_from_slice(b"LZ4Block\x16");
@@ -82,11 +84,18 @@ fn compress(c: Compression, bytes: &[u8]) -> Result<Vec<u8>> {
         }
     })
 }
-// vanilla: RegionFileVersion uses lz4-java block streams, not LZ4 frame format.
-fn lz4_decode(mut bytes: &[u8]) -> Result<Vec<u8>> {
+// vanilla: RegionFileVersion uses lz4-java block streams, not LZ4 frame format. The NBT reader
+// stops at the end of the root tag, so a missing terminator or bytes after it are tolerated.
+fn lz4_decode(mut bytes: &[u8], limit: usize) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     loop {
+        if bytes.is_empty() && !out.is_empty() {
+            return Ok(out);
+        }
         if bytes.len() < 21 || &bytes[..8] != b"LZ4Block" {
+            if !out.is_empty() {
+                return Ok(out);
+            }
             return Err(invalid("invalid LZ4Block header"));
         }
         let token = bytes[8];
@@ -95,167 +104,334 @@ fn lz4_decode(mut bytes: &[u8]) -> Result<Vec<u8>> {
         let checksum = u32::from_le_bytes(bytes[17..21].try_into().unwrap());
         bytes = &bytes[21..];
         if n == 0 && size == 0 {
-            if checksum != 0 || !bytes.is_empty() {
+            if checksum != 0 {
                 return Err(invalid("invalid LZ4 terminator"));
             }
             return Ok(out);
         }
-        if n == 0
-            || size == 0
-            || size > (1usize << ((token & 15) as usize + 10))
-            || out.len().saturating_add(size) > MAX_NBT_BYTES
-            || n > bytes.len()
-        {
+        if out.len().saturating_add(size) > limit {
+            return Err(Error::TooLarge(format!("chunk exceeds {limit} decompressed bytes")));
+        }
+        if n == 0 || size == 0 || size > (1usize << ((token & 15) as usize + 10)) || n > bytes.len() {
             return Err(invalid("invalid LZ4 lengths"));
         }
         let block = match token & 0xf0 {
             0x10 if n == size => bytes[..n].to_vec(),
-            0x20 => lz4_flex::block::decompress(&bytes[..n], size)
-                .map_err(|e| invalid(e.to_string()))?,
+            0x20 => lz4_flex::block::decompress(&bytes[..n], size).map_err(|e| invalid(e.to_string()))?,
             _ => return Err(invalid("invalid LZ4 method")),
         };
-        if block.len() != size
-            || xxhash_rust::xxh32::xxh32(&block, 0x9747b28c) & 0x0fffffff != checksum
-        {
+        if block.len() != size || xxhash_rust::xxh32::xxh32(&block, 0x9747b28c) & 0x0fffffff != checksum {
             return Err(invalid("LZ4 checksum mismatch"));
         }
         out.extend(block);
         bytes = &bytes[n..];
     }
 }
+/// `r.<x>.<z>.mca` -> region coordinates.
+pub fn parse_region_name(path: &Path) -> Option<(i32, i32)> {
+    let name = path.file_name()?.to_str()?;
+    let rest = name.strip_prefix("r.")?.strip_suffix(".mca")?;
+    let (x, z) = rest.split_once('.')?;
+    Some((x.parse().ok()?, z.parse().ok()?))
+}
+const MAX_SECTORS: usize = 1 << 24;
 /// One region handle. All mutations require exclusive access; use RegionStorage across threads.
+///
+/// Opening follows vanilla `RegionFile.<init>`: a missing, empty or short header reads as zeros;
+/// an entry that starts inside the header, has 0 sectors or starts past the end of the file is
+/// dropped (reported by [`RegionFile::repairs`]; reading that slot is `Error::Corrupt`); overlapping
+/// entries are kept. Repaired entries are written back with the next header update, like vanilla.
 pub struct RegionFile {
     file: File,
     path: PathBuf,
+    region: Option<(i32, i32)>,
     locations: [u32; 1024],
-    used: Vec<bool>,
+    /// Header entries dropped at open: slot -> reason.
+    dropped: BTreeMap<usize, String>,
+    warnings: Vec<String>,
+    /// Number of live header entries covering each sector (0 and 1 are the header).
+    refs: Vec<u16>,
+    file_len: u64,
+    writable: bool,
+    /// The in-memory location table differs from the disk header (repaired entries).
+    header_dirty: bool,
+    /// Writes since the last fsync (only with `sync == false`).
+    unsynced: bool,
     pub sync: bool,
+    pub limits: Limits,
+    /// Deflate level for gzip/zlib writes (`None` = default 6, like `java.util.zip.Deflater`).
+    pub compression_level: Option<u32>,
 }
 impl RegionFile {
+    /// Open or create (read-write). With `sync`, every write is fsynced (data, then header).
     pub fn open(path: impl AsRef<Path>, sync: bool) -> Result<Self> {
         Self::open_mode(path.as_ref(), sync, true)
     }
+    /// Never creates or modifies the file.
     pub fn open_read_only(path: impl AsRef<Path>) -> Result<Self> {
         Self::open_mode(path.as_ref(), false, false)
     }
-    fn open_mode(path: &Path, sync: bool, create: bool) -> Result<Self> {
+    fn open_mode(path: &Path, sync: bool, writable: bool) -> Result<Self> {
         let path = path.to_owned();
-        if create && let Some(p) = path.parent() {
+        if writable && let Some(p) = path.parent() {
             std::fs::create_dir_all(p)?;
         }
-        let existed = path.exists();
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(create)
-            .create(create)
-            .truncate(false)
-            .open(&path)?;
-        let mut len = file.metadata()?.len();
-        if create && len == 0 && !existed {
-            file.set_len(8192)?;
-            len = 8192;
+        let mut file = OpenOptions::new().read(true).write(writable).create(writable).truncate(false).open(&path)?;
+        let file_len = file.metadata()?.len();
+        let mut header = [0u8; 8192];
+        let mut got = 0;
+        while got < header.len() {
+            match file.read(&mut header[got..]) {
+                Ok(0) => break,
+                Ok(n) => got += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e.into()),
+            }
         }
-        if !(8192..=(1u64 << 36)).contains(&len) {
-            return Err(invalid("invalid region length"));
+        let mut warnings = Vec::new();
+        if got > 0 && got < header.len() {
+            warnings.push(format!("truncated header: {got} bytes"));
         }
-        let mut header = [0; 8192];
-        file.read_exact(&mut header)?;
-        let mut used = vec![false; len.div_ceil(4096) as usize];
-        used[0] = true;
-        used[1] = true;
-        let mut locations = [0; 1024];
+        let sectors = (file_len.div_ceil(4096) as usize).min(MAX_SECTORS);
+        let mut refs = vec![0u16; sectors.max(2)];
+        refs[0] = 1;
+        refs[1] = 1;
+        let mut locations = [0u32; 1024];
+        let mut dropped = BTreeMap::new();
         for (i, loc) in locations.iter_mut().enumerate() {
-            *loc = u32::from_be_bytes(header[i * 4..i * 4 + 4].try_into().unwrap());
-            if *loc == 0 {
+            let v = u32::from_be_bytes(header[i * 4..i * 4 + 4].try_into().unwrap());
+            if v == 0 {
                 continue;
             }
-            let start = (*loc >> 8) as usize;
-            let count = (*loc & 255) as usize;
-            if start < 2
-                || count == 0
-                || start + count > used.len()
-                || used[start..start + count].iter().any(|v| *v)
-            {
-                return Err(invalid(format!(
-                    "invalid/overlapping sector location at slot {i}"
-                )));
+            let start = (v >> 8) as usize;
+            let count = (v & 255) as usize;
+            let reason = if start < 2 {
+                Some(format!("sector {start} overlaps with header"))
+            } else if count == 0 {
+                Some("size has to be > 0".to_string())
+            } else if start as u64 * 4096 > file_len {
+                Some(format!("sector {start} is out of bounds"))
+            } else {
+                None
+            };
+            if let Some(r) = reason {
+                warnings.push(format!("invalid sector at index {i}: {r}"));
+                dropped.insert(i, r);
+                continue;
             }
-            used[start..start + count].fill(true);
+            if refs.len() < start + count {
+                refs.resize(start + count, 0);
+            }
+            if refs[start..start + count].iter().any(|&r| r > 0) {
+                warnings.push(format!("entry at index {i} overlaps another entry"));
+            }
+            for r in &mut refs[start..start + count] {
+                *r = r.saturating_add(1);
+            }
+            *loc = v;
         }
         Ok(Self {
             file,
+            region: parse_region_name(&path),
             path,
             locations,
-            used,
+            header_dirty: !dropped.is_empty(),
+            dropped,
+            warnings,
+            refs,
+            file_len,
+            writable,
+            unsynced: false,
             sync,
+            limits: Limits::default(),
+            compression_level: None,
         })
+    }
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+    /// Region coordinates parsed from the file name (`r.<x>.<z>.mca`).
+    pub fn region(&self) -> Option<(i32, i32)> {
+        self.region
+    }
+    /// Header entries that were dropped at open (slot, reason).
+    pub fn repairs(&self) -> Vec<(usize, &str)> {
+        self.dropped.iter().map(|(k, v)| (*k, v.as_str())).collect()
+    }
+    /// Everything vanilla would have logged while opening (truncated header, invalid or
+    /// overlapping entries).
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
     }
     fn index(x: i32, z: i32) -> usize {
         ((x & 31) + (z & 31) * 32) as usize
     }
+    /// Chunk coordinates must be absolute and inside this region (they also name `.mcc` files).
+    fn check_coords(&self, x: i32, z: i32) -> Result<()> {
+        if let Some((rx, rz)) = self.region
+            && (x >> 5 != rx || z >> 5 != rz)
+        {
+            return Err(invalid(format!("chunk ({x},{z}) is not in region r.{rx}.{rz}.mca (absolute chunk coordinates required)")));
+        }
+        Ok(())
+    }
     fn external(&self, x: i32, z: i32) -> PathBuf {
         self.path.with_file_name(format!("c.{x}.{z}.mcc"))
     }
+    /// Slots that have a header entry on disk, including entries dropped as invalid (reading
+    /// those returns `Error::Corrupt`).
     pub fn occupied_slots(&self) -> Vec<usize> {
-        self.locations
-            .iter()
-            .enumerate()
-            .filter_map(|(i, &v)| (v != 0).then_some(i))
-            .collect()
+        (0..1024).filter(|&i| self.locations[i] != 0 || self.dropped.contains_key(&i)).collect()
     }
+    /// vanilla: `RegionFile.hasChunk`.
+    pub fn has_chunk(&self, x: i32, z: i32) -> bool {
+        self.locations[Self::index(x, z)] != 0
+    }
+    /// Raw decompressed record. `Ok(None)` only for a slot without a header entry; damaged
+    /// records (vanilla logs and treats them as missing) are `Error::Corrupt`.
     pub fn read(&mut self, x: i32, z: i32) -> Result<Option<Vec<u8>>> {
-        let loc = self.locations[Self::index(x, z)];
+        self.check_coords(x, z)?;
+        let index = Self::index(x, z);
+        let loc = self.locations[index];
         if loc == 0 {
+            if let Some(r) = self.dropped.get(&index) {
+                return Err(Error::Corrupt(format!("{} chunk ({x},{z}): header entry invalid: {r}", self.path.display())));
+            }
             return Ok(None);
         }
-        self.file.seek(SeekFrom::Start((loc >> 8) as u64 * 4096))?;
-        let mut h = [0; 5];
-        self.file.read_exact(&mut h)?;
-        let n = u32::from_be_bytes(h[..4].try_into().unwrap()) as usize;
-        if n == 0 || n + 4 > (loc & 255) as usize * 4096 {
-            return Err(invalid("invalid chunk record length"));
-        }
-        let bytes = if h[4] & 128 != 0 {
-            if n != 1 {
-                return Err(invalid("external record has inline payload"));
+        let corrupt = |s: String| Error::Corrupt(format!("{} chunk ({x},{z}): {s}", self.path.display()));
+        let start = (loc >> 8) as u64 * 4096;
+        let len = (loc & 255) as usize * 4096;
+        let mut buf = vec![0u8; len];
+        self.file.seek(SeekFrom::Start(start))?;
+        let mut got = 0;
+        while got < len {
+            match self.file.read(&mut buf[got..]) {
+                Ok(0) => break,
+                Ok(n) => got += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e.into()),
             }
-            bounded(File::open(self.external(x, z))?)?
+        }
+        if got < 5 {
+            return Err(corrupt(format!("header is truncated: expected {len} but read {got}")));
+        }
+        let n = i32::from_be_bytes(buf[..4].try_into().unwrap());
+        let version = buf[4];
+        if n == 0 {
+            return Err(corrupt("is allocated, but stream is missing".into()));
+        }
+        let bytes = if version & 128 != 0 {
+            // vanilla warns "Chunk has both internal and external streams" and uses the file
+            let ext = self.external(x, z);
+            if !ext.is_file() {
+                return Err(corrupt(format!("external chunk path {} is not a file", ext.display())));
+            }
+            bounded(File::open(ext)?, self.limits.max_bytes)?
         } else {
-            let mut v = vec![0; n - 1];
-            self.file.read_exact(&mut v)?;
-            v
+            if n < 0 {
+                return Err(corrupt(format!("declared size {n} is negative")));
+            }
+            let stream = n as usize - 1;
+            if stream > got - 5 {
+                return Err(corrupt(format!("stream is truncated: expected {stream} but read {}", got - 5)));
+            }
+            buf.truncate(5 + stream);
+            buf.drain(..5);
+            buf
         };
-        Ok(Some(decompress(h[4] & 127, &bytes)?))
+        Ok(Some(decompress(version & 127, &bytes, self.limits.max_bytes)?))
     }
     pub fn read_nbt(&mut self, x: i32, z: i32) -> Result<Option<mc_nbt::Compound>> {
-        self.read(x, z)?.map(|b| decode_nbt(&b)).transpose()
+        let limits = self.limits;
+        self.read(x, z)?.map(|b| decode_nbt_with(&b, &limits, true)).transpose()
     }
-    pub fn write_nbt(
-        &mut self,
-        x: i32,
-        z: i32,
-        c: &mc_nbt::Compound,
-        compression: Compression,
-    ) -> Result<()> {
+    pub fn write_nbt(&mut self, x: i32, z: i32, c: &mc_nbt::Compound, compression: Compression) -> Result<()> {
         self.write(x, z, &encode_nbt(c), compression)
     }
+    fn ensure_writable(&self) -> Result<()> {
+        if self.writable { Ok(()) } else { Err(invalid("region file opened read-only")) }
+    }
+    /// First fit, like `RegionBitmap.allocate`; sectors past the end are free.
+    fn allocate(&self, count: usize) -> usize {
+        let mut i = 2;
+        while i < self.refs.len() {
+            if self.refs[i] != 0 {
+                i += 1;
+                continue;
+            }
+            let run = self.refs[i..].iter().take(count).take_while(|&&r| r == 0).count();
+            if run >= count || i + run == self.refs.len() {
+                return i;
+            }
+            i += run;
+        }
+        self.refs.len()
+    }
+    fn reserve(&mut self, start: usize, count: usize) {
+        if self.refs.len() < start + count {
+            self.refs.resize(start + count, 0);
+        }
+        for r in &mut self.refs[start..start + count] {
+            *r = r.saturating_add(1);
+        }
+    }
+    fn release(&mut self, loc: u32) {
+        let (s, n) = ((loc >> 8) as usize, (loc & 255) as usize);
+        for r in self.refs.iter_mut().skip(s).take(n) {
+            *r = r.saturating_sub(1);
+        }
+    }
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<()> {
+        self.file.seek(SeekFrom::Start(offset))?;
+        self.file.write_all(bytes)?;
+        self.file_len = self.file_len.max(offset + bytes.len() as u64);
+        Ok(())
+    }
+    /// Publish slot `index` (and, after repairs or on a short file, the whole header).
+    fn write_header(&mut self, index: usize) -> Result<()> {
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as u32;
+        if self.header_dirty || self.file_len < 8192 {
+            let mut header = vec![0u8; 8192];
+            if self.file_len > 0 {
+                self.file.seek(SeekFrom::Start(0))?;
+                let mut got = 0;
+                while got < 8192 {
+                    match self.file.read(&mut header[got..]) {
+                        Ok(0) => break,
+                        Ok(n) => got += n,
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+            }
+            for (i, loc) in self.locations.iter().enumerate() {
+                header[i * 4..i * 4 + 4].copy_from_slice(&loc.to_be_bytes());
+            }
+            header[4096 + index * 4..4096 + index * 4 + 4].copy_from_slice(&timestamp.to_be_bytes());
+            self.write_at(0, &header)?;
+            self.header_dirty = false;
+        } else {
+            let loc = self.locations[index];
+            self.write_at(index as u64 * 4, &loc.to_be_bytes())?;
+            self.write_at(4096 + index as u64 * 4, &timestamp.to_be_bytes())?;
+        }
+        Ok(())
+    }
     pub fn write(&mut self, x: i32, z: i32, bytes: &[u8], compression: Compression) -> Result<()> {
-        let payload = compress(compression, bytes)?;
+        self.ensure_writable()?;
+        self.check_coords(x, z)?;
+        let payload = compress(compression, self.compression_level, bytes)?;
         let sectors = (payload.len() + 5).div_ceil(4096);
         let external = sectors >= 256;
         let count = if external { 1 } else { sectors };
-        // Copy-on-write: do not overwrite sectors reachable through the old header.
-        let start = (2..self.used.len())
-            .find(|&i| i + count <= self.used.len() && self.used[i..i + count].iter().all(|v| !v))
-            .unwrap_or(self.used.len());
-        if start + count > 0x1000000 {
+        // Copy-on-write: never overwrite sectors reachable through the current header.
+        let start = self.allocate(count);
+        if start + count > MAX_SECTORS {
             return Err(invalid("region sector offset overflow"));
         }
-        if self.used.len() < start + count {
-            self.used.resize(start + count, false);
-        }
         if external {
-            crate::files::atomic_write(&self.external(x, z), &payload, self.sync, false)?;
+            crate::atomic_write(&self.external(x, z), &payload, self.sync, false)?;
         }
         let mut record = vec![0; count * 4096];
         let n = if external { 1 } else { payload.len() + 1 };
@@ -264,32 +440,33 @@ impl RegionFile {
         if !external {
             record[5..5 + payload.len()].copy_from_slice(&payload);
         }
-        self.file.seek(SeekFrom::Start(start as u64 * 4096))?;
-        self.file.write_all(&record)?;
+        let index = Self::index(x, z);
+        let old = self.locations[index];
+        // From here on the new sectors may be referenced by the disk header even if a later step
+        // fails, so they stay reserved for the lifetime of this handle in every outcome.
+        self.reserve(start, count);
+        self.write_at(start as u64 * 4096, &record)?;
         if self.sync {
             self.file.sync_data()?;
         }
-        let index = Self::index(x, z);
-        let old = self.locations[index];
-        let loc = ((start as u32) << 8) | count as u32;
-        self.file.seek(SeekFrom::Start(index as u64 * 4))?;
-        self.file.write_all(&loc.to_be_bytes())?;
-        let timestamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs() as u32;
-        self.file.seek(SeekFrom::Start(4096 + index as u64 * 4))?;
-        self.file.write_all(&timestamp.to_be_bytes())?;
+        self.locations[index] = ((start as u32) << 8) | count as u32;
+        if let Err(e) = self.write_header(index) {
+            // keep both the old and the new sectors reserved; the disk header may hold either
+            self.locations[index] = old;
+            self.header_dirty = true;
+            return Err(e);
+        }
         if self.sync {
             self.file.sync_all()?;
+        } else {
+            self.unsynced = true;
         }
-        self.locations[index] = loc;
-        self.used[start..start + count].fill(true);
+        self.dropped.remove(&index);
         if old != 0 {
-            let s = (old >> 8) as usize;
-            self.used[s..s + (old & 255) as usize].fill(false);
+            self.release(old);
         }
-        if !external && old != 0 {
+        if !external {
+            // vanilla commitOp: Files.deleteIfExists(external path)
             match std::fs::remove_file(self.external(x, z)) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -298,98 +475,267 @@ impl RegionFile {
         }
         Ok(())
     }
+    /// vanilla: `RegionFile.clear`: remove a chunk (header entry, timestamp, `.mcc`).
+    pub fn clear(&mut self, x: i32, z: i32) -> Result<()> {
+        self.ensure_writable()?;
+        self.check_coords(x, z)?;
+        let index = Self::index(x, z);
+        let old = self.locations[index];
+        if old == 0 && !self.dropped.contains_key(&index) {
+            return Ok(());
+        }
+        self.locations[index] = 0;
+        if let Err(e) = self.write_header(index) {
+            self.locations[index] = old;
+            self.header_dirty = true;
+            return Err(e);
+        }
+        if self.sync {
+            self.file.sync_all()?;
+        } else {
+            self.unsynced = true;
+        }
+        self.dropped.remove(&index);
+        match std::fs::remove_file(self.external(x, z)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        if old != 0 {
+            self.release(old);
+        }
+        Ok(())
+    }
+    /// vanilla: `RegionFile.flush` (`force(true)`).
+    pub fn flush(&mut self) -> Result<()> {
+        if self.writable {
+            self.file.sync_all()?;
+            self.unsynced = false;
+        }
+        Ok(())
+    }
+    fn finish(&mut self) -> Result<()> {
+        if !self.writable {
+            return Ok(());
+        }
+        // vanilla: padToFullSector
+        let padded = self.file_len.div_ceil(4096) * 4096;
+        if padded != self.file_len {
+            self.write_at(padded - 1, &[0])?;
+        }
+        self.file.sync_all()?;
+        self.unsynced = false;
+        Ok(())
+    }
+    /// vanilla: `RegionFile.close`: pad to a full sector and fsync.
+    pub fn close(mut self) -> Result<()> {
+        let r = self.finish();
+        self.writable = false; // Drop has nothing left to do
+        r
+    }
+}
+impl Drop for RegionFile {
+    fn drop(&mut self) {
+        if self.writable
+            && self.unsynced
+            && let Err(e) = self.finish()
+        {
+            tracing::error!("failed to flush region file {}: {e}", self.path.display());
+        }
+    }
+}
+/// Options of a [`RegionStorage`].
+#[derive(Clone, Debug)]
+pub struct RegionStorageOptions {
+    /// fsync every write (`sync-chunk-writes`).
+    pub sync: bool,
+    /// `region-file-compression` (vanilla default deflate = zlib).
+    pub compression: Compression,
+    /// Deflate level 0-9 for gzip/zlib (`None` = 6, vanilla's default).
+    pub compression_level: Option<u32>,
+    /// Open region handles kept (vanilla `RegionFileStorage.MAX_CACHE_SIZE` = 256).
+    pub cache_size: usize,
+    pub limits: Limits,
+}
+impl Default for RegionStorageOptions {
+    fn default() -> Self {
+        Self { sync: true, compression: Compression::Zlib, compression_level: None, cache_size: 256, limits: Limits::default() }
+    }
 }
 struct Cache {
     files: BTreeMap<(i32, i32), (u64, RegionFile)>,
     clock: u64,
+    /// Chunks whose stored record could not be read or has another DataVersion.
+    protected: BTreeSet<(i32, i32)>,
 }
-/// Serialized blocking I/O with a per-storage 256-handle LRU. Call on a dedicated I/O thread.
+/// Serialized blocking I/O with a per-storage LRU of region handles. Call on a dedicated I/O
+/// thread. Evicted handles are closed like vanilla (padded and fsynced); dropping the storage
+/// fsyncs handles with unsynced writes. Call [`RegionStorage::flush_all`] for `save-all flush`
+/// and [`RegionStorage::close_all`] at shutdown to get errors reported.
+///
+/// Write protection: when [`RegionStorage::read`] fails for a chunk, or returns a record whose
+/// DataVersion is not 5023, later [`RegionStorage::write`]s of that chunk are refused with
+/// `Error::Protected`, so a caller that falls back to generating a chunk cannot destroy the
+/// stored one. [`RegionStorage::write_replacing`] / [`RegionStorage::clear`] override this.
 pub struct RegionStorage {
     directory: PathBuf,
-    sync: bool,
+    options: RegionStorageOptions,
     cache: Mutex<Cache>,
 }
 impl RegionStorage {
     pub fn new(directory: impl Into<PathBuf>, sync: bool) -> Self {
+        Self::with_options(directory, RegionStorageOptions { sync, ..Default::default() })
+    }
+    pub fn with_options(directory: impl Into<PathBuf>, options: RegionStorageOptions) -> Self {
         Self {
             directory: directory.into(),
-            sync,
-            cache: Mutex::new(Cache {
-                files: BTreeMap::new(),
-                clock: 0,
-            }),
+            options,
+            cache: Mutex::new(Cache { files: BTreeMap::new(), clock: 0, protected: BTreeSet::new() }),
         }
     }
-    fn with<T>(&self, x: i32, z: i32, f: impl FnOnce(&mut RegionFile) -> Result<T>) -> Result<T> {
-        let mut cache = self
-            .cache
-            .lock()
-            .map_err(|_| invalid("region cache mutex poisoned"))?;
+    pub fn directory(&self) -> &Path {
+        &self.directory
+    }
+    pub fn options(&self) -> &RegionStorageOptions {
+        &self.options
+    }
+    fn region_path(&self, x: i32, z: i32) -> PathBuf {
+        self.directory.join(format!("r.{}.{}.mca", x >> 5, z >> 5))
+    }
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Cache>> {
+        self.cache.lock().map_err(|_| invalid("region cache mutex poisoned"))
+    }
+    fn with<T>(&self, cache: &mut Cache, x: i32, z: i32, f: impl FnOnce(&mut RegionFile) -> Result<T>) -> Result<T> {
         let key = (x >> 5, z >> 5);
         cache.clock = cache.clock.wrapping_add(1);
         let clock = cache.clock;
         if !cache.files.contains_key(&key) {
-            if cache.files.len() >= 256
+            if cache.files.len() >= self.options.cache_size.max(1)
                 && let Some(old) = cache.files.iter().min_by_key(|(_, v)| v.0).map(|(k, _)| *k)
+                && let Some((_, f)) = cache.files.remove(&old)
             {
-                cache.files.remove(&old);
+                // vanilla: RegionFileStorage.cache -> evicted.close() (errors propagate)
+                f.close()?;
             }
-            let file = RegionFile::open(
-                self.directory.join(format!("r.{}.{}.mca", key.0, key.1)),
-                self.sync,
-            )?;
+            let mut file = RegionFile::open(self.region_path(x, z), self.options.sync)?;
+            file.limits = self.options.limits;
+            file.compression_level = self.options.compression_level;
             cache.files.insert(key, (clock, file));
         }
-        let entry = cache
-            .files
-            .get_mut(&key)
-            .ok_or_else(|| invalid("missing cache entry"))?;
+        let entry = cache.files.get_mut(&key).ok_or_else(|| invalid("missing cache entry"))?;
         entry.0 = clock;
         f(&mut entry.1)
     }
+    /// Read a chunk. `Ok(None)`: no region file or no entry. Errors (including `Corrupt`) mark the
+    /// chunk write-protected, as do records whose DataVersion is not 5023.
     pub fn read(&self, x: i32, z: i32) -> Result<Option<mc_nbt::Compound>> {
-        let p = self.directory.join(format!("r.{}.{}.mca", x >> 5, z >> 5));
-        if !p.exists() {
+        let mut cache = self.lock()?;
+        if !self.region_path(x, z).exists() && !cache.files.contains_key(&(x >> 5, z >> 5)) {
             return Ok(None);
         }
-        self.with(x, z, |r| r.read_nbt(x, z))
+        let r = self.with(&mut cache, x, z, |r| r.read_nbt(x, z));
+        match &r {
+            Err(_) => {
+                cache.protected.insert((x, z));
+            }
+            Ok(Some(c)) if version_status(c) != VersionStatus::Current => {
+                cache.protected.insert((x, z));
+            }
+            Ok(_) => {}
+        }
+        r
     }
+    /// Write with the configured compression. Refused for write-protected chunks.
     pub fn write(&self, x: i32, z: i32, c: &mc_nbt::Compound) -> Result<()> {
-        self.with(x, z, |r| r.write_nbt(x, z, c, Compression::Zlib))
+        let mut cache = self.lock()?;
+        if cache.protected.contains(&(x, z)) {
+            return Err(Error::Protected(format!(
+                "chunk ({x},{z}) in {}: the stored record could not be read or has another DataVersion",
+                self.directory.display()
+            )));
+        }
+        let compression = self.options.compression;
+        self.with(&mut cache, x, z, |r| r.write_nbt(x, z, c, compression))
+    }
+    /// Write even if the chunk is write-protected (after an explicit upgrade or repair).
+    pub fn write_replacing(&self, x: i32, z: i32, c: &mc_nbt::Compound) -> Result<()> {
+        let mut cache = self.lock()?;
+        let compression = self.options.compression;
+        self.with(&mut cache, x, z, |r| r.write_nbt(x, z, c, compression))?;
+        cache.protected.remove(&(x, z));
+        Ok(())
+    }
+    /// vanilla: `RegionFileStorage.write(pos, null)` -> `RegionFile.clear`.
+    pub fn clear(&self, x: i32, z: i32) -> Result<()> {
+        let mut cache = self.lock()?;
+        if !self.region_path(x, z).exists() && !cache.files.contains_key(&(x >> 5, z >> 5)) {
+            cache.protected.remove(&(x, z));
+            return Ok(());
+        }
+        self.with(&mut cache, x, z, |r| r.clear(x, z))?;
+        cache.protected.remove(&(x, z));
+        Ok(())
+    }
+    /// Chunks currently write-protected.
+    pub fn protected_chunks(&self) -> Vec<(i32, i32)> {
+        self.lock().map(|c| c.protected.iter().copied().collect()).unwrap_or_default()
+    }
+    /// vanilla: `RegionFileStorage.flush` (fsync every open region; `save-all flush`).
+    pub fn flush_all(&self) -> Result<()> {
+        let mut cache = self.lock()?;
+        let mut first = None;
+        for (_, f) in cache.files.values_mut() {
+            if let Err(e) = f.flush() {
+                first.get_or_insert(e);
+            }
+        }
+        first.map_or(Ok(()), Err)
+    }
+    /// vanilla: `RegionFileStorage.close`: pad, fsync and close every open region.
+    pub fn close_all(&self) -> Result<()> {
+        let mut cache = self.lock()?;
+        let mut first = None;
+        for (_, (_, f)) in std::mem::take(&mut cache.files) {
+            if let Err(e) = f.close() {
+                first.get_or_insert(e);
+            }
+        }
+        first.map_or(Ok(()), Err)
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn tmp(name: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!("mcrs-region-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
     #[test]
     fn codecs() {
         let bytes: Vec<_> = (0..100000).map(|i| (i % 251) as u8).collect();
-        for c in [
-            Compression::Gzip,
-            Compression::Zlib,
-            Compression::None,
-            Compression::Lz4,
-        ] {
-            assert_eq!(
-                decompress(c as u8, &compress(c, &bytes).unwrap()).unwrap(),
-                bytes
-            );
+        for c in [Compression::Gzip, Compression::Zlib, Compression::None, Compression::Lz4] {
+            assert_eq!(decompress(c as u8, &compress(c, None, &bytes).unwrap(), crate::MAX_NBT_BYTES).unwrap(), bytes);
         }
-        assert!(decompress(127, b"").is_err());
+        assert!(decompress(127, b"", 10).is_err());
+        // vanilla's reader stops at the end of the data: terminator/trailing bytes optional
+        let lz = compress(Compression::Lz4, None, &bytes).unwrap();
+        assert_eq!(lz4_decode(&lz[..lz.len() - 21], usize::MAX).unwrap(), bytes);
+        let mut trailing = lz.clone();
+        trailing.extend_from_slice(b"garbage");
+        assert_eq!(lz4_decode(&trailing, usize::MAX).unwrap(), bytes);
+        assert!(matches!(lz4_decode(&lz, 1000), Err(Error::TooLarge(_))));
+        let fast = compress(Compression::Zlib, Some(1), &bytes).unwrap();
+        assert_eq!(decompress(2, &fast, usize::MAX).unwrap(), bytes);
     }
     #[test]
     fn regions() {
-        let dir = std::env::temp_dir().join(format!("mcrs-region-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = tmp("basic");
         let p = dir.join("r.-1.0.mca");
         {
             let mut r = RegionFile::open(&p, true).unwrap();
-            for c in [
-                Compression::Gzip,
-                Compression::Zlib,
-                Compression::None,
-                Compression::Lz4,
-            ] {
+            for c in [Compression::Gzip, Compression::Zlib, Compression::None, Compression::Lz4] {
                 r.write(-1, 3, b"hello", c).unwrap();
                 assert_eq!(r.read(-1, 3).unwrap().unwrap(), b"hello");
             }
@@ -398,15 +744,136 @@ mod tests {
             assert!(dir.join("c.-1.3.mcc").exists());
             assert_eq!(r.read(-1, 3).unwrap().unwrap(), large);
             r.write(-1, 3, b"back", Compression::Zlib).unwrap();
+            assert!(!dir.join("c.-1.3.mcc").exists());
         }
-        assert_eq!(
-            RegionFile::open(&p, false)
-                .unwrap()
-                .read(-1, 3)
-                .unwrap()
-                .unwrap(),
-            b"back"
+        assert_eq!(RegionFile::open(&p, false).unwrap().read(-1, 3).unwrap().unwrap(), b"back");
+        assert_eq!(std::fs::metadata(&p).unwrap().len() % 4096, 0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    /// Review M4: `.mcc` names use absolute coordinates; local coordinates of another region
+    /// must not alias an external chunk of r.0.0.
+    #[test]
+    fn coordinates_must_belong_to_the_region() {
+        let dir = tmp("coords");
+        let big = |t: u8| -> Vec<u8> { (0..1_100_000u32).map(|i| ((i.wrapping_mul(2654435761) >> 11) as u8) ^ t).collect() };
+        let mut a = RegionFile::open(dir.join("r.0.0.mca"), false).unwrap();
+        let mut b = RegionFile::open(dir.join("r.1.0.mca"), false).unwrap();
+        a.write(3, 3, &big(1), Compression::None).unwrap();
+        assert!(b.write(3, 3, &big(2), Compression::None).is_err(), "local coordinates refused");
+        assert!(b.read(3, 3).is_err());
+        b.write(35, 3, &big(2), Compression::None).unwrap();
+        assert_eq!(a.read(3, 3).unwrap().unwrap(), big(1));
+        assert_eq!(b.read(35, 3).unwrap().unwrap(), big(2));
+        assert!(dir.join("c.35.3.mcc").exists() && dir.join("c.3.3.mcc").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    fn sample_region(dir: &Path, n: usize) -> (PathBuf, Vec<Vec<u8>>) {
+        let p = dir.join("r.0.0.mca");
+        let mut r = RegionFile::open(&p, false).unwrap();
+        let mut data = Vec::new();
+        for i in 0..n {
+            let v: Vec<u8> = (0..5000 + i * 300).map(|j| ((j * 7 + i * 13) % 256) as u8).collect();
+            r.write((i % 32) as i32, (i / 32) as i32, &v, Compression::None).unwrap();
+            data.push(v);
+        }
+        r.close().unwrap();
+        (p, data)
+    }
+    /// Review M1: one bad header entry, a truncated tail or a short file must only affect the
+    /// entries concerned (vanilla `RegionFile.<init>` per-entry checks).
+    #[test]
+    fn tolerant_open_like_vanilla() {
+        let dir = tmp("tolerant");
+        let (p, data) = sample_region(&dir, 40);
+        let bytes = std::fs::read(&p).unwrap();
+        let readable = |p: &Path| {
+            let mut r = RegionFile::open_read_only(p).unwrap();
+            (0..40).filter(|&i| r.read((i % 32) as i32, (i / 32) as i32).ok().flatten().as_ref() == Some(&data[i])).count()
+        };
+        // truncated tail: only the records that lose bytes are unreadable
+        let last_start = (0..40).map(|i| u32::from_be_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap()) >> 8).max().unwrap() as usize;
+        std::fs::write(&p, &bytes[..last_start * 4096 + 100]).unwrap();
+        assert_eq!(readable(&p), 39);
+        {
+            let mut r = RegionFile::open(&p, false).unwrap();
+            assert!(matches!(r.read(39 % 32, 39 / 32), Err(Error::Corrupt(_))));
+            r.write(0, 5, b"new", Compression::None).unwrap();
+        }
+        // one entry pointing into the header, one with 0 sectors, one past EOF
+        let mut b = bytes.clone();
+        b[0..4].copy_from_slice(&((1u32 << 8) | 1).to_be_bytes());
+        b[4..8].copy_from_slice(&(5u32 << 8).to_be_bytes());
+        b[8..12].copy_from_slice(&((100_000u32 << 8) | 1).to_be_bytes());
+        std::fs::write(&p, &b).unwrap();
+        assert_eq!(readable(&p), 37);
+        {
+            let mut r = RegionFile::open(&p, false).unwrap();
+            assert_eq!(r.repairs().len(), 3);
+            assert!(matches!(r.read(0, 0), Err(Error::Corrupt(_))));
+            // a write persists the repaired header (vanilla writes the whole header)
+            r.write(10, 10, b"x", Compression::None).unwrap();
+        }
+        let r = RegionFile::open_read_only(&p).unwrap();
+        assert!(r.repairs().is_empty(), "repairs were written back");
+        assert!(!r.has_chunk(0, 0) && r.has_chunk(10, 10));
+        drop(r);
+        // 0-byte, 4096-byte and 8191-byte files open (read and write)
+        for len in [0usize, 4096, 8191] {
+            std::fs::write(&p, &bytes[..len]).unwrap();
+            let mut r = RegionFile::open(&p, false).unwrap();
+            if len == 8191 {
+                // header complete except its last byte: the 40 entries remain, records past EOF dropped
+                assert!(r.occupied_slots().len() == 40);
+            }
+            r.write(7, 7, b"fresh", Compression::Zlib).unwrap();
+            r.close().unwrap();
+            assert_eq!(RegionFile::open_read_only(&p).unwrap().read(7, 7).unwrap().unwrap(), b"fresh");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn overlapping_entries_never_reused() {
+        let dir = tmp("overlap");
+        let (p, data) = sample_region(&dir, 4);
+        let mut b = std::fs::read(&p).unwrap();
+        // slot 1 now aliases slot 0's sectors
+        b.copy_within(0..4, 4);
+        std::fs::write(&p, &b).unwrap();
+        let mut r = RegionFile::open(&p, false).unwrap();
+        assert!(!r.warnings().is_empty());
+        r.write(1, 0, b"replaced", Compression::None).unwrap();
+        // slot 0's sectors are still referenced by slot 0: a new write must not land there
+        r.write(5, 5, &vec![9u8; 6000], Compression::None).unwrap();
+        assert_eq!(r.read(0, 0).unwrap().unwrap(), data[0]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn storage_protection_clear_flush() {
+        let dir = tmp("storage");
+        let s = RegionStorage::with_options(
+            &dir,
+            RegionStorageOptions { sync: false, compression: Compression::Lz4, cache_size: 1, ..Default::default() },
         );
+        let mut c = mc_nbt::Compound::new();
+        c.insert("DataVersion".into(), mc_nbt::Tag::Int(1000));
+        s.write(1, 1, &c).unwrap();
+        s.write(40, 40, &c).unwrap(); // evicts r.0.0 (closed + fsynced)
+        assert!(s.read(1, 1).unwrap().is_some());
+        assert!(matches!(s.write(1, 1, &c), Err(Error::Protected(_))), "older DataVersion is protected");
+        assert_eq!(s.protected_chunks(), vec![(1, 1)]);
+        let mut cur = mc_nbt::Compound::new();
+        cur.insert("DataVersion".into(), mc_nbt::Tag::Int(crate::DATA_VERSION));
+        s.write_replacing(1, 1, &cur).unwrap();
+        s.write(1, 1, &cur).unwrap();
+        s.flush_all().unwrap();
+        s.clear(1, 1).unwrap();
+        assert!(s.read(1, 1).unwrap().is_none());
+        s.close_all().unwrap();
+        let mut r = RegionFile::open_read_only(dir.join("r.1.1.mca")).unwrap();
+        let raw = std::fs::read(dir.join("r.1.1.mca")).unwrap();
+        let loc = u32::from_be_bytes(raw[(8 + 8 * 32) * 4..(8 + 8 * 32) * 4 + 4].try_into().unwrap());
+        assert_eq!(raw[(loc >> 8) as usize * 4096 + 4], 4, "configured LZ4 compression");
+        assert!(r.read_nbt(40, 40).unwrap().is_some());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -67,7 +67,7 @@ fn overlays_shadow_tags_within_pack_and_identifier_path_order() {
         }
     }
     let source=Arc::new(Memory(BTreeMap::from([
-        ("pack.mcmeta".into(),br#"{"pack":{"min_format":[121,0],"max_format":[121,0]},"overlays":{"entries":[{"min_format":121,"max_format":121,"directory":"new"},{"min_format":122,"max_format":122,"directory":"future"}]}}"#.to_vec()),
+        ("pack.mcmeta".into(),br#"{"pack":{"description":"test","min_format":[121,0],"max_format":[121,0]},"overlays":{"entries":[{"min_format":121,"max_format":121,"directory":"new"},{"min_format":122,"max_format":122,"directory":"future"}]}}"#.to_vec()),
         ("data/minecraft/tags/item/test.json".into(),br#"{"values":["minecraft:stone"]}"#.to_vec()),
         ("new/data/minecraft/tags/item/test.json".into(),br#"{"values":["minecraft:dirt"]}"#.to_vec()),
         ("data/a/worldgen/biome/z.json".into(),b"{}".to_vec()),

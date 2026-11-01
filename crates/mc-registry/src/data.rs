@@ -19,9 +19,14 @@ pub struct SyncedRegistry {
 #[derive(Debug)]
 pub struct DataRegistries {
     pub registries: BTreeMap<String, BTreeMap<String, Value>>,
+    /// Tags of every registry (static, world, dimension).
     tags: TagPayload,
+    /// `tags` restricted to `RegistrySynchronization.networkSafeRegistries`.
+    sync_tags: TagPayload,
     /// Known pack of the pack that provided each entry (`RegistrationInfo.knownPackInfo`).
     origins: BTreeMap<(String, String), KnownPack>,
+    /// Tag files/tags vanilla would log and skip (`TagLoader`).
+    warnings: Vec<String>,
 }
 impl PartialEq for DataRegistries {
     /// Content equality; provenance is metadata of the source, not of the data.
@@ -41,7 +46,9 @@ impl DataRegistries {
         let mut out = Self {
             registries: BTreeMap::new(),
             tags: BTreeMap::new(),
+            sync_tags: BTreeMap::new(),
             origins: BTreeMap::new(),
+            warnings: Vec::new(),
         };
         let paths = source.list("data/");
         for &registry in WORLD_REGISTRIES.iter().chain(DIMENSION_REGISTRIES) {
@@ -71,7 +78,27 @@ impl DataRegistries {
             out.registries.insert(registry.into(), entries);
         }
         out.load_tags(source, &paths)?;
+        // vanilla: TagNetworkSerialization.serializeTagsToNetwork over networkSafeRegistries
+        // (the synchronized world registries + all static registries), non-empty payloads only.
+        out.sync_tags = out
+            .tags
+            .iter()
+            .filter(|(r, t)| {
+                !t.is_empty()
+                    && (SYNCHRONIZED_REGISTRIES.contains(&r.as_str()) || mc_data::registry::by_name(r).is_some())
+            })
+            .map(|(r, t)| (r.clone(), t.clone()))
+            .collect();
         Ok(out)
+    }
+    /// Tag files and tags that were skipped like vanilla `TagLoader` does (unreadable file,
+    /// missing required references).
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+    /// Tags of all registries, including those vanilla never sends (worldgen/structure, ...).
+    pub fn all_tags(&self) -> &TagPayload {
+        &self.tags
     }
     pub fn id_of(&self, registry: &str, entry: &str) -> Option<u32> {
         let r = qualified(registry);
@@ -172,11 +199,17 @@ impl DataRegistries {
         }
         out
     }
+    /// Tags sent in `update_tags`: only `RegistrySynchronization.networkSafeRegistries`.
     pub fn tags_for_sync(&self) -> &TagPayload {
-        &self.tags
+        &self.sync_tags
     }
+    /// vanilla: `TagLoader.load` + `TagLoader.build`. A tag file that cannot be parsed is logged
+    /// and skipped; a tag with a missing required element or tag reference is logged and not
+    /// created (tags that require it fail the same way); optional missing references are
+    /// dropped. Tags are built in dependency order (`DependencySorter`).
     fn load_tags(&mut self, source: &dyn ResourceSource, paths: &[String]) -> Result<()> {
-        let mut defs: BTreeMap<(String, String), Vec<(String, bool)>> = BTreeMap::new();
+        type Key = (String, String);
+        let mut defs: BTreeMap<Key, Vec<(String, bool)>> = BTreeMap::new();
         let registries: BTreeSet<_> = self
             .registries
             .keys()
@@ -200,49 +233,83 @@ impl DataRegistries {
             }) else {
                 continue;
             };
-            let def = defs.entry((r, name)).or_default();
+            let key = (r, name);
             for bytes in source.read_stack(path) {
-                let v: Value =
-                    serde_json::from_slice(&bytes).map_err(|e| Error(format!("{path}: {e}")))?;
-                if v["replace"].as_bool() == Some(true) {
-                    def.clear();
-                }
-                for e in v["values"]
-                    .as_array()
-                    .ok_or_else(|| Error(format!("{path}: missing values")))?
-                {
-                    let id = e
-                        .as_str()
-                        .or_else(|| e["id"].as_str())
-                        .ok_or_else(|| Error(format!("{path}: invalid entry")))?;
-                    def.push((id.into(), e["required"].as_bool().unwrap_or(true)));
+                let v: Value = match serde_json::from_slice(&bytes) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        self.warnings.push(format!("Couldn't read tag list {} from {path}: {e}", key.1));
+                        continue;
+                    }
+                };
+                // vanilla creates the builder before decoding the file with TagFile.CODEC
+                let def = defs.entry(key.clone()).or_default();
+                match parse_tag_file(&v) {
+                    Ok((replace, entries)) => {
+                        if replace {
+                            def.clear();
+                        }
+                        def.extend(entries);
+                    }
+                    Err(e) => self.warnings.push(format!("Couldn't read tag list {} from {path}: {e}", key.1)),
                 }
             }
         }
-        fn resolve(
-            db: &DataRegistries,
-            defs: &BTreeMap<(String, String), Vec<(String, bool)>>,
-            key: &(String, String),
-            active: &mut BTreeSet<(String, String)>,
-            cache: &mut BTreeMap<(String, String), Vec<u32>>,
-        ) -> Result<Vec<u32>> {
-            if let Some(v) = cache.get(key) {
-                return Ok(v.clone());
+        // vanilla: DependencySorter.orderByDependencies (dependency edges that would close a
+        // cycle are not added), then each tag is built from the tags built before it.
+        let mut deps: BTreeMap<&Key, Vec<Key>> = BTreeMap::new();
+        fn reaches(deps: &BTreeMap<&Key, Vec<Key>>, from: &Key, to: &Key, depth: usize) -> bool {
+            if depth > 4096 {
+                return true;
             }
-            if active.len() >= 512 || !active.insert(key.clone()) {
-                return Err(Error(format!("cyclic/deep tag {key:?}")));
-            }
-            let mut out = Vec::new();
-            for (id, required) in &defs[key] {
-                let values = if let Some(tag) = id.strip_prefix('#') {
-                    let next = (key.0.clone(), qualified(tag));
-                    if defs.contains_key(&next) {
-                        resolve(db, defs, &next, active, cache).ok()
-                    } else {
-                        None
+            deps.get(to).is_some_and(|d| d.iter().any(|x| x == from || reaches(deps, from, x, depth + 1)))
+        }
+        for pass_required in [true, false] {
+            for (key, entries) in &defs {
+                for (id, required) in entries {
+                    if *required != pass_required {
+                        continue;
                     }
-                } else {
-                    db.id_of(&key.0, id).map(|v| vec![v])
+                    if let Some(tag) = id.strip_prefix('#') {
+                        let to = (key.0.clone(), qualified(tag));
+                        if !reaches(&deps, key, &to, 0) {
+                            deps.entry(key).or_default().push(to);
+                        }
+                    }
+                }
+            }
+        }
+        let mut order: Vec<&Key> = Vec::new();
+        let mut visited: BTreeSet<&Key> = BTreeSet::new();
+        fn visit<'a>(
+            k: &'a Key,
+            defs: &'a BTreeMap<Key, Vec<(String, bool)>>,
+            deps: &BTreeMap<&Key, Vec<Key>>,
+            visited: &mut BTreeSet<&'a Key>,
+            order: &mut Vec<&'a Key>,
+            depth: usize,
+        ) {
+            if depth > 512 || !visited.insert(k) {
+                return;
+            }
+            for d in deps.get(k).into_iter().flatten() {
+                if let Some((dk, _)) = defs.get_key_value(d) {
+                    visit(dk, defs, deps, visited, order, depth + 1);
+                }
+            }
+            order.push(k);
+        }
+        for k in defs.keys() {
+            visit(k, &defs, &deps, &mut visited, &mut order, 0);
+        }
+        let mut built: BTreeMap<Key, Vec<u32>> = BTreeMap::new();
+        for key in order {
+            let mut out = Vec::new();
+            let mut missing = Vec::new();
+            for (id, required) in &defs[key] {
+                let values = match id.strip_prefix('#') {
+                    Some(tag) => built.get(&(key.0.clone(), qualified(tag))).cloned(),
+                    None => self.id_of(&key.0, id).map(|v| vec![v]),
                 };
                 match values {
                     Some(v) => {
@@ -252,26 +319,67 @@ impl DataRegistries {
                             }
                         }
                     }
-                    None if *required => {
-                        return Err(Error(format!("missing required tag entry {id} in {key:?}")));
-                    }
+                    None if *required => missing.push(id.clone()),
                     None => {}
                 }
             }
-            active.remove(key);
-            cache.insert(key.clone(), out.clone());
-            Ok(out)
+            if missing.is_empty() {
+                built.insert(key.clone(), out);
+            } else {
+                self.warnings.push(format!(
+                    "Couldn't load tag {} as it is missing following references: {}",
+                    key.1,
+                    missing.join(", ")
+                ));
+            }
         }
-        let mut cache = BTreeMap::new();
-        for key in defs.keys() {
-            let ids = resolve(self, &defs, key, &mut BTreeSet::new(), &mut cache)?;
-            self.tags
-                .entry(key.0.clone())
-                .or_default()
-                .insert(key.1.clone(), ids);
+        for (key, ids) in built {
+            self.tags.entry(key.0).or_default().insert(key.1, ids);
         }
         Ok(())
     }
+}
+/// vanilla: `TagFile.CODEC` (`replace` default false, `values`: `"id"`, `"#tag"` or
+/// `{"id", "required"}`; ids default to the `minecraft` namespace).
+fn parse_tag_file(v: &Value) -> std::result::Result<(bool, Vec<(String, bool)>), String> {
+    let replace = match v.get("replace") {
+        None => false,
+        Some(Value::Bool(b)) => *b,
+        Some(other) => return Err(format!("replace: not a boolean: {other}")),
+    };
+    let values = v.get("values").and_then(Value::as_array).ok_or("No key values")?;
+    let mut out = Vec::with_capacity(values.len());
+    for e in values {
+        let (id, required) = match e {
+            Value::String(s) => (s.as_str(), true),
+            Value::Object(o) => (
+                o.get("id").and_then(Value::as_str).ok_or("tag entry without id")?,
+                match o.get("required") {
+                    None => true,
+                    Some(Value::Bool(b)) => *b,
+                    Some(other) => return Err(format!("required: not a boolean: {other}")),
+                },
+            ),
+            other => return Err(format!("invalid tag entry {other}")),
+        };
+        let (tag, bare) = match id.strip_prefix('#') {
+            Some(t) => (true, t),
+            None => (false, id),
+        };
+        let q = qualified(bare);
+        if !valid_identifier(&q) {
+            return Err(format!("Not a valid resource location: {id}"));
+        }
+        out.push((if tag { format!("#{q}") } else { q }, required));
+    }
+    Ok((replace, out))
+}
+fn valid_identifier(s: &str) -> bool {
+    let Some((ns, path)) = s.split_once(':') else { return false };
+    !ns.is_empty()
+        && !path.is_empty()
+        && ns.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-' | b'.'))
+        && path.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-' | b'.' | b'/'))
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KnownPack {
@@ -285,13 +393,16 @@ pub const CORE_PACK: KnownPack = KnownPack {
     version: "26.3",
 };
 
-// vanilla: Identifier.compareTo compares path first, namespace second.
+// vanilla: ResourceManagerRegistryLoadTask sorts by the *file* identifier
+// (`<registry>/<path>.json`, Identifier.compareTo: path first, namespace second), so the ".json"
+// suffix takes part: `a-b` < `a.b` < `a` < `a/b` < `a0`.
 fn ordered(entries: &BTreeMap<String, Value>) -> Vec<&String> {
     let mut keys: Vec<_> = entries.keys().collect();
     keys.sort_by(|a, b| {
         let (an, ap) = a.split_once(':').unwrap_or(("minecraft", a));
         let (bn, bp) = b.split_once(':').unwrap_or(("minecraft", b));
-        ap.cmp(bp).then_with(|| an.cmp(bn))
+        let file = |p: &str| p.bytes().chain(*b".json").collect::<Vec<u8>>();
+        file(ap).cmp(&file(bp)).then_with(|| an.cmp(bn))
     });
     keys
 }

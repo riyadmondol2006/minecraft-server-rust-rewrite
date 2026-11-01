@@ -16,5 +16,5 @@ pub use archive::JarSource;
 pub use data::*;
 pub use order::*;
 pub use features::*;
-pub use pack::PackStack;
+pub use pack::{DATA_PACK_FORMAT, PackCompatibility, PackFormat, PackStack};
 pub use repository::*;

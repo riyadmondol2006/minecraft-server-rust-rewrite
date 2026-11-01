@@ -11,13 +11,13 @@ impl Report {
         self.issues.is_empty()
     }
 }
-/// Read-only validation: never creates missing files and never upgrades world versions.
+/// Read-only validation: never creates missing files, never repairs and never upgrades world
+/// versions. Region damage that vanilla tolerates (short header, invalid or overlapping header
+/// entries, truncated records) is reported as issues.
 pub fn validate_world(path: impl AsRef<Path>) -> Report {
     fn walk(path: &Path, report: &mut Report, depth: usize) {
         if depth > 16 {
-            report
-                .issues
-                .push(format!("{}: directory depth exceeds limit", path.display()));
+            report.issues.push(format!("{}: directory depth exceeds limit", path.display()));
             return;
         }
         let entries = match std::fs::read_dir(path) {
@@ -58,9 +58,7 @@ pub fn validate_world(path: impl AsRef<Path>) -> Report {
                     Some((parts[1].parse::<i32>().ok()?, parts[2].parse::<i32>().ok()?))
                 }
             }) else {
-                report
-                    .issues
-                    .push(format!("{}: invalid region name", p.display()));
+                report.issues.push(format!("{}: invalid region name", p.display()));
                 continue;
             };
             let mut r = match RegionFile::open_read_only(&p) {
@@ -70,18 +68,16 @@ pub fn validate_world(path: impl AsRef<Path>) -> Report {
                     continue;
                 }
             };
+            // vanilla tolerates these (and drops invalid entries); validation reports them
+            for w in r.warnings() {
+                report.issues.push(format!("{}: {w}", p.display()));
+            }
             for slot in r.occupied_slots() {
-                let Some(x) = rx
-                    .checked_mul(32)
-                    .and_then(|v| v.checked_add((slot % 32) as i32))
-                else {
+                let Some(x) = rx.checked_mul(32).and_then(|v| v.checked_add((slot % 32) as i32)) else {
                     report.issues.push("region coordinate overflow".into());
                     continue;
                 };
-                let Some(z) = rz
-                    .checked_mul(32)
-                    .and_then(|v| v.checked_add((slot / 32) as i32))
-                else {
+                let Some(z) = rz.checked_mul(32).and_then(|v| v.checked_add((slot / 32) as i32)) else {
                     report.issues.push("region coordinate overflow".into());
                     continue;
                 };
@@ -89,15 +85,11 @@ pub fn validate_world(path: impl AsRef<Path>) -> Report {
                     Ok(Some(c)) => {
                         report.chunks += 1;
                         if let Err(e) = check_version(&c) {
-                            report
-                                .issues
-                                .push(format!("{} ({x},{z}): {e}", p.display()));
+                            report.issues.push(format!("{} ({x},{z}): {e}", p.display()));
                         }
                     }
                     Ok(None) => {}
-                    Err(e) => report
-                        .issues
-                        .push(format!("{} ({x},{z}): {e}", p.display())),
+                    Err(e) => report.issues.push(format!("{} ({x},{z}): {e}", p.display())),
                 }
             }
         }

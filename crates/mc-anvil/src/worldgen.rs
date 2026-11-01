@@ -22,15 +22,8 @@ pub fn normalize_id(s: &str) -> Result<String> {
         None => ("minecraft", s),
     };
     let ns_ok = !ns.is_empty() && ns.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-' | b'.'));
-    let path_ok = !path.is_empty()
-        && path
-            .bytes()
-            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-' | b'.' | b'/'));
-    if ns_ok && path_ok {
-        Ok(format!("{ns}:{path}"))
-    } else {
-        Err(invalid(format!("invalid identifier {s:?}")))
-    }
+    let path_ok = !path.is_empty() && path.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-' | b'.' | b'/'));
+    if ns_ok && path_ok { Ok(format!("{ns}:{path}")) } else { Err(invalid(format!("invalid identifier {s:?}"))) }
 }
 
 /// A registry reference: by id, or an inline definition (`RegistryFileCodec`).
@@ -95,9 +88,7 @@ impl HolderSet {
         match t {
             Tag::String(s) => Self::parse_one(s),
             Tag::List(List::Empty) => Ok(HolderSet::Direct(vec![])),
-            Tag::List(List::String(v)) => Ok(HolderSet::Direct(
-                v.iter().map(|s| normalize_id(s)).collect::<Result<Vec<_>>>()?,
-            )),
+            Tag::List(List::String(v)) => Ok(HolderSet::Direct(v.iter().map(|s| normalize_id(s)).collect::<Result<Vec<_>>>()?)),
             _ => Err(Error::Unsupported("holder set with inline elements".into())),
         }
     }
@@ -164,10 +155,7 @@ impl FlatSettings {
                 e
             })
             .collect::<Vec<_>>();
-        c.insert(
-            "layers".into(),
-            Tag::List(if layers.is_empty() { List::Empty } else { List::Compound(layers) }),
-        );
+        c.insert("layers".into(), Tag::List(if layers.is_empty() { List::Empty } else { List::Compound(layers) }));
         c.insert("lakes".into(), Tag::Byte(self.lakes as i8));
         c.insert("features".into(), Tag::Byte(self.features as i8));
         c.insert("biome".into(), self.biome.to_tag());
@@ -215,10 +203,7 @@ impl FlatSettings {
                     .and_then(Value::as_i64)
                     .and_then(|h| i32::try_from(h).ok())
                     .ok_or_else(|| invalid("flat layer without integer height"))?;
-                let block = e
-                    .get("block")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| invalid("flat layer without block"))?;
+                let block = e.get("block").and_then(Value::as_str).ok_or_else(|| invalid("flat layer without block"))?;
                 Ok(FlatLayer { block: normalize_id(block)?, height })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -252,7 +237,10 @@ pub enum BiomeSource {
     /// `{type: multi_noise, biomes: [...]}` (entries retained raw)
     MultiNoiseDirect(Tag),
     Fixed(Ref),
-    Checkerboard { biomes: HolderSet, scale: i32 },
+    Checkerboard {
+        biomes: HolderSet,
+        scale: i32,
+    },
     TheEnd,
     /// Unknown biome source type, retained as is.
     Other(Compound),
@@ -320,9 +308,7 @@ impl BiomeSource {
             "minecraft:multi_noise" => match o.get("preset").and_then(Value::as_str) {
                 Some(p) => BiomeSource::MultiNoisePreset(normalize_id(p)?),
                 None => {
-                    return Err(Error::Unsupported(
-                        "multi_noise biome source with explicit biome parameters from JSON".into(),
-                    ));
+                    return Err(Error::Unsupported("multi_noise biome source with explicit biome parameters from JSON".into()));
                 }
             },
             "minecraft:fixed" => BiomeSource::Fixed(Ref::from_json(
@@ -332,10 +318,9 @@ impl BiomeSource {
             "minecraft:checkerboard" => {
                 let scale = match o.get("scale") {
                     None => 2,
-                    Some(s) => s
-                        .as_i64()
-                        .filter(|s| (0..=62).contains(s))
-                        .ok_or_else(|| invalid("checkerboard scale outside 0..=62"))? as i32,
+                    Some(s) => {
+                        s.as_i64().filter(|s| (0..=62).contains(s)).ok_or_else(|| invalid("checkerboard scale outside 0..=62"))? as i32
+                    }
                 };
                 BiomeSource::Checkerboard {
                     biomes: HolderSet::from_json(o.get("biomes").ok_or_else(|| invalid("checkerboard without biomes"))?)?,
@@ -351,7 +336,10 @@ impl BiomeSource {
 /// vanilla: `ChunkGenerator` implementations.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Generator {
-    Noise { biome_source: BiomeSource, settings: Ref },
+    Noise {
+        biome_source: BiomeSource,
+        settings: Ref,
+    },
     Flat(FlatSettings),
     Debug,
     /// Unknown generator type, retained as is.
@@ -389,10 +377,7 @@ impl Generator {
                 biome_source: BiomeSource::from_nbt(
                     c.get_compound("biome_source").ok_or_else(|| invalid("noise generator without biome_source"))?,
                 )?,
-                settings: Ref::from_tag(
-                    c.get("settings").ok_or_else(|| invalid("noise generator without settings"))?,
-                    "noise settings",
-                )?,
+                settings: Ref::from_tag(c.get("settings").ok_or_else(|| invalid("noise generator without settings"))?, "noise settings")?,
             },
             "minecraft:flat" => Generator::Flat(FlatSettings::from_nbt(
                 c.get_compound("settings").ok_or_else(|| invalid("flat generator without settings"))?,
@@ -406,12 +391,14 @@ impl Generator {
         let ty = normalize_id(o.get("type").and_then(Value::as_str).ok_or_else(|| invalid("generator without type"))?)?;
         Ok(match ty.as_str() {
             "minecraft:noise" => Generator::Noise {
-                biome_source: BiomeSource::from_json(o.get("biome_source").ok_or_else(|| invalid("noise generator without biome_source"))?)?,
+                biome_source: BiomeSource::from_json(
+                    o.get("biome_source").ok_or_else(|| invalid("noise generator without biome_source"))?,
+                )?,
                 settings: Ref::from_json(o.get("settings").ok_or_else(|| invalid("noise generator without settings"))?, "noise settings")?,
             },
-            "minecraft:flat" => Generator::Flat(FlatSettings::from_json(
-                o.get("settings").ok_or_else(|| invalid("flat generator without settings"))?,
-            )?),
+            "minecraft:flat" => {
+                Generator::Flat(FlatSettings::from_json(o.get("settings").ok_or_else(|| invalid("flat generator without settings"))?)?)
+            }
             "minecraft:debug" => Generator::Debug,
             other => return Err(Error::Unsupported(format!("chunk generator type {other} from JSON"))),
         })
@@ -455,8 +442,7 @@ pub struct WorldDimensions {
 }
 impl PartialEq for WorldDimensions {
     fn eq(&self, other: &Self) -> bool {
-        self.dimensions.len() == other.dimensions.len()
-            && self.dimensions.iter().all(|(k, v)| other.get(k) == Some(v))
+        self.dimensions.len() == other.dimensions.len() && self.dimensions.iter().all(|(k, v)| other.get(k) == Some(v))
     }
 }
 impl WorldDimensions {
@@ -502,10 +488,7 @@ impl WorldDimensions {
     }
     /// Parse a world preset JSON (`worldgen/world_preset/*.json`).
     pub fn from_preset_json(v: &Value) -> Result<Self> {
-        let dims = v
-            .get("dimensions")
-            .and_then(Value::as_object)
-            .ok_or_else(|| invalid("world preset without dimensions"))?;
+        let dims = v.get("dimensions").and_then(Value::as_object).ok_or_else(|| invalid("world preset without dimensions"))?;
         let mut out = Vec::new();
         for (k, stem) in dims {
             out.push((normalize_id(k)?, LevelStem::from_json(stem)?));

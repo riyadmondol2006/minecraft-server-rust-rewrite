@@ -61,11 +61,7 @@ pub const GAME_RULES: &[RuleDef] = &[
     i("max_command_forks", COLLECTION, 0),
     i("max_command_sequence_length", COLLECTION, 0),
     i("max_entity_cramming", 24, 0),
-    RuleDef {
-        name: "max_minecart_speed",
-        kind: RuleKind::Int { default: 8, min: 1, max: 1000 },
-        feature: Some("minecart_improvements"),
-    },
+    RuleDef { name: "max_minecart_speed", kind: RuleKind::Int { default: 8, min: 1, max: 1000 }, feature: Some("minecart_improvements") },
     ir("max_snow_accumulation_height", 1, 0, 8),
     b("mob_drops", true),
     b("mob_explosion_drop_decay", true),
@@ -123,10 +119,9 @@ impl RuleDef {
         match (self.kind, v) {
             (RuleKind::Bool { .. }, RuleValue::Bool(_)) => Ok(()),
             (RuleKind::Int { min, max, .. }, RuleValue::Int(n)) if (min..=max).contains(&n) => Ok(()),
-            (RuleKind::Int { min, max, .. }, RuleValue::Int(n)) => Err(invalid(format!(
-                "game rule {} value {n} outside {min}..={max}",
-                self.name
-            ))),
+            (RuleKind::Int { min, max, .. }, RuleValue::Int(n)) => {
+                Err(invalid(format!("game rule {} value {n} outside {min}..={max}", self.name)))
+            }
             _ => Err(invalid(format!("game rule {} has the wrong type", self.name))),
         }
     }
@@ -138,9 +133,9 @@ impl RuleDef {
                 "false" => RuleValue::Bool(false),
                 _ => return Err(invalid(format!("game rule {}: expected true/false", self.name))),
             },
-            RuleKind::Int { .. } => RuleValue::Int(
-                text.parse::<i32>().map_err(|_| invalid(format!("game rule {}: expected integer", self.name)))?,
-            ),
+            RuleKind::Int { .. } => {
+                RuleValue::Int(text.parse::<i32>().map_err(|_| invalid(format!("game rule {}: expected integer", self.name)))?)
+            }
         };
         self.check(v)?;
         Ok(v)
@@ -164,13 +159,7 @@ pub struct GameRules {
 impl GameRules {
     /// Defaults for every rule enabled by `features` (`GameRules(FeatureFlagSet)`).
     pub fn new(features: &[String]) -> Self {
-        Self {
-            values: GAME_RULES
-                .iter()
-                .filter(|d| enabled(d, features))
-                .map(|d| (d, d.default_value()))
-                .collect(),
-        }
+        Self { values: GAME_RULES.iter().filter(|d| enabled(d, features)).map(|d| (d, d.default_value())).collect() }
     }
     pub fn get(&self, name: &str) -> Option<RuleValue> {
         let def = rule_def(name)?;
@@ -238,9 +227,7 @@ impl GameRules {
     pub fn from_nbt(data: &Compound, features: &[String]) -> Result<Self> {
         let mut out = Self::new(features);
         for (key, tag) in data {
-            let def = rule_def(key)
-                .filter(|_| key.starts_with("minecraft:"))
-                .ok_or_else(|| invalid(format!("unknown game rule {key}")))?;
+            let def = rule_def(key).filter(|_| key.starts_with("minecraft:")).ok_or_else(|| invalid(format!("unknown game rule {key}")))?;
             let v = match (def.kind, tag) {
                 (RuleKind::Bool { .. }, Tag::Byte(n)) => RuleValue::Bool(*n != 0),
                 (RuleKind::Int { .. }, Tag::Int(n)) => RuleValue::Int(*n),
@@ -264,7 +251,6 @@ impl From<GameRules> for Compound {
         g.to_nbt()
     }
 }
-
 
 #[cfg(test)]
 mod tests {

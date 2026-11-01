@@ -109,7 +109,25 @@ client was run** — everything below was exercised by the protocol-level test c
   **TLS is not implemented** (`management-server-tls-enabled=true` → endpoint not started, logged).
 - ❌ Not implemented: rcon, query, JMX, text filtering, resource-pack/code-of-conduct tests,
   command suggestions, respawn/death, dimensions other than the overworld, entities other than
-  players, skins integration (mc-skins hook requested by coordinator — follow-up).
+  players.
+- ✅ [skins-int] Player management RPC (docs/panel-players.md), executed on the tick thread:
+  `mcrs:players/details` (pos/rot/dimension/health/food/saturation/ping/session/op level/game mode,
+  inventory in vanilla `Inventory` slot numbering with component *type names*, skin URL/model; XP,
+  effects, ender chest, spawn and last death are `null` and listed in `unsupported`), `teleport`
+  (coords + rotation, to player, to world spawn; vanilla bounds), `heal` (instant_health 10 ⇒
+  `LivingEntity.heal` to 20), `feed` (saturation 20 ⇒ `FoodData.eat(21, 1.0)`), `gamemode`,
+  `give` (vanilla `Inventory.add` order, `maxStack*100` limit), `clear` (vanilla order incl.
+  2x2 grid, `max_count` 0 = count), `message` (msg_command_incoming from "Server"); notification
+  `mcrs:notification/players/updated` (≤ 1/s, only on change, only with a client connected)
+  **[e2e: tests/skins_admin.rs `players_rpc_methods`, every method incl. validation errors]**.
+  Refused with JSON-RPC error `not implemented yet: …` (no game mechanic yet): `effects/give`,
+  `effects/clear`, `xp`, `spawnpoint`, `kill`, teleport to another dimension, `give` with
+  components or when the items do not fit (vanilla would drop an item entity) **[e2e]**.
+- ✅ [skins-int] Commands: `/clear [targets] [item] [maxCount]` (vanilla messages), `/give`
+  rewritten to vanilla rules (count 1..maxStack*100, `Inventory.add` order, multi-target message),
+  `/skin` (see Skins). `/effect`, `/kill`, `/xp`/`/experience`, `/spawnpoint` answer
+  `not implemented yet in mcrs: …` and are not in the client command tree **[e2e console]**.
+  `item_predicate` accepts plain item ids and `*` only (tags/components refused).
 - How to test: `cargo test -p mc-protocol -p mc-server` (e2e needs `server.jar` at the repo root);
   `cargo test -p mc-server --test vanilla_diff -- --ignored` (launches the official server);
   `cargo run -p mc-protocol --example probe -- HOST PORT`. See crates/mc-server/README.md.
@@ -177,12 +195,21 @@ Crate `mc-worldgen` (details, reproduction steps and numbers in `crates/mc-world
   `DataPacks`/`enabled_features` the server wrote. FeatureDump.java: in 26.3 the only
   feature-gated built-in element is the game rule `max_minecart_speed` (items, blocks and
   entities are not gated).
-- ✅ `mc-anvil`: sector/header validation, first-fit copy-on-write region writes,
-  timestamps, external .mcc, gzip/zlib/none/Java LZ4Block, XXHash checksums; custom 127
-  explicitly refused like vanilla. 256-handle mutex-protected LRU per RegionStorage;
-  blocking API for dedicated I/O threads. Data-before-header fsync option and atomic
-  temp/rename gzip NBT saves with level.dat_old. Not a journal/torn-header recovery
-  system; whole-world saves are not transactional. Caller must serialize paths.
+- ✅ `mc-anvil` regions: vanilla-tolerant open (`RegionFile.<init>`: short/empty header = zeros,
+  invalid entries dropped per entry and written back on the next header write, overlaps kept
+  with reference-counted sectors), damaged records are `Error::Corrupt` (never "absent"),
+  absolute-coordinate check against the file name (`.mcc` cannot alias another region),
+  first-fit copy-on-write writes, `clear`, `flush`/`close` (pad + fsync) and fsync on drop,
+  timestamps, external .mcc, gzip/zlib/none/Java LZ4Block (missing terminator/trailing bytes
+  tolerated), XXHash; custom 127 refused like vanilla. `RegionStorage` (`with_options`:
+  compression, deflate level, cache size, limits): LRU with vanilla-style closing eviction,
+  `flush_all`/`close_all`, and write protection of chunks whose read failed or whose
+  DataVersion is not 5023 (`Error::Protected`; `write_replacing`/`clear` override). Limits:
+  depth 512, configurable byte quotas (`Error::TooLarge`). Not a journal; whole-world saves
+  are not transactional. Caller must serialize paths (session lock).
+- ✅ Atomic file saves (level.dat, players, saved data, .mcc): unique temp names
+  (`<file>.<pid>-<n>-<nanos>.mcrs-tmp`) in the same directory, `_old` backup via its own temp,
+  stale temps of dead processes removed by `SessionLock::acquire`; `SessionLock::check()`.
 - 🔬 LZ4 interoperability checked both directions with the bundled lz4-java 1.10.1:
   Java decoded Rust output; Rust decoded a Java-produced LZ4Block region fixture.
 - 🟡 ChunkData bridges blocks, biomes, light, heightmaps, supported status, positions,
@@ -191,11 +218,16 @@ Crate `mc-worldgen` (details, reproduction steps and numbers in `crates/mc-world
   26.3 compact strings / {id, properties} with mixed-list NbtOps wrappers. Palette
   entry-internal unknown keys are not retained. `minecraft:terrain` proto-chunks now
   convert (mc-world enum fixed by coordinator).
-- ✅ LevelData raw root/Data and pack accessors; PlayerData raw NBT with position,
-  dimension, inventory and gamemode accessors; session.lock OS/Java POSIX record
-  lock interoperability design. Entity wrappers and POI payloads supported raw.
-  validate_world returns level/version/header/NBT issues and counts using read-only
-  handles. Older/newer DataVersions are refused (5023 only); no DFU upgrades.
+- ✅ LevelData raw root/Data and pack accessors; `LevelData::load` = vanilla level.dat_old
+  fallback + restore (`level.dat_corrupted_<date>`), `read` stays strict/read-only.
+  🔬 PlayerData in `players/data/<uuid>.dat` (26.3 `PLAYER_DATA_DIR`): `load` with `.dat_old`
+  fallback and `_corrupted_` copy, legacy-only `playerdata/` reported as `LegacyLayout`
+  (never "new player", never written); the official server loaded a player written by
+  `PlayerData::write`. session.lock OS/Java POSIX record lock interoperability. Entity
+  wrappers raw, POI typed. validate_world (read-only) reports level/version/header/NBT
+  issues incl. what vanilla tolerates. DataVersions: `Versioned`/`VersionStatus` and the
+  `load` APIs return other versions raw (`NeedsUpgrade`/`Newer`) instead of refusing;
+  strict APIs keep `Error::Version`. **No DFU upgrade engine** (separate task).
 - 🔬 Typed world settings: `WorldSettings` (level.dat `LevelSettings`, `WorldGenSettings`
   with flat/noise/debug generators and biome sources, all 59 `GameRules`, weather, world
   clocks, world borders), `create_new_world` (numeric/text/random seed per
@@ -231,9 +263,32 @@ Crate `mc-worldgen` (details, reproduction steps and numbers in `crates/mc-world
 - 🔬 Sample throughput evidence (optimized dev, warm-cache, includes NBT/compression):
   11,682,090 raw bytes; reads 2.329 s, writes+fsync 35.389 s, entire harness 43.719 s.
   This is a recorded workload, not an isolated/release performance benchmark.
-- ✅ Tests: mc-anvil 29 unit + 5 integration (7 vanilla worlds, POI tables/records) + 13
-  ignored official-server tests (all pass with Java 25); mc-registry 2 unit + 11 netcodec +
-  the jar/dir differential. Oracles are regenerated by
+- 🔬 Storage review fixes (docs/reviews/storage-review.md, every finding annotated): C1, C2,
+  M1–M6 and m1, m2, m4–m8 fixed, m3 partly (missing biomes → plains, bad heightmaps ignored;
+  unknown blocks/properties and missing Status stay strict on purpose). Each has a regression
+  test written against the review-time API (`mc-anvil/tests/review_regressions.rs`,
+  `mc-registry/tests/review_packs.rs`: 10/10 fail on the reviewed code, pass now). Re-run of
+  the reviewer's harness: truncation 839/835/784/312 readable like vanilla (was 0),
+  zip bomb rejected at 92 MB RSS (was loaded at 1,067 MB), roundtrip of 4 official worlds
+  23,837 records / 23,345 typed / 0 errors / 0 mismatches, official server reloads the
+  rewritten worlds. Evidence: run/storage-fix/logs/.
+- `mc-registry` packs/tags now vanilla-lenient: `pack.mcmeta` validated like
+  `PackFormat`/`Pack.readPackMetadata` with the description-only fallback, packs of other
+  formats load (compatibility is informational), overlay dirs `[-_a-zA-Z0-9.]+`, `TagLoader`
+  semantics (bad tag file/tag skipped and listed in `warnings()`), entry order by file id
+  (`<path>.json`), `tags_for_sync` = network-safe registries (15, like the wire capture;
+  `all_tags` for the rest), bundler detection via `META-INF/versions.list`, zip limits on
+  inflated bytes + ratio cap, `from_world` auto-enables new world packs.
+- ✅ Tests: mc-anvil 43 unit + 6 review regressions + 5 integration (7 vanilla worlds,
+  POI tables/records) + 13 ignored official-server tests (re-run after the storage fix:
+  13/13 with Java 25); mc-registry 7 unit + 4 review regressions + 11 netcodec + the jar/dir
+  differential. Both crates clippy-clean (mc-nbt's two pre-existing lints remain).
+- Build note (storage fix): `crates/mc-light` (another agent, no targets yet) breaks the root
+  workspace, so I built from a private symlinked workspace (`run/storage-fix/ws`). HEAD
+  mc-server + mc-panel compile warning-free against the new mc-anvil/mc-registry and their
+  unit tests pass (24 + 44); the working-tree mc-panel builds; the working-tree mc-server
+  currently fails only in `game/handlers.rs` (non-exhaustive match on new mc-protocol
+  packets, unrelated to storage). Oracles are regenerated by
   `crates/mc-registry/tools/run_java_tools.sh` (NetDump, FeatureDump, PoiDump, stress pack)
   and `crates/mc-anvil/tools/{vanilla,poi_gen}.sh`. Both crates are warning-free and
   clippy-clean (dependency mc-nbt has two pre-existing chunks_exact_to_as_chunks lints).
@@ -321,8 +376,39 @@ Mojang: signed `textures` property, 512-byte base64 signature, skin URL on `text
 Not verified: **MineSkin generation against the real service** (nothing was uploaded; with no key the API accepts
 the request past authentication — a malformed `POST /v2/queue` got 400 with anonymous limits 10/min, 60/h, but a real
 anonymous skin generation was not tried; an API key is expected by the docs). Storage files were not diffed against
-files written by a real SkinRestorer install (format derived from the decompiled code). Not integrated yet: mc-server hooks,
-`/skin`, refresh packets, `mcrs:skins/*` RPC, panel page (see Cross-team request below).
+files written by a real SkinRestorer install (format derived from the decompiled code). Panel "Skins" page: not done
+(panel agent).
+
+🟡 **mc-server integration** [skins-int] (`crates/mc-server/src/game/skins.rs`, `game/admin.rs`, `net/login.rs`):
+- ✅ `[skins]` read from `mcrs.toml` at startup (absent → defaults, `enabled = true`; invalid → startup error like the
+  engine config); store `<world>/skinrestorer/<uuid>.json`.
+- ✅ Login hook after authentication, before `canPlayerLogin`: `SkinService::on_login` awaited by the login task (bounded by
+  `request.timeout` and the 30 s login deadline; tick thread never blocked); a client that disconnects while waiting
+  evicts the cache entry. Join hook before the player info broadcast (`on_join`, `join.apply_delay` in ticks via the tick
+  hook, then the refresh sequence); disconnect hook evicts.
+- ✅ Refresh sequence (`PlayerUtils.refreshPlayer`): PlayerInfoRemove + PlayerInfoUpdate(initialising actions) to all;
+  observers' tracking of the player and the player's tracking of observers dropped (RemoveEntities now, AddEntity from
+  the entity tracker in the same tick); for the living player: bundle{Respawn(same dimension, keep 3), GameEvent 13},
+  teleport, SetEntityMotion(0), abilities, SetExperience(0 — mcrs has no XP), permission event + command tree, level info
+  (border/clocks/spawn/chunk-load-start/tick rate), inventory, health, held slot. Not sent (no such state in mcrs yet):
+  vehicle/passengers, mob effects, weather.
+- ✅ `/skin set <provider> [classic|slim] <arg> [targets]`, `clear`, `reset`, `refresh`, `config reload`, with the mod's
+  permission rules, target resolution (UUID / offline name / selector / profile cache), async fetch ("Loading skin..." then
+  result), the mod's messages as translatable-with-fallback components, op feedback; tree shown per live config.
+- ✅ RPC `mcrs:skins/config`, `config/set` (validated → JSON-RPC -32602 with `[FieldError]` as `data`; secret kept when
+  posted back redacted; `[skins]` rewritten in `mcrs.toml` keeping every other line; applied live; `enabled` off restores
+  own textures of online players, on re-applies saved skins; command trees resent), `get`, `set`, `upload` (`{player,
+  png: base64, variant?}` → MineSkin), `reset`, `list`.
+- Verified **[e2e: tests/skins_admin.rs]** with the `collection` provider and pre-signed files (no network): auto-fetch at
+  login → signed textures in ADD_PLAYER and the file saved; `/skin set collection knight` → observer gets
+  remove → add(new textures) → RemoveEntities → AddEntity in that order, the player gets Respawn(keep 3) + position +
+  inventory resync; RPC get/list/set (offline target)/reset/validation; config/set invalid → field errors;
+  `enabled=false` → textures restored for both online players, `mcrs.toml` rewritten with engine keys intact; console
+  `skin config reload` re-enables and re-applies; rejoin applies the saved skin; disabled server → no textures, no files.
+  **[network, `--ignored`, run 2026-11-02: passed]** offline-mode login as `Notch` → ADD_PLAYER carries Mojang's signed
+  textures (512-byte signature, `textures.minecraft.net`). `/skin` tree checked by unit tests (re-parsed like the client).
+- Not verified: a real game client rendering the skin after the refresh (no GUI client available); `web`/MineSkin
+  uploads end-to-end (no API key); `join.apply_delay > 0` has no e2e test.
 Missing / deviations: custom, authlib-injector and SkinShuffle providers of the mod; `proxy_url_upload` (mcrs always
 downloads and uploads the bytes itself); persisted Mojang name→UUID cache file; with `request.proxy` set DNS pinning of
 downloads is impossible (host pre-checked only); the mod's login deviation: when auto-fetch overrides existing textures
@@ -410,6 +496,14 @@ mc-skins records them as `originalValue` (the mod loses them); corrupt skin file
 - [server → worldgen] mcrs uses `NoiseChunkGenerator` for minecraft:normal (overworld only). Wanted next: carvers/features/structures, and vanilla's spawn search (`ServerLevel.setInitialSpawn`); mcrs uses a dry-land spiral search via `base_height` meanwhile.
 - [server → panel] Implemented for the panel: vanilla console (stdin, `Done (…)! For help, type "help"`, save-off/save-all flush/save-on/stop with en_us.json wording), Management Protocol incl. `server/status` `{started}` + `server/started`, `mcrs:metrics`/`mcrs:pregen/*` exactly as specified, `mcrs.toml` keys of docs/mcrs-toml.md. CLI: `mcrs [--nogui] [--port N] [--world NAME] [--universe DIR] [--vanilla server.jar|dir] [--threads N]`; vanilla data defaults to `./server.jar` then `$MCRS_VANILLA`. `$MCRS_SESSION_HOST` overrides the session server (tests only).
 
+- [skins-int → architect] Hooks added outside my files (please keep them when refactoring): `game/mod.rs`: `pub mod admin; pub mod skins;`, `admin::tick(self)` in `tick_server` after `flush_acks`, `GameMsg::Task(f) => f(self)` in `handle_msg`, `skins::on_join(self, &mut p)` in `join` before the info broadcast, `commands::commands_packet_for(&self.shared, ..)` in `join`, `skins::on_disconnect(self, ..)` in `remove_player`; `shared.rs`: `GameMsg::Task`, `RpcError.data`, `Shared.ext`; `lib.rs`: `game::admin::install(..)`; `Cargo.toml`: `mc-skins`. When mob effects / experience / death+respawn / respawn points / other dimensions land, `game/admin.rs` (`mcrs:players/{effects/*,xp,spawnpoint,kill}`, cross-dimension teleport) and `skins::refresh_player` (SetExperience, UpdateMobEffect, dead-player skip) must be wired to them — tell skins-int or wire them via those functions.
+- [skins-int → protocol] `mc_protocol::client` decodes `ClientboundCommandsPacket` as an empty stub (tests cannot inspect trees); `ClientboundUpdateMobEffectPacket` / `SetPassengers` are not typed yet (needed for refresh steps 4 and 7 once effects/vehicles exist).
+- [skins-int → panel] Implemented in mcrs: `mcrs:players/*` exactly as docs/panel-players.md (+ `teleport {spawn: true}`; `details` reports unmodelled values as `null` and names them in `unsupported`; unsupported actions return error `not implemented yet: …`), `mcrs:notification/players/updated` (params[0] = array of `{uuid,name,op_level,game_mode,dimension,pos,health,max_health,food,ping_ms}`), `mcrs:skins/{config,config/set,get,set,reset,list}` as in crates/mc-skins/README.md plus `mcrs:skins/upload {player, png: <base64 PNG ≤ 1 MiB>, variant?}`. Validation errors of `config/set`: code -32602, `error.data` = `[{field, message}]`.
+
+- [storage → server] Storage fix APIs for mc-server (all additive): (1) `RegionStorage::flush_all()` for `save-all flush` and `close_all()` at shutdown (fsync; `Drop` also fsyncs unsynced handles); (2) `RegionStorage::with_options(dir, RegionStorageOptions { sync, compression: Compression::from_property(region-file-compression).unwrap_or(Zlib), compression_level: storage.compression-level, cache_size: cache.region-cache-size, .. })` makes those mcrs.toml/server.properties keys effective; (3) `LevelData::load(world)` instead of `LevelData::read` gives vanilla's level.dat_old fallback (call under the session lock); (4) `SessionLock::check()` before saves (vanilla `checkLock`); (5) `PlayerData::load`/`write` implement `PlayerDataStorage` incl. `.dat_old` fallback/`_corrupted_` copies if you want to replace the server's own players/data code; (6) `RegionStorage::write` now returns `Error::Protected` for a chunk whose read failed or that has another DataVersion (mc-server already never writes those); (7) `tags_for_sync()` is pre-filtered to network-safe registries (`all_tags()` has the rest).
+
 ## Known issues
-- [review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`, but 26.3 uses `players/data/<uuid>.dat`, so every existing player loads as new. See docs/reviews/storage-review.md C1.
-- [review-storage, critical] mc-anvil `atomic_write` uses a fixed temp name with `create_new`. A crash leaves `*.mcrs-tmp`, and every later save of that file (level.dat, player .dat, .mcc) then fails with EEXIST. See docs/reviews/storage-review.md C2.
+- ~~[review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`~~ **Resolved** (storage fix): `players/data/<uuid>.dat`, see storage-review.md C1.
+- ~~[review-storage, critical] mc-anvil `atomic_write` fixed temp name~~ **Resolved** (storage fix): unique temp names + stale-temp cleanup, see storage-review.md C2.
+- [storage] No DataFixerUpper: worlds/chunks/players from older versions are returned raw (`Versioned::NeedsUpgrade`) and write-protected, but cannot be used by mcrs until an upgrade engine exists.
+- [storage] Chunks with unknown blocks, invalid block properties or no `Status` are refused (vanilla would silently replace/regenerate them); the stored bytes are kept.

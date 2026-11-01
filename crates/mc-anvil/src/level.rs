@@ -28,9 +28,7 @@ impl GameType {
         ["survival", "creative", "adventure", "spectator"][self as usize]
     }
     pub fn by_name(n: &str) -> Option<GameType> {
-        [GameType::Survival, GameType::Creative, GameType::Adventure, GameType::Spectator]
-            .into_iter()
-            .find(|g| g.name() == n)
+        [GameType::Survival, GameType::Creative, GameType::Adventure, GameType::Spectator].into_iter().find(|g| g.name() == n)
     }
 }
 
@@ -281,11 +279,8 @@ impl LevelSettings {
             d.shift_remove("enabled_features");
         } else {
             // registry order like FeatureFlagRegistry.toNames; unknown ids keep input order after
-            let mut out: Vec<String> = FEATURE_FLAGS
-                .iter()
-                .filter(|f| self.enabled_features.iter().any(|e| e == *f))
-                .map(|s| s.to_string())
-                .collect();
+            let mut out: Vec<String> =
+                FEATURE_FLAGS.iter().filter(|f| self.enabled_features.iter().any(|e| e == *f)).map(|s| s.to_string()).collect();
             out.extend(self.enabled_features.iter().filter(|e| !FEATURE_FLAGS.contains(&e.as_str())).cloned());
             d.insert("enabled_features".into(), str_list_tag(&out));
         }

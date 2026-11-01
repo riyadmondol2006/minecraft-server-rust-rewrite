@@ -46,8 +46,7 @@ pub fn write_saved_data(file: &Path, data: &Compound, sync: bool) -> Result<()> 
 }
 
 /// vanilla: `WeatherData`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[derive(Default)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Weather {
     pub clear_weather_time: i32,
     pub rain_time: i32,
@@ -112,7 +111,9 @@ impl ClockState {
         c
     }
     fn from_nbt(c: &Compound) -> Result<Self> {
-        let f = |k: &str, d: f32| c.get(k).map_or(Ok(d), |t| t.as_f64().map(|v| v as f32).ok_or_else(|| invalid(format!("clock {k} is not a number"))));
+        let f = |k: &str, d: f32| {
+            c.get(k).map_or(Ok(d), |t| t.as_f64().map(|v| v as f32).ok_or_else(|| invalid(format!("clock {k} is not a number"))))
+        };
         let rate = f("rate", 1.0)?;
         if rate <= 0.0 || !rate.is_finite() {
             return Err(invalid("clock rate must be positive"));

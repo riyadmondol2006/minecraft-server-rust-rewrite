@@ -185,8 +185,22 @@ pub fn poi_type_info(id: &str) -> Option<&'static PoiTypeInfo> {
 }
 
 const DYES: [&str; 16] = [
-    "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue",
-    "brown", "green", "red", "black",
+    "white",
+    "orange",
+    "magenta",
+    "light_blue",
+    "yellow",
+    "lime",
+    "pink",
+    "gray",
+    "light_gray",
+    "cyan",
+    "purple",
+    "blue",
+    "brown",
+    "green",
+    "red",
+    "black",
 ];
 
 /// vanilla: `PoiTypes.forState`.
@@ -210,7 +224,11 @@ pub fn poi_type_for_state(state: mc_data::BlockState) -> Option<&'static PoiType
         // `Blocks.BED` = the 16 dyed beds (the straw bed is not one of them); only the head
         // part is a POI
         p if DYES.iter().any(|d| p.strip_suffix("_bed") == Some(d)) => {
-            if state.get("part") == Some("head") { "minecraft:home" } else { return None }
+            if state.get("part") == Some("head") {
+                "minecraft:home"
+            } else {
+                return None;
+            }
         }
         "bell" => "minecraft:meeting",
         "beehive" => "minecraft:beehive",
@@ -306,10 +324,16 @@ mod tests {
     #[test]
     fn validation_and_errors() {
         let mut c = PoiChunk::new();
-        c.sections.insert(0, PoiSection { valid: true, records: vec![
-            PoiRecord { pos: [0, 40, 0], poi_type: "minecraft:home".into(), free_tickets: 5 },
-            PoiRecord { pos: [0, 40, 0], poi_type: "minecraft:nope".into(), free_tickets: 0 },
-        ] });
+        c.sections.insert(
+            0,
+            PoiSection {
+                valid: true,
+                records: vec![
+                    PoiRecord { pos: [0, 40, 0], poi_type: "minecraft:home".into(), free_tickets: 5 },
+                    PoiRecord { pos: [0, 40, 0], poi_type: "minecraft:nope".into(), free_tickets: 0 },
+                ],
+            },
+        );
         let v = c.validate();
         assert!(v.iter().any(|m| m.contains("not in section")));
         assert!(v.iter().any(|m| m.contains("free_tickets")));
@@ -341,7 +365,13 @@ mod tests {
         let st = PoiStorage::open(&dir, "minecraft:overworld", false).unwrap();
         std::fs::create_dir_all(st.directory()).unwrap();
         let mut c = PoiChunk::new();
-        c.sections.insert(1, PoiSection { valid: true, records: vec![PoiRecord { pos: [3, 20, 5], poi_type: "minecraft:lodestone".into(), free_tickets: 0 }] });
+        c.sections.insert(
+            1,
+            PoiSection {
+                valid: true,
+                records: vec![PoiRecord { pos: [3, 20, 5], poi_type: "minecraft:lodestone".into(), free_tickets: 0 }],
+            },
+        );
         st.write(-33, 40, &c).unwrap();
         assert_eq!(st.read(-33, 40).unwrap().unwrap(), c);
         assert_eq!(st.read(0, 0).unwrap(), None);

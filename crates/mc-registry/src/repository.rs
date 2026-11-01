@@ -20,8 +20,9 @@ pub struct AvailablePack {
     pub kind: PackKind,
     /// `pack.mcmeta` `features.enabled`
     pub requested_features: FeatureSet,
-    /// Data format 121.0 supported
+    /// Data format 121.0 supported (informational: incompatible packs still load, like vanilla)
     pub compatible: bool,
+    pub compatibility: crate::PackCompatibility,
     pub known: Option<KnownPack>,
     source: Arc<dyn ResourceSource>,
 }
@@ -103,6 +104,7 @@ impl PackRepository {
                 // ServerPacksSource: the vanilla pack's metadata declares FeatureFlags.DEFAULT_FLAGS
                 requested_features: FeatureSet::VANILLA,
                 compatible: true,
+                compatibility: crate::PackCompatibility::Compatible,
                 known: Some(crate::CORE_PACK),
                 source: self.vanilla.clone(),
             },
@@ -128,6 +130,7 @@ impl PackRepository {
                             kind: PackKind::Feature,
                             requested_features: meta.features,
                             compatible: meta.compatible,
+                            compatibility: meta.compatibility,
                             known: builtin_known(&name),
                             source: src,
                         },
@@ -169,6 +172,7 @@ impl PackRepository {
                                     kind: PackKind::World,
                                     requested_features: meta.features,
                                     compatible: meta.compatible,
+                                    compatibility: meta.compatibility,
                                     known: None,
                                     source: src,
                                 },
@@ -297,16 +301,15 @@ impl PackRepository {
     /// Layer the selected packs (selection order = priority, later overrides earlier).
     pub fn build_stack(&self) -> Result<PackStack> {
         let mut stack = PackStack::default();
+        for (id, why) in &self.skipped {
+            stack.warn(format!("pack {id} skipped: {why}"));
+        }
         for id in &self.selected {
             let p = &self.available[id];
             match p.kind {
                 PackKind::Vanilla => stack.push_vanilla(p.source.clone()),
-                _ => {
-                    if !p.compatible {
-                        return Err(Error(format!("pack {id} does not support data format 121.0")));
-                    }
-                    stack.push_known(p.source.clone(), p.known.clone())?
-                }
+                // vanilla loads packs of other formats (compatibility is only shown in the UI)
+                _ => stack.push_known(p.source.clone(), p.known.clone()).map_err(|e| Error(format!("pack {id}: {}", e.0)))?,
             }
         }
         Ok(stack)

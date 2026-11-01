@@ -79,10 +79,7 @@ pub fn generate_unique_seed() -> i64 {
         }
     };
     // System.nanoTime has an arbitrary origin; wall-clock nanos is an equivalent entropy source.
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as i64)
-        .unwrap_or(0);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as i64).unwrap_or(0);
     next ^ nanos
 }
 

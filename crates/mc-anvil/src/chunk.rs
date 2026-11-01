@@ -1,9 +1,7 @@
 use crate::{Result, check_version, invalid};
 use mc_data::BlockState;
 use mc_nbt::{Compound, List, Tag};
-use mc_world::{
-    Chunk, ChunkPos, ChunkStatus, Heightmap, HeightmapType, LightNibbles, PalettedContainer,
-};
+use mc_world::{Chunk, ChunkPos, ChunkStatus, Heightmap, HeightmapType, LightNibbles, PalettedContainer};
 /// Implement with the world's dynamic registry; IDs must match configuration registry order.
 pub trait BiomeMap {
     fn id(&self, name: &str) -> Option<u16>;
@@ -15,9 +13,7 @@ pub trait BiomeMap {
 }
 impl BiomeMap for Vec<String> {
     fn id(&self, name: &str) -> Option<u16> {
-        self.iter()
-            .position(|n| n == name)
-            .and_then(|n| n.try_into().ok())
+        self.iter().position(|n| n == name).and_then(|n| n.try_into().ok())
     }
     fn name(&self, id: u16) -> Option<&str> {
         self.get(id as usize).map(String::as_str)
@@ -71,8 +67,7 @@ fn palette<const A: u32>(c: &Compound, ids: Vec<u16>, size: usize) -> Result<Pal
         _ => return Err(invalid("invalid palette data")),
     };
     if n > 1 {
-        let bits =
-            ((usize::BITS - (n - 1).leading_zeros()) as usize).max(if A == 4 { 4 } else { 1 });
+        let bits = ((usize::BITS - (n - 1).leading_zeros()) as usize).max(if A == 4 { 4 } else { 1 });
         let per = 64 / bits;
         let d = data.ok_or_else(|| invalid("missing palette data"))?;
         if d.len() != PalettedContainer::<A>::ENTRIES.div_ceil(per) {
@@ -100,8 +95,16 @@ fn light(c: &Compound, k: &str) -> Result<Option<LightNibbles>> {
     }
 }
 impl ChunkData {
+    /// Like [`ChunkData::from_nbt`], but a record of another DataVersion is returned raw as
+    /// `Versioned::{NeedsUpgrade, Newer}` instead of an error (the caller decides; an upgrade
+    /// engine is separate). Only 5023 records are decoded.
+    pub fn load(raw: Compound, min_y: i32, height: u32, biomes: &dyn BiomeMap) -> Result<crate::Versioned<Self>> {
+        crate::Versioned::classify(raw, |raw| Self::from_nbt(raw, min_y, height, biomes))
+    }
     /// Dimension geometry is supplied by dimension_type; extra light-only sections remain raw.
-    pub fn from_nbt(raw: Compound, min_y: i32, height: u32, biomes: &dyn BiomeMap) -> Result<Self> {
+    /// Sections or section biomes that are absent use `minecraft:plains` like vanilla
+    /// (`LevelChunkSection(Registry<Biome>)`, `SerializableChunkData.parse`).
+    pub fn from_nbt(mut raw: Compound, min_y: i32, height: u32, biomes: &dyn BiomeMap) -> Result<Self> {
         check_version(&raw)?;
         if height == 0
             || height > 4096
@@ -113,18 +116,11 @@ impl ChunkData {
         {
             return Err(invalid("invalid dimension geometry/biomes"));
         }
-        let mut chunk = Chunk::new(
-            ChunkPos::new(int(&raw, "xPos")?, int(&raw, "zPos")?),
-            min_y,
-            height,
-            0,
-        );
-        chunk.status = ChunkStatus::from_name(text(&raw, "Status")?).ok_or_else(|| {
-            invalid(format!(
-                "unknown chunk Status {}",
-                text(&raw, "Status").unwrap_or("?")
-            ))
-        })?;
+        let plains = biomes.id("minecraft:plains");
+        let mut chunk = Chunk::new(ChunkPos::new(int(&raw, "xPos")?, int(&raw, "zPos")?), min_y, height, plains.unwrap_or(0));
+        let mut biomes_stored = vec![false; chunk.sections.len()];
+        chunk.status = ChunkStatus::from_name(text(&raw, "Status")?)
+            .ok_or_else(|| invalid(format!("unknown chunk Status {}", text(&raw, "Status").unwrap_or("?"))))?;
         if let Some(Tag::Long(v)) = raw.get("LastUpdate") {
             chunk.last_update = *v;
         }
@@ -162,10 +158,8 @@ impl ChunkData {
                         state = v.clone();
                     }
                     let block = match &state {
-                        Tag::String(name) => mc_data::Block::from_name(name)
-                            .ok_or_else(|| invalid("unknown block"))?,
-                        Tag::Compound(c) => mc_data::Block::from_name(text(c, "id")?)
-                            .ok_or_else(|| invalid("unknown block"))?,
+                        Tag::String(name) => mc_data::Block::from_name(name).ok_or_else(|| invalid("unknown block"))?,
+                        Tag::Compound(c) => mc_data::Block::from_name(text(c, "id")?).ok_or_else(|| invalid("unknown block"))?,
                         _ => return Err(invalid("invalid block state")),
                     };
                     let mut props = Vec::new();
@@ -180,11 +174,7 @@ impl ChunkData {
                             }
                         }
                     }
-                    ids.push(
-                        BlockState::from_properties(block, props)
-                            .ok_or_else(|| invalid("invalid block properties"))?
-                            .0,
-                    );
+                    ids.push(BlockState::from_properties(block, props).ok_or_else(|| invalid("invalid block properties"))?.0);
                 }
                 section.blocks = palette(c, ids, BlockState::COUNT)?;
             }
@@ -196,38 +186,40 @@ impl ChunkData {
                 };
                 let ids = p
                     .iter()
-                    .map(|name| {
-                        biomes
-                            .id(name)
-                            .ok_or_else(|| invalid(format!("unknown biome {name}")))
-                    })
+                    .map(|name| biomes.id(name).ok_or_else(|| invalid(format!("unknown biome {name}"))))
                     .collect::<Result<Vec<_>>>()?;
                 section.biomes = palette(c, ids, biomes.len())?;
+                biomes_stored[index as usize] = true;
             }
             section.sky_light = light(s, "SkyLight")?;
             section.block_light = light(s, "BlockLight")?;
             section.recount();
         }
+        if plains.is_none() && biomes_stored.iter().any(|s| !s) {
+            return Err(invalid("chunk has sections without biomes and the biome registry has no minecraft:plains"));
+        }
+        // vanilla: SerializableChunkData.parse logs "Ignoring heightmap data ... expected: 37, got: N"
+        // and the heightmap is recomputed; heightmaps are derived data, so this loses nothing.
+        let mut bad_heightmaps = Vec::new();
         if let Some(Tag::Compound(maps)) = raw.get("Heightmaps") {
             for (key, v) in maps {
                 if let (Some(kind), Tag::LongArray(data)) = (HeightmapType::from_key(key), v) {
-                    chunk.heightmaps.push(
-                        Heightmap::from_longs(kind, data, height)
-                            .ok_or_else(|| invalid("invalid heightmap length"))?,
-                    );
+                    match Heightmap::from_longs(kind, data, height) {
+                        Some(h) => chunk.heightmaps.push(h),
+                        None => bad_heightmaps.push(key.clone()),
+                    }
                 }
+            }
+        }
+        if let Some(Tag::Compound(maps)) = raw.get_mut("Heightmaps") {
+            for key in bad_heightmaps {
+                maps.shift_remove(&key);
             }
         }
         let block_entities = list(&raw, "block_entities")?.as_compounds().to_vec();
         let block_ticks = list(&raw, "block_ticks")?;
         let fluid_ticks = list(&raw, "fluid_ticks")?;
-        Ok(Self {
-            chunk,
-            block_entities,
-            block_ticks,
-            fluid_ticks,
-            raw_extra: raw,
-        })
+        Ok(Self { chunk, block_entities, block_ticks, fluid_ticks, raw_extra: raw })
     }
     pub fn to_nbt(&self, biomes: &dyn BiomeMap) -> Result<Compound> {
         let mut out = self.raw_extra.clone();
@@ -244,9 +236,7 @@ impl ChunkData {
         for (i, s) in c.sections.iter().enumerate() {
             let y = c.min_section_y() + i as i32;
             let y = i8::try_from(y).map_err(|_| invalid("section Y exceeds byte"))?;
-            let existing = sections
-                .iter()
-                .position(|s| s.get("Y") == Some(&Tag::Byte(y)));
+            let existing = sections.iter().position(|s| s.get("Y") == Some(&Tag::Byte(y)));
             let mut raw = existing.map(|i| sections[i].clone()).unwrap_or_default();
             raw.insert("Y".into(), Tag::Byte(y));
             let (p, data) = s.blocks.to_disk();
@@ -262,26 +252,15 @@ impl ChunkData {
                     }
                     let mut state = Compound::new();
                     state.insert("id".into(), Tag::String(b.block().name().into()));
-                    let props: Compound = b
-                        .properties()
-                        .map(|(k, v)| (k.into(), Tag::String(v.into())))
-                        .collect();
+                    let props: Compound = b.properties().map(|(k, v)| (k.into(), Tag::String(v.into()))).collect();
                     if !props.is_empty() {
                         state.insert("properties".into(), Tag::Compound(props));
                     }
                     Ok(Tag::Compound(state))
                 })
                 .collect::<Result<Vec<_>>>()?;
-            let mut blocks = raw
-                .get("block_states")
-                .and_then(|t| {
-                    if let Tag::Compound(c) = t {
-                        Some(c.clone())
-                    } else {
-                        None
-                    }
-                })
-                .unwrap_or_default();
+            let mut blocks =
+                raw.get("block_states").and_then(|t| if let Tag::Compound(c) = t { Some(c.clone()) } else { None }).unwrap_or_default();
             blocks.insert("palette".into(), Tag::List(List::from_tags(states)));
             if let Some(d) = data {
                 blocks.insert("data".into(), Tag::LongArray(d));
@@ -292,23 +271,9 @@ impl ChunkData {
             let (p, data) = s.biomes.to_disk();
             let names = p
                 .into_iter()
-                .map(|id| {
-                    biomes
-                        .name(id)
-                        .map(str::to_owned)
-                        .ok_or_else(|| invalid("invalid biome id"))
-                })
+                .map(|id| biomes.name(id).map(str::to_owned).ok_or_else(|| invalid("invalid biome id")))
                 .collect::<Result<Vec<_>>>()?;
-            let mut b = raw
-                .get("biomes")
-                .and_then(|t| {
-                    if let Tag::Compound(c) = t {
-                        Some(c.clone())
-                    } else {
-                        None
-                    }
-                })
-                .unwrap_or_default();
+            let mut b = raw.get("biomes").and_then(|t| if let Tag::Compound(c) = t { Some(c.clone()) } else { None }).unwrap_or_default();
             b.insert("palette".into(), Tag::List(List::String(names)));
             if let Some(d) = data {
                 b.insert("data".into(), Tag::LongArray(d));
@@ -318,10 +283,7 @@ impl ChunkData {
             raw.insert("biomes".into(), Tag::Compound(b));
             for (key, value) in [("SkyLight", &s.sky_light), ("BlockLight", &s.block_light)] {
                 if let Some(v) = value {
-                    raw.insert(
-                        key.into(),
-                        Tag::ByteArray(v.0.iter().map(|&b| b as i8).collect()),
-                    );
+                    raw.insert(key.into(), Tag::ByteArray(v.0.iter().map(|&b| b as i8).collect()));
                 } else {
                     raw.shift_remove(key);
                 }
@@ -333,27 +295,13 @@ impl ChunkData {
             }
         }
         out.insert("sections".into(), Tag::List(List::Compound(sections)));
-        let mut maps = out
-            .get("Heightmaps")
-            .and_then(|t| {
-                if let Tag::Compound(c) = t {
-                    Some(c.clone())
-                } else {
-                    None
-                }
-            })
-            .unwrap_or_default();
+        let mut maps =
+            out.get("Heightmaps").and_then(|t| if let Tag::Compound(c) = t { Some(c.clone()) } else { None }).unwrap_or_default();
         for hm in &c.heightmaps {
-            maps.insert(
-                hm.kind.key().into(),
-                Tag::LongArray(hm.to_longs(c.height())),
-            );
+            maps.insert(hm.kind.key().into(), Tag::LongArray(hm.to_longs(c.height())));
         }
         out.insert("Heightmaps".into(), Tag::Compound(maps));
-        out.insert(
-            "block_entities".into(),
-            Tag::List(List::Compound(self.block_entities.clone())),
-        );
+        out.insert("block_entities".into(), Tag::List(List::Compound(self.block_entities.clone())));
         out.insert("block_ticks".into(), Tag::List(self.block_ticks.clone()));
         out.insert("fluid_ticks".into(), Tag::List(self.fluid_ticks.clone()));
         Ok(out)
@@ -368,20 +316,9 @@ mod tests {
         let chunk = Chunk::new(ChunkPos::new(-2, 5), -64, 384, 0);
         let mut raw = Compound::new();
         raw.insert("future_key".into(), Tag::String("retained".into()));
-        let mut data = ChunkData {
-            chunk,
-            block_entities: vec![],
-            block_ticks: List::Empty,
-            fluid_ticks: List::Empty,
-            raw_extra: raw,
-        };
+        let mut data = ChunkData { chunk, block_entities: vec![], block_ticks: List::Empty, fluid_ticks: List::Empty, raw_extra: raw };
         data.chunk.status = ChunkStatus::Full;
-        data.chunk.set_block(
-            1,
-            0,
-            2,
-            BlockState::parse("minecraft:oak_stairs[facing=east]").unwrap(),
-        );
+        data.chunk.set_block(1, 0, 2, BlockState::parse("minecraft:oak_stairs[facing=east]").unwrap());
         let raw = data.to_nbt(&biomes).unwrap();
         let back = ChunkData::from_nbt(raw.clone(), -64, 384, &biomes).unwrap();
         assert_eq!(back.raw_extra["future_key"], Tag::String("retained".into()));
@@ -391,10 +328,7 @@ mod tests {
         }
         let mut older = raw.clone();
         older.insert("DataVersion".into(), Tag::Int(1));
-        assert!(matches!(
-            ChunkData::from_nbt(older, -64, 384, &biomes),
-            Err(crate::Error::Version(1))
-        ));
+        assert!(matches!(ChunkData::from_nbt(older, -64, 384, &biomes), Err(crate::Error::Version(1))));
         let mut bad = raw;
         if let Some(Tag::List(List::Compound(sections))) = bad.get_mut("sections")
             && let Some(Tag::Compound(p)) = sections[0].get_mut("block_states")
@@ -402,5 +336,86 @@ mod tests {
             p.insert("palette".into(), Tag::List(List::Empty));
         }
         assert!(ChunkData::from_nbt(bad, -64, 384, &biomes).is_err());
+    }
+    /// Review m3: a section without `biomes` (and a missing section) is plains, not biome id 0.
+    #[test]
+    fn missing_biomes_default_to_plains() {
+        let biomes: Vec<String> = vec!["minecraft:badlands".into(), "minecraft:plains".into()];
+        let mut data = ChunkData {
+            chunk: Chunk::new(ChunkPos::new(0, 0), -64, 384, 0),
+            block_entities: vec![],
+            block_ticks: List::Empty,
+            fluid_ticks: List::Empty,
+            raw_extra: Compound::new(),
+        };
+        data.chunk.status = ChunkStatus::Full;
+        let mut raw = data.to_nbt(&biomes).unwrap();
+        if let Some(Tag::List(List::Compound(sections))) = raw.get_mut("sections") {
+            sections[3].shift_remove("biomes");
+            sections.remove(5);
+        }
+        let back = ChunkData::from_nbt(raw.clone(), -64, 384, &biomes).unwrap();
+        assert_eq!(back.chunk.sections[3].biomes.to_values()[0], 1, "plains");
+        assert_eq!(back.chunk.sections[5].biomes.to_values()[0], 1, "plains");
+        assert_eq!(back.chunk.sections[4].biomes.to_values()[0], 0, "stored biome kept");
+        let out = back.to_nbt(&biomes).unwrap();
+        let s = out.get("sections").unwrap();
+        let Tag::List(List::Compound(s)) = s else { panic!() };
+        let y3 = s.iter().find(|s| s.get("Y") == Some(&Tag::Byte(-1))).unwrap();
+        assert_eq!(
+            y3.get("biomes").and_then(|b| b.as_compound()).and_then(|b| b.get("palette")),
+            Some(&Tag::List(List::String(vec!["minecraft:plains".into()])))
+        );
+        assert!(ChunkData::from_nbt(raw, -64, 384, &vec!["minecraft:badlands".to_string()]).is_err());
+    }
+    /// Review m3: a heightmap of the wrong length is ignored (recomputed by the caller) like vanilla.
+    #[test]
+    fn invalid_heightmap_is_ignored() {
+        let biomes = vec!["minecraft:plains".to_string()];
+        let mut data = ChunkData {
+            chunk: Chunk::new(ChunkPos::new(0, 0), -64, 384, 0),
+            block_entities: vec![],
+            block_ticks: List::Empty,
+            fluid_ticks: List::Empty,
+            raw_extra: Compound::new(),
+        };
+        data.chunk.status = ChunkStatus::Full;
+        let mut raw = data.to_nbt(&biomes).unwrap();
+        let mut maps = Compound::new();
+        maps.insert("MOTION_BLOCKING".into(), Tag::LongArray(vec![0; 3]));
+        maps.insert("WORLD_SURFACE".into(), Tag::LongArray(vec![0; 37]));
+        raw.insert("Heightmaps".into(), Tag::Compound(maps));
+        let back = ChunkData::from_nbt(raw, -64, 384, &biomes).unwrap();
+        assert_eq!(back.chunk.heightmaps.len(), 1);
+        let out = back.to_nbt(&biomes).unwrap();
+        let Some(Tag::Compound(m)) = out.get("Heightmaps") else { panic!() };
+        assert!(!m.contains_key("MOTION_BLOCKING") && m.contains_key("WORLD_SURFACE"));
+    }
+    /// Review M2: other DataVersions are returned raw, not refused or rewritten.
+    #[test]
+    fn versioned_load() {
+        let biomes = vec!["minecraft:plains".to_string()];
+        let mut data = ChunkData {
+            chunk: Chunk::new(ChunkPos::new(0, 0), -64, 384, 0),
+            block_entities: vec![],
+            block_ticks: List::Empty,
+            fluid_ticks: List::Empty,
+            raw_extra: Compound::new(),
+        };
+        data.chunk.status = ChunkStatus::Full;
+        let raw = data.to_nbt(&biomes).unwrap();
+        assert!(matches!(ChunkData::load(raw.clone(), -64, 384, &biomes).unwrap(), crate::Versioned::Current(_)));
+        for (v, older) in [(3955, true), (9999, false)] {
+            let mut r = raw.clone();
+            r.insert("DataVersion".into(), Tag::Int(v));
+            match ChunkData::load(r.clone(), -64, 384, &biomes).unwrap() {
+                crate::Versioned::NeedsUpgrade { data_version: Some(d), raw: back } if older => assert_eq!((d, back), (v, r)),
+                crate::Versioned::Newer { data_version: d, raw: back } if !older => assert_eq!((d, back), (v, r)),
+                other => panic!("{other:?}"),
+            }
+        }
+        let mut r = raw;
+        r.shift_remove("DataVersion");
+        assert!(matches!(ChunkData::load(r, -64, 384, &biomes).unwrap(), crate::Versioned::NeedsUpgrade { data_version: None, .. }));
     }
 }
