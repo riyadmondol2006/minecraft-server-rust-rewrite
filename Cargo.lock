@@ -1634,6 +1634,7 @@ name = "mc-worldgen"
 version = "0.1.0"
 dependencies = [
  "mc-data",
+ "mc-nbt",
  "mc-registry",
  "mc-world",
  "serde_json",

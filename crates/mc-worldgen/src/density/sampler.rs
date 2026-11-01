@@ -1,0 +1,976 @@
+//! Compiled density samplers (vanilla `DensitySampler` implementations), stored as an arena of
+//! nodes. Every node implements both `sampleValue` (point) and `sampleVolume` (grid) exactly as
+//! the corresponding vanilla sampler, including evaluation order and short-circuits, because
+//! cache cells make results depend on which path filled them.
+#![allow(clippy::needless_range_loop, clippy::manual_memcpy)]
+
+use super::context::SamplerContext;
+use super::spline::SplineProg;
+use super::{Axis, Metric, RoundOp};
+use crate::mth::{self, clamp_f, cube_f, lerp3_f, lerp_f, max_f, min_f, signum_f, sqrt_f, square_f};
+use crate::noise::{Noise, SimplexNoise};
+use crate::volume::DensityVolume;
+
+pub type NodeId = u32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContextKey {
+    BlendAlpha,
+    BlendOffset,
+    Beardifier,
+}
+
+#[derive(Clone, Debug)]
+pub enum Node {
+    Constant(f32),
+    /// `NoiseFunction.Sampler`.
+    Noise { noise: u32, xz: f64, y: f64 },
+    /// `NoiseFunction.ShiftedXzSampler`.
+    NoiseXz { sx: NodeId, sz: NodeId, noise: u32, xz: f64, y: f64 },
+    /// `NoiseFunction.ShiftedXyzSampler`.
+    NoiseXyz { sx: NodeId, sy: NodeId, sz: NodeId, noise: u32, xz: f64, y: f64 },
+    /// `ShiftNoiseFunction.ShiftB` anonymous sampler.
+    ShiftB { noise: u32 },
+    EndIslands { simplex: u32 },
+    DistanceToPoint { x: i32, y: i32, z: i32, metric: Metric },
+    GradientClamped { axis: Axis, from: i32, min: i32, max: i32, from_value: f32, factor: f32 },
+    GradientRepeat { axis: Axis, from: i32, range: i32, from_value: f32, factor: f32 },
+    GradientMirrored { axis: Axis, from: i32, range: i32, from_value: f32, factor: f32 },
+    Abs(NodeId),
+    Square(NodeId),
+    Cube(NodeId),
+    Sqrt(NodeId),
+    LeakyRelu(NodeId, f32),
+    Reciprocal(NodeId),
+    Negate(NodeId),
+    Squeeze(NodeId),
+    Log(NodeId),
+    Sign(NodeId),
+    Add(NodeId, NodeId),
+    ConstAdd(NodeId, f32),
+    Sub(NodeId, NodeId),
+    ConstSub(f32, NodeId),
+    Mul(NodeId, NodeId),
+    ConstMul(NodeId, f32),
+    Div(NodeId, NodeId),
+    ConstDiv(f32, NodeId),
+    Min(NodeId, NodeId, f32),
+    Max(NodeId, NodeId, f32),
+    ConstMin(NodeId, f32),
+    ConstMax(NodeId, f32),
+    PowConstBase(f64, NodeId),
+    PowConstExponent(NodeId, f64),
+    Pow(NodeId, NodeId),
+    RoundInteger(RoundOp, NodeId),
+    Round(RoundOp, NodeId, NodeId),
+    Spline { prog: Box<SplineProg>, coords: Vec<NodeId> },
+    Lerp(NodeId, NodeId, NodeId),
+    LerpConstFirst(NodeId, f32, NodeId),
+    LerpConstSecond(NodeId, NodeId, f32),
+    Clamp(NodeId, f32, f32),
+    RangeChoice { input: NodeId, min: f32, max: f32, in_range: NodeId, out_range: NodeId },
+    RangeChoiceConst { input: NodeId, min: f32, max: f32, in_range: f32, out_range: f32 },
+    IntervalSelect { input: NodeId, thresholds: Vec<f32>, samplers: Vec<NodeId> },
+    IntervalSelectSingle { input: NodeId, threshold: f32, below: NodeId, above: NodeId },
+    Caching { id: u32, input: NodeId },
+    BlendDensity(NodeId),
+    Interpolated { input: NodeId, cxz: i32, cy: i32, inv_xz: f32, inv_y: f32 },
+    SliceX(NodeId, i32),
+    SliceY(NodeId, i32),
+    SliceZ(NodeId, i32),
+    SliceXz(NodeId, i32, i32),
+    FindTopSurface { density: NodeId, upper: NodeId, lower: i32, cell_height: i32 },
+    /// `ContextBoundSampler` with a constant fallback.
+    ContextBound(ContextKey, f32),
+}
+
+/// The compiled sampler graph of one `RandomState`, plus instantiated noises.
+#[derive(Default)]
+pub struct Program {
+    pub nodes: Vec<Node>,
+    pub noises: Vec<Noise>,
+    pub simplex: Vec<SimplexNoise>,
+}
+
+#[inline(always)]
+fn round_to_integer(input: f32, op: RoundOp) -> f32 {
+    match op {
+        RoundOp::Floor => (input as f64).floor() as f32,
+        RoundOp::Round => mth::round_f(input) as f32,
+        RoundOp::Ceil => (input as f64).ceil() as f32,
+        RoundOp::Truncate => {
+            if input > 0.0 {
+                (input as f64).floor() as f32
+            } else {
+                (input as f64).ceil() as f32
+            }
+        }
+    }
+}
+
+#[inline(always)]
+fn squeeze(x: f32) -> f32 {
+    let c = clamp_f(x, -1.0, 1.0);
+    c / 2.0 - cube_f(c) / 24.0
+}
+
+#[inline(always)]
+fn metric(m: Metric, dx: f32, dy: f32, dz: f32) -> f32 {
+    match m {
+        Metric::Euclidean => sqrt_f(dx * dx + dy * dy + dz * dz),
+        Metric::EuclideanSquared => dx * dx + dy * dy + dz * dz,
+        Metric::Manhattan => dx.abs() + dy.abs() + dz.abs(),
+        Metric::Chebyshev => max_f(max_f(dx.abs(), dy.abs()), dz.abs()),
+    }
+}
+
+/// vanilla: `EndIslandFunction.getHeightValue`.
+fn end_island_height(noise: &SimplexNoise, section_x: i32, section_z: i32) -> f32 {
+    let chunk_x = section_x / 2;
+    let chunk_z = section_z / 2;
+    let sub_x = section_x % 2;
+    let sub_z = section_z % 2;
+    let mut doffs = -100.0f32;
+    for xo in -12..=12 {
+        for zo in -12..=12 {
+            let tx = chunk_x.wrapping_add(xo) as i64;
+            let tz = chunk_z.wrapping_add(zo) as i64;
+            if tx * tx + tz * tz > 4096 && noise.get2(tx as f64, tz as f64) < -0.9f32 {
+                let size = ((tx as f32).abs() * 3439.0 + (tz as f32).abs() * 147.0) % 13.0 + 9.0;
+                let xd = (sub_x - xo * 2) as f32;
+                let zd = (sub_z - zo * 2) as f32;
+                let nd = 100.0 - sqrt_f(xd * xd + zd * zd) * size;
+                doffs = max_f(doffs, clamp_f(nd, -100.0, 80.0));
+            }
+        }
+    }
+    doffs
+}
+
+#[inline(always)]
+fn gradient_compute(node: &Node, c: i32) -> f32 {
+    match *node {
+        Node::GradientClamped { from, min, max, from_value, factor, .. } => {
+            let rel = mth::clamp_i(c, min, max).wrapping_sub(from);
+            from_value + rel as f32 * factor
+        }
+        Node::GradientRepeat { from, range, from_value, factor, .. } => {
+            let rel = c.wrapping_sub(from);
+            from_value + mth::floor_mod(rel, range) as f32 * factor
+        }
+        Node::GradientMirrored { from, range, from_value, factor, .. } => {
+            let rel = c.wrapping_sub(from);
+            let tile = mth::floor_div(rel, range);
+            let local = rel.wrapping_sub(tile.wrapping_mul(range));
+            if tile & 1 == 0 {
+                from_value + local as f32 * factor
+            } else {
+                from_value + range.wrapping_sub(local) as f32 * factor
+            }
+        }
+        _ => unreachable!(),
+    }
+}
+
+impl Program {
+    pub fn push(&mut self, n: Node) -> NodeId {
+        self.nodes.push(n);
+        (self.nodes.len() - 1) as NodeId
+    }
+
+    /// vanilla: `DensitySampler.sampleValue`.
+    pub fn sample_value(&self, ctx: &mut SamplerContext, id: NodeId, x: i32, y: i32, z: i32) -> f32 {
+        let node = &self.nodes[id as usize];
+        match *node {
+            Node::Constant(v) => v,
+            Node::Noise { noise, xz, y: ys } => {
+                self.noises[noise as usize].get(x as f64 * xz, y as f64 * ys, z as f64 * xz)
+            }
+            Node::NoiseXz { sx, sz, noise, xz, y: ys } => {
+                let nx = x as f64 * xz + self.sample_value(ctx, sx, x, y, z) as f64;
+                let ny = y as f64 * ys;
+                let nz = z as f64 * xz + self.sample_value(ctx, sz, x, y, z) as f64;
+                self.noises[noise as usize].get(nx, ny, nz)
+            }
+            Node::NoiseXyz { sx, sy, sz, noise, xz, y: ys } => {
+                let nx = x as f64 * xz + self.sample_value(ctx, sx, x, y, z) as f64;
+                let ny = y as f64 * ys + self.sample_value(ctx, sy, x, y, z) as f64;
+                let nz = z as f64 * xz + self.sample_value(ctx, sz, x, y, z) as f64;
+                self.noises[noise as usize].get(nx, ny, nz)
+            }
+            Node::ShiftB { noise } => self.noises[noise as usize].get(z as f64 * 0.25, x as f64 * 0.25, 0.0) * 4.0,
+            Node::EndIslands { simplex } => {
+                (end_island_height(&self.simplex[simplex as usize], x / 8, z / 8) - 8.0) / 128.0
+            }
+            Node::DistanceToPoint { x: px, y: py, z: pz, metric: m } => metric(
+                m,
+                px.wrapping_sub(x) as f32,
+                py.wrapping_sub(y) as f32,
+                pz.wrapping_sub(z) as f32,
+            ),
+            Node::GradientClamped { axis, .. } | Node::GradientRepeat { axis, .. } | Node::GradientMirrored { axis, .. } => {
+                gradient_compute(node, axis.choose(x, y, z))
+            }
+            Node::Abs(i) => self.sample_value(ctx, i, x, y, z).abs(),
+            Node::Square(i) => square_f(self.sample_value(ctx, i, x, y, z)),
+            Node::Cube(i) => cube_f(self.sample_value(ctx, i, x, y, z)),
+            Node::Sqrt(i) => sqrt_f(self.sample_value(ctx, i, x, y, z)),
+            Node::LeakyRelu(i, f) => {
+                let v = self.sample_value(ctx, i, x, y, z);
+                if v > 0.0 { v } else { v * f }
+            }
+            Node::Reciprocal(i) => 1.0 / self.sample_value(ctx, i, x, y, z),
+            Node::Negate(i) => -self.sample_value(ctx, i, x, y, z),
+            Node::Squeeze(i) => squeeze(self.sample_value(ctx, i, x, y, z)),
+            Node::Log(i) => (self.sample_value(ctx, i, x, y, z) as f64).ln() as f32,
+            Node::Sign(i) => signum_f(self.sample_value(ctx, i, x, y, z)),
+            Node::Add(a, b) => self.sample_value(ctx, a, x, y, z) + self.sample_value(ctx, b, x, y, z),
+            Node::ConstAdd(a, c) => self.sample_value(ctx, a, x, y, z) + c,
+            Node::Sub(a, b) => self.sample_value(ctx, a, x, y, z) - self.sample_value(ctx, b, x, y, z),
+            Node::ConstSub(c, b) => c - self.sample_value(ctx, b, x, y, z),
+            Node::Mul(a, b) => {
+                let l = self.sample_value(ctx, a, x, y, z);
+                if l == 0.0 { 0.0 } else { l * self.sample_value(ctx, b, x, y, z) }
+            }
+            Node::ConstMul(a, c) => self.sample_value(ctx, a, x, y, z) * c,
+            Node::Div(a, b) => {
+                let l = self.sample_value(ctx, a, x, y, z);
+                if l == 0.0 { 0.0 } else { l / self.sample_value(ctx, b, x, y, z) }
+            }
+            Node::ConstDiv(c, b) => c / self.sample_value(ctx, b, x, y, z),
+            Node::Min(a, b, rmin) => {
+                let l = self.sample_value(ctx, a, x, y, z);
+                if l <= rmin { l } else { min_f(l, self.sample_value(ctx, b, x, y, z)) }
+            }
+            Node::Max(a, b, rmax) => {
+                let l = self.sample_value(ctx, a, x, y, z);
+                if l >= rmax { l } else { max_f(l, self.sample_value(ctx, b, x, y, z)) }
+            }
+            Node::ConstMin(a, c) => min_f(self.sample_value(ctx, a, x, y, z), c),
+            Node::ConstMax(a, c) => max_f(self.sample_value(ctx, a, x, y, z), c),
+            Node::PowConstBase(b, e) => b.powf(self.sample_value(ctx, e, x, y, z) as f64) as f32,
+            Node::PowConstExponent(b, e) => (self.sample_value(ctx, b, x, y, z) as f64).powf(e) as f32,
+            Node::Pow(b, e) => {
+                let bv = self.sample_value(ctx, b, x, y, z);
+                let ev = self.sample_value(ctx, e, x, y, z);
+                (bv as f64).powf(ev as f64) as f32
+            }
+            Node::RoundInteger(op, i) => round_to_integer(self.sample_value(ctx, i, x, y, z), op),
+            Node::Round(op, i, m) => {
+                let input = self.sample_value(ctx, i, x, y, z);
+                let multiple = self.sample_value(ctx, m, x, y, z);
+                if multiple == 0.0 { input } else { round_to_integer(input / multiple, op) * multiple }
+            }
+            Node::Spline { ref prog, ref coords } => {
+                let mut cache = [f32::NAN; 32];
+                let mut extra: Vec<f32> = Vec::new();
+                if coords.len() > 32 {
+                    extra = vec![f32::NAN; coords.len()];
+                }
+                prog.sample(&mut |c: u32| {
+                    let slot = if coords.len() > 32 { &mut extra[c as usize] } else { &mut cache[c as usize] };
+                    if !slot.is_nan() {
+                        return *slot;
+                    }
+                    let v = self.sample_value(ctx, coords[c as usize], x, y, z);
+                    *slot = v;
+                    v
+                })
+            }
+            Node::Lerp(a, f, s) => {
+                let alpha = self.sample_value(ctx, a, x, y, z);
+                if alpha == 0.0 {
+                    return self.sample_value(ctx, f, x, y, z);
+                }
+                if alpha == 1.0 {
+                    return self.sample_value(ctx, s, x, y, z);
+                }
+                let fv = self.sample_value(ctx, f, x, y, z);
+                let sv = self.sample_value(ctx, s, x, y, z);
+                lerp_f(alpha, fv, sv)
+            }
+            Node::LerpConstFirst(a, f, s) => {
+                let alpha = self.sample_value(ctx, a, x, y, z);
+                if alpha == 0.0 {
+                    return f;
+                }
+                if alpha == 1.0 {
+                    return self.sample_value(ctx, s, x, y, z);
+                }
+                lerp_f(alpha, f, self.sample_value(ctx, s, x, y, z))
+            }
+            Node::LerpConstSecond(a, f, s) => {
+                let alpha = self.sample_value(ctx, a, x, y, z);
+                if alpha == 0.0 {
+                    return self.sample_value(ctx, f, x, y, z);
+                }
+                if alpha == 1.0 {
+                    return s;
+                }
+                lerp_f(alpha, self.sample_value(ctx, f, x, y, z), s)
+            }
+            Node::Clamp(i, lo, hi) => clamp_f(self.sample_value(ctx, i, x, y, z), lo, hi),
+            Node::RangeChoice { input, min, max, in_range, out_range } => {
+                let v = self.sample_value(ctx, input, x, y, z);
+                if v >= min && v < max {
+                    self.sample_value(ctx, in_range, x, y, z)
+                } else {
+                    self.sample_value(ctx, out_range, x, y, z)
+                }
+            }
+            Node::RangeChoiceConst { input, min, max, in_range, out_range } => {
+                let v = self.sample_value(ctx, input, x, y, z);
+                if v < min || v >= max { out_range } else { in_range }
+            }
+            Node::IntervalSelect { input, ref thresholds, ref samplers } => {
+                let v = self.sample_value(ctx, input, x, y, z);
+                let idx = select_index(thresholds, samplers.len(), v);
+                self.sample_value(ctx, samplers[idx], x, y, z)
+            }
+            Node::IntervalSelectSingle { input, threshold, below, above } => {
+                let v = self.sample_value(ctx, input, x, y, z);
+                if v < threshold {
+                    self.sample_value(ctx, below, x, y, z)
+                } else {
+                    self.sample_value(ctx, above, x, y, z)
+                }
+            }
+            Node::Caching { id: cid, input } => {
+                if !ctx.caches_enabled() {
+                    return self.sample_value(ctx, input, x, y, z);
+                }
+                match ctx.cached_point(cid, x, y, z) {
+                    Ok(v) => v,
+                    Err(key) => {
+                        let v = self.sample_value(ctx, input, x, y, z);
+                        ctx.store_point(cid, key, v);
+                        v
+                    }
+                }
+            }
+            Node::BlendDensity(i) => self.sample_value(ctx, i, x, y, z),
+            Node::Interpolated { input, cxz, cy, .. } => {
+                let xi = mth::floor_mod(x, cxz);
+                let yi = mth::floor_mod(y, cy);
+                let zi = mth::floor_mod(z, cxz);
+                if xi == 0 && yi == 0 && zi == 0 {
+                    return self.sample_value(ctx, input, x, y, z);
+                }
+                let vol = DensityVolume::new(2, 2, 2, x - xi, y - yi, z - zi, cxz, cy, cxz);
+                let mut b = ctx.acquire(8);
+                self.sample_volume(ctx, input, &mut b, &vol);
+                let r = lerp3_f(
+                    xi as f32 / cxz as f32,
+                    yi as f32 / cy as f32,
+                    zi as f32 / cxz as f32,
+                    b[vol.index_unchecked(0, 0, 0)],
+                    b[vol.index_unchecked(1, 0, 0)],
+                    b[vol.index_unchecked(0, 1, 0)],
+                    b[vol.index_unchecked(1, 1, 0)],
+                    b[vol.index_unchecked(0, 0, 1)],
+                    b[vol.index_unchecked(1, 0, 1)],
+                    b[vol.index_unchecked(0, 1, 1)],
+                    b[vol.index_unchecked(1, 1, 1)],
+                );
+                ctx.release(b);
+                r
+            }
+            Node::SliceX(i, c) => self.sample_value(ctx, i, c, y, z),
+            Node::SliceY(i, c) => self.sample_value(ctx, i, x, c, z),
+            Node::SliceZ(i, c) => self.sample_value(ctx, i, x, y, c),
+            Node::SliceXz(i, cx, cz) => self.sample_value(ctx, i, cx, y, cz),
+            Node::FindTopSurface { density, upper, lower, cell_height } => {
+                let ub = self.sample_value(ctx, upper, x, y, z);
+                self.find_surface(ctx, density, lower, cell_height, x, z, ub) as f32
+            }
+            Node::ContextBound(_, fallback) => fallback,
+        }
+    }
+
+    /// vanilla: `FindTopSurfaceFunction.Sampler.findSurfaceFrom`.
+    #[allow(clippy::too_many_arguments)]
+    fn find_surface(&self, ctx: &mut SamplerContext, density: NodeId, lower: i32, cell: i32, x: i32, z: i32, upper: f32) -> i32 {
+        let top = mth::floor_f(upper / cell as f32).wrapping_mul(cell);
+        if top <= lower {
+            return lower;
+        }
+        let mut probe = top;
+        loop {
+            if probe < lower {
+                return lower;
+            }
+            if self.sample_value(ctx, density, x, probe, z) <= 0.0 {
+                probe = probe.wrapping_sub(cell);
+            } else {
+                return probe;
+            }
+        }
+    }
+
+    /// vanilla: `DensitySampler.sampleVolume`. `out.len()` must equal `vol.size()`.
+    pub fn sample_volume(&self, ctx: &mut SamplerContext, id: NodeId, out: &mut [f32], vol: &DensityVolume) {
+        let node = &self.nodes[id as usize];
+        match *node {
+            Node::Constant(v) => out.fill(v),
+            Node::Noise { noise, xz, y } => {
+                out.fill(0.0);
+                self.noises[noise as usize].add_to_volume(out, vol, xz, y, 1.0);
+            }
+            Node::NoiseXz { sx, sz, noise, xz, y: ys } => {
+                self.sample_volume(ctx, sx, out, vol);
+                let mut zb = ctx.acquire(vol.size());
+                self.sample_volume(ctx, sz, &mut zb, vol);
+                let n = &self.noises[noise as usize];
+                let mut i = 0usize;
+                for iz in 0..vol.size_z {
+                    let bz = vol.block_z(iz) as f64 * xz;
+                    for ix in 0..vol.size_x {
+                        let bx = vol.block_x(ix) as f64 * xz;
+                        for iy in 0..vol.size_y {
+                            let nx = bx + out[i] as f64;
+                            let ny = vol.block_y(iy) as f64 * ys;
+                            let nz = bz + zb[i] as f64;
+                            out[i] = n.get(nx, ny, nz);
+                            i += 1;
+                        }
+                    }
+                }
+                ctx.release(zb);
+            }
+            Node::NoiseXyz { sx, sy, sz, noise, xz, y: ys } => {
+                self.sample_volume(ctx, sx, out, vol);
+                let mut yb = ctx.acquire(vol.size());
+                self.sample_volume(ctx, sy, &mut yb, vol);
+                let mut zb = ctx.acquire(vol.size());
+                self.sample_volume(ctx, sz, &mut zb, vol);
+                let n = &self.noises[noise as usize];
+                let mut i = 0usize;
+                for iz in 0..vol.size_z {
+                    let bz = vol.block_z(iz) as f64 * xz;
+                    for ix in 0..vol.size_x {
+                        let bx = vol.block_x(ix) as f64 * xz;
+                        for iy in 0..vol.size_y {
+                            let nx = bx + out[i] as f64;
+                            let ny = vol.block_y(iy) as f64 * ys + yb[i] as f64;
+                            let nz = bz + zb[i] as f64;
+                            out[i] = n.get(nx, ny, nz);
+                            i += 1;
+                        }
+                    }
+                }
+                ctx.release(zb);
+                ctx.release(yb);
+            }
+            Node::ShiftB { noise } => {
+                let tv = DensityVolume::new(vol.size_z, vol.size_x, 1, vol.min_z, vol.min_x, 0, vol.step_z, vol.step_x, 1);
+                let mut tb = ctx.acquire(tv.size());
+                tb.fill(0.0);
+                self.noises[noise as usize].add_to_volume(&mut tb, &tv, 0.25, 0.25, 4.0);
+                for iz in 0..vol.size_z {
+                    for ix in 0..vol.size_x {
+                        let v = tb[tv.index_unchecked(iz, ix, 0)];
+                        let start = vol.index_unchecked(ix, 0, iz);
+                        out[start..start + vol.size_y as usize].fill(v);
+                    }
+                }
+                ctx.release(tb);
+            }
+            Node::EndIslands { .. } => {
+                for iz in 0..vol.size_z {
+                    let bz = vol.block_z(iz);
+                    for ix in 0..vol.size_x {
+                        let bx = vol.block_x(ix);
+                        let v = self.sample_value(ctx, id, bx, 0, bz);
+                        let start = vol.index_unchecked(ix, 0, iz);
+                        out[start..start + vol.size_y as usize].fill(v);
+                    }
+                }
+            }
+            Node::DistanceToPoint { .. } => self.naive_volume(ctx, id, out, vol),
+            Node::GradientClamped { axis, .. } | Node::GradientRepeat { axis, .. } | Node::GradientMirrored { axis, .. } => {
+                match axis {
+                    Axis::X => {
+                        for ix in 0..vol.size_x {
+                            let v = gradient_compute(node, vol.block_x(ix));
+                            for iz in 0..vol.size_z {
+                                let s = vol.index_unchecked(ix, 0, iz);
+                                out[s..s + vol.size_y as usize].fill(v);
+                            }
+                        }
+                    }
+                    Axis::Y => {
+                        for iy in 0..vol.size_y {
+                            let v = gradient_compute(node, vol.block_y(iy));
+                            for iz in 0..vol.size_z {
+                                for ix in 0..vol.size_x {
+                                    out[vol.index_unchecked(ix, iy, iz)] = v;
+                                }
+                            }
+                        }
+                    }
+                    Axis::Z => {
+                        for iz in 0..vol.size_z {
+                            let v = gradient_compute(node, vol.block_z(iz));
+                            let s = vol.index_unchecked(0, 0, iz);
+                            out[s..s + (vol.size_x * vol.size_y) as usize].fill(v);
+                        }
+                    }
+                }
+            }
+            Node::Abs(i) => self.map_unary(ctx, i, out, vol, |v| v.abs()),
+            Node::Square(i) => self.map_unary(ctx, i, out, vol, square_f),
+            Node::Cube(i) => self.map_unary(ctx, i, out, vol, cube_f),
+            Node::Sqrt(i) => self.map_unary(ctx, i, out, vol, sqrt_f),
+            Node::LeakyRelu(i, f) => self.map_unary(ctx, i, out, vol, |v| if v > 0.0 { v } else { v * f }),
+            Node::Reciprocal(i) => self.map_unary(ctx, i, out, vol, |v| 1.0 / v),
+            Node::Negate(i) => self.map_unary(ctx, i, out, vol, |v| -v),
+            Node::Squeeze(i) => self.map_unary(ctx, i, out, vol, squeeze),
+            Node::Log(i) => self.map_unary(ctx, i, out, vol, |v| (v as f64).ln() as f32),
+            Node::Sign(i) => self.map_unary(ctx, i, out, vol, signum_f),
+            Node::Add(a, b) => self.map_binary(ctx, a, b, out, vol, |l, r| l + r),
+            Node::ConstAdd(a, c) => self.map_unary(ctx, a, out, vol, |v| v + c),
+            Node::Sub(a, b) => self.map_binary(ctx, a, b, out, vol, |l, r| l + -r),
+            Node::ConstSub(c, b) => self.map_unary(ctx, b, out, vol, |v| c - v),
+            Node::Mul(a, b) => self.map_binary(ctx, a, b, out, vol, |l, r| l * r),
+            Node::ConstMul(a, c) => self.map_unary(ctx, a, out, vol, |v| v * c),
+            Node::Div(a, b) => self.map_binary(ctx, a, b, out, vol, |l, r| l / r),
+            Node::ConstDiv(c, b) => self.map_unary(ctx, b, out, vol, |v| c / v),
+            Node::Min(a, b, _) => self.map_binary(ctx, a, b, out, vol, |l, r| if r < l { r } else { l }),
+            Node::Max(a, b, _) => self.map_binary(ctx, a, b, out, vol, |l, r| if r > l { r } else { l }),
+            Node::ConstMin(a, c) => self.map_unary(ctx, a, out, vol, |v| if c < v { c } else { v }),
+            Node::ConstMax(a, c) => self.map_unary(ctx, a, out, vol, |v| if c > v { c } else { v }),
+            Node::PowConstBase(b, e) => self.map_unary(ctx, e, out, vol, |v| b.powf(v as f64) as f32),
+            Node::PowConstExponent(b, e) => self.map_unary(ctx, b, out, vol, |v| (v as f64).powf(e) as f32),
+            Node::Pow(b, e) => self.map_binary(ctx, b, e, out, vol, |l, r| (l as f64).powf(r as f64) as f32),
+            Node::RoundInteger(op, i) => self.map_unary(ctx, i, out, vol, |v| round_to_integer(v, op)),
+            Node::Round(op, i, m) => self.map_binary(ctx, i, m, out, vol, |input, multiple| {
+                if multiple == 0.0 { input } else { round_to_integer(input / multiple, op) * multiple }
+            }),
+            Node::Spline { ref prog, ref coords } => {
+                let mut bufs: Vec<Option<Vec<f32>>> = (0..coords.len()).map(|_| None).collect();
+                for i in 0..out.len() {
+                    out[i] = prog.sample(&mut |c: u32| {
+                        let c = c as usize;
+                        if bufs[c].is_none() {
+                            let mut b = ctx.acquire(vol.size());
+                            self.sample_volume(ctx, coords[c], &mut b, vol);
+                            bufs[c] = Some(b);
+                        }
+                        bufs[c].as_ref().unwrap()[i]
+                    });
+                }
+                for b in bufs.into_iter().flatten() {
+                    ctx.release(b);
+                }
+            }
+            Node::Lerp(a, f, s) => {
+                self.sample_volume(ctx, a, out, vol);
+                let mut fb = ctx.acquire(vol.size());
+                self.sample_volume(ctx, f, &mut fb, vol);
+                let mut sb = ctx.acquire(vol.size());
+                self.sample_volume(ctx, s, &mut sb, vol);
+                for i in 0..out.len() {
+                    let alpha = out[i];
+                    out[i] = if alpha == 0.0 {
+                        fb[i]
+                    } else if alpha == 1.0 {
+                        sb[i]
+                    } else {
+                        lerp_f(alpha, fb[i], sb[i])
+                    };
+                }
+                ctx.release(sb);
+                ctx.release(fb);
+            }
+            Node::LerpConstFirst(a, f, s) => {
+                self.sample_volume(ctx, a, out, vol);
+                let mut sb = ctx.acquire(vol.size());
+                self.sample_volume(ctx, s, &mut sb, vol);
+                for i in 0..out.len() {
+                    let alpha = out[i];
+                    out[i] = if alpha == 0.0 {
+                        f
+                    } else if alpha == 1.0 {
+                        sb[i]
+                    } else {
+                        lerp_f(alpha, f, sb[i])
+                    };
+                }
+                ctx.release(sb);
+            }
+            Node::LerpConstSecond(a, f, s) => {
+                self.sample_volume(ctx, a, out, vol);
+                let mut fb = ctx.acquire(vol.size());
+                self.sample_volume(ctx, f, &mut fb, vol);
+                for i in 0..out.len() {
+                    let alpha = out[i];
+                    out[i] = if alpha == 0.0 {
+                        fb[i]
+                    } else if alpha == 1.0 {
+                        s
+                    } else {
+                        lerp_f(alpha, fb[i], s)
+                    };
+                }
+                ctx.release(fb);
+            }
+            Node::Clamp(i, lo, hi) => self.map_unary(ctx, i, out, vol, |v| clamp_f(v, lo, hi)),
+            Node::RangeChoice { input, min, max, in_range, out_range } => {
+                self.sample_volume(ctx, in_range, out, vol);
+                let mut ib = ctx.acquire(vol.size());
+                self.sample_volume(ctx, input, &mut ib, vol);
+                let mut ob = ctx.acquire(vol.size());
+                self.sample_volume(ctx, out_range, &mut ob, vol);
+                for i in 0..out.len() {
+                    let v = ib[i];
+                    if v < min || v >= max {
+                        out[i] = ob[i];
+                    }
+                }
+                ctx.release(ob);
+                ctx.release(ib);
+            }
+            Node::RangeChoiceConst { input, min, max, in_range, out_range } => {
+                self.map_unary(ctx, input, out, vol, |v| if v < min || v >= max { out_range } else { in_range })
+            }
+            Node::IntervalSelect { input, ref thresholds, ref samplers } => {
+                self.sample_volume(ctx, input, out, vol);
+                let mut bufs = Vec::with_capacity(samplers.len());
+                for &s in samplers {
+                    let mut b = ctx.acquire(vol.size());
+                    self.sample_volume(ctx, s, &mut b, vol);
+                    bufs.push(b);
+                }
+                for i in 0..out.len() {
+                    let idx = select_index(thresholds, samplers.len(), out[i]);
+                    out[i] = bufs[idx][i];
+                }
+                for b in bufs {
+                    ctx.release(b);
+                }
+            }
+            Node::IntervalSelectSingle { input, threshold, below, above } => {
+                self.sample_volume(ctx, input, out, vol);
+                let mut bb = ctx.acquire(vol.size());
+                self.sample_volume(ctx, below, &mut bb, vol);
+                let mut ab = ctx.acquire(vol.size());
+                self.sample_volume(ctx, above, &mut ab, vol);
+                for i in 0..out.len() {
+                    out[i] = if out[i] < threshold { bb[i] } else { ab[i] };
+                }
+                ctx.release(ab);
+                ctx.release(bb);
+            }
+            Node::Caching { id: cid, input } => {
+                if !ctx.caches_enabled() {
+                    self.sample_volume(ctx, input, out, vol);
+                    return;
+                }
+                let cell = ctx.cell(cid);
+                if cell.volume != Some(*vol) {
+                    let old = std::mem::take(&mut cell.buffer);
+                    cell.volume = None;
+                    ctx.release(old);
+                    let mut b = ctx.acquire(vol.size());
+                    self.sample_volume(ctx, input, &mut b, vol);
+                    let cell = ctx.cell(cid);
+                    cell.buffer = b;
+                    cell.volume = Some(*vol);
+                }
+                out.copy_from_slice(&ctx.cell(cid).buffer);
+            }
+            Node::BlendDensity(i) => self.sample_volume(ctx, i, out, vol),
+            Node::Interpolated { input, cxz, cy, inv_xz, inv_y } => {
+                if (vol.step_x == cxz || vol.size_x == 1)
+                    && (vol.step_y == cy || vol.size_y == 1)
+                    && (vol.step_z == cxz || vol.size_z == 1)
+                    && mth::floor_mod(vol.min_x, cxz) == 0
+                    && mth::floor_mod(vol.min_y, cy) == 0
+                    && mth::floor_mod(vol.min_z, cxz) == 0
+                {
+                    self.sample_volume(ctx, input, out, vol);
+                } else if vol.step_x != 1 || vol.step_y != 1 || vol.step_z != 1 {
+                    let bv = DensityVolume::unit(
+                        vol.size_x * vol.step_x,
+                        vol.size_y * vol.step_y,
+                        vol.size_z * vol.step_z,
+                        vol.min_x,
+                        vol.min_y,
+                        vol.min_z,
+                    );
+                    let mut bb = ctx.acquire(bv.size());
+                    self.interp_block_step(ctx, input, cxz, cy, inv_xz, inv_y, &mut bb, &bv);
+                    for iz in 0..vol.size_z {
+                        for ix in 0..vol.size_x {
+                            for iy in 0..vol.size_y {
+                                out[vol.index_unchecked(ix, iy, iz)] =
+                                    bb[bv.index_unchecked(ix * vol.step_x, iy * vol.step_y, iz * vol.step_z)];
+                            }
+                        }
+                    }
+                    ctx.release(bb);
+                } else {
+                    self.interp_block_step(ctx, input, cxz, cy, inv_xz, inv_y, out, vol);
+                }
+            }
+            Node::SliceX(i, c) => {
+                if vol.size_x == 1 && vol.min_x == c {
+                    self.sample_volume(ctx, i, out, vol);
+                    return;
+                }
+                let iv = DensityVolume::new(1, vol.size_y, vol.size_z, c, vol.min_y, vol.min_z, vol.step_x, vol.step_y, vol.step_z);
+                let mut ib = ctx.acquire(iv.size());
+                self.sample_volume(ctx, i, &mut ib, &iv);
+                let mut idx = 0usize;
+                for iz in 0..vol.size_z {
+                    for _ix in 0..vol.size_x {
+                        for iy in 0..vol.size_y {
+                            out[idx] = ib[iv.index_unchecked(0, iy, iz)];
+                            idx += 1;
+                        }
+                    }
+                }
+                ctx.release(ib);
+            }
+            Node::SliceY(i, c) => {
+                if vol.size_y == 1 && vol.min_y == c {
+                    self.sample_volume(ctx, i, out, vol);
+                    return;
+                }
+                let iv = DensityVolume::new(vol.size_x, 1, vol.size_z, vol.min_x, c, vol.min_z, vol.step_x, vol.step_y, vol.step_z);
+                let mut ib = ctx.acquire(iv.size());
+                self.sample_volume(ctx, i, &mut ib, &iv);
+                for iz in 0..vol.size_z {
+                    for ix in 0..vol.size_x {
+                        let v = ib[iv.index_unchecked(ix, 0, iz)];
+                        let s = vol.index_unchecked(ix, 0, iz);
+                        out[s..s + vol.size_y as usize].fill(v);
+                    }
+                }
+                ctx.release(ib);
+            }
+            Node::SliceZ(i, c) => {
+                if vol.size_z == 1 && vol.min_z == c {
+                    self.sample_volume(ctx, i, out, vol);
+                    return;
+                }
+                let iv = DensityVolume::new(vol.size_x, vol.size_y, 1, vol.min_x, vol.min_y, c, vol.step_x, vol.step_y, vol.step_z);
+                let mut ib = ctx.acquire(iv.size());
+                self.sample_volume(ctx, i, &mut ib, &iv);
+                let mut idx = 0usize;
+                for _iz in 0..vol.size_z {
+                    for ix in 0..vol.size_x {
+                        for iy in 0..vol.size_y {
+                            out[idx] = ib[iv.index_unchecked(ix, iy, 0)];
+                            idx += 1;
+                        }
+                    }
+                }
+                ctx.release(ib);
+            }
+            Node::SliceXz(i, cx, cz) => {
+                if vol.size_x == 1 && vol.size_z == 1 && vol.min_x == cx && vol.min_z == cz {
+                    self.sample_volume(ctx, i, out, vol);
+                    return;
+                }
+                let iv = DensityVolume::new(1, vol.size_y, 1, cx, vol.min_y, cz, vol.step_x, vol.step_y, vol.step_z);
+                let mut ib = ctx.acquire(iv.size());
+                self.sample_volume(ctx, i, &mut ib, &iv);
+                for iy in 0..vol.size_y {
+                    let v = ib[iv.index_unchecked(0, iy, 0)];
+                    let mut idx = vol.index_unchecked(0, iy, 0);
+                    for _ in 0..(vol.size_x * vol.size_z) {
+                        out[idx] = v;
+                        idx += vol.size_y as usize;
+                    }
+                }
+                ctx.release(ib);
+            }
+            Node::FindTopSurface { density, upper, lower, cell_height } => {
+                debug_assert_eq!(vol.size_y, 1, "FindTopSurface volume must have sizeY=1");
+                self.sample_volume(ctx, upper, out, vol);
+                let mut idx = 0usize;
+                for iz in 0..vol.size_z {
+                    let bz = vol.block_z(iz);
+                    for ix in 0..vol.size_x {
+                        let bx = vol.block_x(ix);
+                        let ub = out[idx];
+                        out[idx] = self.find_surface(ctx, density, lower, cell_height, bx, bz, ub) as f32;
+                        idx += 1;
+                    }
+                }
+            }
+            Node::ContextBound(_, fallback) => out.fill(fallback),
+        }
+    }
+
+    fn naive_volume(&self, ctx: &mut SamplerContext, id: NodeId, out: &mut [f32], vol: &DensityVolume) {
+        let mut idx = 0usize;
+        for iz in 0..vol.size_z {
+            let bz = vol.block_z(iz);
+            for ix in 0..vol.size_x {
+                let bx = vol.block_x(ix);
+                for iy in 0..vol.size_y {
+                    out[idx] = self.sample_value(ctx, id, bx, vol.block_y(iy), bz);
+                    idx += 1;
+                }
+            }
+        }
+    }
+
+    #[inline]
+    fn map_unary(&self, ctx: &mut SamplerContext, i: NodeId, out: &mut [f32], vol: &DensityVolume, f: impl Fn(f32) -> f32) {
+        self.sample_volume(ctx, i, out, vol);
+        for v in out.iter_mut() {
+            *v = f(*v);
+        }
+    }
+
+    #[inline]
+    fn map_binary(
+        &self,
+        ctx: &mut SamplerContext,
+        a: NodeId,
+        b: NodeId,
+        out: &mut [f32],
+        vol: &DensityVolume,
+        f: impl Fn(f32, f32) -> f32,
+    ) {
+        self.sample_volume(ctx, a, out, vol);
+        let mut rb = ctx.acquire(vol.size());
+        self.sample_volume(ctx, b, &mut rb, vol);
+        for (o, r) in out.iter_mut().zip(rb.iter()) {
+            *o = f(*o, *r);
+        }
+        ctx.release(rb);
+    }
+
+    /// vanilla: `InterpolatedFunction.Sampler.sampleWithBlockStep`.
+    #[allow(clippy::too_many_arguments)]
+    fn interp_block_step(
+        &self,
+        ctx: &mut SamplerContext,
+        input: NodeId,
+        cxz: i32,
+        cy: i32,
+        inv_xz: f32,
+        inv_y: f32,
+        out: &mut [f32],
+        vol: &DensityVolume,
+    ) {
+        let min_cx = mth::floor_div(vol.min_x, cxz);
+        let min_cy = mth::floor_div(vol.min_y, cy);
+        let min_cz = mth::floor_div(vol.min_z, cxz);
+        let max_cx = mth::floor_div(vol.max_block_x(), cxz);
+        let max_cy = mth::floor_div(vol.max_block_y(), cy);
+        let max_cz = mth::floor_div(vol.max_block_z(), cxz);
+        let count_x = max_cx - min_cx + 1;
+        let count_y = max_cy - min_cy + 1;
+        let count_z = max_cz - min_cz + 1;
+        let cv = DensityVolume::new(
+            if mth::floor_mod(vol.max_block_x(), cxz) == 0 { count_x } else { count_x + 1 },
+            if mth::floor_mod(vol.max_block_y(), cy) == 0 { count_y } else { count_y + 1 },
+            if mth::floor_mod(vol.max_block_z(), cxz) == 0 { count_z } else { count_z + 1 },
+            min_cx * cxz,
+            min_cy * cy,
+            min_cz * cxz,
+            cxz,
+            cy,
+            cxz,
+        );
+        let mut cb = ctx.acquire(cv.size());
+        self.sample_volume(ctx, input, &mut cb, &cv);
+        for cz in 0..count_z {
+            let nz = (cz + 1).min(cv.size_z - 1);
+            for cx in 0..count_x {
+                let nx = (cx + 1).min(cv.size_x - 1);
+                let mut v000 = cb[cv.index_unchecked(cx, 0, cz)];
+                let mut v100 = cb[cv.index_unchecked(nx, 0, cz)];
+                let mut v001 = cb[cv.index_unchecked(cx, 0, nz)];
+                let mut v101 = cb[cv.index_unchecked(nx, 0, nz)];
+                for cyi in 0..count_y {
+                    let ny = (cyi + 1).min(cv.size_y - 1);
+                    let v010 = cb[cv.index_unchecked(cx, ny, cz)];
+                    let v110 = cb[cv.index_unchecked(nx, ny, cz)];
+                    let v011 = cb[cv.index_unchecked(cx, ny, nz)];
+                    let v111 = cb[cv.index_unchecked(nx, ny, nz)];
+                    Self::fill_cell(
+                        out, vol, &cv, cxz, cy, inv_xz, inv_y, cx, cyi, cz,
+                        [v000, v100, v010, v110, v001, v101, v011, v111],
+                    );
+                    v000 = v010;
+                    v100 = v110;
+                    v001 = v011;
+                    v101 = v111;
+                }
+            }
+        }
+        ctx.release(cb);
+    }
+
+    /// vanilla: `InterpolatedFunction.Sampler.fillCell`.
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    fn fill_cell(
+        out: &mut [f32],
+        ov: &DensityVolume,
+        cv: &DensityVolume,
+        cxz: i32,
+        cy: i32,
+        inv_xz: f32,
+        inv_y: f32,
+        cell_x: i32,
+        cell_y: i32,
+        cell_z: i32,
+        v: [f32; 8],
+    ) {
+        let [v000, v100, v010, v110, v001, v101, v011, v111] = v;
+        let cox = cv.block_x(cell_x) - ov.min_x;
+        let coy = cv.block_y(cell_y) - ov.min_y;
+        let coz = cv.block_z(cell_z) - ov.min_z;
+        let x0 = 0.max(-cox);
+        let y0 = 0.max(-coy);
+        let z0 = 0.max(-coz);
+        let x1 = cxz.min(ov.size_x - cox) - 1;
+        let y1 = cy.min(ov.size_y - coy) - 1;
+        let z1 = cxz.min(ov.size_z - coz) - 1;
+        let mut z = z0;
+        while z <= z1 {
+            let oz = coz + z;
+            let az = z as f32 * inv_xz;
+            let v00 = lerp_f(az, v000, v001);
+            let v01 = lerp_f(az, v010, v011);
+            let v10 = lerp_f(az, v100, v101);
+            let v11 = lerp_f(az, v110, v111);
+            let mut x = x0;
+            while x <= x1 {
+                let ox = cox + x;
+                let ax = x as f32 * inv_xz;
+                let v0 = lerp_f(ax, v00, v10);
+                let v1 = lerp_f(ax, v01, v11);
+                let step = (v1 - v0) * inv_y;
+                let mut value = v0 + step * y0 as f32;
+                let mut idx = ov.index_unchecked(ox, coy + y0, oz);
+                let mut y = y0;
+                while y <= y1 {
+                    out[idx] = value;
+                    idx += 1;
+                    value += step;
+                    y += 1;
+                }
+                x += 1;
+            }
+            z += 1;
+        }
+    }
+}
+
+#[inline(always)]
+fn select_index(thresholds: &[f32], n: usize, v: f32) -> usize {
+    for (i, t) in thresholds.iter().enumerate() {
+        if v < *t {
+            return i;
+        }
+    }
+    n - 1
+}

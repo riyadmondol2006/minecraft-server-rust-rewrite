@@ -10,3 +10,6 @@ mc-data.workspace = true
 mc-world.workspace = true
 mc-registry.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+mc-nbt.workspace = true
