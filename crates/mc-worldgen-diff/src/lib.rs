@@ -85,6 +85,24 @@ mod tests {
             panic!("compound")
         };
         assert_eq!(root["xPos"], mc_nbt::Tag::Int(-1));
+        // Layout must match Oracle.java: section Y ascending from min_y/16, (y*16+z)*16+x block
+        // order, absolute first-free-Y heightmaps (grass top at y=-61 -> -60).
+        let mc_nbt::Tag::List(mc_nbt::List::Compound(sections)) = &root["sections"] else {
+            panic!("sections")
+        };
+        assert_eq!(sections.len(), 24);
+        assert_eq!(sections[0]["Y"], mc_nbt::Tag::Byte(-4));
+        let mc_nbt::Tag::IntArray(blocks) = &sections[0]["block_states"] else {
+            panic!("blocks")
+        };
+        let id = |n| i32::from(mc_data::BlockState::parse(n).unwrap().0);
+        assert_eq!(blocks[0], id("bedrock"));
+        assert_eq!(blocks[(3 * 16 + 15) * 16 + 15], id("grass_block"));
+        assert_eq!(blocks[4 * 256], id("air"));
+        let mc_nbt::Tag::Compound(maps) = &root["heightmaps"] else {
+            panic!("heightmaps")
+        };
+        assert_eq!(maps["WORLD_SURFACE"], mc_nbt::Tag::IntArray(vec![-60; 256]));
         std::fs::remove_dir_all(path).unwrap();
     }
 }

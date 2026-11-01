@@ -8,5 +8,5 @@ RUST_DUMP="$(realpath "$1")"; shift
 WORK="$(mktemp -d "$ROOT/run/extractor/difftest.XXXXXXXX")"
 "$ROOT/tools/java-extractor/run.sh" worldgen "$@" --out "$WORK/java"
 "$RUST_DUMP" worldgen "$@" --out "$WORK/rust"
-export PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$HOME/.cache/mcrs-target/extractor" CARGO_BUILD_JOBS=4
+export PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/mcrs-target/extractor}" CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
 cargo run --manifest-path "$ROOT/crates/mc-worldgen-diff/Cargo.toml" -- "$WORK/java" "$WORK/rust"

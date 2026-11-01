@@ -2,7 +2,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 mkdir -p "$ROOT/run/extractor/libraries" "$ROOT/run/extractor/classes"
-python3 - "$ROOT" <<'PY'
+python3 -I - "$ROOT" <<'PY'
 import pathlib,sys,zipfile
 r=pathlib.Path(sys.argv[1])
 with zipfile.ZipFile(r/'server.jar') as z:

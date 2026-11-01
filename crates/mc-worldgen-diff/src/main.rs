@@ -322,6 +322,41 @@ mod tests {
             .is_err()
         )
     }
+    fn section(root: &mut Compound) -> &mut Compound {
+        let Some(Tag::List(List::Compound(v))) = root.get_mut("sections") else {
+            panic!("sections")
+        };
+        &mut v[0]
+    }
+    #[test]
+    fn block_status_and_heightmap_mutations_detected() {
+        let base = dump(vec!["plains"], 0);
+        let mut block = dump(vec!["plains"], 0);
+        let Some(Tag::IntArray(b)) = section(&mut block.root).get_mut("block_states") else {
+            panic!("blocks")
+        };
+        b[4095] = 1;
+        assert!(!compare(&base, &block, "t", &mut Default::default()).unwrap());
+        let mut status = dump(vec!["plains"], 0);
+        status
+            .root
+            .insert("Status".into(), Tag::String("minecraft:features".into()));
+        assert!(!compare(&base, &status, "t", &mut Default::default()).unwrap());
+        let (mut a, mut b) = (dump(vec!["plains"], 0), dump(vec!["plains"], 0));
+        for (d, h) in [(&mut a, 0), (&mut b, 1)] {
+            let mut m = Compound::new();
+            m.insert("WORLD_SURFACE".into(), Tag::IntArray(vec![h; 256]));
+            d.root.insert("heightmaps".into(), Tag::Compound(m));
+        }
+        let mut counts: [Counts; 3] = Default::default();
+        assert!(!compare(&a, &b, "t", &mut counts).unwrap());
+        assert_eq!((counts[2].equal, counts[2].total), (0, 256));
+        // Mismatched heightmap or section sets are incompatible inputs, not silent passes.
+        assert!(compare(&a, &base, "t", &mut Default::default()).is_err());
+        let mut moved = dump(vec!["plains"], 0);
+        section(&mut moved.root).insert("Y".into(), Tag::Byte(1));
+        assert!(compare(&base, &moved, "t", &mut Default::default()).is_err());
+    }
     #[test]
     fn difference_detected() {
         assert!(

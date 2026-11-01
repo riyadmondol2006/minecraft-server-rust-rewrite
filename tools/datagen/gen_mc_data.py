@@ -161,8 +161,8 @@ if os.path.exists(os.path.join(extracted, 'blocks.json')):
     rows = extra('blocks')
     assert [r['id'] for r in rows] == list(range(total_states))
     shapes, shape_ids, properties, property_ids, state_ids = [], {}, [], {}, []
-    floats = ['hardness', 'resistance', 'friction', 'speed_factor', 'jump_factor']
-    bools = ['skylight','can_occlude','solid','solid_render','replaceable','correct_tool','random_tick','block_entity','air','ignited_by_lava','emissive','redstone_conductor','suffocating','has_offset']
+    floats = ['hardness', 'resistance', 'friction', 'speed_factor', 'jump_factor', 'max_horizontal_offset', 'max_vertical_offset']
+    bools = ['skylight','can_occlude','solid','solid_render','replaceable','correct_tool','random_tick','block_entity','air','ignited_by_lava','emissive','redstone_conductor','suffocating','has_offset','collision_offset','outline_offset','support_offset']
     ints = ['light_emission','light_block','map_color']
     strings = ['instrument','push_reaction','offset_type']
     def intern(value, values, ids):
@@ -176,9 +176,12 @@ if os.path.exists(os.path.join(extracted, 'blocks.json')):
         for k in ['collision','outline','support','occlusion']:
             p[k]=intern(r[k],shapes,shape_ids)
         state_ids.append(intern(p,properties,property_ids))
+    def rust_lit(s):
+        # json.dumps escapes (\uXXXX, \b, \f) are not valid Rust; emit Rust escapes instead.
+        return '"' + ''.join(c if 32 <= ord(c) < 127 and c not in '"\\' else '\\' + c if c in '"\\' else '\\u{%x}' % ord(c) for c in s) + '"'
     def literal(v):
         if isinstance(v,bool): return str(v).lower()
-        if isinstance(v,str): return rust_str(v)
+        if isinstance(v,str): return rust_lit(v)
         return repr(v)
     with open(os.path.join(out_dir,'properties.rs'),'w') as f:
         f.write(HEADER+'use crate::properties::{Aabb, StateProperties, FluidState, ItemProperties, EntityProperties};\n')
@@ -189,20 +192,20 @@ if os.path.exists(os.path.join(extracted, 'blocks.json')):
         for p in properties:
             parts=[f'{k}: {literal(p[k])}' for k in floats+bools+ints+strings]
             parts += [f'{k}: {p[k]}' for k in ['collision','outline','support','occlusion']]
-            parts += ['block_entity_type: '+('Some('+rust_str(p['block_entity_type'])+')' if p['block_entity_type'] else 'None')]
-            fluid=p['fluid']; parts += ['fluid: FluidState { kind: '+rust_str(fluid['type'])+', amount: '+str(fluid['amount'])+', source: '+literal(fluid['source'])+' }']
+            parts += ['block_entity_type: '+('Some('+rust_lit(p['block_entity_type'])+')' if p['block_entity_type'] else 'None')]
+            fluid=p['fluid']; parts += ['fluid: FluidState { kind: '+rust_lit(fluid['type'])+', amount: '+str(fluid['amount'])+', source: '+literal(fluid['source'])+' }']
             f.write('StateProperties {'+', '.join(parts)+'},\n')
         f.write('];\npub static STATE_PROPERTIES: &[u16] = &[\n')
         for i in range(0,len(state_ids),32): f.write(','.join(map(str,state_ids[i:i+32]))+',\n')
         f.write('];\npub static ITEMS: &[ItemProperties] = &[\n')
         for expected_id, r in enumerate(extra('items')):
             assert r['id'] == expected_id
-            f.write('ItemProperties { max_stack_size: '+str(r['max_stack_size'])+', max_damage: '+str(r['max_damage'])+', rarity: '+rust_str(r['rarity'])+', block: '+('Some('+str(r['block'])+')' if 'block' in r else 'None')+', components_json: '+rust_str(json.dumps(r['components'],separators=(',',':')))+' },\n')
+            f.write('ItemProperties { max_stack_size: '+str(r['max_stack_size'])+', max_damage: '+str(r['max_damage'])+', rarity: '+rust_lit(r['rarity'])+', block: '+('Some('+str(r['block'])+')' if 'block' in r else 'None')+', components_json: '+rust_lit(json.dumps(r['components'],separators=(',',':')))+' },\n')
         f.write('];\npub static ENTITIES: &[EntityProperties] = &[\n')
         for expected_id, r in enumerate(extra('entities')):
             assert r['id'] == expected_id
             parts=[f'{k}: {literal(r[k])}' for k in ['width','height','eye_height','category','fire_immune','tracking_range','update_interval','summonable']]
-            parts+=['attributes: &['+','.join('('+rust_str(k)+','+repr(v)+')' for k,v in r.get('attributes',{}).items())+']']
+            parts+=['attributes: &['+','.join('('+rust_lit(k)+','+repr(v)+')' for k,v in r.get('attributes',{}).items())+']']
             f.write('EntityProperties {'+', '.join(parts)+'},\n')
         f.write('];\n')
     print(f'extracted: {len(properties)} property rows, {len(shapes)} unique shapes, {len(state_ids)} state indexes')

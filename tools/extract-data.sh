@@ -11,7 +11,7 @@
 #   reference/src/                  decompiled sources (only if jadx is installed; for developers)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-JAR="${1:-$ROOT/server.jar}"
+JAR="$(realpath "${1:-$ROOT/server.jar}")"  # absolute: the data generator runs from $TMP
 REF="$ROOT/reference"
 mkdir -p "$REF"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT

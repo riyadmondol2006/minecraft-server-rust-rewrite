@@ -23,6 +23,21 @@ public class Extractor {
  static Path path(String n,String d) { Path p=Path.of(opt(n,d)); return p.isAbsolute()?p:Path.of(System.getProperty("mcrs.root")).resolve(p); }
  static void write(Path dir,String name,Object value) throws Exception { Files.createDirectories(dir); Files.writeString(dir.resolve(name+".json"),JSON.toJson(value)); }
  static Object shape(VoxelShape s) { return s.toAabbs().stream().map(a->new double[]{a.minX,a.minY,a.minZ,a.maxX,a.maxY,a.maxZ}).toList(); }
+ static final List<BlockPos> PROBES=new ArrayList<>();
+ static { var r=new Random(26_3L); PROBES.add(BlockPos.ZERO); for(int i=0;i<31;i++) PROBES.add(new BlockPos(r.nextInt(-30_000_000,30_000_000),r.nextInt(-64,320),r.nextInt(-30_000_000,30_000_000))); }
+ static float invokeFloat(Block b,String name) { try { var m=net.minecraft.world.level.block.state.BlockBehaviour.class.getDeclaredMethod(name); m.setAccessible(true); return (float)m.invoke(b); } catch(ReflectiveOperationException e) { throw new RuntimeException(e); } }
+ static String key(VoxelShape s) { return JSON.toJson(shape(s)); }
+ // vanilla: BlockBehaviour.BlockStateBase.getOffset; base + getOffset(q) must reproduce vanilla's shape bit-exactly at every probe.
+ static boolean moves(BlockState s,java.util.function.Function<BlockPos,VoxelShape> at) {
+  var origin=key(at.apply(BlockPos.ZERO)); return s.hasOffsetFunction() && !PROBES.stream().allMatch(q->key(at.apply(q)).equals(origin));
+ }
+ static Object base(BlockState s,java.util.function.Function<BlockPos,VoxelShape> at) {
+  var origin=at.apply(BlockPos.ZERO);
+  if(!moves(s,at)) return shape(origin);
+  var o=s.getOffset(BlockPos.ZERO); var base=origin.move(-o.x,-o.y,-o.z);
+  for(var q:PROBES) { var v=s.getOffset(q); if(!key(base.move(v.x,v.y,v.z)).equals(key(at.apply(q)))) throw new IllegalStateException("offset shape not reproducible: "+s+" at "+q); }
+  return shape(base);
+ }
  public static void main(String[] argv) throws Exception {
   if(argv.length==0) throw new IllegalArgumentException("expected extract, worldgen, sample, biome or random");
   for(int i=1;i<argv.length;i+=2) { if(i+1==argv.length || !argv[i].startsWith("--")) throw new IllegalArgumentException("expected --key value"); args.put(argv[i].substring(2),argv[i+1]); }
@@ -49,7 +64,10 @@ public class Extractor {
    if(s.hasBlockEntity() && b instanceof EntityBlock eb) { var be=eb.newBlockEntity(p,s); if(be!=null) m.put("block_entity_type",BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(be.getType()).toString()); }
    var f=s.getFluidState(); m.put("fluid",Map.of("type",BuiltInRegistries.FLUID.getKey(f.getType()).toString(),"amount",f.getAmount(),"source",f.isSource()));
    // Evaluate context-dependent geometry and predicates against an empty world at origin.
-   m.put("collision",shape(s.getCollisionShape(g,p))); m.put("outline",shape(s.getShape(g,p))); m.put("support",shape(s.getBlockSupportShape(g,p))); m.put("occlusion",shape(s.getOcclusionShape()));
+   // Offset blocks move collision/outline/support by getOffset(pos); store the unmoved base shape (verified below).
+   m.put("collision",base(s,q->s.getCollisionShape(g,q))); m.put("outline",base(s,q->s.getShape(g,q))); m.put("support",base(s,q->s.getBlockSupportShape(g,q))); m.put("occlusion",shape(s.getOcclusionShape()));
+   m.put("collision_offset",moves(s,q->s.getCollisionShape(g,q))); m.put("outline_offset",moves(s,q->s.getShape(g,q))); m.put("support_offset",moves(s,q->s.getBlockSupportShape(g,q)));
+   m.put("max_horizontal_offset",invokeFloat(b,"getMaxHorizontalOffset")); m.put("max_vertical_offset",invokeFloat(b,"getMaxVerticalOffset"));
    m.put("map_color",s.getMapColor(g,p).id); m.put("instrument",s.instrument().getSerializedName()); m.put("push_reaction",s.getPistonPushReaction().name()); m.put("air",s.isAir()); m.put("ignited_by_lava",s.ignitedByLava()); m.put("emissive",s.emissiveRendering()); m.put("redstone_conductor",s.isRedstoneConductor(g,p)); m.put("suffocating",s.isSuffocating(g,p)); m.put("has_offset",s.hasOffsetFunction()); m.put("offset_type",!s.hasOffsetFunction()?"NONE":s.getOffset(p).y!=0?"XYZ":"XZ");
    for(String key:List.of("collision","outline","support","occlusion")) {
     @SuppressWarnings("unchecked") var boxes=(List<double[]>)m.get(key);

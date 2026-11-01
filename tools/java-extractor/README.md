@@ -10,8 +10,12 @@ under gitignored `reference/` or `run/extractor/`.
 Run from any directory. Relative `--out` and `--datapack` paths resolve against
 the repository root. Each invocation uses a new `run/extractor/session.*`
 working directory. These directories are retained for debugging, including
-vanilla logs and saved worlds. Worldgen binds **127.0.0.1:25620** during the run;
-run worldgen invocations sequentially. The server stops before the command exits.
+vanilla logs and saved worlds. Worldgen binds **127.0.0.1:$MCRS_ORACLE_PORT**
+(default 25620) during the run; concurrent runs need distinct ports. The server
+stops before the command exits. `--out` must be empty or absent; chunks are staged
+in `--out/.incomplete/` and moved into place only after the whole range succeeded.
+Vanilla's 60 s tick watchdog is disabled (the export runs inside server init); a
+hang guard of 15 min + 3 s per chunk (range plus margin) still applies.
 Sampling, biome queries and extraction load packs without starting a server.
 JSON results go to stdout; vanilla logs go to stderr. Failures exit nonzero.
 
@@ -49,10 +53,31 @@ and ServerChunkCache.getChunk at the requested status. Dependencies, structures,
 blending, carvers and decoration are scheduled by vanilla, in one JVM for the
 entire inclusive range (maximum 4096 chunks). A snapshot with an unexpectedly
 advanced persisted status fails instead of being mislabeled. Traversal is z then
-x. Dumps are taken before normal server ticks. Non-full runs mark world data
-initialized to skip spawn-search pre-generation, avoiding contamination of
-intermediate snapshots. No generator, structure, or dimension settings change.
-Full runs perform normal spawn initialization.
+x. Every run marks world data initialized, skipping spawn search (it decorates
+chunks in scheduler order). No generator, structure, or dimension settings change.
+
+**Decoration order matters.** Features of neighbouring chunks overlap, so FULL
+blocks depend on the order in which the 3x3 neighbours were decorated; vanilla's
+multithreaded scheduler makes that order vary. Two official-server runs of seed 12345
+differ in 32 of 48 unticked FULL chunks (99.80% of blocks equal), and the original
+oracle differed from itself in 47 of 81 chunks. The oracle therefore fixes the order:
+
+- `features`: chunks are requested one at a time in z-then-x order; each snapshot is
+  taken right after its own decoration, so it contains features written by chunks
+  earlier in that order and none from later ones (deterministic, verified twice).
+- `full`: first decorates every chunk of `[x0-1,x1+1] x [z0-1,z1+1]` one at a time in
+  z-then-x order, then promotes the requested range to FULL (deterministic, verified
+  three times). A Rust dumper must decorate the same extended range in the same order;
+  results depend on the requested range.
+- `full` snapshots are taken **before** `LevelChunk.postProcessGeneration` and before any
+  tick. A real server applies post-processing (fluid ticks, neighbour-shape updates)
+  when a chunk becomes block-ticking: 81 FULL chunks of seed 12345 still carried
+  15,253 pending post-processing positions and 444 scheduled ticks. Saved worlds of
+  ticking chunks are therefore not expected to match these dumps exactly.
+- `biomes`/`terrain` are order-independent (terrain write radius is 0).
+
+Heightmap sets match what vanilla saves (checked for `biomes`: none, `terrain`: all six
+including `*_WG`, `full`: the four final ones); `features` dumps carry all six.
 
 `--datapack DIR` copies one pack directory (containing `pack.mcmeta` and `data/`)
 into the fresh world's datapacks directory before WorldLoader runs. The pack is
@@ -120,14 +145,21 @@ functions, not a generic classifier for arbitrary modded offset callbacks.
 
 **Context:** hardness, map color, collision/outline/support geometry, redstone
 conduction and suffocation are sampled against EmptyBlockGetter at BlockPos.ZERO
-with the default empty collision context. Neighbours, entities and world position
-can change these results. Offset shapes already include the origin displacement.
-These tables do not implement runtime context-sensitive geometry or predicates.
+with the default empty collision context. Neighbours and entities can change these results; these tables do not
+implement runtime context-sensitive geometry or predicates. Position is handled for
+offset blocks: vanilla moves collision/outline/support by `getOffset(pos)`, so the
+tables store the **unmoved base shape** plus per-kind `*_offset` flags (some offset
+blocks, e.g. short grass, keep an unmoved outline) and the block's max horizontal and
+vertical offsets. The extractor verifies base + `getOffset(q)` reproduces vanilla's
+shape bit-exactly at 32 probe positions and fails otherwise. Rust: `BlockState::offset`
+ports the XZ/XYZ functions and `Mth.getSeed`; use `collision_shapes_at(x, y, z)` etc.
+for the shape at a position.
 Occlusion/lighting flags are vanilla's cached state properties. `light_block`
 uses the actual 26.3 `getLightDampening()` accessor.
 
 mc-data preserves existing APIs and adds `BlockState::physical()`, hardness,
-light emission, random ticks, replaceability, four shape getters, and `fluid()`.
+light emission, random ticks, replaceability, four base-shape getters, three
+position-aware `*_shapes_at` getters, `offset()`, and `fluid()`.
 `has_fluid()` now uses the exact extracted fluid state. `Item` exposes stack and
 durability limits, block mapping, rarity and codec component JSON through its
 properties. `EntityKind` exposes dimensions and default attributes/properties.
