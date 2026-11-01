@@ -12,7 +12,100 @@ Honest, per-area status. Each agent updates only its own section. Legend:
 - ✅ `mc_world::ChunkStatus` matches 26.3 (`terrain` replaces noise/surface/carvers). `has_fluid` now uses the exact extracted table (extractor).
 
 ## Protocol & server core
-❌ not started
+Verification legend for this section: **[vanilla]** = differential against the official 26.3
+server.jar run locally; **[e2e]** = `crates/mc-server/tests/e2e.rs` drives the real `mcrs` binary
+with the protocol test client (`mc_protocol::client`); **[unit]** = unit tests. **No real GUI
+client was run** — everything below was exercised by the protocol-level test client.
+
+**mc-protocol**
+- ✅🔬 VarInt/VarLong (known vectors), bounded strings (UTF-16 length like Java), byte/long arrays,
+  BitSet as byte array (26.3), fixed bitsets, LpVec3, VecDelta (linear + stepped), PositionPath,
+  item stacks (opaque component bytes, untrusted/delimited codec), GameProfile+properties, offline
+  UUID (matches the official server's UUID for "Capture") **[unit, vanilla]**.
+- ✅ Framing (21-bit varint, zero-length rejected), zlib with threshold (8 MiB limit, declared-size
+  and below-threshold validation like `CompressionDecoder`), AES-128/CFB8 (NIST vector), RSA-1024
+  key exchange, Minecraft signed-SHA-1 server hash (known vectors) **[unit]**; fuzz-style test feeds
+  random/mutated input to every decoder, frame splitter and inflater without panics **[unit]**.
+- ✅ Session server client (`hasJoined`, prevent-proxy `ip` param) — exercised against a local mock
+  that checks the exact server-id hash **[e2e online-mode test]**; never run against real Mojang.
+- ✅ Text components: JSON (status/login) and network NBT (play), click/hover events; matches a
+  captured vanilla disconnect component **[unit]**.
+- ✅🔬 Packets: handshake, status, login, configuration, and ~95 play packets via a declarative
+  `packet!` macro (`Unhandled(id)` for the rest). `examples/probe` decoded every typed packet the
+  official server sent during a join (117 chunks, 1155 move_entity_pos, ...) with zero errors
+  except entity-data serializers mcrs does not model (item/variant values) **[vanilla]**.
+
+**mc-server (`mcrs`)**
+- ✅ server.properties: all 69 keys with 26.3 defaults (note: `white-list` defaults to **true** in
+  26.3), unknown keys kept, Java escaping; key set identical to the official server's file
+  **[vanilla, unit]**. eula.txt, ops/whitelist/banned-players/banned-ips/usercache in vanilla
+  JSON + date formats **[unit]**. `mcrs.toml` (docs/mcrs-toml.md) read: threads, chunk-cache-size,
+  network-compression-level, view-distance-cap (2–64), max-pregen-radius, metrics.enabled; accepted
+  but not effective: io-threads, lighting-threads, region-cache-size, storage.compression-level.
+- ✅ Status (MOTD, sample, favicon 64×64, `enforcesSecureChat:false`), ping, legacy 1.6 ping
+  **[e2e]**; login offline/online, compression, encryption, bans/IP bans/whitelist/max players,
+  duplicate-login kick, protocol-mismatch messages **[e2e for offline, online(mock), duplicate]**.
+- ✅🔬 Configuration: brand, features, known packs (minecraft:core 26.3), 32 registry_data packets
+  **byte-identical to the official server**, update_tags identical (all 773 tags, same order)
+  **[vanilla]**; code of conduct and resource-pack tasks implemented (not tested). Clients that do
+  not accept the core pack are disconnected with an explicit message (full registry NBT codecs
+  are unimplemented in mc-registry).
+- ✅ Play join sequence in vanilla order (login, difficulty, abilities, held slot, recipes(empty),
+  op-level entity event, commands, position, server data, tab list, border, clocks/time, spawn,
+  chunk-load-start, ticking state, inventory, entity data, health, xp) **[e2e]**; individual
+  packets byte-identical to vanilla where world-independent (border, ticking, game event, held slot,
+  abilities, health, xp, difficulty) **[vanilla]**. `update_recipes` sends no property sets
+  (vanilla sends recipe property sets) — recipe-book highlighting will be missing.
+- ✅🔬 Chunks: vanilla `ChunkTrackingView` geometry (117 chunks at view 4 like vanilla),
+  `PlayerChunkSender` batch/rate control, nearest-first, parallel encoding + per-chunk packet cache,
+  forget on leave. Against a superflat official server: block/biome contents, heightmaps, block
+  entities and light identical in 106/106 compared chunks **[vanilla: tests/vanilla_diff.rs]**.
+  Lighting is **simplified**: vertical-only sky light (no horizontal spread), no block light; exact
+  for flat terrain only. View distance accepted up to 64 (vanilla 32; vanilla clients request ≤ 32).
+- ✅ World generation: `level-type=minecraft:normal` uses mc-worldgen `NoiseChunkGenerator`
+  (biomes, terrain, aquifers, surface rules — **no carvers, features, structures**); chunks keep
+  status `minecraft:terrain` on disk; spawn = first dry-land column on a spiral (vanilla's
+  climate-based spawn search is not ported) **[e2e noise test]**. `minecraft:flat` uses
+  FlatGenerator with generator-settings layers. Nether/End are not loaded (Login lists only the
+  overworld).
+- ✅ Persistence (vanilla 26.3 layout via mc-anvil): regions under `dimensions/minecraft/overworld`,
+  level.dat (+ `_old`), `data/minecraft/{world_clocks,game_rules,world_gen_settings,weather}.dat`,
+  `players/data/<uuid>.dat` (position, rotation, game mode, abilities, inventory/equipment, health);
+  autosave every 6000 ticks, save on stop/SIGTERM; restart restores blocks and game mode **[e2e]**.
+  Unreadable chunks are never regenerated/overwritten (logged, not sent); unreadable or newer player
+  files refuse the login instead of being overwritten. Item components from vanilla-written NBT are
+  dropped on load (no NBT→network component codecs); client-sent components are kept verbatim
+  (saved under `mcrs:components`). Entities/POI are not loaded or saved.
+- ✅ Tick loop: one authoritative thread, 50 ms ticks, vanilla catch-up/skip ("Can't keep up!")
+  rules, pause-when-empty, MSPT/TPS metrics. Network I/O, compression and encryption on tokio;
+  generation, chunk (de)serialization, region I/O and chunk encoding on a rayon pool.
+- ✅ Gameplay: keep-alive (15 s, timeout) **[e2e]**, teleport confirm (26.3 echo), movement
+  validation (NaN/bounds, one position per tick, "moved too quickly"; **no block collision checks**),
+  player visibility (spawn/remove, VecDelta moves, rotation, head, position sync) **[e2e]**,
+  creative place/break **[e2e]**, survival digging timed with vanilla destroy progress (tool
+  components, hand speed, airborne penalty; no enchantments/effects/drops) **[e2e]**, placement
+  orientation for axis/facing/half/slab/waterlogged/doors (subset of vanilla `getStateForPlacement`),
+  spawn protection, reach checks **[e2e]**, door/trapdoor/gate/lever toggling, creative inventory,
+  held slot, offhand swap. Survival inventory clicks and item drops are **not implemented** (the
+  client is resynced). No mobs/items/physics/fall damage/hunger/redstone/fluids.
+- ✅ Chat: relayed as `disguised_chat` (minecraft:chat type), illegal characters and spam kicks
+  **[e2e]**. **Secure (signed) chat is not implemented**; `enforcesSecureChat` is always false.
+- ✅ Commands (vanilla permission levels, Brigadier tree validated by re-parsing like the client
+  **[unit]**): stop, say, tp/teleport, gamemode, time (26.3 clock total ticks + markers), list, op,
+  deop, kick, ban, ban-ip, pardon, pardon-ip, whitelist, save-all/on/off, difficulty, seed, give,
+  msg/tell/w, me, help, gamerule; selectors @s/@a/@p/@r without arguments. No suggestions
+  (`command_suggestion` ignored). Console uses the jar's en_us.json for vanilla wording.
+- ✅ Management Protocol (JSON-RPC 2.0/WebSocket, Bearer or `minecraft-v1,<secret>` subprotocol):
+  every `minecraft:*` method of the 26.3 schema, vanilla notifications, `rpc.discover` (names only),
+  `mcrs:metrics`, `mcrs:pregen/{start,status,pause,resume,cancel}` + `mcrs:notification/pregen/progress`
+  **[e2e: auth reject, players, status, metrics, unknown method, pregen to completion]**.
+  **TLS is not implemented** (`management-server-tls-enabled=true` → endpoint not started, logged).
+- ❌ Not implemented: rcon, query, JMX, text filtering, resource-pack/code-of-conduct tests,
+  command suggestions, respawn/death, dimensions other than the overworld, entities other than
+  players, skins integration (mc-skins hook requested by coordinator — follow-up).
+- How to test: `cargo test -p mc-protocol -p mc-server` (e2e needs `server.jar` at the repo root);
+  `cargo test -p mc-server --test vanilla_diff -- --ignored` (launches the official server);
+  `cargo run -p mc-protocol --example probe -- HOST PORT`. See crates/mc-server/README.md.
 
 ## World generation
 Crate `mc-worldgen` (details, reproduction steps and numbers in `crates/mc-worldgen/README.md`).
@@ -45,19 +138,38 @@ Crate `mc-worldgen` (details, reproduction steps and numbers in `crates/mc-world
 ## Storage & registries
 - ✅ `mc-registry`: retained ResourceSource/DirSource API, additive resource stacks,
   bounded direct ZIP/bundler `JarSource` without JVM, enabled/disabled `PackStack`,
-  metadata/format ranges, overlays and resource filters. Feature-flag activation and
-  built-in experimental packs return explicit errors. Rust regex supports a subset
-  of Java filter syntax. Directory reads prevent traversal and symlink escapes.
+  metadata/format ranges, overlays and resource filters, `pack.mcmeta` features. Rust
+  regex supports a subset of Java filter syntax. Directory reads prevent traversal and
+  symlink escapes. `float_roundtrip` JSON parsing (last-digit doubles differed from Java).
 - 🔬 `DataRegistries::load` loads the actual 26.3 WORLD_REGISTRIES + dimensions
   (52 registries, 1,995 entries). JarSource(server.jar) and DirSource(reference/generated)
   produced identical JSON registries and tags for 20 registries. IDs use vanilla
   Identifier path-then-namespace ordering; tests include multiple namespaces.
   Static/dynamic tag IDs support replace, nested/optional entries and deduplication.
-- 🟡 Known pack minecraft:core/26.3; synced() provides 32 registries in vanilla order
-  with absent NBT for acknowledged, unmodified vanilla known-pack resources ONLY.
-  Registry-specific network NBT codecs remain unimplemented: synced_with_data()
-  explicitly errors. Custom sync data/client-without-known-pack support and full
-  vanilla JSON codec/cross-reference validation are missing; no client test claimed.
+- 🔬 Registry sync encoding (storage follow-up): `DataRegistries::synced_for(client_known)`
+  follows `RegistrySynchronization.packRegistry` (entries from a known pack the client has →
+  no data; all others → NBT from the vanilla network codec; provenance = topmost pack
+  providing the resource, `ResourceSource::known_pack`). `netcodec` ports the network codecs
+  of all 32 synchronized registries. Verified with a Java helper that encodes every entry
+  with vanilla's codecs (`tools/NetDump.java`): **432/432 vanilla entries tag-for-tag
+  identical**; plus **546/546** on vanilla + a 114-entry generated stress pack (explicit
+  defaults, alternate numeric/colour/text forms, optional fields, every dialog/test/
+  enchantment effect kind). The stress run found and fixed several divergences (float
+  arguments, JSON→NBT number narrowing, FloatWithAlpha only on alpha_blend, RGB/ARGB modifier
+  argument types, simple providers encoded as bare states, ...). Gaps (explicit
+  `unsupported:` errors): click/hover events in text, `nbt`/`object` text contents, object
+  fonts, parameterized particles beyond dust/sculk_charge, entity-/item-predicate and
+  loot-condition kinds vanilla's enchantments do not use. No client connection test has been
+  run.
+- 🔬 Feature flags / packs: `FeatureSet`, `PackRepository` (vanilla, the jar's 3 built-in
+  feature packs, `world/datapacks`), `configure()` = `MinecraftServer.configurePackRepository`
+  (+forced feature packs, auto-adding world packs, dropping packs with missing features).
+  Verified against the official server on 4 level.dat scenarios (new world with
+  `initial-enabled-packs`, features forcing a pack on, pack dropped for a missing feature,
+  new world packs auto-added only when their features are allowed): prediction == the
+  `DataPacks`/`enabled_features` the server wrote. FeatureDump.java: in 26.3 the only
+  feature-gated built-in element is the game rule `max_minecart_speed` (items, blocks and
+  entities are not gated).
 - ✅ `mc-anvil`: sector/header validation, first-fit copy-on-write region writes,
   timestamps, external .mcc, gzip/zlib/none/Java LZ4Block, XXHash checksums; custom 127
   explicitly refused like vanilla. 256-handle mutex-protected LRU per RegionStorage;
@@ -77,9 +189,21 @@ Crate `mc-worldgen` (details, reproduction steps and numbers in `crates/mc-world
   lock interoperability design. Entity wrappers and POI payloads supported raw.
   validate_world returns level/version/header/NBT issues and counts using read-only
   handles. Older/newer DataVersions are refused (5023 only); no DFU upgrades.
-- 🟡 26.3 world_gen_settings, game_rules, weather, clocks etc. are separate files in
-  world/data/minecraft/*.dat. Raw gzip read/write supports them; full typed codecs,
-  settings creation/defaults and validation beyond structural NBT remain incomplete.
+- 🔬 Typed world settings: `WorldSettings` (level.dat `LevelSettings`, `WorldGenSettings`
+  with flat/noise/debug generators and biome sources, all 59 `GameRules`, weather, world
+  clocks, world borders), `create_new_world` (numeric/text/random seed per
+  `WorldOptions.parseSeed`, 6 presets + preset JSON from data packs, flat generator JSON,
+  hardcore/difficulty/mode/rules/time/weather/border/spawn/packs). Verified: typed
+  read→write of the files of 7 official-server worlds reproduces them exactly
+  (world_gen_settings, game_rules, weather, clocks, 3 borders, level.dat); worlds made by
+  the API have `world_gen_settings.dat`/`game_rules.dat` equal to vanilla's for all 6
+  presets; built-in presets equal the jar's JSON; 13 official-server runs (ignored tests,
+  ports 25640-25659) load API-created worlds whose `server.properties` contradict them and
+  confirm seed (numeric/text hash/i64 min,max/random), rules, hardcore, flat generation,
+  time/weather/border/spawn, feature packs, with no errors/data-fixer warnings. Not
+  covered: typed codecs of scheduled_events/stopwatches/random_sequences/raids/chunk_tickets/
+  ender_dragon_fight (raw saved-data access only), inline dimension types/noise settings
+  from JSON, multi_noise biome parameter lists from JSON, DataFixerUpper migrations.
 - 🔬 Created run/storage/vanilla with official server, seed 12345, offline loopback
   port 25640; force-loaded all three dimensions, saved/stopped. Differential harness
   rewrote every record: 2,285 across 16 files, 2,279 typed chunk conversions (incl.
@@ -88,15 +212,27 @@ Crate `mc-worldgen` (details, reproduction steps and numbers in `crates/mc-world
   and biome arrays match; non-palette NBT is semantically equal after documented
   normalization. level.dat round-tripped and backed up. Validation reports no issues.
   Vanilla restarted this rewritten world, saved/stopped, with no error/corruption
-  messages. No POI files were generated: real POI differential coverage is missing.
+  messages.
+- 🔬 POI: typed `PoiChunk`/`PoiSection`/`PoiRecord`/`PoiStorage` and `poi_type_for_state`.
+  `PoiTypes.forState` compared for all 35,723 block states (496 POI states, 21 types,
+  ticket counts and ranges). A server-generated world (village at (-144,-832) plus
+  hand-placed job sites/beds/bells/portals/lightning rods/hives/lodestones across sections):
+  23 chunks, 40 sections, 755 records round-trip exactly through the typed codec; 752
+  records match the block at their position (the 3 others are stale `home` records vanilla
+  itself left after my overlapping /setblock beds broke); the official server loads the
+  typed-rewritten POI folder and keeps all 755 records.
 - 🔬 Sample throughput evidence (optimized dev, warm-cache, includes NBT/compression):
   11,682,090 raw bytes; reads 2.329 s, writes+fsync 35.389 s, entire harness 43.719 s.
   This is a recorded workload, not an isolated/release performance benchmark.
-- ✅ Seven tests pass including local-asset jar differential, malformed palette/version,
-  chunk unknown fields, level backup/lock, codecs/external chunks, tags and overlays.
-  Both crates have no own clippy warnings; dependency mc-nbt has two pre-existing
-  chunks_exact_to_as_chunks lints. Crate READMEs document APIs and limits. Evidence:
-  run/storage/{roundtrip,reload,final-tests,final-clippy,lz4-read}.log. All storage JVMs stopped.
+- ✅ Tests: mc-anvil 29 unit + 5 integration (7 vanilla worlds, POI tables/records) + 13
+  ignored official-server tests (all pass with Java 25); mc-registry 2 unit + 11 netcodec +
+  the jar/dir differential. Oracles are regenerated by
+  `crates/mc-registry/tools/run_java_tools.sh` (NetDump, FeatureDump, PoiDump, stress pack)
+  and `crates/mc-anvil/tools/{vanilla,poi_gen}.sh`. Both crates are warning-free and
+  clippy-clean (dependency mc-nbt has two pre-existing chunks_exact_to_as_chunks lints).
+  Evidence: run/storage2/{official_final,java_tools}.log. All storage JVMs stopped.
+- Build note: another agent's half-created `crates/mc-skins` briefly broke the whole
+  workspace; I built from a private workspace (run/storage2/ws, symlinks) meanwhile.
 
 ## Java extractor & worldgen oracle
 - ✅ `tools/java-extractor/{build,run}.sh`: plain javac / bundled libraries, Java 25,
@@ -260,6 +396,12 @@ mc-skins records them as `originalValue` (the mod loses them); corrupt skin file
 - [extractor review → server] `player_intersects_block` (crates/mc-server/src/game/mod.rs:1090) uses `collision_shapes()`, which is the unmoved base shape; bamboo, pointed dripstone and sulfur spike collide at `BlockState::collision_shapes_at(x, y, z)` (vanilla getOffset). Please switch collision/outline consumers to the `*_at` accessors.
 - [extractor review → worldgen] FlatGenerator writes all six heightmaps on FULL chunks; vanilla keeps only the four final ones (WORLD_SURFACE, OCEAN_FLOOR, MOTION_BLOCKING, MOTION_BLOCKING_NO_LEAVES) after FEATURES. The diff tool refuses mismatched heightmap sets.
 - [extractor review → coordinator] mc-data accessors index tables directly; constructing `BlockState(id)`/`Item`/`EntityKind` from untrusted ids must go through `from_id` (validated). Decoders must never build them with the tuple constructor.
+
+- [server → storage] mc-anvil `PlayerData` uses `playerdata/<uuid>.dat`; 26.3 is `players/data/<uuid>.dat`. mc-server reads/writes `players/data/` itself via `read_gzip_nbt`/`write_gzip_nbt` meanwhile (no temp adapter needed).
+- [server → storage] Please add registry-specific network NBT codecs (`synced_with_data`) so clients without the `minecraft:core` known pack (and modified data packs) can join; mcrs currently disconnects them with an explicit message.
+- [server → storage] Optional: configurable region compression level / handle cache size in `RegionStorage` (mcrs.toml `storage.compression-level`, `cache.region-cache-size` are accepted but not effective).
+- [server → worldgen] mcrs uses `NoiseChunkGenerator` for minecraft:normal (overworld only). Wanted next: carvers/features/structures, and vanilla's spawn search (`ServerLevel.setInitialSpawn`); mcrs uses a dry-land spiral search via `base_height` meanwhile.
+- [server → panel] Implemented for the panel: vanilla console (stdin, `Done (…)! For help, type "help"`, save-off/save-all flush/save-on/stop with en_us.json wording), Management Protocol incl. `server/status` `{started}` + `server/started`, `mcrs:metrics`/`mcrs:pregen/*` exactly as specified, `mcrs.toml` keys of docs/mcrs-toml.md. CLI: `mcrs [--nogui] [--port N] [--world NAME] [--universe DIR] [--vanilla server.jar|dir] [--threads N]`; vanilla data defaults to `./server.jar` then `$MCRS_VANILLA`. `$MCRS_SESSION_HOST` overrides the session server (tests only).
 
 ## Known issues
 - [review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`, but 26.3 uses `players/data/<uuid>.dat`, so every existing player loads as new. See docs/reviews/storage-review.md C1.
