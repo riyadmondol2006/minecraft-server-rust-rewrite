@@ -191,6 +191,11 @@ impl GameData {
         self.ids.get(registry)?.get(entry).copied()
     }
 
+    /// Entry name of a protocol id in a synchronized/dynamic registry.
+    pub fn name_of(&self, registry: &str, id: i32) -> Option<&str> {
+        self.ids.get(registry)?.iter().find(|(_, v)| **v == id).map(|(k, _)| k.as_str())
+    }
+
     pub fn registry_len(&self, registry: &str) -> usize {
         self.ids.get(registry).map(|m| m.len()).unwrap_or(0)
     }
@@ -210,4 +215,17 @@ impl GameData {
         let t = mc_registry::qualified(t);
         self.block_tags.get(&t).is_some_and(|v| v.contains(&(block as u32)))
     }
+}
+
+static INSTALLED: std::sync::OnceLock<Arc<GameData>> = std::sync::OnceLock::new();
+
+/// Make the running server's data reachable from code that has no `Ctx` (inventory sync
+/// helpers called by commands/RPC). First call wins.
+pub fn install(d: Arc<GameData>) {
+    let _ = INSTALLED.set(d);
+}
+
+/// The data installed by [`install`] (`None` in unit tests that never start a server).
+pub fn installed() -> Option<&'static GameData> {
+    INSTALLED.get().map(|a| &**a)
 }

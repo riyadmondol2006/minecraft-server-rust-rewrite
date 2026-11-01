@@ -1,17 +1,18 @@
-//! Play-phase packet handlers (vanilla `ServerGamePacketListenerImpl`, `ServerPlayerGameMode`).
+//! Play-phase packet handlers (vanilla `ServerGamePacketListenerImpl`). Gameplay logic lives in
+//! `movement`, `gamemode`, `menu` and `block`; this file validates and dispatches.
+//!
+//! OWNERSHIP: architect (core dispatch); agents add packet arms for their systems with a STATUS.md note.
 
 use std::time::Instant;
 
-use mc_data::properties::Item;
-use mc_data::{Block, BlockState};
 use mc_protocol::Component;
 use mc_protocol::packets::play::{self, Serverbound as Sb, player_action};
-use mc_protocol::types::{BlockPos, Direction, Vec3};
 use tracing::{debug, info, warn};
 
-use super::player::{HOTBAR_START, OFFHAND_SLOT, floor, wrap_degrees};
-use super::{Game, commands, inventory};
-use crate::config::properties::GameMode;
+use super::player::{HOTBAR_START, OFFHAND_SLOT};
+use super::{Game, commands};
+use crate::item::ItemStack;
+use crate::menu::inventory;
 
 pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
     match packet {
@@ -27,19 +28,20 @@ pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
             }
         }
         Sb::AcceptTeleportation(a) => accept_teleport(g, i, a),
-        Sb::MovePlayerPos(m) => movement(g, i, Some((m.x, m.y, m.z)), None, m.flags),
-        Sb::MovePlayerPosRot(m) => movement(g, i, Some((m.x, m.y, m.z)), Some((m.y_rot, m.x_rot)), m.flags),
-        Sb::MovePlayerRot(m) => movement(g, i, None, Some((m.y_rot, m.x_rot)), m.flags),
-        Sb::MovePlayerStatusOnly(m) => movement(g, i, None, None, m.flags),
+        Sb::MovePlayerPos(m) => super::movement::handle_move_player(g, i, Some((m.x, m.y, m.z)), None, m.flags),
+        Sb::MovePlayerPosRot(m) => super::movement::handle_move_player(g, i, Some((m.x, m.y, m.z)), Some((m.y_rot, m.x_rot)), m.flags),
+        Sb::MovePlayerRot(m) => super::movement::handle_move_player(g, i, None, Some((m.y_rot, m.x_rot)), m.flags),
+        Sb::MovePlayerStatusOnly(m) => super::movement::handle_move_player(g, i, None, None, m.flags),
         Sb::PlayerLoaded(_) => g.players[i].client_loaded = true,
         Sb::ChunkBatchReceived(c) => g.players[i].sender.on_batch_received(c.desired_chunks_per_tick),
-        Sb::ClientTickEnd(_) => {}
+        // vanilla handleClientTickEnd: a new client tick may move again
+        Sb::ClientTickEnd(_) => g.players[i].received_position_this_tick = false,
         Sb::ClientInformationPlay(c) => {
             let p = &mut g.players[i];
             let skin_changed = p.info.model_customisation != c.info.model_customisation || p.info.main_hand != c.info.main_hand;
             p.info = c.info;
             if skin_changed {
-                p.sync.dirty_data = true;
+                p.entity_data_dirty = true;
             }
             g.update_view(i);
         }
@@ -47,41 +49,24 @@ pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
         Sb::ChatCommand(c) => command(g, i, &c.command),
         Sb::ChatCommandSigned(c) => command(g, i, &c.command),
         Sb::ChatAck(_) | Sb::ChatSessionUpdate(_) => {}
-        Sb::PlayerAction(a) => player_action(g, i, a),
+        Sb::PlayerAction(a) => handle_player_action(g, i, a),
         Sb::UseItemOn(u) => use_item_on(g, i, u),
         Sb::UseItem(u) => {
-            g.players[i].ack_sequence = g.players[i].ack_sequence.max(u.sequence);
+            // vanilla handleUseItem: item use (food, bows, buckets, ...) is agent C's
+            ack(g, i, u.sequence);
             g.players[i].last_action = Instant::now();
         }
         Sb::SetCarriedItem(s) => {
-            // vanilla: handleSetCarriedItem — 0..=8 else log and ignore
+            // vanilla handleSetCarriedItem — 0..=8 else log and ignore
+            // (the held item reaches trackers through detectEquipmentUpdates next tick)
             if (0..9).contains(&s.slot) {
                 g.players[i].selected = s.slot as usize;
                 g.players[i].last_action = Instant::now();
-                let held = g.players[i].held_item().clone();
-                let id = g.players[i].entity_id;
-                g.send_to_trackers(i, &play::SetEquipment { id, slots: vec![(0, held)] });
             } else {
                 warn!("{} tried to set an invalid carried item", g.players[i].profile.name);
             }
         }
-        Sb::SetCreativeModeSlot(s) => {
-            // vanilla: handleSetCreativeModeSlot
-            let p = &mut g.players[i];
-            if p.game_mode != GameMode::Creative {
-                return;
-            }
-            let valid_item = s.item.is_empty() || s.item.count <= max_stack(s.item.item);
-            if (1..=45).contains(&s.slot) && valid_item {
-                p.inventory[s.slot as usize] = s.item;
-                let slot = s.slot as usize;
-                if slot == HOTBAR_START + p.selected {
-                    let held = p.inventory[slot].clone();
-                    let id = p.entity_id;
-                    g.send_to_trackers(i, &play::SetEquipment { id, slots: vec![(0, held)] });
-                }
-            }
-        }
+        Sb::SetCreativeModeSlot(s) => creative_slot(g, i, s),
         Sb::PlayerCommand(c) => {
             let p = &mut g.players[i];
             p.last_action = Instant::now();
@@ -90,7 +75,7 @@ pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
                 2 => p.sprinting = false,
                 _ => {}
             }
-            p.sync.dirty_data = true;
+            p.entity_data_dirty = true;
         }
         Sb::PlayerInput(inp) => {
             let p = &mut g.players[i];
@@ -99,7 +84,7 @@ pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
                 p.last_action = Instant::now();
                 if p.sneaking != shift {
                     p.sneaking = shift;
-                    p.sync.dirty_data = true;
+                    p.entity_data_dirty = true;
                 }
             }
         }
@@ -109,17 +94,31 @@ pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
             p.abilities.flying = a.flags & 2 != 0 && p.abilities.may_fly;
         }
         Sb::Punch(_) => {
+            // vanilla handleAnimate → resetLastActionTime + swing(hand) (not to self)
             g.players[i].last_action = Instant::now();
-            let id = g.players[i].entity_id;
-            g.send_to_trackers(
-                i,
-                &play::SwingAnimation { id, hand: mc_protocol::types::Hand::Main, kind: 1, duration: 6 },
-            );
+            let li = g.players[i].level;
+            let mut ctx = g.ctx(li);
+            super::gamemode::swing(&mut ctx, i, true, false);
         }
-        Sb::ContainerClose(_) => {}
+        Sb::ContainerClose(c) => {
+            // vanilla handleContainerClose → doCloseContainer (container id not checked)
+            let _ = c;
+            let li = g.players[i].level;
+            let mut ctx = g.ctx(li);
+            crate::menu::chest::do_close_container(&mut ctx, i);
+        }
+        Sb::ContainerClick(c) => container_click(g, i, c),
+        Sb::ContainerButtonClick(_) => debug!("unimplemented: container button clicks (enchanting, stonecutter, ...)"),
+        Sb::PickItemFromBlock(p) => pick_item_from_block(g, i, p),
+        Sb::PickItemFromEntity(_) => debug!("unimplemented: pick item from entity (spawn eggs etc.)"),
+        Sb::SignUpdate(s) => {
+            g.players[i].last_action = Instant::now();
+            let li = g.players[i].level;
+            let mut ctx = g.ctx(li);
+            crate::block::behaviours::sign::update_sign_text(&mut ctx, i, s.pos, s.slot == 0, &s.lines);
+        }
         Sb::ClientCommand(_) => {}
         Sb::CommandSuggestion(_) => {}
-        Sb::PickItemFromBlock(_) => {}
         Sb::PingRequestPlay(p) => g.players[i].send(&play::PongResponsePlay { time: p.time }),
         Sb::PongPlay(_) => {}
         Sb::CustomPayloadPlay(_) => {}
@@ -127,30 +126,29 @@ pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
             // We never send start_configuration, so this is a protocol violation.
             kick(g, i, Component::translatable("multiplayer.disconnect.invalid_packet", vec![]));
         }
-        Sb::Attack(_) | Sb::Interact(_) | Sb::ChangeGameModeS(_) => {}
+        Sb::Attack(_) | Sb::Interact(_) => debug!("unimplemented: entity interaction/attack (agent A)"),
+        Sb::ChangeGameModeS(_) => {}
         Sb::Unhandled(id) => {
             let name = mc_data::packets::play::serverbound::NAMES.get(id as usize).copied().unwrap_or("?");
-            if name == "minecraft:container_click" {
-                // Survival inventory clicks are not implemented: resync the client's view.
-                inventory::send_all(&mut g.players[i]);
-            } else {
-                debug!("unhandled packet {name} from {}", g.players[i].profile.name);
-            }
+            debug!("unhandled packet {name} from {}", g.players[i].profile.name);
         }
     }
 }
 
-fn kick(g: &mut Game, i: usize, reason: Component) {
+pub fn kick(g: &mut Game, i: usize, reason: Component) {
     g.players[i].out.disconnect(reason.clone());
     g.remove_player(i, &reason.to_plain());
 }
 
-fn max_stack(item: i32) -> i32 {
-    Item::from_id(item as u32).map(|i| i.max_stack_size() as i32).unwrap_or(64).max(1)
+/// vanilla ackBlockChangesUpTo
+fn ack(g: &mut Game, i: usize, sequence: i32) {
+    let p = &mut g.players[i];
+    p.ack_sequence = p.ack_sequence.max(sequence);
 }
 
 // ---- movement ------------------------------------------------------------------------------
 
+/// vanilla handleAcceptTeleportPacket
 fn accept_teleport(g: &mut Game, i: usize, a: play::AcceptTeleportation) {
     let p = &mut g.players[i];
     if a.id != p.teleport_id {
@@ -160,467 +158,251 @@ fn accept_teleport(g: &mut Game, i: usize, a: play::AcceptTeleportation) {
         kick(g, i, Component::translatable("multiplayer.disconnect.invalid_player_movement", vec![]));
         return;
     };
-    if a.x.is_nan() || a.y.is_nan() || a.z.is_nan() || !a.y_rot.is_finite() || !a.x_rot.is_finite() {
-        kick(g, i, Component::translatable("multiplayer.disconnect.invalid_player_movement", vec![]));
-        return;
-    }
+    // vanilla: player.absSnapTo(awaitingPosition, yRot, xRot) + resetPosition
     p.pos = target;
     p.last_good = target;
     p.first_good = target;
     p.awaiting_teleport = None;
-    p.y_rot = wrap_degrees(a.y_rot);
-    p.x_rot = wrap_degrees(a.x_rot);
+    p.tracking_dirty = true;
 }
 
-/// vanilla: handleMovePlayer / handlePlayerPositionChange. Collision checks against the world
-/// are not implemented ("moved wrongly"); speed and validity checks are.
-fn movement(g: &mut Game, i: usize, pos: Option<(f64, f64, f64)>, rot: Option<(f32, f32)>, flags: u8) {
-    let check_movement = g.world.rules.bool("minecraft:player_movement_check");
-    let p = &mut g.players[i];
-    let (x, y, z) = pos.unwrap_or((p.pos.x, p.pos.y, p.pos.z));
-    let (yr, xr) = rot.unwrap_or((p.y_rot, p.x_rot));
-    if x.is_nan() || y.is_nan() || z.is_nan() || !yr.is_finite() || !xr.is_finite() {
-        kick(g, i, Component::translatable("multiplayer.disconnect.invalid_player_movement", vec![]));
-        return;
-    }
-    if pos.is_some() {
-        if p.received_position_this_tick {
-            kick(g, i, Component::translatable("multiplayer.disconnect.invalid_player_movement", vec![]));
-            return;
-        }
-        p.received_position_this_tick = true;
-    }
-    if !p.client_loaded {
-        return;
-    }
-    if p.awaiting_teleport.is_some() {
-        p.y_rot = wrap_degrees(yr);
-        p.x_rot = wrap_degrees(xr);
-        return;
-    }
-    let tx = x.clamp(-3.0E7, 3.0E7);
-    let ty = y.clamp(-2.0E7, 2.0E7);
-    let tz = z.clamp(-3.0E7, 3.0E7);
-    p.move_packets += 1;
-    let mut delta_packets = p.move_packets - p.known_move_packets;
-    if delta_packets > 5 {
-        delta_packets = 1;
-    }
-    let (dx, dy, dz) = (tx - p.first_good.x, ty - p.first_good.y, tz - p.first_good.z);
-    let moved = dx * dx + dy * dy + dz * dz;
-    // vanilla: "moved too quickly" (expected delta movement is ~0 for a server without physics)
-    let limit = if p.game_mode == GameMode::Spectator || !check_movement { f64::INFINITY } else { 100.0 * delta_packets as f64 };
-    if moved > limit {
-        warn!("{} moved too quickly! {dx},{dy},{dz}", p.profile.name);
-        let (pp, a, b) = (p.pos, p.y_rot, p.x_rot);
-        let tick = g.tick;
-        g.players[i].teleport(tick, pp, a, b);
-        return;
-    }
-    let old_chunk = p.chunk_pos();
-    p.pos = Vec3::new(tx, ty, tz);
-    p.y_rot = wrap_degrees(yr);
-    p.x_rot = wrap_degrees(xr);
-    p.on_ground = flags & 1 != 0;
-    p.last_good = p.pos;
-    p.first_good = p.pos;
-    if pos.is_some() {
-        p.last_action = Instant::now();
-    }
-    if p.chunk_pos() != old_chunk {
-        g.update_view(i);
-    }
-}
+// ---- actions -------------------------------------------------------------------------------
 
-// ---- digging -----------------------------------------------------------------------------
-
-/// Tool component of an item (vanilla `minecraft:tool`) parsed from the extracted JSON.
-struct ToolRule {
-    blocks: serde_json::Value,
-    speed: Option<f32>,
-    correct: Option<bool>,
-}
-
-fn tool_rules(item: i32) -> Option<(Vec<ToolRule>, f32, bool)> {
-    let props = Item::from_id(item as u32)?.properties();
-    let v: serde_json::Value = serde_json::from_str(props.components_json).ok()?;
-    let tool = v.get("minecraft:tool")?;
-    let rules = tool
-        .get("rules")
-        .and_then(|r| r.as_array())
-        .map(|a| {
-            a.iter()
-                .map(|r| ToolRule {
-                    blocks: r.get("blocks").cloned().unwrap_or(serde_json::Value::Null),
-                    speed: r.get("speed").and_then(|s| s.as_f64()).map(|s| s as f32),
-                    correct: r.get("correct_for_drops").and_then(|c| c.as_bool()),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let default_speed = tool.get("default_mining_speed").and_then(|s| s.as_f64()).unwrap_or(1.0) as f32;
-    let creative_ok = tool.get("can_destroy_blocks_in_creative").and_then(|c| c.as_bool()).unwrap_or(true);
-    Some((rules, default_speed, creative_ok))
-}
-
-fn rule_matches(g: &Game, blocks: &serde_json::Value, b: Block) -> bool {
-    let name = b.name();
-    match blocks {
-        serde_json::Value::String(s) if s.starts_with('#') => g.shared.data.block_in_tag(s, b.0),
-        serde_json::Value::String(s) => mc_registry::qualified(s) == name,
-        serde_json::Value::Array(a) => a.iter().any(|e| e.as_str().is_some_and(|s| mc_registry::qualified(s) == name)),
-        _ => false,
-    }
-}
-
-/// vanilla: BlockBehaviour.getDestroyProgress (without enchantments/effects/attributes).
-fn destroy_progress(g: &Game, i: usize, state: BlockState) -> f32 {
-    let hardness = state.hardness();
-    if hardness < 0.0 {
-        return 0.0;
-    }
-    let p = &g.players[i];
-    let held = p.held_item();
-    let (mut speed, mut correct) = (1.0f32, !state.physical().correct_tool);
-    if !held.is_empty()
-        && let Some((rules, default_speed, _)) = tool_rules(held.item) {
-            speed = default_speed;
-            let b = state.block();
-            if let Some(r) = rules.iter().find(|r| r.speed.is_some() && rule_matches(g, &r.blocks, b)) {
-                speed = r.speed.unwrap_or(1.0);
-            }
-            if state.physical().correct_tool
-                && let Some(r) = rules.iter().find(|r| r.correct.is_some() && rule_matches(g, &r.blocks, b)) {
-                    correct = r.correct.unwrap_or(false);
-                }
-        }
-    // vanilla: Player.getDestroySpeed — airborne miners are 5x slower
-    if !p.on_ground {
-        speed /= 5.0;
-    }
-    if hardness == 0.0 {
-        return 1.0;
-    }
-    speed / hardness / if correct { 30.0 } else { 100.0 }
-}
-
-/// vanilla: DedicatedServer.isUnderSpawnProtection
-fn under_spawn_protection(g: &Game, i: usize, pos: BlockPos) -> bool {
-    let radius = g.shared.props.read().spawn_protection;
-    let lists = g.shared.lists.lock();
-    if g.players[i].level != 0 || lists.ops.entries.is_empty() || lists.ops.get(&g.players[i].profile.id).is_some() || radius <= 0 {
-        return false;
-    }
-    let (sx, _, sz) = g.world.spawn;
-    (pos.x - sx).abs().max((pos.z - sz).abs()) <= radius
-}
-
-fn may_build(g: &Game, i: usize, pos: BlockPos) -> bool {
-    let p = &g.players[i];
-    p.abilities.may_build && !under_spawn_protection(g, i, pos)
-}
-
-fn resync_block(g: &Game, i: usize, pos: BlockPos) {
-    let li = g.players[i].level;
-    if let Some(s) = g.levels[li].get_block(pos.x, pos.y, pos.z) {
-        g.players[i].send(&play::BlockUpdate { pos, state: s.0 as i32 });
-    }
-}
-
-/// vanilla: ServerPlayerGameMode.handleBlockBreakAction (+ drops: not implemented).
-fn player_action(g: &mut Game, i: usize, a: play::PlayerAction) {
+/// vanilla handlePlayerAction
+fn handle_player_action(g: &mut Game, i: usize, a: play::PlayerAction) {
     if !g.players[i].client_loaded {
         return;
     }
     g.players[i].last_action = Instant::now();
+    let li = g.players[i].level;
     match a.action {
-        player_action::START_DESTROY_BLOCK | player_action::ABORT_DESTROY_BLOCK | player_action::STOP_DESTROY_BLOCK => {}
         player_action::SWAP_ITEM_WITH_OFFHAND => {
+            if g.players[i].is_spectator() {
+                return;
+            }
+            // vanilla setItemInHand ×2: clients learn it from broadcastChanges/equipment updates
             let p = &mut g.players[i];
             let held = HOTBAR_START + p.selected;
             p.inventory.swap(held, OFFHAND_SLOT);
-            inventory::send_slot(p, held);
-            inventory::send_slot(p, OFFHAND_SLOT);
-            return;
         }
         player_action::DROP_ITEM | player_action::DROP_ALL_ITEMS => {
-            // Item entities are not implemented: keep the item and resync the client.
-            inventory::send_all(&mut g.players[i]);
-            return;
-        }
-        _ => return,
-    }
-    let pos = a.pos;
-    g.players[i].ack_sequence = g.players[i].ack_sequence.max(a.sequence);
-    let li = g.players[i].level;
-    let Some(state) = g.levels[li].get_block(pos.x, pos.y, pos.z) else { return };
-    // vanilla: isWithinBlockInteractionRange(pos, 1.0)
-    if !g.players[i].within_block_range(pos.x, pos.y, pos.z, 1.0) {
-        resync_block(g, i, pos);
-        return;
-    }
-    match a.action {
-        player_action::START_DESTROY_BLOCK => {
-            if !may_build(g, i, pos) || g.players[i].game_mode == GameMode::Spectator {
-                resync_block(g, i, pos);
+            if g.players[i].is_spectator() {
                 return;
             }
-            if g.players[i].game_mode == GameMode::Creative {
-                let held = g.players[i].held_item().clone();
-                let ok = held.is_empty() || tool_rules(held.item).map(|(_, _, c)| c).unwrap_or(true);
-                if ok {
-                    destroy_block(g, i, pos, state);
-                } else {
-                    resync_block(g, i, pos);
-                }
-                return;
-            }
-            if state.is_air() {
-                return;
-            }
-            let progress = destroy_progress(g, i, state);
-            if progress >= 1.0 {
-                destroy_block(g, i, pos, state);
-            } else {
-                let tick = g.tick;
-                g.players[i].digging = Some(super::player::Digging { pos, start_tick: tick });
-            }
+            let all = a.action == player_action::DROP_ALL_ITEMS;
+            let mut ctx = g.ctx(li);
+            drop_selected(&mut ctx, i, all);
         }
-        player_action::STOP_DESTROY_BLOCK => {
-            let Some(d) = g.players[i].digging.take() else {
-                resync_block(g, i, pos);
-                return;
-            };
-            if d.pos != pos || state.is_air() {
-                resync_block(g, i, pos);
-                return;
+        player_action::RELEASE_USE_ITEM => {}
+        player_action::START_DESTROY_BLOCK
+        | player_action::CHANGE_DESTROY_DIRECTION
+        | player_action::ABORT_DESTROY_BLOCK
+        | player_action::STOP_DESTROY_BLOCK => {
+            {
+                let mut ctx = g.ctx(li);
+                super::gamemode::handle_block_break_action(&mut ctx, i, a.pos, a.action, a.direction, a.sequence);
             }
-            let ticks = (g.tick - d.start_tick) as f32;
-            // vanilla: progress * (ticksSpentDestroying + 1) >= 0.7
-            if destroy_progress(g, i, state) * (ticks + 1.0) >= 0.7 {
-                destroy_block(g, i, pos, state);
-            } else {
-                resync_block(g, i, pos);
-            }
+            g.apply_deferred();
+            ack(g, i, a.sequence);
         }
-        player_action::ABORT_DESTROY_BLOCK => {
-            g.players[i].digging = None;
-        }
-        _ => {}
-    }
-}
-
-fn destroy_block(g: &mut Game, i: usize, pos: BlockPos, state: BlockState) {
-    let li = g.players[i].level;
-    // Double blocks (doors, tall plants, beds) take their other half with them.
-    let other = double_block_other_half(pos, state);
-    if g.set_block(li, pos.x, pos.y, pos.z, BlockState::AIR).is_none() {
-        return;
-    }
-    if let Some(o) = other
-        && let Some(os) = g.levels[li].get_block(o.x, o.y, o.z)
-            && os.block() == state.block() {
-                g.set_block(li, o.x, o.y, o.z, BlockState::AIR);
-            }
-    // vanilla: level.levelEvent(player, 2001, pos, Block.getId(state)) → everyone else nearby
-    let ev = play::LevelEvent { kind: 2001, pos, data: state.0 as i32, global: false };
-    for v in g.chunk_viewers(li, mc_world::ChunkPos::new(pos.x >> 4, pos.z >> 4)) {
-        if v != i {
-            g.players[v].send(&ev);
+        player_action::STAB => debug!("unimplemented: piercing weapon stab (agent A)"),
+        _ => {
+            // vanilla: IllegalArgumentException("Invalid player action") → packet error, suppressed
+            tracing::error!("Failed to handle packet ServerboundPlayerActionPacket, suppressing error: Invalid player action");
         }
     }
 }
 
-fn double_block_other_half(pos: BlockPos, s: BlockState) -> Option<BlockPos> {
-    match s.get("half") {
-        Some("lower") if s.get("hinge").is_some() || s.block().name().starts_with("minecraft:tall") || is_double_plant(s) => {
-            Some(BlockPos::new(pos.x, pos.y + 1, pos.z))
-        }
-        Some("upper") => Some(BlockPos::new(pos.x, pos.y - 1, pos.z)),
-        _ => None,
+/// vanilla `ServerPlayer.drop(boolean all)` (Q / ctrl+Q).
+pub fn drop_selected(ctx: &mut super::ctx::Ctx, i: usize, all: bool) {
+    let removed = inventory::remove_from_selected(&mut ctx.players[i], all);
+    // vanilla containerMenu.findSlot(inventory, selected).ifPresent(setRemoteSlot(…, item))
+    let sel = ctx.players[i].selected_storage_slot();
+    let now = ctx.players[i].inventory[sel].clone();
+    let mut m = ctx.players[i].take_menu();
+    if let Some(idx) = m.slots.iter().position(|s| s.source == crate::menu::Source::Player(sel)) {
+        m.set_remote_slot(idx, now);
     }
+    ctx.players[i].put_menu(m);
+    crate::entity::types::item::drop_from_player(ctx, i, removed, false, true);
 }
 
-fn is_double_plant(s: BlockState) -> bool {
-    s.block().properties().any(|p| p.name == "half") && s.get("half").is_some_and(|h| h == "lower" || h == "upper")
-}
-
-// ---- placing / using -----------------------------------------------------------------------
-
-fn horizontal_facing(y_rot: f32) -> Direction {
-    // vanilla: Direction.fromYRot — 2D data value floor(yRot/90 + 0.5) & 3 (S, W, N, E)
-    match (floor((y_rot as f64) / 90.0 + 0.5) & 3) as u8 {
-        0 => Direction::South,
-        1 => Direction::West,
-        2 => Direction::North,
-        _ => Direction::East,
-    }
-}
-
-/// vanilla: Direction.orderedByNearest(entity)[0]
-fn nearest_looking(y_rot: f32, x_rot: f32) -> Direction {
-    let (yr, xr) = ((y_rot as f64).to_radians(), (x_rot as f64).to_radians());
-    let x = -yr.sin() * xr.cos();
-    let y = -xr.sin();
-    let z = yr.cos() * xr.cos();
-    let (ax, ay, az) = (x.abs(), y.abs(), z.abs());
-    if ax >= ay && ax >= az {
-        if x > 0.0 { Direction::East } else { Direction::West }
-    } else if ay >= az {
-        if y > 0.0 { Direction::Up } else { Direction::Down }
-    } else if z > 0.0 {
-        Direction::South
-    } else {
-        Direction::North
-    }
-}
-
-/// Placement state for a block item (common vanilla `getStateForPlacement` rules: axis, facing,
-/// half/type, waterlogged; doors/tall plants also place their upper half).
-fn placement_state(block: Block, face: Direction, cursor_y: f32, y_rot: f32, x_rot: f32, replacing: BlockState) -> BlockState {
-    let mut s = block.default_state();
-    let name = block.name();
-    let has = |p: &str| block.properties().any(|d| d.name == p);
-    if has("axis") {
-        let axis = match face {
-            Direction::Up | Direction::Down => "y",
-            Direction::North | Direction::South => "z",
-            _ => "x",
-        };
-        s = s.with("axis", axis).unwrap_or(s);
-    }
-    if has("facing") {
-        let six = block.properties().find(|d| d.name == "facing").is_some_and(|d| d.values.contains(&"up"));
-        let dir = if six {
-            if name == "minecraft:observer" { nearest_looking(y_rot, x_rot) } else { nearest_looking(y_rot, x_rot).opposite() }
-        } else if name.ends_with("_stairs") || name.ends_with("_door") || name.ends_with("_fence_gate") || name.ends_with("_trapdoor") {
-            horizontal_facing(y_rot)
-        } else {
-            horizontal_facing(y_rot).opposite()
-        };
-        s = s.with("facing", dir.name()).unwrap_or(s);
-    }
-    let top = face == Direction::Down || (face != Direction::Up && cursor_y > 0.5);
-    if has("half") && (name.ends_with("_stairs") || name.ends_with("_trapdoor")) {
-        s = s.with("half", if top { "top" } else { "bottom" }).unwrap_or(s);
-    }
-    if name.ends_with("_slab") {
-        s = s.with("type", if top { "top" } else { "bottom" }).unwrap_or(s);
-    }
-    if has("waterlogged") {
-        let water = replacing.block().name() == "minecraft:water" && replacing.get("level") == Some("0");
-        s = s.with("waterlogged", if water { "true" } else { "false" }).unwrap_or(s);
-    }
-    s
-}
-
-/// Toggle simple interactive blocks (doors, trapdoors, fence gates, levers). Returns true if used.
-fn try_use_block(g: &mut Game, i: usize, pos: BlockPos, state: BlockState) -> bool {
-    let name = state.block().name();
-    let li = g.players[i].level;
-    let toggles_open = (name.ends_with("_door") || name.ends_with("_trapdoor") || name.ends_with("_fence_gate"))
-        && !name.contains("iron");
-    if toggles_open {
-        let open = if state.get("open") == Some("true") { "false" } else { "true" };
-        let Some(ns) = state.with("open", open) else { return false };
-        g.set_block(li, pos.x, pos.y, pos.z, ns);
-        if let Some(o) = double_block_other_half(pos, state)
-            && let Some(os) = g.levels[li].get_block(o.x, o.y, o.z)
-                && os.block() == state.block()
-                    && let Some(on) = os.with("open", open) {
-                        g.set_block(li, o.x, o.y, o.z, on);
-                    }
-        return true;
-    }
-    if name == "minecraft:lever" {
-        let powered = if state.get("powered") == Some("true") { "false" } else { "true" };
-        if let Some(ns) = state.with("powered", powered) {
-            g.set_block(li, pos.x, pos.y, pos.z, ns);
-            return true;
-        }
-    }
-    false
-}
-
-/// vanilla: handleUseItemOn → ServerPlayerGameMode.useItemOn → BlockItem.place
 fn use_item_on(g: &mut Game, i: usize, u: play::UseItemOn) {
-    g.players[i].ack_sequence = g.players[i].ack_sequence.max(u.sequence);
-    if !g.players[i].client_loaded || g.players[i].game_mode == GameMode::Spectator {
+    // vanilla handleUseItemOn
+    if !g.players[i].client_loaded {
+        return;
+    }
+    ack(g, i, u.sequence);
+    let hit = super::gamemode::hit_of(&u.hit);
+    let pos = hit.pos;
+    if !g.players[i].within_block_range(pos.x, pos.y, pos.z, 1.0) {
+        return;
+    }
+    let c = hit.location;
+    let (dx, dy, dz) = (c.x - (pos.x as f64 + 0.5), c.y - (pos.y as f64 + 0.5), c.z - (pos.z as f64 + 0.5));
+    if dx.abs() >= 1.0000001 || dy.abs() >= 1.0000001 || dz.abs() >= 1.0000001 {
+        warn!("Rejecting UseItemOnPacket from {}: Location {:?} too far away from hit block {:?}.", g.players[i].profile.name, c, pos);
         return;
     }
     g.players[i].last_action = Instant::now();
-    let pos = u.hit.pos;
-    let face = u.hit.face;
     let li = g.players[i].level;
-    let within = g.players[i].within_block_range(pos.x, pos.y, pos.z, 1.0);
-    let (cx, cy, cz) = u.hit.cursor;
-    // vanilla: location must be within 1.0000001 of the block centre on each axis
-    let near = [cx, cy, cz].iter().all(|c| ((*c as f64) - 0.5).abs() < 1.0000001);
-    if within && near {
-        place_or_use(g, i, u.hand, pos, face, cy);
-    } else if within {
-        warn!("Rejecting UseItemOnPacket from {}: location too far away from hit block", g.players[i].profile.name);
+    let (max_y, min_y) = (g.levels[li].max_y(), g.levels[li].dim.min_y);
+    let build_limit = |g: &Game, high: bool| {
+        let y = if high { max_y } else { min_y };
+        let key = if high { "build.tooHigh" } else { "build.tooLow" };
+        g.players[i].send(&play::SystemChat { content: Component::translatable(key, vec![Component::text(y.to_string())]).color("red"), overlay: true });
+    };
+    if pos.y > max_y {
+        build_limit(g, true);
+        return;
+    }
+    if pos.y < min_y {
+        build_limit(g, false);
+        return;
+    }
+    let main_hand = u.hand == mc_protocol::types::Hand::Main;
+    let face = hit.face;
+    let under_protection = {
+        let ctx = g.ctx(li);
+        super::gamemode::under_spawn_protection(&ctx, i, pos)
+    };
+    if under_protection {
+        g.players[i].send(&play::SystemChat { content: Component::translatable("build.spawn_protection", vec![]).color("red"), overlay: true });
+    } else if g.players[i].awaiting_teleport.is_none() {
+        let may = {
+            let ctx = g.ctx(li);
+            super::gamemode::may_interact(&ctx, i, pos)
+        };
+        if may {
+            let item = g.players[i].item_in_hand(main_hand).clone();
+            let r = {
+                let mut ctx = g.ctx(li);
+                let r = super::gamemode::use_item_on(&mut ctx, i, main_hand, hit);
+                if matches!(r, crate::block::InteractionResult::Success | crate::block::InteractionResult::SuccessServer) {
+                    // vanilla: Success swings (SUCCESS_SERVER also tells the swinging client)
+                    let to_self = r == crate::block::InteractionResult::SuccessServer;
+                    super::gamemode::swing(&mut ctx, i, main_hand, to_self);
+                }
+                r
+            };
+            g.apply_deferred();
+            if !r.consumes_action() && crate::block::place::item_block(&item).is_some() {
+                if face == mc_protocol::types::Direction::Up && pos.y >= max_y {
+                    build_limit(g, true);
+                } else if face == mc_protocol::types::Direction::Down && pos.y <= min_y {
+                    build_limit(g, false);
+                }
+            }
+        }
     }
     // vanilla always resends both positions afterwards
-    resync_block(g, i, pos);
-    let other = pos.relative(face);
-    resync_block(g, i, other);
-    let _ = li;
+    if i < g.players.len() {
+        let l = &g.levels[li];
+        for p in [pos, pos.relative(face)] {
+            if let Some(s) = l.get_block(p.x, p.y, p.z) {
+                g.players[i].send(&play::BlockUpdate { pos: p, state: s.0 as i32 });
+            }
+        }
+    }
 }
 
-fn place_or_use(g: &mut Game, i: usize, hand: mc_protocol::types::Hand, pos: BlockPos, face: Direction, cursor_y: f32) {
+/// vanilla handleSetCreativeModeSlot
+fn creative_slot(g: &mut Game, i: usize, s: play::SetCreativeModeSlot) {
+    if !g.players[i].has_infinite_materials() {
+        return;
+    }
+    let item = match ItemStack::from_network(s.item.clone(), &*g.shared.data) {
+        Ok(it) => it,
+        Err(e) => {
+            warn!("{} sent an invalid creative item: {e}", g.players[i].profile.name);
+            return;
+        }
+    };
+    let drop = s.slot < 0;
+    let valid_slot = (1..=45).contains(&s.slot);
+    let valid_data = item.is_empty() || item.count <= item.max_stack_size();
     let li = g.players[i].level;
-    let Some(clicked) = g.levels[li].get_block(pos.x, pos.y, pos.z) else { return };
-    let slot = match hand {
-        mc_protocol::types::Hand::Main => HOTBAR_START + g.players[i].selected,
-        mc_protocol::types::Hand::Off => OFFHAND_SLOT,
-    };
-    let stack = g.players[i].inventory[slot].clone();
-    let sneaking_with_item = g.players[i].sneaking && !stack.is_empty();
-    if !sneaking_with_item && g.players[i].game_mode != GameMode::Adventure && try_use_block(g, i, pos, clicked) {
-        return;
-    }
-    if stack.is_empty() {
-        return;
-    }
-    let Some(block) = Item::from_id(stack.item as u32).and_then(|it| it.block()) else { return };
-    let target = if clicked.is_replaceable() { pos } else { pos.relative(face) };
-    if !may_build(g, i, target) {
-        return;
-    }
-    let Some(replacing) = g.levels[li].get_block(target.x, target.y, target.z) else { return };
-    if !replacing.is_replaceable() {
-        return;
-    }
-    let (yr, xr) = (g.players[i].y_rot, g.players[i].x_rot);
-    let state = placement_state(block, face, cursor_y, yr, xr, replacing);
-    // vanilla: BlockItem.canPlace → no entity collision with the new state's shape
-    if g.players.iter().any(|p| p.level == li && super::player_intersects_block(p, target.x, target.y, target.z, state)) {
-        return;
-    }
-    let upper = if state.get("half") == Some("lower") {
-        let above = BlockPos::new(target.x, target.y + 1, target.z);
-        match g.levels[li].get_block(above.x, above.y, above.z) {
-            Some(a) if a.is_replaceable() => state.with("half", "upper").map(|u| (above, u)),
-            _ => return,
-        }
-    } else {
-        None
-    };
-    if g.set_block(li, target.x, target.y, target.z, state).is_none() {
-        return;
-    }
-    if let Some((ap, us)) = upper {
-        g.set_block(li, ap.x, ap.y, ap.z, us);
-    }
-    if g.players[i].game_mode != GameMode::Creative {
+    if valid_slot && valid_data {
+        let slot = s.slot as usize;
+        let mut ctx = g.ctx(li);
+        let mut m = std::mem::replace(&mut ctx.players[i].inventory_menu, crate::menu::Menu::new(0, crate::menu::MenuKind::Inventory, Vec::new()));
+        m.set(&mut ctx, i, slot, item.clone());
+        m.set_remote_slot(slot, item);
+        m.broadcast_changes(&ctx, i);
+        ctx.players[i].inventory_menu = m;
+    } else if drop && valid_data {
+        // vanilla dropSpamThrottler (TickThrottler(20, 1480))
         let p = &mut g.players[i];
-        p.inventory[slot].count -= 1;
-        if p.inventory[slot].count <= 0 {
-            p.inventory[slot] = mc_protocol::types::ItemStack::EMPTY;
+        if p.drop_spam < 1480 {
+            p.drop_spam += 20;
+            let mut ctx = g.ctx(li);
+            crate::entity::types::item::drop_from_player(&mut ctx, i, item, false, true);
+        } else {
+            warn!("Player {} was dropping items too fast in creative mode, ignoring.", p.profile.name);
         }
-        inventory::send_slot(p, slot);
     }
+}
+
+/// vanilla handleContainerClick
+fn container_click(g: &mut Game, i: usize, c: play::ContainerClick) {
+    if g.players[i].is_spectator() {
+        // vanilla: spectators get the full state back
+        let li = g.players[i].level;
+        let ctx = g.ctx(li);
+        let mut m = ctx.players[i].take_menu();
+        m.send_all_data_to_remote(&ctx, i);
+        ctx.players[i].put_menu(m);
+        return;
+    }
+    g.players[i].last_action = Instant::now();
+    let li = g.players[i].level;
+    {
+        let mut ctx = g.ctx(li);
+        let mut m = ctx.players[i].take_menu();
+        if m.container_id == c.container_id {
+            if !m.still_valid(&ctx, i) {
+                debug!("Player {} interacted with invalid menu", ctx.players[i].profile.name);
+            } else if !m.is_valid_slot_index(c.slot as i32) {
+                debug!("Player {} clicked invalid slot index: {}, available slots: {}", ctx.players[i].profile.name, c.slot, m.slots.len());
+            } else {
+                m.handle_click(&mut ctx, i, &c);
+            }
+        }
+        ctx.players[i].put_menu(m);
+    }
+    g.apply_deferred();
+}
+
+/// vanilla handlePickItemFromBlock → tryPickItem
+fn pick_item_from_block(g: &mut Game, i: usize, pk: play::PickItemFromBlock) {
+    let li = g.players[i].level;
+    let pos = pk.pos;
+    if !g.players[i].within_block_range(pos.x, pos.y, pos.z, 1.0) || !g.levels[li].is_loaded(mc_world::ChunkPos::new(pos.x >> 4, pos.z >> 4)) {
+        return;
+    }
+    let state = g.levels[li].get_block(pos.x, pos.y, pos.z).unwrap_or(mc_data::BlockState::AIR);
+    // vanilla getCloneItemStack (default: the block's item; class overrides are agent B's)
+    let item = crate::block::registry::block_item(state.block());
+    if item == 0 {
+        return;
+    }
+    let stack = ItemStack::new(item, 1);
+    if g.players[i].has_infinite_materials() && pk.include_data {
+        debug!("unimplemented: pick block with block entity data (ctrl+pick)");
+    }
+    let p = &mut g.players[i];
+    match inventory::find_slot_matching(p, &stack) {
+        Some(slot) if slot < 9 => p.selected = slot,
+        Some(slot) => inventory::pick_slot(p, slot),
+        None if p.has_infinite_materials() => inventory::add_and_pick_item(p, stack),
+        None => {}
+    }
+    p.send(&play::SetHeldSlot { slot: p.selected as i32 });
+    // vanilla player.inventoryMenu.broadcastChanges()
+    let ctx = g.ctx(li);
+    let mut m = std::mem::replace(&mut ctx.players[i].inventory_menu, crate::menu::Menu::new(0, crate::menu::MenuKind::Inventory, Vec::new()));
+    m.broadcast_changes(&ctx, i);
+    ctx.players[i].inventory_menu = m;
 }
 
 // ---- chat ---------------------------------------------------------------------------------
@@ -674,32 +456,4 @@ fn command(g: &mut Game, i: usize, cmd: &str) {
     g.players[i].last_action = Instant::now();
     info!("{} issued server command: /{cmd}", g.players[i].profile.name);
     commands::execute_player(g, i, cmd);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn facing_from_yaw() {
-        assert_eq!(horizontal_facing(0.0), Direction::South);
-        assert_eq!(horizontal_facing(90.0), Direction::West);
-        assert_eq!(horizontal_facing(180.0), Direction::North);
-        assert_eq!(horizontal_facing(-90.0), Direction::East);
-        assert_eq!(nearest_looking(0.0, 90.0), Direction::Down);
-    }
-
-    #[test]
-    fn placement_rules() {
-        let log = Block::from_name("oak_log").unwrap();
-        let s = placement_state(log, Direction::East, 0.5, 0.0, 0.0, BlockState::AIR);
-        assert_eq!(s.get("axis"), Some("x"));
-        let stairs = Block::from_name("oak_stairs").unwrap();
-        let s = placement_state(stairs, Direction::North, 0.8, 180.0, 0.0, BlockState::AIR);
-        assert_eq!(s.get("half"), Some("top"));
-        assert_eq!(s.get("facing"), Some("north"));
-        let furnace = Block::from_name("furnace").unwrap();
-        let s = placement_state(furnace, Direction::Up, 0.0, 180.0, 0.0, BlockState::AIR);
-        assert_eq!(s.get("facing"), Some("south"));
-    }
 }

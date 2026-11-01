@@ -1,0 +1,28 @@
+//! Entity type registry: which vanilla types are simulated, and how to construct them.
+//!
+//! OWNERSHIP: agent A. Add a type = a file here + one arm in [`create`].
+
+pub mod experience_orb;
+pub mod falling_block;
+pub mod item;
+pub mod unknown;
+
+use mc_data::EntityKind;
+
+use super::EntityLogic;
+
+/// A fresh logic object for `kind`, or `None` if mcrs does not simulate that type (callers keep
+/// such entities as [`unknown::UnknownEntity`], preserved verbatim).
+pub fn create(kind: EntityKind, seed: i64) -> Option<Box<dyn EntityLogic>> {
+    let name = mc_data::registries::ENTITY_TYPE.name_of(kind.0 as u32)?;
+    Some(match name {
+        "minecraft:item" => Box::new(item::ItemEntity::new(seed)),
+        "minecraft:experience_orb" => Box::new(experience_orb::ExperienceOrb::new(seed)),
+        "minecraft:falling_block" => Box::new(falling_block::FallingBlockEntity::default()),
+        _ => return None,
+    })
+}
+
+pub fn kind(name: &str) -> EntityKind {
+    EntityKind::from_name(name).unwrap_or_else(|| panic!("unknown vanilla entity type {name}"))
+}

@@ -853,33 +853,62 @@ packet! {
     }
 }
 
-/// Entity data values (vanilla `SynchedEntityData.DataValue`); only the serializers mcrs emits.
+/// Entity data values (vanilla `SynchedEntityData.DataValue`). Serializers without a typed
+/// variant are carried as [`EntityDataValue::Raw`] (serializer id + exact value bytes).
 #[derive(Clone, Debug, PartialEq)]
 pub enum EntityDataValue {
     Byte(i8),
     VarInt(i32),
+    VarLong(i64),
     Float(f32),
     String(String),
+    Component(Component),
     OptComponent(Option<Component>),
+    /// `ItemStack.OPTIONAL_STREAM_CODEC` (non-delimited component values)
+    Item(ItemStack),
     Bool(bool),
+    /// `Rotations` (x, y, z degrees)
+    Rotations([f32; 3]),
+    BlockPos(BlockPos),
+    OptBlockPos(Option<BlockPos>),
+    Direction(Direction),
+    /// global block state id
+    BlockState(i32),
+    /// global block state id; 0 (air) = empty
+    OptBlockState(i32),
+    /// `OptionalInt` of a non-negative value
+    OptUnsignedInt(Option<u32>),
     /// `Pose` ordinal
     Pose(i32),
     /// `HumanoidArm` id
     Arm(i32),
+    /// Any other serializer: (serializer id, encoded value bytes).
+    Raw(i32, Vec<u8>),
 }
 
 impl EntityDataValue {
     /// vanilla: EntityDataSerializers registration order
-    fn serializer_id(&self) -> i32 {
+    pub fn serializer_id(&self) -> i32 {
         match self {
             EntityDataValue::Byte(_) => 0,
             EntityDataValue::VarInt(_) => 1,
+            EntityDataValue::VarLong(_) => 2,
             EntityDataValue::Float(_) => 3,
             EntityDataValue::String(_) => 4,
+            EntityDataValue::Component(_) => 5,
             EntityDataValue::OptComponent(_) => 6,
+            EntityDataValue::Item(_) => 7,
             EntityDataValue::Bool(_) => 8,
+            EntityDataValue::Rotations(_) => 9,
+            EntityDataValue::BlockPos(_) => 10,
+            EntityDataValue::OptBlockPos(_) => 11,
+            EntityDataValue::Direction(_) => 12,
+            EntityDataValue::BlockState(_) => 14,
+            EntityDataValue::OptBlockState(_) => 15,
+            EntityDataValue::OptUnsignedInt(_) => 19,
             EntityDataValue::Pose(_) => 20,
             EntityDataValue::Arm(_) => 42,
+            EntityDataValue::Raw(id, _) => *id,
         }
     }
 }
@@ -899,10 +928,24 @@ impl Encode for SetEntityData {
             match v {
                 EntityDataValue::Byte(b) => w.put_u8(*b as u8),
                 EntityDataValue::VarInt(i) | EntityDataValue::Pose(i) | EntityDataValue::Arm(i) => w.put_varint(*i),
+                EntityDataValue::VarLong(l) => w.put_varlong(*l),
                 EntityDataValue::Float(f) => w.put_f32(*f),
                 EntityDataValue::String(s) => w.put_str(s),
+                EntityDataValue::Component(c) => c.encode(w),
                 EntityDataValue::OptComponent(c) => c.encode(w),
+                EntityDataValue::Item(it) => OptionalItem::enc(it, w),
                 EntityDataValue::Bool(b) => w.put_bool(*b),
+                EntityDataValue::Rotations(r) => {
+                    for f in r {
+                        w.put_f32(*f);
+                    }
+                }
+                EntityDataValue::BlockPos(p) => p.encode(w),
+                EntityDataValue::OptBlockPos(p) => p.encode(w),
+                EntityDataValue::Direction(d) => d.encode(w),
+                EntityDataValue::BlockState(s) | EntityDataValue::OptBlockState(s) => w.put_varint(*s),
+                EntityDataValue::OptUnsignedInt(v) => w.put_varint(v.map(|v| v as i32).unwrap_or(-1).wrapping_add(1)),
+                EntityDataValue::Raw(_, bytes) => w.extend_from_slice(bytes),
             }
         }
         w.put_u8(0xFF);
@@ -920,10 +963,23 @@ impl Decode for SetEntityData {
             let v = match r.varint()? {
                 0 => EntityDataValue::Byte(r.i8()?),
                 1 => EntityDataValue::VarInt(r.varint()?),
+                2 => EntityDataValue::VarLong(r.varlong()?),
                 3 => EntityDataValue::Float(r.f32()?),
                 4 => EntityDataValue::String(r.string(32767)?),
+                5 => EntityDataValue::Component(Component::decode(r)?),
                 6 => EntityDataValue::OptComponent(Option::<Component>::decode(r)?),
+                7 => EntityDataValue::Item(OptionalItem::dec(r)?),
                 8 => EntityDataValue::Bool(r.bool()?),
+                9 => EntityDataValue::Rotations([r.f32()?, r.f32()?, r.f32()?]),
+                10 => EntityDataValue::BlockPos(BlockPos::decode(r)?),
+                11 => EntityDataValue::OptBlockPos(Option::<BlockPos>::decode(r)?),
+                12 => EntityDataValue::Direction(Direction::decode(r)?),
+                14 => EntityDataValue::BlockState(r.varint()?),
+                15 => EntityDataValue::OptBlockState(r.varint()?),
+                19 => EntityDataValue::OptUnsignedInt(match r.varint()? {
+                    0 => None,
+                    v => Some(v.wrapping_sub(1) as u32),
+                }),
                 20 => EntityDataValue::Pose(r.varint()?),
                 42 => EntityDataValue::Arm(r.varint()?),
                 s => return Err(ProtoError::Other(format!("unimplemented: entity data serializer {s}"))),
@@ -1036,6 +1092,228 @@ packet! {
     /// vanilla: ClientboundUpdateRecipesPacket (raw body; `[0, 0]` = no property sets, no
     /// stonecutter recipes)
     UpdateRecipes = cb::UPDATE_RECIPES, "update_recipes" { raw: Vec<u8> as RestBytes<2097152> }
+}
+
+// ---- gameplay: block entities, block events, containers, entities ----------------------------
+
+/// `ByteBufCodecs.TRUSTED_COMPOUND_TAG`: a network-NBT compound (never absent).
+pub struct TrustedCompound;
+impl FieldCodec<mc_nbt::Compound> for TrustedCompound {
+    fn enc(v: &mc_nbt::Compound, w: &mut Vec<u8>) {
+        w.put_nbt(&mc_nbt::Tag::Compound(v.clone()));
+    }
+    fn dec(r: &mut Reader<'_>) -> Result<mc_nbt::Compound> {
+        match r.nbt()? {
+            Some(mc_nbt::Tag::Compound(c)) => Ok(c),
+            None => Ok(mc_nbt::Compound::new()),
+            Some(_) => Err(ProtoError::Other("expected a compound tag".into())),
+        }
+    }
+}
+
+packet! {
+    /// vanilla: ClientboundBlockEntityDataPacket (`kind` = block_entity_type registry id)
+    BlockEntityData = cb::BLOCK_ENTITY_DATA, "block_entity_data" {
+        pos: BlockPos,
+        kind: i32 as VarInt,
+        tag: mc_nbt::Compound as TrustedCompound,
+    }
+}
+
+packet! {
+    /// vanilla: ClientboundBlockEventPacket (`block` = block registry id)
+    BlockEvent = cb::BLOCK_EVENT, "block_event" { pos: BlockPos, b0: u8, b1: u8, block: i32 as VarInt }
+}
+
+packet! {
+    /// vanilla: ClientboundSoundPacket — `sound` is the `minecraft:sound_event` registry id + 1
+    /// (inline sound events, holder id 0, are not supported); positions are `(int)(v * 8.0)`.
+    Sound = cb::SOUND, "sound" {
+        sound: i32 as VarInt,
+        source: i32 as VarInt,
+        x: i32,
+        y: i32,
+        z: i32,
+        volume: f32,
+        pitch: f32,
+        seed: i64,
+    }
+}
+
+packet! {
+    /// vanilla: ClientboundTakeItemEntityPacket
+    TakeItemEntity = cb::TAKE_ITEM_ENTITY, "take_item_entity" {
+        item_id: i32 as VarInt,
+        player_id: i32 as VarInt,
+        amount: i32 as VarInt,
+    }
+}
+
+packet! {
+    /// vanilla: ClientboundOpenScreenPacket (`menu` = menu registry id)
+    OpenScreen = cb::OPEN_SCREEN, "open_screen" { container_id: i32 as VarInt, menu: i32 as VarInt, title: Component }
+}
+
+packet! {
+    /// vanilla: ClientboundContainerClosePacket
+    ContainerCloseC = cb::CONTAINER_CLOSE, "container_close" { container_id: i32 as VarInt }
+}
+
+packet! {
+    /// vanilla: ClientboundContainerSetDataPacket
+    ContainerSetData = cb::CONTAINER_SET_DATA, "container_set_data" { container_id: i32 as VarInt, id: i16, value: i16 }
+}
+
+packet! {
+    /// vanilla: ClientboundSetCursorItemPacket
+    SetCursorItem = cb::SET_CURSOR_ITEM, "set_cursor_item" { item: ItemStack as OptionalItem }
+}
+
+packet! {
+    /// vanilla: ClientboundSetPlayerInventoryPacket (slot in `Inventory` numbering)
+    SetPlayerInventory = cb::SET_PLAYER_INVENTORY, "set_player_inventory" { slot: i32 as VarInt, item: ItemStack as OptionalItem }
+}
+
+packet! {
+    /// vanilla: ClientboundAddTransientBlockPacket
+    AddTransientBlock = cb::ADD_TRANSIENT_BLOCK, "add_transient_block" { pos: BlockPos, state: i32 as VarInt }
+}
+
+packet! {
+    /// vanilla: ClientboundOpenSignEditorPacket (`slot`: SignTextSlot id, 0 back / 1 front)
+    OpenSignEditor = cb::OPEN_SIGN_EDITOR, "open_sign_editor" { pos: BlockPos, slot: i32 as VarInt }
+}
+
+packet! {
+    /// vanilla: ClientboundSetPassengersPacket
+    SetPassengers = cb::SET_PASSENGERS, "set_passengers" { vehicle: i32 as VarInt, passengers: Vec<i32> as ListOf<VarInt> }
+}
+
+/// vanilla: HashedStack.ActualItem — the client's prediction of a slot (component values are
+/// CRC32C hashes of their persistent encoding, see `HashedPatchMap`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HashedStack {
+    /// `minecraft:item` registry id
+    pub item: i32,
+    pub count: i32,
+    /// (data component type id, hash)
+    pub added: Vec<(i32, i32)>,
+    pub removed: Vec<i32>,
+}
+impl Encode for HashedStack {
+    fn encode(&self, w: &mut Vec<u8>) {
+        w.put_varint(self.item);
+        w.put_varint(self.count);
+        w.put_varint(self.added.len() as i32);
+        for (t, h) in &self.added {
+            w.put_varint(*t);
+            w.put_i32(*h);
+        }
+        w.put_varint(self.removed.len() as i32);
+        for t in &self.removed {
+            w.put_varint(*t);
+        }
+    }
+}
+impl Decode for HashedStack {
+    fn decode(r: &mut Reader<'_>) -> Result<Self> {
+        let item = r.varint()?;
+        let count = r.varint()?;
+        // vanilla: ByteBufCodecs.map(..., 256) / collection(..., 256)
+        let n = r.count("hashed components", 256, 5)?;
+        let mut added = Vec::with_capacity(n);
+        for _ in 0..n {
+            added.push((r.varint()?, r.i32()?));
+        }
+        let n = r.count("removed components", 256, 1)?;
+        let mut removed = Vec::with_capacity(n);
+        for _ in 0..n {
+            removed.push(r.varint()?);
+        }
+        Ok(HashedStack { item, count, added, removed })
+    }
+}
+
+/// vanilla: ServerboundContainerClickPacket (`input` = ContainerInput id; `changed` ≤ 128 slots;
+/// `None` = HashedStack.EMPTY)
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContainerClick {
+    pub container_id: i32,
+    pub state_id: i32,
+    pub slot: i16,
+    pub button: i8,
+    pub input: i32,
+    pub changed: Vec<(i16, Option<HashedStack>)>,
+    pub carried: Option<HashedStack>,
+}
+impl Encode for ContainerClick {
+    fn encode(&self, w: &mut Vec<u8>) {
+        w.put_varint(self.container_id);
+        w.put_varint(self.state_id);
+        w.put_i16(self.slot);
+        w.put_u8(self.button as u8);
+        w.put_varint(self.input);
+        w.put_varint(self.changed.len() as i32);
+        for (s, h) in &self.changed {
+            w.put_i16(*s);
+            h.encode(w);
+        }
+        self.carried.encode(w);
+    }
+}
+impl Decode for ContainerClick {
+    fn decode(r: &mut Reader<'_>) -> Result<Self> {
+        let container_id = r.varint()?;
+        let state_id = r.varint()?;
+        let slot = r.i16()?;
+        let button = r.i8()?;
+        // vanilla ContainerInput: ByIdMap ZERO strategy (unknown ids are PICKUP)
+        let input = match r.varint()? {
+            v @ 0..=6 => v,
+            _ => 0,
+        };
+        let n = r.count("changed slots", 128, 3)?;
+        let mut changed = Vec::with_capacity(n);
+        for _ in 0..n {
+            changed.push((r.i16()?, Option::<HashedStack>::decode(r)?));
+        }
+        let carried = Option::<HashedStack>::decode(r)?;
+        Ok(ContainerClick { container_id, state_id, slot, button, input, changed, carried })
+    }
+}
+impl_packet!(ContainerClick = sb::CONTAINER_CLICK, "container_click");
+
+packet! {
+    /// vanilla: ServerboundContainerButtonClickPacket
+    ContainerButtonClick = sb::CONTAINER_BUTTON_CLICK, "container_button_click" { container_id: i32 as VarInt, button_id: i32 as VarInt }
+}
+
+/// `ByteBufCodecs.stringUtf8(384).apply(fixedSizeList(4))`
+pub struct SignLines;
+impl FieldCodec<Vec<String>> for SignLines {
+    fn enc(v: &Vec<String>, w: &mut Vec<u8>) {
+        w.put_varint(v.len() as i32);
+        for s in v {
+            w.put_str(s);
+        }
+    }
+    fn dec(r: &mut Reader<'_>) -> Result<Vec<String>> {
+        let n = r.varint()?;
+        if n != 4 {
+            return Err(ProtoError::InvalidValue { what: "sign line count", value: n as i64 });
+        }
+        (0..4).map(|_| r.string(384)).collect()
+    }
+}
+
+packet! {
+    /// vanilla: ServerboundSignUpdatePacket (`slot`: SignTextSlot id, 0 back / 1 front)
+    SignUpdate = sb::SIGN_UPDATE, "sign_update" { pos: BlockPos, lines: Vec<String> as SignLines, slot: i32 as VarInt }
+}
+
+packet! {
+    /// vanilla: ServerboundPickItemFromEntityPacket
+    PickItemFromEntity = sb::PICK_ITEM_FROM_ENTITY, "pick_item_from_entity" { id: i32 as VarInt, include_data: bool }
 }
 
 // ---- commands tree --------------------------------------------------------------------------
@@ -1308,7 +1586,8 @@ crate::packet_enum!(Serverbound, "play", sb::NAMES {
     CommandSuggestion, ConfigurationAcknowledged, ContainerClose, CustomPayloadPlay, Interact,
     KeepAlivePlay, MovePlayerPos, MovePlayerPosRot, MovePlayerRot, MovePlayerStatusOnly,
     PickItemFromBlock, PingRequestPlay, PlayerAbilitiesS, PlayerAction, PlayerCommand, PlayerInput,
-    PlayerLoaded, PongPlay, Punch, SetCarriedItem, SetCreativeModeSlot, UseItemOn, UseItem
+    PlayerLoaded, PongPlay, Punch, SetCarriedItem, SetCreativeModeSlot, UseItemOn, UseItem,
+    ContainerClick, ContainerButtonClick, SignUpdate, PickItemFromEntity
 });
 
 crate::packet_enum!(Clientbound, "play", cb::NAMES {
@@ -1322,5 +1601,60 @@ crate::packet_enum!(Clientbound, "play", cb::NAMES {
     SetChunkCacheRadius, SetDefaultSpawnPosition, SetEntityData, SetEntityMotion, SetEquipment,
     SetExperience, SetHealth, SetHeldSlot, SetSimulationDistance, SetTime, SetTitleText,
     SystemChat, TabList, TeleportEntity, TickingState, TickingStep, StartConfiguration,
-    Commands, CommandSuggestions, SwingAnimation
+    Commands, CommandSuggestions, SwingAnimation,
+    BlockEntityData, BlockEvent, Sound, TakeItemEntity, OpenScreen, ContainerCloseC, ContainerSetData,
+    SetCursorItem, SetPlayerInventory, AddTransientBlock, OpenSignEditor, SetPassengers
 });
+
+#[cfg(test)]
+mod gameplay_tests {
+    use super::*;
+    use crate::packets::{Packet, decode_body, encode_packet, split_id};
+
+    fn round_trip<P: Packet + PartialEq + std::fmt::Debug>(p: &P) {
+        let payload = encode_packet(p);
+        let (id, body) = split_id(&payload).unwrap();
+        assert_eq!(id, P::ID);
+        assert_eq!(&decode_body::<P>(body).unwrap(), p);
+    }
+
+    #[test]
+    fn container_click_round_trip() {
+        let h = HashedStack { item: 1, count: 3, added: vec![(5, -12345)], removed: vec![7] };
+        round_trip(&ContainerClick {
+            container_id: 0,
+            state_id: 9,
+            slot: 36,
+            button: 1,
+            input: 5,
+            changed: vec![(36, Some(h.clone())), (37, None)],
+            carried: Some(h),
+        });
+        // a negative slot (-999 = clicked outside) and an empty carried stack
+        round_trip(&ContainerClick { container_id: 2, state_id: 0, slot: -999, button: 0, input: 0, changed: vec![], carried: None });
+    }
+
+    #[test]
+    fn gameplay_packets_round_trip() {
+        let mut tag = mc_nbt::Compound::new();
+        tag.insert("Text".into(), mc_nbt::Tag::String("hi".into()));
+        round_trip(&BlockEntityData { pos: BlockPos::new(1, -2, 3), kind: 7, tag });
+        round_trip(&BlockEvent { pos: BlockPos::new(0, 64, 0), b0: 1, b1: 2, block: 180 });
+        round_trip(&TakeItemEntity { item_id: 10, player_id: 1, amount: 64 });
+        round_trip(&OpenScreen { container_id: 1, menu: 2, title: Component::text("Chest") });
+        round_trip(&ContainerSetData { container_id: 1, id: 0, value: -5 });
+        round_trip(&SetCursorItem { item: ItemStack::new(1, 2) });
+        round_trip(&SignUpdate { pos: BlockPos::new(0, 0, 0), lines: vec!["a".into(), "".into(), "c".into(), "d".into()], slot: 1 });
+        let data = SetEntityData {
+            id: 4,
+            values: vec![
+                (8, EntityDataValue::Item(ItemStack::new(3, 1))),
+                (9, EntityDataValue::BlockPos(BlockPos::new(1, 2, 3))),
+                (10, EntityDataValue::OptBlockState(0)),
+                (11, EntityDataValue::OptUnsignedInt(Some(4))),
+                (12, EntityDataValue::OptUnsignedInt(None)),
+            ],
+        };
+        round_trip(&data);
+    }
+}

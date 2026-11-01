@@ -124,7 +124,8 @@ pub fn tick(g: &mut Game) {
         }
         // persist and drop finished chunks nobody is looking at (they bypass the chunk cache)
         if !finished.is_empty() {
-            g.levels[li].drop_unviewed(&finished);
+            let game_time = g.world.game_time;
+            g.levels[li].drop_unviewed(&finished, game_time);
         }
         let t = &mut g.pregen.tasks[ti];
         if t.state == State::Running {

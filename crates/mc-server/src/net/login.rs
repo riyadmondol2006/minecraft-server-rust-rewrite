@@ -40,6 +40,9 @@ pub async fn login_phase(shared: Arc<Shared>, mut conn: Conn, transferred: bool)
         GameProfile::offline(&name)
     };
 
+    // SkinRestorer: wait for the skin fetch before canPlayerLogin (bounded, off the tick thread)
+    crate::game::skins::login(&shared, &mut conn, &profile, deadline).await?;
+
     // vanilla: verifyLoginAndFinishConnectionSetup
     if let Some(reason) = can_player_login(&shared, conn.addr, &profile) {
         return disconnect(&mut conn, &name, reason).await;

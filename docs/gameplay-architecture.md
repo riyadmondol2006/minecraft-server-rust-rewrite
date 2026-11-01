@@ -1,0 +1,242 @@
+# Gameplay architecture (mc-server)
+
+How mcrs simulates the world: entities, blocks, block entities, items, menus, players and
+dimensions, in vanilla 26.3 order. This is the map for the three gameplay agents:
+
+- **Agent A** — entities, mob AI, physics, combat, player movement.
+- **Agent B** — blocks, redstone, fluids, block entities.
+- **Agent C** — inventories, crafting, recipes, loot, commands, advancements.
+
+Read `docs/ARCHITECTURE.md` and `AGENTS.md` first. The decompiled 26.3 sources in `reference/`
+are the spec; every module cites the vanilla class/method it ports. Status, verification and
+known gaps are in `docs/STATUS.md` → "Gameplay core".
+
+## 1. Principles
+
+1. **One authoritative tick thread.** All gameplay state (`Game`, its `Level`s, `Player`s) is
+   owned by the game thread (`game::Game::run`). Nothing gameplay-related is shared with tokio or
+   rayon tasks except immutable snapshots (chunk data for encoding/saving).
+2. **`Ctx` is the world as gameplay code sees it** (`game/ctx.rs`): one dimension (`level`), all
+   players, world state (rules, time, weather), shared data, the entity-id counter, the tick
+   counter and a `Deferred` queue. Vanilla code that receives a `Level`/`ServerLevel` maps to code
+   that receives `&mut Ctx`. Build one with `Game::ctx(li)`.
+3. **Behaviour by vanilla class.** Blocks and items carry their vanilla Java class chain (dumped
+   from the jar into `block/classes.rs`). A behaviour bound to a class applies to every block
+   whose chain contains it, unless a more specific class is bound — exactly like Java
+   inheritance. `registry::is_instance(block, "FallingBlock")` is `instanceof`.
+4. **Nothing is lost.** Entities, block entities, items and scheduled ticks keep every NBT key
+   mcrs does not model (`raw` compounds, `UnknownEntity`, `GenericBlockEntity`, opaque component
+   values) and write them back unchanged.
+5. **Vanilla quirks are reproduced** and marked (`vanilla quirk:` comments): e.g. the `yDist3`
+   bug in "moved wrongly", `Inventory.add` returning false after a partial add, the decrement
+   without clamping in `ContainerOpenersCounter`.
+
+## 2. Module map
+
+| Module | Vanilla | Owner |
+|---|---|---|
+| `game/mod.rs` | `MinecraftServer` loop, `PlayerList` join/leave, chunk tracking | architect |
+| `game/tick.rs` | `tickChildren`, `ServerLevel.tick`, `tickChunk`, `runBlockEvents`, `ServerPlayer.tick/doTick` | architect |
+| `game/ctx.rs` | `ServerLevel` + server view for gameplay; sounds, level events | architect |
+| `game/level.rs` | `ServerLevel` storage: chunks, block entities, entities, ticks, ticking sets, weather levels | architect |
+| `game/dimension.rs` | the three levels, `ServerPlayer.teleport(TeleportTransition)`, `/execute in … run tp` | architect |
+| `game/tracking.rs` | `ChunkMap.TrackedEntity`, `ServerEntity.sendChanges`, pairing | architect (A may extend) |
+| `game/gamemode.rs` | `ServerPlayerGameMode` (digging, destroyBlock, useItemOn, swing) | architect |
+| `game/movement.rs` | `handleMovePlayer` / `handlePlayerPositionChange` | A |
+| `game/handlers.rs` | `ServerGamePacketListenerImpl` dispatch | architect |
+| `game/player.rs` | `ServerPlayer` state | architect (fields by request) |
+| `game/inventory.rs` | player NBT, inventory sync helpers | C |
+| `physics/` | `AABB`, `VoxelShape` grid + `collideX`, `BlockCollisions`, `Entity.collide`, `Mth` | A |
+| `entity/` | `Entity`, `SynchedEntityData`, `EntityTickList`/sections, `EntityStorage`, `Entity.move` | A |
+| `entity/types/` | `ItemEntity`, `ExperienceOrb`, `FallingBlockEntity`, inert unknown types | A |
+| `block/mod.rs` | `BlockBehaviour`/`Block` methods (trait with vanilla defaults), flags | B |
+| `block/update.rs` | `Level.setBlock`, `LevelChunk.setBlockState`, `destroyBlock`, ticks, block events, `ChunkHolder.broadcastChanges` | B (shared core) |
+| `block/neighbor.rs`, `orientation.rs` | `CollectingNeighborUpdater`, 26.3 `Orientation` | B (shared core) |
+| `block/signal.rs` | 26.3 `SignalGetter` | B |
+| `block/shapes.rs` | `isFaceSturdy`, `getFaceShape`, `mergedFaceOccludes`, `Direction` helpers | B |
+| `block/place.rs` | `BlockPlaceContext`, `BlockItem.place`, standing/wall and double-high items | B (+C for item use) |
+| `block/behaviours/` | class behaviours (falling, snowy/spreading, fences/panes/walls/stairs, doors/trapdoors/gates, lever, chest, signs, double plants) | B |
+| `block/tags.rs`, `registry.rs`, `classes.rs` | block tags as bitsets, class binding, generated class table | B / generated |
+| `block_entity/` | `BlockEntity`, `ChestBlockEntity`, `SignBlockEntity`, generic | B (container items: C) |
+| `ticks.rs` | `LevelTicks`, `LevelChunkTicks`, `ScheduledTick`, `SavedTick` | B |
+| `item/` | `ItemStack` + `DataComponentPatch`, component codecs, `HashOps`, `Tool` | C |
+| `menu/` | `AbstractContainerMenu` (clicks, sync), `InventoryMenu`, `ChestMenu`, `Inventory` ops | C |
+
+## 3. Tick order (vanilla 26.3)
+
+```
+Game::tick_server
+ ├─ handle queued messages (packets are processed between ticks, like vanilla's task queue)
+ ├─ game time / world clocks (+ SetTime every 20 ticks)
+ ├─ chunk load results → Level::activate_chunk (block entities, ticks) + entities spawned
+ ├─ tick_levels: for each level (overworld, the_nether, the_end)
+ │    ├─ ticking sets from player positions (PLAYER_SIMULATION tickets: entity ticking ≤ sim
+ │    │  distance, block ticking ≤ sim + 1; spectators only if spectators_generate_chunks)
+ │    └─ tick_level (ServerLevel.tick):
+ │         border (static) → weather (advanceWeatherCycle) → block ticks (65536) → fluid ticks
+ │         → chunk source: random ticks (tickChunk) → broadcastChangedChunks → ChunkMap.tick
+ │           (entity + player tracking, sendChanges) → block events → entities
+ │           (ServerPlayer.tick for players: game mode tick, menu broadcast/stillValid; then the
+ │           entity tick list in insertion order) → block entities
+ ├─ apply_deferred (dimension changes, kicks queued by gameplay code)
+ ├─ tick_players (ServerGamePacketListenerImpl.tick): BlockChangedAck → doTick (xp delay,
+ │  swing, item/xp touching, menu validity, equipment changes, experience sync) → floating
+ │  kick → keep-alive → throttles → idle kick
+ └─ pregen, chunk tickets/unloading, chunk sending, admin hook, latency, autosave
+```
+
+Differences that are documented, not hidden: vanilla interleaves players in the entity tick list
+by join order (mcrs ticks players first); chunk loading completes asynchronously instead of inside
+`chunkSource.tick`.
+
+## 4. Core systems
+
+### Blocks
+- `trait BlockBehaviour` (block/mod.rs): placement (`state_for_placement`, `can_survive`,
+  `can_be_replaced`, `set_placed_by`), updates (`update_shape`, `neighbor_changed`, `on_place`,
+  `affect_neighbors_after_removal`, `update_indirect_neighbour_shapes`), ticks (`tick`,
+  `random_tick`, `is_randomly_ticking`, `trigger_event`), interaction (`use_without_item`,
+  `use_item_on`, `attack`, `player_will_destroy`, `destroy`), entity hooks (`entity_inside`,
+  `step_on`, `fall_on`), shapes (`collision_shape`), redstone (`own_signal`, `signal`,
+  `direct_signal`, analog output), drops. Every default is vanilla's default.
+- Binding: `behaviours::bindings()` lists `(vanilla class, &STATIC_BEHAVIOUR)`. Unbound classes
+  get `behaviours::DEFAULT` (`Plain`), whose placement uses the pre-framework heuristic until the
+  class's `getStateForPlacement` is ported (see `block/place.rs` docs).
+- Changing blocks: always `ctx.set_block(pos, state, flags)` (or `set_block_and_update`,
+  `destroy_block`, `remove_block`). It runs the full vanilla pipeline: block-entity side effects,
+  `affectNeighborsAfterRemoval`, `onPlace`, client sync (batched per section like
+  `ChunkHolder`; single change → `BlockUpdate`, several → `SectionBlocksUpdate` + block-entity
+  packets), neighbour updates through the `CollectingNeighborUpdater` (`max-chained-neighbor-
+  updates`), shape updates with the 512 recursion limit. `Level::raw_set_block` is for storage
+  code only.
+- Scheduled ticks: `ctx.schedule_tick(pos, block, delay)` / `schedule_fluid_tick`; run order is
+  vanilla's (per chunk DRAIN_ORDER, containers merged by INTRA_TICK order, only in
+  entity-ticking chunks); saved/loaded with the chunk.
+- Block events: `ctx.block_event(pos, block, b0, b1)`; run after chunk ticking, broadcast within
+  64 blocks when `trigger_event` returns true.
+- Sounds: `ctx.play_sound` / `play_block_sound` (vanilla `playSeededSound`; pitch randomness uses
+  the level random where vanilla does).
+
+### Block entities
+- `trait BlockEntityLogic` (load/save of the keys it owns, `update_tag`, `sends_update_packet`,
+  ticking, `container`). Stored per chunk (`LoadedChunk::block_entities`), created by
+  `ensure_for_state` when a block with a block entity is set, removed with side effects
+  (`pre_remove_side_effects` drops container contents). Unknown types: `GenericBlockEntity`
+  (kept verbatim). Client sync: chunk packets carry `update_tag()`; `send_update` /
+  the block-change batch sends `BlockEntityData`.
+
+### Entities
+- `Entity { base: EntityBase, logic: Box<dyn EntityLogic> }`. `EntityBase` holds what vanilla's
+  `Entity` fields hold (position, delta, rotations, collisions, fall distance, synched data,
+  tracking state, preserved raw NBT); `EntityLogic` is the subclass (tick, save/load of owned
+  keys, spawn data, player touch, gravity/drag, step height).
+- Storage: `EntityStore` (generational handles, vanilla int ids from `ctx.ids`, UUID index,
+  `SectionPos` index with vanilla query margins/order, insertion-ordered tick list). During its
+  tick an entity is *taken out* (`take`/`put_back`), so code can borrow `ctx` mutably; removal is
+  done by the tick loop after `put_back` (`ctx.remove_entity` sends `RemoveEntities`).
+- Spawning: `ctx.add_fresh_entity(entity)` (vanilla `addFreshEntity`: tracked and paired
+  immediately). Persistence: `entities/*.mca` per chunk via mc-anvil, loaded with the chunk,
+  saved on autosave/unload/stop; unknown types are inert but saved back byte-for-byte.
+- Physics: `entity::motion::move_self` (vanilla `Entity.move`: collisions with step-up and axis
+  order, world border, on-ground/supporting block, fall distance + `fall_on`), `physics::collide`
+  for raw collision queries.
+- Tracking: per-type range/interval/delta tracking from mc-data; `send_changes` is a literal
+  `ServerEntity.sendChanges`. Players use the same code (`Ctx::track_players`).
+
+### Items and components
+- `item::ItemStack { item, count, added, removed }`; component values are kept in their
+  **persistent NBT form** (lossless save of vanilla-written components); conversion to/from the
+  network form happens at the protocol boundary (`to_network`/`from_network`) with per-type codecs
+  (`item/components.rs`). Components mcrs cannot convert are never dropped silently: network-only
+  values from clients are kept as bytes (`mcrs:network_components` in NBT), NBT values that cannot
+  be encoded are left out of the packet and logged once.
+- `HashedStack` hashing (CRC32C `HashOps`) for container click validation (`item/hash.rs`);
+  unhashable components make the slot resync instead of corrupting it.
+
+### Menus
+- `menu::Menu` = slots (`Source::Player(storage index)` or `Source::BlockEntity(pos, index)`)
+  + carried + quick-craft state + remote state. `click.rs` is the literal `doClick` port (all
+  inputs, `moveItemStackTo`, `quickMoveStack` of `InventoryMenu`/`ChestMenu`); sync follows
+  `broadcastChanges` / `sendAllDataToRemote` with state ids, remote hashed slots and
+  `transferState` on close.
+- `Player.inventory` is indexed by `InventoryMenu` slot (0 result, 1–4 grid, 5–8 armor, 9–35
+  main, 36–44 hotbar, 45 offhand); `menu::inventory` maps vanilla `Inventory` indices onto it.
+- Opening: `menu::chest::open_menu(ctx, player, title, |ctx, id| build)` (vanilla
+  `openMenu`), closing: `close_container` (server) / `do_close_container` (client).
+
+### Players and dimensions
+- `Player` (game/player.rs) holds connection and `ServerPlayer` state. Movement is validated
+  server-side (`game/movement.rs`). Digging/use go through `game/gamemode.rs`.
+- Levels: overworld + nether + end (noise generators for the nether/end even in flat worlds, as
+  vanilla's presets). `Game::change_dimension` implements the respawn-packet flow; gameplay code
+  requests it with `Deferred::ChangeDimension`.
+
+## 5. How to …
+
+**Add an entity type (A).** Create `entity/types/<name>.rs` with a struct implementing
+`EntityLogic` (`define_data` for its synched slots ≥ 8, `tick` calling `base_tick` where vanilla
+calls `super.tick()`, `save`/`load`/`owned_keys`, `spawn_data`, `default_gravity`, `air_drag`).
+Register it in `entity/types/mod.rs::create`. Unknown keys survive automatically. Add a unit test
+(NBT round trip) and, if it moves, a physics test.
+
+**Add a block behaviour (B).** Write a unit struct implementing `BlockBehaviour` in
+`block/behaviours/<family>.rs`, add `(class name, &STATIC)` to `bindings()`. Port
+`getStateForPlacement`, `updateShape`, `canSurvive` and whatever the class overrides; use the
+`Ctx` helpers (`set_block`, `schedule_tick`, `has_neighbor_signal`, `play_block_sound`).
+Subclasses that differ from their parent must be bound separately (see the DoublePlant
+subclasses bound to `DEFAULT`).
+
+**Add a block entity type (B).** Implement `BlockEntityLogic` in `block_entity/<name>.rs` and
+map its type id in `block_entity::create_for_state`/`load`. Keep `owned_keys` exact so unknown
+keys are preserved and removed keys disappear.
+
+**Add a menu (C).** Add a `MenuKind` variant (menu type name, slot layout built like the vanilla
+constructor), its `quickMoveStack` in `menu/click.rs::quick_move_stack`, `still_valid` and
+`removed`. Open it with `menu::chest::open_menu`. Data slots (furnace progress) need
+`ContainerSetData` (packet exists) — add them to `Menu` when the first menu needs them.
+
+**Add a command (C).** `game/commands.rs` belongs to the commands owner; add the `Def` + the
+dispatch arm and the Brigadier node there. Gameplay effects must go through `Game`/`Ctx` APIs
+(`change_dimension`, `menu::inventory::add`, `ctx.set_block`), never by editing state directly.
+
+**Add a data component codec (C).** Add the type to `item/components.rs::codec_of` (and hashing
+in `item/hash.rs`). Round-trip tests against vanilla NBT/network bytes are mandatory.
+
+## 6. Threading rules
+
+- Gameplay code runs on the game thread only. Never block it on I/O: chunk/entity loading and
+  saving go through `Level` (worker/IO pools); results are applied at tick start.
+- `Ctx` is not `Send` and must not be stored. Do not hold references into `ctx.level` across a
+  call that takes `&mut Ctx` (take/put back, clone the small value, or restructure).
+- Behaviours are `Send + Sync` statics without interior mutability; per-block state lives in the
+  block state or the block entity. Block entity logic must be `Send + Sync` (chunk encoding reads
+  update tags in parallel).
+
+## 7. Invariants
+
+- No panics on network or file input; every input-driven allocation is bounded (packet decoders,
+  NBT limits, entity/tick lists from disk are validated).
+- Block changes only through `Ctx::set_block*`; entity removal only through the tick loop /
+  `Ctx::remove_entity`; menus are taken out of the player for clicks (`take_menu`/`put_menu`).
+- A chunk's entities are loaded exactly once (`LoadedChunk::entities_loaded`); duplicates by UUID
+  are skipped like vanilla.
+- State ids: every slot/content packet increments the menu's 15-bit state id; carried updates do
+  not (vanilla).
+- Saved data written by mcrs must be readable by the official 26.3 server (and vice versa).
+
+## 8. Testing
+
+- Unit tests next to the code (`cargo test -p mc-server --lib`): physics (float-exact against
+  vanilla box math), tick ordering, item codecs/hashes, shapes/sturdy faces, entity store,
+  persistence round trips.
+- End-to-end (`tests/gameplay.rs`, ports 25770–25779): the real binary + the protocol test client
+  cover survival break → drop → pickup, collision rollback, clicks/drag with state ids, chest
+  open/put/take/persist across restart, falling sand, two-client entity tracking, nether via
+  command. `tests/e2e.rs` covers join/chat/commands/persistence.
+- Differential: `tests/vanilla_diff.rs` (`--ignored`) against the official server; extend it when
+  a gameplay feature can be compared packet-for-packet.
+- Benchmark: `cargo test -p mc-server --lib -- --ignored mspt_2000_items --nocapture`
+  (2,000 item entities, real `Game`).
+- New vanilla data the code needs comes from the jar: `crates/mc-server/tools/gameplay_dump.sh`
+  regenerates `block/classes.rs` (class chains, block items, movement constants, interaction and
+  place sounds, standing/wall items).

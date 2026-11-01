@@ -6,12 +6,19 @@ pub mod config {
     pub mod lists;
     pub mod properties;
 }
+pub mod block;
+pub mod block_entity;
 pub mod data;
+pub mod entity;
 pub mod game;
+pub mod item;
+pub mod menu;
 pub mod metrics;
 pub mod mgmt;
 pub mod net;
+pub mod physics;
 pub mod shared;
+pub mod ticks;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -207,6 +214,7 @@ pub fn run(opts: Options) -> anyhow::Result<()> {
     let game = game::Game::new(shared.clone(), rx, threads, source.as_ref())?;
     drop(source);
     runtime.spawn(net::run_listener(shared.clone(), listener));
+    game::admin::install(&shared, runtime.handle().clone())?; // skins/admin integration
     runtime.spawn(mgmt::run(shared.clone()));
     {
         let tx = to_game.clone();

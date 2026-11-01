@@ -67,16 +67,16 @@ client was run** — everything below was exercised by the protocol-level test c
   (biomes, terrain, aquifers, surface rules — **no carvers, features, structures**); chunks keep
   status `minecraft:terrain` on disk; spawn = first dry-land column on a spiral (vanilla's
   climate-based spawn search is not ported) **[e2e noise test]**. `minecraft:flat` uses
-  FlatGenerator with generator-settings layers. Nether/End are not loaded (Login lists only the
-  overworld).
+  FlatGenerator with generator-settings layers. The Nether and the End are loaded with their
+  vanilla noise generators (also for flat overworlds) — see "Gameplay core".
 - ✅ Persistence (vanilla 26.3 layout via mc-anvil): regions under `dimensions/minecraft/overworld`,
   level.dat (+ `_old`), `data/minecraft/{world_clocks,game_rules,world_gen_settings,weather}.dat`,
   `players/data/<uuid>.dat` (position, rotation, game mode, abilities, inventory/equipment, health);
   autosave every 6000 ticks, save on stop/SIGTERM; restart restores blocks and game mode **[e2e]**.
   Unreadable chunks are never regenerated/overwritten (logged, not sent); unreadable or newer player
-  files refuse the login instead of being overwritten. Item components from vanilla-written NBT are
-  dropped on load (no NBT→network component codecs); client-sent components are kept verbatim
-  (saved under `mcrs:components`). Entities/POI are not loaded or saved.
+  files refuse the login instead of being overwritten. Item components are kept losslessly
+  (persistent NBT form; see "Gameplay core"). Entities are loaded/saved (`entities/*.mca`); POI
+  are not.
 - ✅ Tick loop: one authoritative thread, 50 ms ticks, vanilla catch-up/skip ("Can't keep up!")
   rules, pause-when-empty, MSPT/TPS metrics. Network I/O, compression and encryption on tokio;
   generation, chunk loading and chunk encoding on a rayon pool; chunk serialization + region
@@ -86,15 +86,10 @@ client was run** — everything below was exercised by the protocol-level test c
   radius 24 = 2,401 vanilla-noise chunks in 4.2 s ≈ 575 chunks/s generated+saved, TPS 20.0,
   MSPT avg 0.07 ms / p99 0.25 ms during the run, RSS 162 MiB; all 2,401 chunks present in the
   region files after `stop`. Startup to "Done" 0.4–1.0 s.
-- ✅ Gameplay: keep-alive (15 s, timeout) **[e2e]**, teleport confirm (26.3 echo), movement
-  validation (NaN/bounds, one position per tick, "moved too quickly"; **no block collision checks**),
-  player visibility (spawn/remove, VecDelta moves, rotation, head, position sync) **[e2e]**,
-  creative place/break **[e2e]**, survival digging timed with vanilla destroy progress (tool
-  components, hand speed, airborne penalty; no enchantments/effects/drops) **[e2e]**, placement
-  orientation for axis/facing/half/slab/waterlogged/doors (subset of vanilla `getStateForPlacement`),
-  spawn protection, reach checks **[e2e]**, door/trapdoor/gate/lever toggling, creative inventory,
-  held slot, offhand swap. Survival inventory clicks and item drops are **not implemented** (the
-  client is resynced). No mobs/items/physics/fall damage/hunger/redstone/fluids.
+- ✅ Gameplay basics: keep-alive (15 s, timeout) **[e2e]**, teleport confirm (26.3 echo), creative
+  place/break **[e2e]**, spawn protection, reach checks **[e2e]**, chat. Movement validation,
+  digging, placement, inventories, entities, blocks and dimensions moved to the "Gameplay core"
+  section below.
 - ✅ Chat: relayed as `disguised_chat` (minecraft:chat type), illegal characters and spam kicks
   **[e2e]**. **Secure (signed) chat is not implemented**; `enforcesSecureChat` is always false.
 - ✅ Commands (vanilla permission levels, Brigadier tree validated by re-parsing like the client
@@ -108,8 +103,7 @@ client was run** — everything below was exercised by the protocol-level test c
   **[e2e: auth reject, players, status, metrics, unknown method, pregen to completion]**.
   **TLS is not implemented** (`management-server-tls-enabled=true` → endpoint not started, logged).
 - ❌ Not implemented: rcon, query, JMX, text filtering, resource-pack/code-of-conduct tests,
-  command suggestions, respawn/death, dimensions other than the overworld, entities other than
-  players.
+  command suggestions, respawn/death (see "Gameplay core" for the gameplay gaps).
 - ✅ [skins-int] Player management RPC (docs/panel-players.md), executed on the tick thread:
   `mcrs:players/details` (pos/rot/dimension/health/food/saturation/ping/session/op level/game mode,
   inventory in vanilla `Inventory` slot numbering with component *type names*, skin URL/model; XP,
@@ -131,6 +125,122 @@ client was run** — everything below was exercised by the protocol-level test c
 - How to test: `cargo test -p mc-protocol -p mc-server` (e2e needs `server.jar` at the repo root);
   `cargo test -p mc-server --test vanilla_diff -- --ignored` (launches the official server);
   `cargo run -p mc-protocol --example probe -- HOST PORT`. See crates/mc-server/README.md.
+
+## Gameplay core
+Architecture, ownership for agents A/B/C, extension points and rules: **docs/gameplay-architecture.md**.
+Verification legend as above (**[e2e]** here = `crates/mc-server/tests/gameplay.rs`, real binary +
+protocol test client, ports 25770–25779; **[unit]** = unit tests; "ported" = code follows the
+cited vanilla method but has no dedicated test yet). No GUI client was run.
+
+**Tick structure & dimensions**
+- ✅ Vanilla 26.3 order: levels (border → weather → block ticks → fluid ticks → random ticks →
+  changed-chunk broadcast → entity/player tracking → block events → `ServerPlayer.tick` + entity
+  tick list → block entities) → connections (`ServerGamePacketListenerImpl.tick`: ack, `doTick`,
+  floating kick, keep-alive, throttles, idle) → player list → chunk sending (`game/tick.rs`).
+  Deviations (documented): players are ticked before the other entities (vanilla: join order in
+  the same list); chunk loads complete asynchronously at tick start.
+- ✅ Ticking ranges from PLAYER_SIMULATION tickets (entity ticking ≤ simulation distance, block
+  ticking ≤ +1, `spectators_generate_chunks`).
+- ✅ Overworld, `minecraft:the_nether`, `minecraft:the_end` loaded with mc-worldgen noise
+  generators, own `region/` and `entities/` folders, all three in the Login level list; player
+  `Dimension` saved/restored **[e2e restart in the nether]**; dimension change = vanilla
+  `ServerPlayer.teleport(TeleportTransition)` flow (Respawn KEEP_ALL_DATA, difficulty, op level,
+  removal from the old level incl. forget packets, teleport, abilities, `sendLevelInfo`,
+  `sendAllPlayerInfo`) via `/execute in <dimension> run tp [target] x y z` **[e2e]** (other
+  `/execute` forms refused explicitly). ❌ Portals (blocks and `handlePortal`). An open container
+  is closed in its own level before the change (vanilla: on the next tick).
+- 🟡 Weather: `advanceWeatherCycle` ported (uniform durations, rain/thunder level ramps, level and
+  global game events), `weather.dat` loaded/saved, `prepareWeather` on start, rain state sent on
+  join/dimension change — ported, not tested. ❌ Lightning, snow/ice precipitation effects.
+- ✅ Scheduled ticks: `LevelTicks` semantics (unique (type,pos), per-chunk
+  DRAIN_ORDER, containers merged by INTRA_TICK_DRAIN_ORDER with `drainFromCurrentContainer`, 65536
+  limit, only entity-ticking chunks, `{i,x,y,z,t,p}` persistence with sub-tick unpacking incl.
+  saved duplicates) **[unit; checked against the decompiled source, no differential run]**. Fluid ticks are scheduled/saved but **not executed** (no fluid
+  flow; logged once).
+- ✅ Random ticks: `getBlockRandomPos` LCG, per-section randomly-ticking check (cached), only in
+  entity-ticking chunks; the precipitation position draw is kept (effects ❌) — ported.
+
+**Blocks** (`block/`)
+- ✅ `BlockBehaviour` trait with vanilla defaults; binding by vanilla class chain dumped from the
+  jar (`tools/gameplay_dump.sh` → `block/classes.rs`: 1286 blocks, 1658 items, 366 classes)
+  **[unit: classes match mc-data]**.
+- ✅ `Level.setBlock` pipeline with all update flags, `LevelChunk.setBlockState` side effects,
+  `CollectingNeighborUpdater` (stack/order, max chained updates) incl. 26.3 `Orientation`
+  (48-entry table **[unit]**), shape updates with the 512 limit, `updateOrDestroy`,
+  `destroyBlock`, `ChunkHolder` per-section batching (BlockUpdate vs SectionBlocksUpdate + block
+  entity packets, only block-ticking chunks) **[e2e: changes seen by the other client]**.
+- ✅ 26.3 `SignalGetter` (`ownSignal`/`getSignal`/conductors/`hasNeighborSignal`) — used by doors,
+  trapdoors, gates (lever powers them). ❌ Redstone wire, torches, repeaters, comparators, pistons,
+  observers (agent B).
+- ✅ Behaviours: FallingBlock (sand/gravel/…; drop/land) **[e2e falling sand]**; Snowy/
+  SpreadingSnowyBlock (grass/mycelium snowy + spread/decay; `getLightDampeningInto` with
+  `mergedFaceOccludes` **[unit]**, brightness from the simplified vertical sky light, no block
+  light, skyDarken = 0 → spreads at night too: approximation); Fence, IronBars/panes, Wall (low/
+  tall sides, post), Stairs (shape) — `isFaceSturdy`/face-coverage exact on mc-data shapes
+  **[unit]**; Door (halves, hinge, power, by-hand from BlockSetType), TrapDoor, FenceGate, Lever
+  (placement, survival, power, orientation updates); Chest (double-chest placement/connection,
+  blocked-by-conductor, menu, lid events **[e2e]**, comparator output); signs (standing/wall
+  placement + survival, editor on place/use, text updates with style kept, waxed); DoublePlant
+  (halves, drops). Interaction/place sounds from the jar's BlockSetType/SoundType. ❌ ConcretePowder
+  solidifying, anvils, dragon egg teleport, hanging-sign placement rules, sign dyes/ink/honeycomb.
+- 🟡 Placement for classes without a ported `getStateForPlacement` uses the previous generic
+  heuristic (axis/facing/half/slab/waterlogged) — **not vanilla** for those classes.
+- ✅ Block tags as bitsets from the loaded data pack.
+
+**Block entities** (`block_entity/`)
+- ✅ Per-chunk storage, load/save with every unmodelled key kept, unknown types kept verbatim
+  **[unit]**, update tags in chunk packets and `BlockEntityData`, ticking. Chest: 27 slots,
+  opener counting/recheck (range, spectators), lid block events + sounds **[e2e]**, contents
+  persist across restart **[e2e]**, `custom_name`/`container`/`lock` from the placed item. Sign:
+  texts, waxed, editor lease cleanup. 🟡 Locked containers refuse to open (lock predicates ❌).
+
+**Entities** (`entity/`, `physics/`)
+- ✅ Store with generational handles, vanilla int ids, UUID index, `SectionPos` index and query
+  order, insertion-ordered tick list **[unit]**; `entities/*.mca` load with the chunk, save on
+  autosave/unload/stop, unknown types inert and saved back verbatim **[unit]**.
+- ✅ Tracking per type (mc-data range/interval/trackDeltas, broadcast range %), literal
+  `ServerEntity.sendChanges` (exact base, precise-position rule for items, forced sync, velocity)
+  for entities **and players** **[e2e: item and falling block seen by two clients, player moves]**.
+- ✅ Physics core: `VoxelShape` grid + literal `collideX`, `BlockCollisions` shell rules, step-up,
+  axis order, world border, supporting block, float-exact boxes **[unit]**.
+- ✅ ItemEntity (drop spread, pickup delays, merging, despawn, pickup → `TakeItemEntity`)
+  **[e2e break → drop → pickup]**; ExperienceOrb (merge, follow, award) — ported, not tested;
+  FallingBlockEntity **[e2e]**. ❌ All mobs, damage/health, fall damage, fluids pushing, vehicles.
+- ✅ Player movement validation: vanilla `handlePlayerPositionChange` with a server-side
+  `Entity.move` (collisions, step 0.6), "moved wrongly" (incl. the `yDist3` quirk),
+  new-collision rollback **[e2e: walking into a block is rolled back]**, floating kick (80 ticks),
+  one position per client tick (reset on `ClientTickEnd` like vanilla). ❌ Fall damage, edge
+  back-off, elytra.
+
+**Player actions**
+- ✅ `ServerPlayerGameMode` digging state machine (destroy progress, 0.7 stop rule, delayed
+  destroy, progress broadcast, 2019/2020 events) **[e2e]**; `destroyBlock` (game-master blocks,
+  adventure restriction, `playerWillDestroy`, drops only with the correct tool).
+- 🟡 **Drops are a placeholder: the block's own item** (no loot tables; door/plant upper halves
+  and bed feet drop nothing to avoid duplicates) **[e2e]**. Agent C replaces `BlockBehaviour::drops`.
+- ✅ `useItemOn` (block use, empty-hand fallback, secondary use, block-item placement via
+  `BlockItem.place`: standing/wall items, double-high items, block-state component, place sound,
+  creative count) **[e2e]**; swing animations (SwingState gate); equipment change detection.
+- ✅ Survival inventory: all click types incl. QUICK_CRAFT drag, PICKUP_ALL, SWAP, THROW, CLONE,
+  quick move (InventoryMenu/ChestMenu rules), state ids, hashed remote slots, full resync on stale
+  state id **[e2e]**; drop (Q/ctrl+Q), pick block, creative slots, offhand swap — ported. Crafting
+  grid result ❌ (result slot inert), bundles ❌ (click ignored + resync), menu data slots ❌.
+- ✅ Items: lossless NBT (vanilla `components`, removals `!x`), network codecs for the common
+  components (names, lore, enchantments, damage, colors, potion contents, containers, block state,
+  custom data, …) **[unit]**, unimplemented types reported explicitly; `HashedStack` CRC32C hashing
+  **[unit]**; `Tool` component rules for speed/correct drops.
+- ✅ Experience values (give points/levels, sync, saved `XpP/XpLevel/XpTotal`).
+
+**Performance**
+- 📊 2,000 item entities in 81 entity-ticking chunks (real `Game`, vanilla data, in-process,
+  no players): level tick mean 2.50 ms, p50 2.49 ms, p99 3.39 ms (first 20 ticks while falling:
+  3.5 ms) — `cargo test -p mc-server --lib -- --ignored mspt_2000_items --nocapture`, this
+  machine (shared, other agents running), dev profile.
+
+**Not implemented / follow-ups** (owners): loot tables, crafting, recipes, advancements, stats,
+bundles, enchantments, item use of non-block items (C); fluids, redstone components, POI, light
+engine integration (`mc-light`), portals, remaining block classes (B); mobs, AI, spawning,
+damage, hunger, vehicles, fall damage, piglin anger, game events (A).
 
 ## World generation
 Crate `mc-worldgen` (details, reproduction steps and numbers in `crates/mc-worldgen/README.md`).
@@ -592,6 +702,47 @@ Crate `mc-light` (new; API, integration guide, numbers and reproduction in `crat
 - Build note: `crates/mc-datafix` (another agent's, no Cargo.toml yet) breaks the workspace;
   mc-light was built and tested from a private workspace (`run/light/ws`, symlinked crates).
 
+## Older-world upgrades
+Crate `mc-datafix` (new; API, coverage table, quirks and reproduction in `crates/mc-datafix/README.md`).
+- 🔬 Port of the vanilla 26.3 DataFixerUpper for records at **DataVersion 2852–5023** (1.18 → 26.3):
+  - every vanilla fixer after 2852 (186 fixes at 143 version keys; `tests/schedule.rs` checks the
+    schedule against `DataFixers.addFixers`);
+  - schemas V1460–V5000 as type trees, with DFU's type-driven traversal (single decode,
+    bottom-up recursive types, `optional` fallback, tagged choices, remainder stale copies,
+    namespacing, read hooks) and the vanilla quirks visible in its output.
+
+  `upgrade(DataKind, Compound, from)` covers chunks (with the dimension/generator context),
+  entity chunks, POI, player data, level.dat, every saved-data type, structure templates and
+  `Raw(TypeRef)`. `upgrade_json` covers stats/advancements (vanilla `JsonOps`).
+- 🔬 Verified record by record against the official 26.3 DFU (in-process oracle) on worlds
+  generated by the official 1.18.2, 1.19.4, 1.20.1, 1.20.6, 1.21.1, 1.21.4, 1.21.11 and 26.2
+  servers. The worlds have all containers with enchanted, written and dyed items, signs, banners,
+  spawners, beehives, pots, about 60 entity types and a real player.
+  - Region chunks 30,114/30,114, entity chunks 584/584, POI 82/82, player 8/8, level.dat 8/8,
+    saved data 81/81, stats 8/8, advancements 8/8: **100 % exact NBT/JSON**.
+  - Against the official `java -jar server.jar --forceUpgrade` end to end: 30,771/30,771 records
+    exact. Excluded are 9 entity chunks that vanilla itself left un-upgraded (vanilla race:
+    `RegionStorageUpgrader` closes its `IOWorker` without joining the last write).
+  - 38 NBT and 4 JSON fixtures produced by the official DFU are committed (`cargo test -p
+    mc-datafix`). The full differential runs are an `#[ignore]` test plus the scripts in
+    `crates/mc-datafix/tools/`.
+- ❌ Not implemented:
+  - DataVersion < 2852 (1.13–1.17, pre-flattening) is refused with `Error::Unsupported`;
+  - FileFixerUpper world-layout fixes 4772/4773/4899 (dimension/player folder moves, level.dat →
+    saved-data files, generated-structures rename, spectators flag): needed for pre-26.1
+    worlds, see the cross-team request;
+  - client-only fixes (options, hotbar, debug profiles);
+  - chunk-load migrations outside DFU (`UpgradeData`, below-zero retrogen, blending) belong to
+    worldgen/the chunk loader. mc-datafix produces the fields they read.
+- Known differences from vanilla:
+  - an undecodable root returns `Error::Decode` (vanilla logs it and returns the input);
+  - decodability is evaluated per fix, which differs from DFU only for ids unknown at the source
+    version but registered later;
+  - a JSON `null` in text components is dropped.
+- Not integrated into mc-server or mc-anvil yet (cross-team request below). Built and tested in
+  a private workspace (`run/datafix/ws`); the crate is not in the root member list yet
+  (coordinator). Clippy clean (`--all-targets`).
+
 ## Cross-team requests
 (append-only: `- [from area → to area] request`)
 - [coordinator → server, panel] Built-in skin restoring (docs/skins.md): integrate `mc-skins` into mc-server (login hook, /skin, refresh sequence, `mcrs:skins/*` RPC) and add the panel "Skins" page with on/off switch. Scheduled as a follow-up once the current server and panel tasks finish.
@@ -640,6 +791,33 @@ Crate `mc-light` (new; API, integration guide, numbers and reproduction in `crat
 - [worldgen-structures → worldgen-features] `hooks::ContextSampler` and `density::ContextSampler` are now one trait (`density/context.rs` re-exports `crate::hooks::ContextSampler`). Structure placement needs `updateShape` for more block classes than `feature::shape` covers; `structure::shape` adds `StairBlock`, `FenceBlock`, `IronBarsBlock`, `WallBlock`, `ChestBlock` (used by `structure::integration::RegionLevel` before delegating) — consider moving them into `feature::shape`'s class dispatch so fossils/templates get them too. README "Not implemented" still lists structures. FULL-status `LevelChunk.postProcessGeneration` (shape updates + fluid ticks at post-processing marks, bubble columns) is required for vanilla-equal full chunks (714 differences in the structure comparison come from it).
 - [worldgen-structures → worldgen-features / storage] `proto::BlockEntity` cannot hold arbitrary template block-entity NBT; the structure adapter stores extra keys as SNBT in `BlockEntity.extra` (`mc_nbt::parse_snbt` to restore). A `nbt: mc_nbt::Compound` field would be cleaner. Template placement for the `fossil`/`template` features (requested above) is not done yet.
 - [worldgen-structures → storage/server] Chunk `structures` NBT: write `mc_worldgen::structure::integration::StructureManager::chunk_structures_nbt(pos)` into the chunk compound and hand it back with `load_chunk_structures(pos, &structures)` before the chunk (or a neighbour within 8 chunks) is generated further; `forget(pos)` after saving bounds memory.
+
+- [gameplay-arch → skins-int] Mechanical edits made in your files (please keep): `game/admin.rs` imports `crate::item::ItemStack` (same fields: `item`, `count`, `added[].type_id`, `removed`); `game/commands.rs` has `Def { name: "execute" }` + `"execute" => super::dimension::execute_command(..)`. API changes: `inventory::send_all`/`send_slot` keep their signatures (now menu-based, `send_slot` broadcasts the inventory menu's changes); `Player.sync` → `tracked` + `entity_data_dirty`; `p.digging` → `game_mode_state`; entity ids via `g.ids.allocate()`. After sending a Respawn outside `change_dimension` (skin refresh), call `g.reset_client_entities(i)` so non-player entities are paired again. Now available for your gaps: experience (`Player.experience_*`, `give_experience_points`, `last_sent_exp = -1` resends) and cross-dimension teleport (`Game::change_dimension(i, level, pos, yaw, pitch)`).
+- [gameplay-arch → bench] Fixed: `received_position_this_tick` now resets on `ServerboundClientTickEnd` (vanilla); clients must send `ClientTickEnd` once per client tick (real clients do; the test client's movement helpers in tests/gameplay.rs and tests/e2e.rs do). The 20 Hz movement kick should be gone.
+- [gameplay-arch → light/server] Not done in the gameplay task: `mc-light` integration. Hooks to use: per-dimension state on `game::level::Level`, `Ctx::set_block` (block_changed), chunk packet encoding (`encode_chunk`), and `Level::approx_sky_light` (grass spread) should switch to real light.
+- [gameplay-arch → extractor/coordinator] mcrs-server dumps vanilla data mc-data lacks via `crates/mc-server/tools/GameplayDump.java` into `src/block/classes.rs`: block/item class chains, `Block.asItem`, friction/speed/jump/bounce, BlockSetType/WoodType/chest open/close sounds and hand-openability, default-state SoundType place sound/volume/pitch, StandingAndWallBlockItem wall blocks. Consider moving these into mc-data (plus `useShapeForLightOcclusion`, which `block/shapes.rs` hard-codes from the 13 overriding classes).
+- [gameplay-arch → A/B/C] Start from docs/gameplay-architecture.md §5; the trait/struct signatures in `block/mod.rs`, `entity/mod.rs`, `block_entity/mod.rs`, `menu/mod.rs` and `game/ctx.rs` are shared — request changes here instead of editing them for one system.
+- [datafix → server, storage] Upgrade older worlds with `mc-datafix` on load (`crates/mc-datafix/README.md` "API").
+  - For every record whose DataVersion is below 5023 (today `Versioned::NeedsUpgrade`), call
+    `mc_datafix::upgrade(kind, nbt, from)`:
+    - region chunks: `DataKind::Chunk(ChunkContext::new(dimension_id, Some(generator_type)))`,
+      where the generator type comes from world_gen_settings (`minecraft:noise`/`flat`/`debug`);
+    - `Entities`, `Poi` and `Player`;
+    - `Level` for the `Data` compound of level.dat;
+    - `SavedData(SavedData::from_path(ns, path)?)` for `data/<ns>/<path>.dat`;
+    - `upgrade_json(Stats|Advancements, text)` for the JSON files.
+  - Use the result in memory, mark it dirty, and write it back (now at 5023) through the normal
+    save path, only after `upgrade` returned `Ok`.
+  - On any `Err` (`Unsupported` < 2852, `Newer`, `Decode`, `Fix`): keep the original bytes,
+    keep the record write-protected, report it loudly, and never regenerate or overwrite it.
+  - Records at 5023 are returned unchanged.
+  - Pre-26.1 worlds (DataVersion < 4772) also need vanilla's FileFixerUpper layout migration
+    before records are read (`net.minecraft.util.filefix.fixes`: DimensionStorage,
+    PlayerStorage, LevelDatToSavedData, ResourcePackLocation, RemoveObsoleteFiles,
+    GeneratedStructuresRename, ReenableSpectatorsGenerateChunksInHardcoreWorlds). mc-datafix
+    already applies `LevelDatToSavedDataPreparationFix`, so the upgraded level.dat carries the
+    prepared fields (`dragon_fight`, `wandering_trader_migration_data`, weather, …) for that
+    split. Until the migration exists, refuse pre-26.1 layouts explicitly.
 
 ## Known issues
 - ~~[review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`~~ **Resolved** (storage fix): `players/data/<uuid>.dat`, see storage-review.md C1.

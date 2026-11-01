@@ -132,6 +132,44 @@ pub struct WorldState {
     /// Raw `level.dat` Data compound of an existing world (unmodelled keys are preserved).
     pub raw_level: Compound,
     pub initialized: bool,
+    /// vanilla `WeatherData` (data/minecraft/weather.dat)
+    pub weather: Weather,
+    /// vanilla FeatureFlags.REDSTONE_EXPERIMENTS enabled (level.dat `enabled_features` or the
+    /// `redstone_experiments` data pack).
+    pub redstone_experiments: bool,
+}
+
+/// vanilla `WeatherData`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Weather {
+    pub clear_weather_time: i32,
+    pub rain_time: i32,
+    pub thunder_time: i32,
+    pub raining: bool,
+    pub thundering: bool,
+}
+
+impl Weather {
+    fn from_nbt(c: &Compound) -> Weather {
+        let i = |k: &str| c.get(k).and_then(|v| v.as_i32()).unwrap_or(0);
+        let b = |k: &str| c.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+        Weather {
+            clear_weather_time: i("clear_weather_time"),
+            rain_time: i("rain_time"),
+            thunder_time: i("thunder_time"),
+            raining: b("raining"),
+            thundering: b("thundering"),
+        }
+    }
+    fn to_nbt(self) -> Compound {
+        let mut w = Compound::new();
+        w.insert("clear_weather_time".into(), Tag::Int(self.clear_weather_time));
+        w.insert("rain_time".into(), Tag::Int(self.rain_time));
+        w.insert("thunder_time".into(), Tag::Int(self.thunder_time));
+        w.insert("raining".into(), Tag::Byte(self.raining as i8));
+        w.insert("thundering".into(), Tag::Byte(self.thundering as i8));
+        w
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -144,6 +182,12 @@ pub enum GeneratorSettings {
 
 pub fn world_dir(server_dir: &Path, level_name: &str) -> PathBuf {
     server_dir.join(level_name)
+}
+
+/// vanilla 26.3 entity storage folder (`dimensions/<ns>/<path>/entities`).
+pub fn entities_dir(world: &Path, dimension: &str) -> PathBuf {
+    let (ns, path) = dimension.split_once(':').unwrap_or(("minecraft", dimension));
+    world.join("dimensions").join(ns).join(path).join("entities")
 }
 
 pub fn region_dir(world: &Path, dimension: &str) -> PathBuf {
@@ -204,6 +248,8 @@ impl WorldState {
             generate_structures: props.generate_structures,
             raw_level: Compound::new(),
             initialized: false,
+            weather: Weather::default(),
+            redstone_experiments: false,
         };
         if !level_dat.exists() {
             return Ok(st);
@@ -230,7 +276,20 @@ impl WorldState {
         if let Some(g) = data.get("GameType").and_then(|v| v.as_i32()) {
             st.default_game_mode = GameMode::from_id(g).unwrap_or(GameMode::Survival);
         }
+        // enabled feature flags: 26.3 level.dat `enabled_features`, else the data pack list
+        let feature = |list: Option<&Tag>, name: &str| match list {
+            Some(Tag::List(List::String(v))) => v.iter().any(|f| f == name || f == &format!("minecraft:{name}")),
+            _ => false,
+        };
+        st.redstone_experiments = feature(data.get("enabled_features"), "redstone_experiments")
+            || data
+                .get("DataPacks")
+                .and_then(|d| d.as_compound())
+                .is_some_and(|d| feature(d.get("Enabled"), "redstone_experiments"));
         st.raw_level = data;
+        if let Some(c) = read_data(world, "weather") {
+            st.weather = Weather::from_nbt(&c);
+        }
         if let Some(c) = read_data(world, "world_clocks") {
             st.clocks = c
                 .iter()
@@ -349,13 +408,7 @@ impl WorldState {
         }
         write_data(world, "game_rules", rules, sync)?;
         write_data(world, "world_gen_settings", self.world_gen_settings(), sync)?;
-        if !data_file(world, "weather").exists() {
-            let mut w = Compound::new();
-            for (k, v) in [("clear_weather_time", 0), ("rain_time", 0), ("raining", 0), ("thunder_time", 0), ("thundering", 0)] {
-                w.insert(k.into(), if k.contains("ing") { Tag::Byte(v as i8) } else { Tag::Int(v) });
-            }
-            write_data(world, "weather", w, sync)?;
-        }
+        write_data(world, "weather", self.weather.to_nbt(), sync)?;
         Ok(())
     }
 

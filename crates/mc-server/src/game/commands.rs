@@ -6,7 +6,7 @@
 use mc_protocol::Component;
 use mc_protocol::codec::WriteExt;
 use mc_protocol::packets::play::{self, CommandNode, Commands, info_action, node_flags};
-use mc_protocol::types::{ItemStack, Vec3};
+use mc_protocol::types::Vec3;
 use tracing::info;
 use uuid::Uuid;
 
@@ -47,30 +47,44 @@ impl Ctx<'_> {
         }
     }
     fn reply(&self, c: Component) {
-        match self.src {
-            Source::Console => info!("{}", c.to_plain()),
-            Source::Player(i) => self.g.players[i].system_message(c),
-        }
+        reply(self.g, self.src, c);
     }
     /// vanilla: CommandSourceStack.sendSuccess(..., allowLogging) — also informs other ops.
     fn ok(&self, c: Component, broadcast: bool) {
-        self.reply(c.clone());
-        if broadcast && self.g.world.rules.bool("minecraft:send_command_feedback") {
-            let admin = Component::translatable("chat.type.admin", vec![Component::text(self.name()), c.clone()])
-                .color("gray")
-                .italic(true);
-            for (j, p) in self.g.players.iter().enumerate() {
-                if Source::Player(j) != self.src && p.op_level >= GAMEMASTERS {
-                    p.system_message(admin.clone());
-                }
-            }
-            if self.src != Source::Console {
-                info!("[{}: {}]", self.name(), c.to_plain());
-            }
-        }
+        feedback(self.g, self.src, c, broadcast);
     }
     fn err(&self, c: Component) {
         self.reply(c.color("red"));
+    }
+}
+
+/// Send a message to a command source (console: log line).
+pub fn reply(g: &Game, src: Source, c: Component) {
+    match src {
+        Source::Console => info!("{}", c.to_plain()),
+        Source::Player(i) => g.players[i].system_message(c),
+    }
+}
+
+/// vanilla: CommandSourceStack.sendSuccess(..., allowLogging) — also informs other ops.
+pub fn feedback(g: &Game, src: Source, c: Component, broadcast: bool) {
+    reply(g, src, c.clone());
+    if broadcast && g.world.rules.bool("minecraft:send_command_feedback") {
+        let name = match src {
+            Source::Console => "Server".to_owned(),
+            Source::Player(i) => g.players[i].profile.name.clone(),
+        };
+        let admin = Component::translatable("chat.type.admin", vec![Component::text(name.clone()), c.clone()])
+            .color("gray")
+            .italic(true);
+        for (j, p) in g.players.iter().enumerate() {
+            if Source::Player(j) != src && p.op_level >= GAMEMASTERS {
+                p.system_message(admin.clone());
+            }
+        }
+        if src != Source::Console {
+            info!("[{name}: {}]", c.to_plain());
+        }
     }
 }
 
@@ -124,6 +138,15 @@ const DEFS: &[Def] = &[
     Def { name: "me", aliases: &[], level: ALL },
     Def { name: "help", aliases: &[], level: ALL },
     Def { name: "gamerule", aliases: &[], level: GAMEMASTERS },
+    Def { name: "clear", aliases: &[], level: GAMEMASTERS },
+    Def { name: "effect", aliases: &[], level: GAMEMASTERS },
+    Def { name: "kill", aliases: &[], level: GAMEMASTERS },
+    Def { name: "experience", aliases: &["xp"], level: GAMEMASTERS },
+    Def { name: "spawnpoint", aliases: &[], level: GAMEMASTERS },
+    // gameplay-architecture hook: `execute in <dimension> run tp` (game/dimension.rs)
+    Def { name: "execute", aliases: &[], level: GAMEMASTERS },
+    // real permission checks come from the [skins] config (mc-skins SkinCommand::authorize)
+    Def { name: "skin", aliases: &[], level: ALL },
 ];
 
 fn dispatch(ctx: &mut Ctx<'_>, line: &str) {
@@ -195,6 +218,16 @@ fn dispatch(ctx: &mut Ctx<'_>, line: &str) {
             Ok(())
         }
         "gamerule" => cmd_gamerule(ctx, &args),
+        "clear" => cmd_clear(ctx, &args),
+        "effect" => Err(not_implemented("/effect: mob effects")),
+        "kill" => Err(not_implemented("/kill: player death and respawn")),
+        "experience" => Err(not_implemented("/xp: player experience")),
+        "spawnpoint" => Err(not_implemented("/spawnpoint: player respawn points")),
+        "execute" => super::dimension::execute_command(ctx.g, ctx.src, rest),
+        "skin" => {
+            let level = ctx.level();
+            super::skins::execute(ctx.g, ctx.src, level, rest)
+        }
         _ => Err(tr("command.unknown.command", vec![])),
     };
     if let Err(e) = r {
@@ -203,6 +236,11 @@ fn dispatch(ctx: &mut Ctx<'_>, line: &str) {
 }
 
 type R = Result<(), Component>;
+
+/// Explicit refusal for vanilla commands whose game mechanics mcrs does not have yet.
+fn not_implemented(what: &str) -> Component {
+    t(format!("not implemented yet in mcrs: {what}"))
+}
 
 fn usage(s: &str) -> Component {
     tr("command.unknown.argument", vec![]).append(t(format!(" (usage: {s})")))
@@ -544,7 +582,8 @@ pub fn refresh_permissions(g: &mut Game, i: usize, level: i32) {
     let p = &mut g.players[i];
     p.op_level = level;
     p.send(&play::EntityEvent { entity_id: p.entity_id, event: (24 + level.clamp(0, 4)) as i8 });
-    p.send(&commands_packet(level));
+    let pkt = commands_packet_for(&g.shared, level);
+    g.players[i].send(&pkt);
 }
 
 fn reason_after(rest: &str, first: &str) -> Option<String> {
@@ -734,44 +773,92 @@ fn cmd_difficulty(ctx: &mut Ctx<'_>, args: &[&str]) -> R {
     }
 }
 
+/// vanilla: GiveCommand (`/give <targets> <item> [count]`, count 1..=maxStack*100).
 fn cmd_give(ctx: &mut Ctx<'_>, args: &[&str]) -> R {
     let (Some(who), Some(item)) = (args.first(), args.get(1)) else { return Err(usage("/give <targets> <item> [count]")) };
-    let id = mc_data::registries::ITEM
-        .id_of(item.split('[').next().unwrap_or(item))
-        .ok_or_else(|| tr("argument.item.id.invalid", vec![t(item.to_string())]))? as i32;
-    let count: i32 = args.get(2).and_then(|c| c.parse().ok()).unwrap_or(1).clamp(1, 6400);
-    let max = mc_data::properties::Item::from_id(id as u32).map(|i| i.max_stack_size() as i32).unwrap_or(64).max(1);
-    for i in targets(ctx, who)? {
-        let mut left = count;
-        let p = &mut ctx.g.players[i];
-        // hotbar first, then main inventory (vanilla Inventory.add order)
-        let order: Vec<usize> = (36..45).chain(9..36).collect();
-        for &slot in &order {
-            if left == 0 {
-                break;
-            }
-            let s = &mut p.inventory[slot];
-            if !s.is_empty() && s.item == id && s.added.is_empty() && s.count < max {
-                let n = (max - s.count).min(left);
-                s.count += n;
-                left -= n;
-                super::inventory::send_slot(p, slot);
-            }
-        }
-        for &slot in &order {
-            if left == 0 {
-                break;
-            }
-            if p.inventory[slot].is_empty() {
-                let n = max.min(left);
-                p.inventory[slot] = ItemStack::new(id, n);
-                left -= n;
-                super::inventory::send_slot(p, slot);
-            }
-        }
-        let name = p.profile.name.clone();
-        ctx.ok(tr("commands.give.success.single", vec![t((count - left).to_string()), t(item.to_string()), t(name)]), true);
+    let base = item.split('[').next().unwrap_or(item);
+    if base.len() != item.len() {
+        return Err(not_implemented("item components in /give"));
     }
+    let name = mc_registry::qualified(base);
+    let id = mc_data::registries::ITEM
+        .id_of(&name)
+        .filter(|_| name != "minecraft:air")
+        .ok_or_else(|| tr("argument.item.id.invalid", vec![t(item.to_string())]))? as i32;
+    let count: i32 = match args.get(2) {
+        None => 1,
+        Some(c) => c.parse::<i32>().ok().filter(|c| *c >= 1).ok_or_else(|| usage("/give <targets> <item> [count]"))?,
+    };
+    let max = mc_data::properties::Item::from_id(id as u32).map(|i| i.max_stack_size() as i32).unwrap_or(64).max(1);
+    let display = tr(&format!("item.{}", name.replace(':', ".")), vec![]);
+    if count > max * 100 {
+        return Err(tr("commands.give.failed.toomanyitems", vec![t((max * 100).to_string()), display]));
+    }
+    let who = targets(ctx, who)?;
+    // vanilla drops what does not fit as an item entity; mcrs has no item entities yet.
+    if who.iter().any(|&i| super::admin::capacity(&ctx.g.players[i], id) < count as i64) {
+        return Err(not_implemented("/give: dropping items that do not fit into the inventory"));
+    }
+    for &i in &who {
+        super::admin::add_items(&mut ctx.g.players[i], id, count);
+    }
+    let msg = if who.len() == 1 {
+        let name = ctx.g.players[who[0]].profile.name.clone();
+        tr("commands.give.success.single", vec![t(count.to_string()), display, t(name)])
+    } else {
+        tr("commands.give.success.multiple", vec![t(count.to_string()), display, t(who.len().to_string())])
+    };
+    ctx.ok(msg, true);
+    Ok(())
+}
+
+/// vanilla: ClearInventoryCommands (`/clear [targets] [item] [maxCount]`).
+fn cmd_clear(ctx: &mut Ctx<'_>, args: &[&str]) -> R {
+    let who = match args.first() {
+        Some(a) => targets(ctx, a)?,
+        None => match ctx.src {
+            Source::Player(i) => vec![i],
+            Source::Console => return Err(tr("permissions.requires.player", vec![])),
+        },
+    };
+    let item = match args.get(1) {
+        None | Some(&"*") => None,
+        Some(s) if s.starts_with('#') || s.contains('[') => return Err(not_implemented("/clear: item tags and component predicates")),
+        Some(s) => Some(
+            mc_data::registries::ITEM
+                .id_of(&mc_registry::qualified(s))
+                .ok_or_else(|| tr("argument.item.id.invalid", vec![t(s.to_string())]))? as i32,
+        ),
+    };
+    let max = match args.get(2) {
+        None => -1,
+        Some(m) => m.parse::<i32>().ok().filter(|m| *m >= 0).ok_or_else(|| usage("/clear [targets] [item] [maxCount]"))?,
+    };
+    let mut total = 0;
+    let mut hit = Vec::new();
+    for &i in &who {
+        let n = super::admin::clear_items(&mut ctx.g.players[i], item, max);
+        total += n;
+        if n > 0 {
+            hit.push(i);
+        }
+    }
+    if total == 0 {
+        let name = |i: usize| t(ctx.g.players[i].profile.name.clone());
+        return Err(if who.len() == 1 {
+            tr("clear.failed.single", vec![name(who[0])])
+        } else {
+            tr("clear.failed.multiple", vec![t(who.len().to_string())])
+        });
+    }
+    let (single, multiple) =
+        if max == 0 { ("commands.clear.test.single", "commands.clear.test.multiple") } else { ("commands.clear.success.single", "commands.clear.success.multiple") };
+    let msg = if hit.len() == 1 {
+        tr(single, vec![t(total.to_string()), t(ctx.g.players[hit[0]].profile.name.clone())])
+    } else {
+        tr(multiple, vec![t(total.to_string()), t(hit.len().to_string())])
+    };
+    ctx.ok(msg, true);
     Ok(())
 }
 
@@ -823,6 +910,7 @@ enum Parser {
     /// TimeArgument min ticks
     Time(i32),
     ItemStack,
+    ItemPredicate,
     Bool,
 }
 
@@ -860,6 +948,7 @@ impl Parser {
                 id("minecraft:time")
             }
             Parser::ItemStack => id("minecraft:item_stack"),
+            Parser::ItemPredicate => id("minecraft:item_predicate"),
             Parser::Bool => id("brigadier:bool"),
         };
         (pid, props)
@@ -908,6 +997,58 @@ impl TreeBuilder {
         }
         self.add(parent, CommandNode { flags, children: vec![], redirect: to as i32, name: name.into(), parser: None, suggestions: None });
     }
+}
+
+/// Commands packet including `/skin` (shown per the live `[skins]` config, like the mod's
+/// `requires(canUseSkinCommand || canUseConfigCommand)`).
+pub fn commands_packet_for(shared: &crate::shared::Shared, level: i32) -> Commands {
+    let mut c = commands_packet(level);
+    if let (Some(cfg), Some(syntax)) = (super::skins::command_visible(shared, level), super::skins::command_syntax(shared)) {
+        add_skin_tree(&mut c, &cfg, &syntax, level);
+    }
+    c
+}
+
+/// `/skin` nodes (SkinCommand.register): set <provider> [variant] <arg> [targets], clear/reset
+/// [targets], refresh, config reload.
+fn add_skin_tree(c: &mut Commands, cfg: &mc_skins::SkinsConfig, syntax: &mc_skins::CommandSyntax, level: i32) {
+    use Parser::*;
+    let mut b = TreeBuilder { nodes: std::mem::take(&mut c.nodes) };
+    let use_skin = cfg.command.enabled && level >= cfg.command.permission_level;
+    let targets = level >= cfg.command.targets_permission_level;
+    let skin = b.lit(0, "skin", false, cfg.command.permission_level > ALL);
+    if use_skin {
+        for name in ["clear", "reset"] {
+            let n = b.lit(skin, name, true, false);
+            if targets {
+                b.arg(n, "targets", GameProfile, true, false);
+            }
+        }
+        b.lit(skin, "refresh", true, false);
+        if !syntax.providers.is_empty() {
+            let set = b.lit(skin, "set", false, false);
+            for p in &syntax.providers {
+                let pn = b.lit(set, &p.name, false, false);
+                let mut parents = vec![pn];
+                if p.has_variant {
+                    for v in ["classic", "slim"] {
+                        parents.push(b.lit(pn, v, false, false));
+                    }
+                }
+                for parent in parents {
+                    let a = b.arg(parent, &p.argument_name, String(1), true, false);
+                    if targets {
+                        b.arg(a, "targets", GameProfile, true, false);
+                    }
+                }
+            }
+        }
+    }
+    if level >= OWNERS {
+        let cfgn = b.lit(skin, "config", false, true);
+        b.lit(cfgn, "reload", true, true);
+    }
+    c.nodes = b.nodes;
 }
 
 /// Commands packet for a player with `level` permissions (only usable commands are sent).
@@ -960,6 +1101,10 @@ pub fn commands_packet(level: i32) -> Commands {
         let gt = b.arg(give, "targets", Entity(false, true), false, true);
         let gi = b.arg(gt, "item", ItemStack, true, true);
         b.arg(gi, "count", Int(Some(1), None), true, true);
+        let clear = b.lit(0, "clear", true, true);
+        let ct = b.arg(clear, "targets", Entity(false, true), true, true);
+        let ci = b.arg(ct, "item", ItemPredicate, true, true);
+        b.arg(ci, "maxCount", Int(Some(0), None), true, true);
         let gr = b.lit(0, "gamerule", false, true);
         for (k, v) in super::world::DEFAULT_RULES {
             let short = k.strip_prefix("minecraft:").unwrap_or(k);
@@ -1036,6 +1181,7 @@ mod tests {
         for n in [
             "brigadier:string", "brigadier:integer", "brigadier:bool", "minecraft:entity", "minecraft:game_profile",
             "minecraft:vec3", "minecraft:message", "minecraft:gamemode", "minecraft:time", "minecraft:item_stack",
+            "minecraft:item_predicate",
         ] {
             assert!(reg.id_of(n).is_some(), "{n} missing from command_argument_type");
         }
@@ -1049,7 +1195,9 @@ mod tests {
         let reg = &mc_data::registries::COMMAND_ARGUMENT_TYPE;
         let name_of = |id: i32| reg.name_of(id as u32).unwrap();
         let mut w = Vec::new();
-        mc_protocol::Encode::encode(&commands_packet(4), &mut w);
+        let mut tree = commands_packet(4);
+        add_skin_tree(&mut tree, &mc_skins::SkinsConfig::default(), &skin_syntax(), 4);
+        mc_protocol::Encode::encode(&tree, &mut w);
         let mut r = Reader::new(&w);
         let n = r.varint().unwrap();
         for _ in 0..n {
@@ -1085,7 +1233,7 @@ mod tests {
                             r.i32().unwrap();
                         }
                         "brigadier:bool" | "minecraft:game_profile" | "minecraft:vec3" | "minecraft:message"
-                        | "minecraft:gamemode" | "minecraft:item_stack" => {}
+                        | "minecraft:gamemode" | "minecraft:item_stack" | "minecraft:item_predicate" => {}
                         other => panic!("unexpected parser {other}"),
                     }
                     if flags & 16 != 0 {
@@ -1098,6 +1246,49 @@ mod tests {
         let root = r.varint().unwrap();
         assert_eq!(root, 0);
         assert!(r.is_empty(), "{} trailing bytes", r.remaining());
+    }
+
+    fn names(c: &Commands) -> Vec<&str> {
+        c.nodes.iter().map(|n| n.name.as_str()).collect()
+    }
+
+    fn skin_syntax() -> mc_skins::CommandSyntax {
+        use mc_skins::command::ProviderSyntax;
+        let p = |name: &str, arg: &str, has_variant| ProviderSyntax {
+            name: name.into(),
+            parameter: mc_skins::ParameterType::Username,
+            argument_name: arg.into(),
+            has_variant,
+        };
+        mc_skins::CommandSyntax { providers: vec![p("mojang", "username", false), p("web", "url", true)] }
+    }
+
+    #[test]
+    fn skin_tree_follows_permissions() {
+        let cfg = mc_skins::SkinsConfig::default();
+        let mut c = commands_packet(0);
+        let base_targets = names(&c).iter().filter(|x| **x == "targets").count();
+        add_skin_tree(&mut c, &cfg, &skin_syntax(), 0);
+        let n = names(&c);
+        for want in ["skin", "set", "mojang", "username", "web", "classic", "slim", "url", "clear", "reset", "refresh"] {
+            assert!(n.contains(&want), "{want} missing");
+        }
+        assert_eq!(n.iter().filter(|x| **x == "targets").count(), base_targets, "level 0 cannot target others");
+        assert!(!n.contains(&"config"), "config reload needs level 4");
+        let mut c4 = commands_packet(4);
+        add_skin_tree(&mut c4, &cfg, &skin_syntax(), 4);
+        let n4 = names(&c4);
+        assert!(n4.contains(&"config") && n4.contains(&"reload"));
+        assert!(n4.iter().filter(|x| **x == "targets").count() >= 5);
+        // still a valid tree for the client
+        for node in &c4.nodes {
+            for ch in &node.children {
+                assert!((*ch as usize) < c4.nodes.len());
+            }
+        }
+        let mut w = Vec::new();
+        mc_protocol::Encode::encode(&c4, &mut w);
+        assert!(!w.is_empty());
     }
 
     #[test]

@@ -51,6 +51,8 @@ region-file-compression other than the default.
 chunk-gen-threads, io-threads`, `[cache] chunk-cache-size`, `[storage] network-compression-level`,
 `[limits] view-distance-cap, max-pregen-radius`, `[metrics] enabled` are honoured;
 `lighting-threads`, `region-cache-size`, `compression-level` are accepted but have no effect yet. Console messages use the `en_us.json` from your server.jar (vanilla wording).
+`[skins]` configures the built-in skin restoring (on by default; all keys in crates/mc-skins/README.md);
+it can be changed live with `skin config reload` (console / level-4 players) or `mcrs:skins/config/set`.
 
 Files: `eula.txt`, `ops.json`, `whitelist.json`, `banned-players.json`, `banned-ips.json`,
 `usercache.json` (vanilla JSON formats and date format), `server-icon.png` (64×64 PNG).
@@ -83,9 +85,15 @@ rayon I/O pool (io-threads): chunk NBT serialization + region writes (async, tra
 * `src/game/` — `mod.rs` (tick loop with vanilla catch-up rules, join sequence, chunk views,
   entity tracking), `level.rs` (chunk map, async load/generate, saving, chunk packet encoding,
   heightmaps, simplified sky light), `player.rs`, `handlers.rs` (packets), `commands.rs`,
-  `inventory.rs`, `world.rs` (level.dat & data files, game rules), `rpc.rs`, `pregen.rs`.
+  `inventory.rs`, `world.rs` (level.dat & data files, game rules), `rpc.rs`, `pregen.rs`,
+  `skins.rs` (skin restoring hooks, `/skin`, refresh sequence, `mcrs:skins/*`), `admin.rs`
+  (`mcrs:players/*`, tick-thread bridge for async work).
 * `src/mgmt.rs` — Management Protocol server; `src/metrics.rs`; `src/data.rs` (vanilla data via
   mc-registry).
+* Gameplay (entities, blocks, block entities, items, menus, physics, scheduled ticks,
+  dimensions, the vanilla tick order): `src/{entity,block,block_entity,item,menu,physics}/`,
+  `src/ticks.rs`, `src/game/{tick,ctx,tracking,gamemode,movement,dimension}.rs` — module map,
+  ownership and how-tos in **docs/gameplay-architecture.md**.
 
 ## Management Protocol
 
@@ -101,12 +109,38 @@ server/status|save|stop|system_message, every serversettings get/set, gamerules)
 * `mcrs:pregen/start {dimension, center_x, center_z, radius_chunks}`, `mcrs:pregen/status [{id}]`,
   `mcrs:pregen/pause|resume|cancel {id}` → `{id, state, done, total, chunks_per_sec, eta_s, ...}`;
   notification `mcrs:notification/pregen/progress` (once per second while running).
+* Player management (docs/panel-players.md; `player` = online name or UUID): `mcrs:players/details
+  {player?}`, `mcrs:players/teleport {player, x,y,z, dimension?, yaw?, pitch?}` | `{player, to_player}`
+  | `{player, spawn: true}`, `heal`, `feed`, `gamemode {mode}`, `give {item, count}`, `clear {item?,
+  max_count?}`, `message {text}` → `{ok: true, ...}`; notification `mcrs:notification/players/updated`
+  (≤ 1/s, on change). `effects/give`, `effects/clear`, `xp`, `spawnpoint`, `kill` and cross-dimension
+  teleports return the error `not implemented yet: …` (mcrs has no such mechanics yet).
+* Skins (`player` = name or UUID, offline players allowed): `mcrs:skins/config`, `mcrs:skins/config/set
+  {config}` (validated; field errors in `error.data`; persisted to `mcrs.toml`; applied live),
+  `mcrs:skins/get {player}`, `mcrs:skins/set {player, provider, argument, variant?}`,
+  `mcrs:skins/upload {player, png: base64, variant?}`, `mcrs:skins/reset {player}`, `mcrs:skins/list`.
+
+## Built-in skin restoring
+
+Native equivalent of the SkinRestorer mod (docs/skins.md): in offline mode every player gets their
+Mojang skin (looked up by name at login, saved to `world/skinrestorer/<uuid>.json`, compatible with
+the mod's files); `/skin set mojang <name>`, `/skin set web [classic|slim] <url>`, `/skin clear`,
+`/skin reset`, `/skin refresh` (level 0 by default; `[targets]` needs level 2) change skins live —
+every client re-reads the profile (tab list remove/add, entity re-spawn, respawn packet for the
+player). Skins are only rendered by clients when they carry Mojang's signature, so custom images go
+through MineSkin (set `providers.mineskin.api_key`). Turn it off with `[skins] enabled = false`.
 
 Notifications use vanilla names (`minecraft:notification/players/joined`, `.../server/saving`, ...)
 with positional params.
 
 ## Tests
 
+* `tests/gameplay.rs` — gameplay core against the real binary (survival break → drop → pickup,
+  collision rollback, clicks/drag with state ids, chest open/put/take/persist, falling sand,
+  two-client entity tracking, nether via `/execute in`). In-process MSPT benchmark:
+  `cargo test -p mc-server --lib -- --ignored mspt_2000_items --nocapture`.
+* `tests/skins_admin.rs` — skins (login auto-fetch, `/skin` live refresh seen by a second client,
+  RPC, master switch) and every `mcrs:players/*` method; `-- --ignored` adds a real Mojang fetch.
 * `cargo test -p mc-server` — unit tests + `tests/e2e.rs` (spawns `mcrs`, two protocol clients:
   join, chunks, visibility, op/gamemode, place/break, chat, /list, permissions, management API,
   pregen, keep-alive, duplicate login, restart persistence). Needs `server.jar` at the repo root.

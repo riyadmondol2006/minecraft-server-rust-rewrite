@@ -45,23 +45,28 @@ pub enum GameMsg {
     /// A management-protocol call that needs game state; reply with a JSON result or error.
     Rpc { method: String, params: Value, reply: tokio::sync::oneshot::Sender<Result<Value, RpcError>> },
     Shutdown,
+    /// Run a closure on the tick thread (skins/admin integration: async work hands its result
+    /// back to the game state here).
+    Task(Box<dyn FnOnce(&mut crate::game::Game) + Send>),
 }
 
 #[derive(Debug, Clone)]
 pub struct RpcError {
     pub code: i64,
     pub message: String,
+    /// Structured JSON-RPC `error.data` (e.g. a list of field errors); `None` = the message.
+    pub data: Option<Value>,
 }
 
 impl RpcError {
     pub fn invalid_params(m: impl Into<String>) -> Self {
-        RpcError { code: -32602, message: m.into() }
+        RpcError { code: -32602, message: m.into(), data: None }
     }
     pub fn internal(m: impl Into<String>) -> Self {
-        RpcError { code: -32603, message: m.into() }
+        RpcError { code: -32603, message: m.into(), data: None }
     }
     pub fn not_found(m: impl Into<String>) -> Self {
-        RpcError { code: -32601, message: m.into() }
+        RpcError { code: -32601, message: m.into(), data: None }
     }
 }
 
@@ -94,6 +99,8 @@ pub struct Shared {
     pub started: AtomicBool,
     /// `mcrs.toml` engine settings (read at startup).
     pub engine: EngineConfig,
+    /// Skins + admin integration (`game::admin`), installed once the runtime exists.
+    pub ext: std::sync::OnceLock<crate::game::admin::Ext>,
 }
 
 impl Shared {
@@ -128,6 +135,7 @@ impl Shared {
             notify,
             started: AtomicBool::new(false),
             engine,
+            ext: std::sync::OnceLock::new(),
         }
     }
     pub fn next_conn_id(&self) -> ConnId {

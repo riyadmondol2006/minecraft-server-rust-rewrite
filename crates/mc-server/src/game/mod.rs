@@ -1,12 +1,20 @@
 //! The authoritative tick thread (vanilla `MinecraftServer.runServer` / `tickServer`).
 
+pub mod admin;
 pub mod commands;
+pub mod ctx;
+pub mod dimension;
+pub mod gamemode;
 pub mod handlers;
 pub mod inventory;
 pub mod level;
+pub mod movement;
 pub mod player;
 pub mod pregen;
 pub mod rpc;
+pub mod skins;
+pub mod tick;
+pub mod tracking;
 pub mod world;
 
 use std::collections::HashSet;
@@ -18,18 +26,19 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvTimeoutError};
 use mc_data::BlockState;
 use mc_protocol::packets::play::{self, SpawnInfo, info_action};
-use mc_protocol::types::{ItemStack, Vec3};
-use mc_protocol::{Component, codec::pack_degrees};
+use mc_protocol::types::Vec3;
+use mc_protocol::Component;
 use mc_world::ChunkPos;
 use mc_worldgen::ChunkGenerator;
 use mc_worldgen::flat::FlatGenerator;
 use sha2::{Digest, Sha256};
 use tracing::{error, info, warn};
 
-use crate::config::properties::GameMode;
 use crate::shared::{ConnId, GameMsg, JoinRequest, OnlinePlayer, Shared};
 use level::Level;
-use player::{Abilities, ChunkSender, INVENTORY_SLOTS, Player, SyncState, floor, view_positions};
+use crate::item::ItemStack;
+use ctx::{Deferred, EntityIds};
+use player::{Abilities, ChunkSender, INVENTORY_SLOTS, Player, view_positions};
 use world::{GeneratorSettings, WorldState};
 
 /// Maximum accepted view-distance (vanilla: 32).
@@ -40,10 +49,6 @@ pub const TICK: Duration = Duration::from_millis(50);
 const AUTOSAVE_TICKS: u64 = 6000;
 /// Minimum ticks a chunk stays loaded after its last viewer left (then `chunk-cache-size` applies).
 const UNLOAD_GRACE_TICKS: u64 = 100;
-/// vanilla: EntityType.PLAYER clientTrackingRange (chunks)
-const PLAYER_TRACKING_RANGE_CHUNKS: i32 = 32;
-/// vanilla: EntityType.PLAYER updateInterval
-const PLAYER_UPDATE_INTERVAL: u64 = 2;
 
 pub struct Game {
     pub shared: Arc<Shared>,
@@ -53,7 +58,10 @@ pub struct Game {
     pub players: Vec<Player>,
     pub world: WorldState,
     pub world_dir: PathBuf,
-    next_entity_id: i32,
+    /// vanilla Entity.ENTITY_COUNTER (players and entities)
+    pub ids: EntityIds,
+    /// work queued by gameplay code for the whole game (see `ctx::Deferred`)
+    pub deferred: Vec<Deferred>,
     autosave_countdown: u64,
     pub autosave_enabled: bool,
     pub stopping: bool,
@@ -101,6 +109,15 @@ impl Game {
             .get("minecraft:overworld")
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("overworld dimension type missing from data pack"))?;
+        crate::data::install(data.clone());
+        crate::block::tags::install(&data.block_tags);
+        // vanilla ChunkMap clamps to 2..=32; mcrs allows up to 64 (vanilla clients still request
+        // at most 32, and the effective radius is clamp(requested, 2, server)).
+        let cap = shared.engine.limits.view_distance_cap.clamp(2, MAX_VIEW_DISTANCE);
+        let view = props.view_distance.clamp(2, cap);
+        if props.view_distance != view {
+            warn!("view-distance {} out of range 2..={cap} (mcrs.toml limits.view-distance-cap); using {view}", props.view_distance);
+        }
 
         // Generator selection (be explicit in logs about what is really running).
         let mut noise: Option<Arc<mc_worldgen::NoiseChunkGenerator>> = None;
@@ -141,44 +158,69 @@ impl Game {
             }
         };
         info!("Overworld generator: {gen_name}; seed {}", world.seed);
-        let storage = Some(Arc::new(mc_anvil::RegionStorage::new(
-            world::region_dir(&world_dir, "minecraft:overworld"),
-            props.sync_chunk_writes,
-        )));
-        let overworld = Level::new(
-            "minecraft:overworld".into(),
-            dim,
-            generator,
-            gen_name,
-            storage,
-            biomes,
-            pool,
-            io_pool,
-            shared.metrics.clone(),
-        );
+        let make_level = |name: &str, dim: crate::data::DimensionType, generator: Arc<dyn ChunkGenerator>, gen_name: String| {
+            let storage = Some(Arc::new(mc_anvil::RegionStorage::new(world::region_dir(&world_dir, name), props.sync_chunk_writes)));
+            let entity_storage =
+                Some(Arc::new(mc_anvil::RegionStorage::new(world::entities_dir(&world_dir, name), props.sync_chunk_writes)));
+            Level::new(
+                name.into(),
+                dim,
+                generator,
+                gen_name,
+                storage,
+                entity_storage,
+                biomes.clone(),
+                pool.clone(),
+                io_pool.clone(),
+                shared.metrics.clone(),
+                props.max_chained_neighbor_updates,
+                view,
+            )
+        };
+        let overworld = make_level("minecraft:overworld", dim, generator, gen_name);
         if !world.initialized {
             world.spawn = initial_spawn(overworld.generator.as_ref(), noise.as_deref());
             world.initialized = true;
             info!("New world: spawn at {:?}", world.spawn);
         }
+        let mut levels = vec![overworld];
+        // vanilla WorldPresets: the nether and the end always use their noise settings (also
+        // for flat overworlds)
+        for name in ["minecraft:the_nether", "minecraft:the_end"] {
+            let Some(d) = data.dimension_types.get(name).cloned() else {
+                warn!("dimension type {name} missing from the data pack; {name} is not loaded");
+                continue;
+            };
+            let biome_ids = |n: &str| data.registries.biome_id(n);
+            match mc_worldgen::NoiseChunkGenerator::new(source, name, world.seed, biome_ids) {
+                Ok(g) => {
+                    info!("{name} generator: vanilla noise (no carvers/features/structures yet)");
+                    levels.push(make_level(name, d, Arc::new(g), "vanilla noise".into()));
+                }
+                Err(e) => warn!("{name} not loaded: its generator cannot be built ({e:?})"),
+            }
+        }
+        // vanilla ServerLevel.prepareWeather
+        for l in levels.iter_mut() {
+            if l.can_have_weather() && world.weather.raining {
+                l.rain_level = 1.0;
+                if world.weather.thundering {
+                    l.thunder_level = 1.0;
+                }
+            }
+        }
         world.save(&world_dir, props.sync_chunk_writes)?;
         let hashed_seed = obfuscate_seed(world.seed);
-        // vanilla ChunkMap clamps to 2..=32; mcrs allows up to 64 (vanilla clients still request
-        // at most 32, and the effective radius is clamp(requested, 2, server)).
-        let cap = shared.engine.limits.view_distance_cap.clamp(2, MAX_VIEW_DISTANCE);
-        let view = props.view_distance.clamp(2, cap);
-        if props.view_distance != view {
-            warn!("view-distance {} out of range 2..={cap} (mcrs.toml limits.view-distance-cap); using {view}", props.view_distance);
-        }
         Ok(Game {
             shared,
             rx,
             tick: 0,
-            levels: vec![overworld],
+            levels,
             players: Vec::new(),
             world,
             world_dir,
-            next_entity_id: 1,
+            ids: EntityIds::default(),
+            deferred: Vec::new(),
             autosave_countdown: AUTOSAVE_TICKS,
             autosave_enabled: true,
             stopping: false,
@@ -262,20 +304,25 @@ impl Game {
                 self.broadcast(&p);
             }
         }
-        // chunk loading results
+        // chunk loading results (mcrs loads asynchronously; vanilla's chunk futures complete
+        // inside chunkSource.tick)
         for li in 0..self.levels.len() {
             let tick = self.tick;
             let loaded = self.levels[li].collect_results(tick);
-            for pos in loaded {
-                self.on_chunk_loaded(li, pos);
+            for (pos, entities) in loaded {
+                self.on_chunk_loaded(li, pos, entities);
             }
         }
+        // vanilla tickChildren: levels, then connections, then the player list
+        if !paused {
+            self.tick_levels();
+        }
         self.tick_players();
+        self.apply_deferred();
         self.pregen_tick();
         self.update_chunk_tickets();
         self.send_chunks();
-        self.track_entities();
-        self.flush_acks();
+        admin::tick(self); // skins/admin integration hook
         if self.tick.is_multiple_of(600) {
             // vanilla: PlayerList.tick — refresh latency every 600 ticks
             let entries: Vec<_> = self.players.iter().map(|p| p.info_entry(true)).collect();
@@ -294,7 +341,8 @@ impl Game {
                 self.shared.metrics.set_loaded_chunks(&l.name, l.chunks.len() as u64);
             }
             self.shared.metrics.players.store(self.players.len() as u64, Ordering::Relaxed);
-            self.shared.metrics.entities.store(self.players.len() as u64, Ordering::Relaxed);
+            let stored: usize = self.levels.iter().map(|l| l.entities.len()).sum();
+            self.shared.metrics.entities.store((self.players.len() + stored) as u64, Ordering::Relaxed);
         }
     }
 
@@ -332,6 +380,7 @@ impl Game {
                 let _ = reply.send(r);
             }
             GameMsg::Shutdown => self.stopping = true,
+            GameMsg::Task(f) => f(self), // skins/admin integration hook
         }
     }
 
@@ -417,8 +466,7 @@ impl Game {
             return;
         }
         let op_level = self.shared.lists.lock().ops.level(&id);
-        let entity_id = self.next_entity_id;
-        self.next_entity_id += 1;
+        let entity_id = self.ids.allocate();
         let spawn = self.world.spawn;
         let mut p = Player {
             conn: req.conn,
@@ -451,19 +499,38 @@ impl Game {
             known_move_packets: 0,
             first_good: Vec3::ZERO,
             last_good: Vec3::ZERO,
+            connection_ticks: 0,
+            client_is_floating: false,
+            above_ground_ticks: 0,
+            horizontal_collision: false,
+            vertical_collision_below: false,
             view: None,
             sender: ChunkSender::default(),
             inventory: vec![ItemStack::EMPTY; INVENTORY_SLOTS],
             selected: 0,
-            state_id: 0,
-            digging: None,
+            inventory_menu: crate::menu::Menu::inventory(),
+            container_menu: None,
+            container_counter: 0,
+            experience_level: 0,
+            experience_progress: 0.0,
+            total_experience: 0,
+            take_xp_delay: 0,
+            last_sent_exp: -1,
+            swing: player::SwingState::default(),
+            random: mc_worldgen::random::LegacyRandom::new(rand::random()),
+            game_mode_state: gamemode::GameModeState::default(),
             ack_sequence: -1,
             sneaking: false,
             sprinting: false,
             last_action: Instant::now(),
             chat_spam: 0,
+            drop_spam: 0,
+            last_equipment: Vec::new(),
             tracking: HashSet::new(),
-            sync: SyncState::default(),
+            tracked: tracking::TrackedState::for_kind(crate::entity::types::kind("minecraft:player")),
+            entity_data_dirty: false,
+            tracking_dirty: true,
+            last_sent_data: Vec::new(),
             health: 20.0,
             food: 20,
             saturation: 5.0,
@@ -473,6 +540,17 @@ impl Game {
         match world::load_player(&self.world_dir, &id) {
             Ok(Some(saved)) => {
                 inventory::apply_saved(&mut p, &saved);
+                // vanilla: the saved Dimension (unknown/unloaded dimensions fall back to the
+                // overworld spawn)
+                if let Some(d) = saved.get("Dimension").and_then(|v| v.as_str()) {
+                    match self.level_index(d) {
+                        Some(li) => p.level = li,
+                        None => {
+                            warn!("{} was in unknown dimension {d}; moving to the overworld spawn", p.profile.name);
+                            p.pos = Vec3::new(spawn.0 as f64 + 0.5, spawn.1 as f64, spawn.2 as f64 + 0.5);
+                        }
+                    }
+                }
                 p.saved_raw = saved;
             }
             Ok(None) => {}
@@ -488,6 +566,7 @@ impl Game {
         }
         p.first_good = p.pos;
         p.last_good = p.pos;
+        skins::on_join(self, &mut p); // skins hook: saved skin into the profile before it is broadcast
         let addr = if props.log_ips { p.addr.to_string() } else { "<ip address withheld>".into() };
         info!(
             "{}[/{}] logged in with entity id {} at ({}, {}, {})",
@@ -520,7 +599,7 @@ impl Game {
         p.send(&play::UpdateRecipes { raw: vec![0, 0] });
         // vanilla: sendPlayerPermissionLevel → entity event 24..=28
         p.send(&play::EntityEvent { entity_id: p.entity_id, event: (24 + p.op_level.clamp(0, 4)) as i8 });
-        p.send(&commands::commands_packet(p.op_level));
+        p.send(&commands::commands_packet_for(&self.shared, p.op_level));
         let joined = Component::translatable("multiplayer.player.joined", vec![Component::text(p.profile.name.clone())])
             .color("yellow");
         self.broadcast_system(joined);
@@ -564,13 +643,21 @@ impl Game {
         p.send(&play::GameEvent { event: play::game_event::LEVEL_CHUNKS_LOAD_START, param: 0.0 });
         p.send(&play::TickingState { tick_rate: 20.0, frozen: false });
         p.send(&play::TickingStep { steps: 0 });
-        inventory::send_all(&mut p);
+        {
+            // vanilla initMenu(inventoryMenu) → sendAllDataToRemote
+            let mut m = std::mem::replace(&mut p.inventory_menu, crate::menu::Menu::new(0, crate::menu::MenuKind::Inventory, Vec::new()));
+            m.send_all_for_player(&p, &self.shared.data);
+            p.inventory_menu = m;
+        }
         p.send(&play::SetEntityData {
             id: p.entity_id,
             values: vec![(16, play::EntityDataValue::Byte(p.info.model_customisation as i8))],
         });
+        p.last_sent_data = entity_data(&p);
+        p.last_equipment = Vec::new();
         p.send(&play::SetHealth { health: p.health, food: p.food, saturation: p.saturation });
-        p.send(&play::SetExperience { progress: 0.0, level: 0, total: 0 });
+        p.last_sent_exp = p.total_experience;
+        p.send(&play::SetExperience { progress: p.experience_progress, level: p.experience_level, total: p.total_experience });
 
         self.shared.notify(
             "minecraft:notification/players/joined",
@@ -599,7 +686,35 @@ impl Game {
 
     /// vanilla: PlayerList.remove + ServerGamePacketListenerImpl.onDisconnect
     pub fn remove_player(&mut self, i: usize, reason: &str) {
+        // vanilla PlayerList.remove: save first, then Player.remove (inventoryMenu.removed +
+        // doCloseContainer: carried/crafting-grid items of a removed player are dropped)
+        let sync = self.shared.props.read().sync_chunk_writes;
+        {
+            let p = &self.players[i];
+            if let Err(e) = world::save_player(&self.world_dir, &p.profile.id, &inventory::player_nbt(p, &self.levels[p.level].name), sync) {
+                error!("Failed to save player data for {}: {e}", p.profile.name);
+            }
+        }
+        self.players[i].removed = true;
+        {
+            let li = self.players[i].level;
+            let mut ctx = self.ctx(li);
+            let mut inv = std::mem::replace(&mut ctx.players[i].inventory_menu, crate::menu::Menu::new(0, crate::menu::MenuKind::Inventory, Vec::new()));
+            inv.removed(&mut ctx, i);
+            ctx.players[i].inventory_menu = inv;
+            if let Some(mut m) = ctx.players[i].container_menu.take() {
+                m.removed(&mut ctx, i);
+            }
+        }
+        let eid = self.players[i].entity_id;
+        let li = self.players[i].level;
+        for h in self.levels[li].entities.handles() {
+            if let Some(e) = self.levels[li].entities.get_mut(h) {
+                e.base.tracked.seen_by.retain(|(id, _)| *id != eid);
+            }
+        }
         let p = self.players.remove(i);
+        skins::on_disconnect(self, p.profile.id); // skins hook
         info!("{} lost connection: {reason}", p.profile.name);
         let left = Component::translatable("multiplayer.player.left", vec![Component::text(p.profile.name.clone())])
             .color("yellow");
@@ -623,10 +738,6 @@ impl Game {
                 }
             }
         }
-        let sync = self.shared.props.read().sync_chunk_writes;
-        if let Err(e) = world::save_player(&self.world_dir, &p.profile.id, &inventory::player_nbt(&p, &self.levels[p.level].name), sync) {
-            error!("Failed to save player data for {}: {e}", p.profile.name);
-        }
         self.shared.notify(
             "minecraft:notification/players/left",
             serde_json::json!({ "player": { "id": p.profile.id.to_string(), "name": p.profile.name } }),
@@ -635,6 +746,22 @@ impl Game {
             self.empty_since = Some(Instant::now());
         }
         self.refresh_online();
+    }
+
+    /// Forget everything the client of player `i` was shown (call after sending it a Respawn
+    /// packet outside `change_dimension`, e.g. a skin refresh): entities are paired again by the
+    /// next tracking pass.
+    pub fn reset_client_entities(&mut self, i: usize) {
+        let eid = self.players[i].entity_id;
+        let li = self.players[i].level;
+        for h in self.levels[li].entities.handles() {
+            if let Some(e) = self.levels[li].entities.get_mut(h) {
+                e.base.tracked.seen_by.retain(|(id, _)| *id != eid);
+            }
+        }
+        let others: Vec<i32> = self.players.iter().map(|p| p.entity_id).collect();
+        self.players[i].tracking.retain(|id| others.contains(id));
+        self.players[i].tracking_dirty = true;
     }
 
     // ---- chunks --------------------------------------------------------------------------
@@ -678,7 +805,33 @@ impl Game {
         p.view = Some((center, vd));
     }
 
-    fn on_chunk_loaded(&mut self, li: usize, pos: ChunkPos) {
+    fn on_chunk_loaded(&mut self, li: usize, pos: ChunkPos, entities: Vec<mc_nbt::Compound>) {
+        // live block entities + scheduled ticks (vanilla LevelChunk post-load), then the
+        // chunk's entities (vanilla PersistentEntitySectionManager loading)
+        let game_time = self.world.game_time;
+        self.levels[li].activate_chunk(pos, game_time);
+        let already = self.levels[li].chunks.get(&pos).is_some_and(|c| c.entities_loaded);
+        if !already {
+            let seed = self.world.seed;
+            for rec in entities {
+                let id = self.ids.allocate();
+                let Some(mut e) = crate::entity::persist::load(&rec, id, seed) else { continue };
+                if (crate::physics::floor(e.base.pos.x) >> 4, crate::physics::floor(e.base.pos.z) >> 4) != (pos.x, pos.z) {
+                    // vanilla keeps entities saved in the wrong chunk where they are
+                    tracing::debug!("entity {:?} saved in chunk {pos} lies outside it", e.base.kind);
+                }
+                let b = &e.base;
+                let (p, d, yr, xr, hr, og) = (b.pos, b.delta, b.y_rot, b.x_rot, b.y_head_rot, b.on_ground);
+                e.base.tracked.init_sync(p, d, yr, xr, hr, og);
+                if self.levels[li].entities.add(e).is_none() {
+                    // vanilla: "UUID of added entity already exists" → the duplicate is skipped
+                    tracing::warn!("skipping entity with duplicate UUID in chunk {pos}");
+                }
+            }
+            if let Some(c) = self.levels[li].chunks.get_mut(&pos) {
+                c.entities_loaded = true;
+            }
+        }
         let mut viewers = 0;
         for p in self.players.iter_mut() {
             if p.level == li && p.view.is_some_and(|(c, v)| player::is_within_distance(c.x, c.z, v, pos.x, pos.z, true)) {
@@ -724,7 +877,8 @@ impl Game {
             }
             if self.tick.is_multiple_of(20) {
                 let cache = self.shared.engine.cache.chunk_cache_size;
-                level.unload_unviewed(self.tick, UNLOAD_GRACE_TICKS, &keep, cache);
+                let game_time = self.world.game_time;
+                level.unload_unviewed(self.tick, UNLOAD_GRACE_TICKS, &keep, cache, game_time);
             }
         }
     }
@@ -784,109 +938,77 @@ impl Game {
 
     // ---- per-player tick -------------------------------------------------------------------
 
+    /// vanilla tickConnection: `ServerGamePacketListenerImpl.tick` for every player (block
+    /// change acks, `tickPlayer` → `ServerPlayer.doTick`, floating check, keep-alive, spam
+    /// throttles, idle kick).
     fn tick_players(&mut self) {
         let idle_minutes = self.shared.props.read().player_idle_timeout;
-        let mut kick: Vec<(usize, Component)> = Vec::new();
-        for (i, p) in self.players.iter_mut().enumerate() {
-            p.received_position_this_tick = false;
-            p.known_move_packets = p.move_packets;
+        let paused = self.is_paused();
+        let mut i = 0;
+        while i < self.players.len() {
+            // vanilla: send the pending BlockChangedAck first
+            {
+                let p = &mut self.players[i];
+                if p.ack_sequence >= 0 {
+                    p.send(&play::BlockChangedAck { sequence: p.ack_sequence });
+                    p.ack_sequence = -1;
+                }
+            }
+            if !paused {
+                // vanilla tickPlayer: resetPosition, doTick, counters, floating kick
+                {
+                    let p = &mut self.players[i];
+                    p.first_good = p.pos;
+                    p.last_good = p.pos;
+                }
+                let li = self.players[i].level;
+                {
+                    let mut ctx = self.ctx(li);
+                    tick::player_do_tick(&mut ctx, i);
+                }
+                self.apply_deferred();
+                if i >= self.players.len() {
+                    break;
+                }
+                let p = &mut self.players[i];
+                p.connection_ticks += 1;
+                p.known_move_packets = p.move_packets;
+                if movement::tick_floating(self, i) {
+                    continue; // kicked
+                }
+            }
+            let p = &mut self.players[i];
+            // vanilla: keepConnectionAlive (15 s interval; pending at next interval = timeout)
+            let mut kick: Option<Component> = None;
+            if p.keepalive_time.elapsed() >= Duration::from_secs(15) {
+                if p.keepalive_pending {
+                    kick = Some(Component::translatable("disconnect.timeout", vec![]));
+                } else {
+                    p.keepalive_pending = true;
+                    p.keepalive_time = Instant::now();
+                    p.keepalive_challenge = chrono::Utc::now().timestamp_millis();
+                    p.send(&play::KeepAlive { id: p.keepalive_challenge });
+                }
+            }
+            // vanilla chatSpamThrottler / commandSpamThrottler / dropSpamThrottler.tick()
             if p.chat_spam > 0 {
                 p.chat_spam -= 1;
             }
-            // vanilla: keepConnectionAlive (15 s interval; pending at next interval = timeout)
-            if p.keepalive_time.elapsed() >= Duration::from_secs(15) {
-                if p.keepalive_pending {
-                    kick.push((i, Component::translatable("disconnect.timeout", vec![])));
-                    continue;
-                }
-                p.keepalive_pending = true;
-                p.keepalive_time = Instant::now();
-                p.keepalive_challenge = chrono::Utc::now().timestamp_millis();
-                p.send(&play::KeepAlive { id: p.keepalive_challenge });
+            if p.drop_spam > 0 {
+                p.drop_spam -= 1;
             }
-            // vanilla: updateAwaitingTeleport — resend after 20 ticks
-            if let Some(pos) = p.awaiting_teleport
-                && self.tick - p.awaiting_teleport_tick > 20 {
-                    let (y, x) = (p.y_rot, p.x_rot);
-                    p.teleport(self.tick, pos, y, x);
-                }
-            if idle_minutes > 0 && p.last_action.elapsed() > Duration::from_secs(idle_minutes as u64 * 60) {
-                kick.push((i, Component::translatable("multiplayer.disconnect.idling", vec![])));
+            if kick.is_none() && idle_minutes > 0 && p.last_action.elapsed() > Duration::from_secs(idle_minutes as u64 * 60) {
+                kick = Some(Component::translatable("multiplayer.disconnect.idling", vec![]));
             }
-            if p.out.is_closed() {
-                kick.push((i, Component::text("Disconnected")));
+            if kick.is_none() && p.out.is_closed() {
+                kick = Some(Component::text("Disconnected"));
             }
-        }
-        for (i, reason) in kick.into_iter().rev() {
-            self.players[i].out.disconnect(reason.clone());
-            self.remove_player(i, &reason.to_plain());
-        }
-    }
-
-    fn flush_acks(&mut self) {
-        for p in self.players.iter_mut() {
-            if p.ack_sequence >= 0 {
-                p.send(&play::BlockChangedAck { sequence: p.ack_sequence });
-                p.ack_sequence = -1;
-            }
-        }
-    }
-
-    // ---- entity tracking ------------------------------------------------------------------
-
-    /// vanilla: ChunkMap.TrackedEntity.updatePlayer + ServerEntity.sendChanges, for players.
-    fn track_entities(&mut self) {
-        let pct = self.shared.props.read().entity_broadcast_range_percentage as f64;
-        let range_blocks = (PLAYER_TRACKING_RANGE_CHUNKS * 16) as f64 * pct / 100.0;
-        let n = self.players.len();
-        // visibility changes
-        for v in 0..n {
-            for t in 0..n {
-                if v == t {
-                    continue;
-                }
-                let (viewer, target) = (&self.players[v], &self.players[t]);
-                let vd = viewer.view_distance(self.view_distance);
-                let max = range_blocks.min((vd * 16) as f64);
-                let dx = viewer.pos.x - target.pos.x;
-                let dz = viewer.pos.z - target.pos.z;
-                let tc = target.chunk_pos();
-                let visible = viewer.level == target.level
-                    && dx * dx + dz * dz <= max * max
-                    && target.game_mode != GameMode::Spectator
-                    && viewer.view.is_some_and(|(c, d)| player::is_within_distance(c.x, c.z, d, tc.x, tc.z, false))
-                    && !viewer.sender.pending.contains(&tc);
-                let tracked = viewer.tracking.contains(&target.entity_id);
-                if visible && !tracked {
-                    let spawn = spawn_packets(target);
-                    let viewer = &mut self.players[v];
-                    for pkt in spawn {
-                        viewer.out.send_payload(pkt);
-                    }
-                    let tid = self.players[t].entity_id;
-                    self.players[v].tracking.insert(tid);
-                } else if !visible && tracked {
-                    let tid = target.entity_id;
-                    let viewer = &mut self.players[v];
-                    viewer.tracking.remove(&tid);
-                    viewer.send(&play::RemoveEntities { ids: vec![tid] });
-                }
-            }
-        }
-        // movement sync
-        for t in 0..n {
-            let updates = movement_packets(&mut self.players[t]);
-            if updates.is_empty() {
+            if let Some(reason) = kick {
+                self.players[i].out.disconnect(reason.clone());
+                self.remove_player(i, &reason.to_plain());
                 continue;
             }
-            let eid = self.players[t].entity_id;
-            for v in 0..n {
-                if v != t && self.players[v].tracking.contains(&eid) {
-                    for u in &updates {
-                        self.players[v].out.send_payload(u.clone());
-                    }
-                }
-            }
+            i += 1;
         }
     }
 
@@ -899,20 +1021,6 @@ impl Game {
                 o.out.send_payload(payload.clone());
             }
         }
-    }
-
-    // ---- block changes ---------------------------------------------------------------------
-
-    /// Set a block and notify viewers (vanilla: ChunkHolder.blockChanged → broadcastChanges).
-    pub fn set_block(&mut self, li: usize, x: i32, y: i32, z: i32, state: BlockState) -> Option<BlockState> {
-        let old = self.levels[li].set_block(x, y, z, state)?;
-        if old != state {
-            let pkt = play::BlockUpdate { pos: mc_protocol::types::BlockPos::new(x, y, z), state: state.0 as i32 };
-            for i in self.chunk_viewers(li, ChunkPos::new(x >> 4, z >> 4)) {
-                self.players[i].send(&pkt);
-            }
-        }
-        Some(old)
     }
 
     // ---- saving / shutdown -------------------------------------------------------------------
@@ -933,7 +1041,7 @@ impl Game {
         }
         let mut n = 0;
         for l in &mut self.levels {
-            n += l.save_chunks(false, flush);
+            n += l.save_chunks(false, flush, self.world.game_time);
         }
         if let Err(e) = self.world.save(&self.world_dir, sync) {
             error!("Failed to save level data: {e}");
@@ -1015,37 +1123,6 @@ fn flat_generator(
     Ok(FlatGenerator { min_y, height, layers: l, biome: biome_id })
 }
 
-/// Packets to spawn player `t` for a viewer (vanilla `ServerEntity.sendPairingData`).
-fn spawn_packets(t: &Player) -> Vec<Vec<u8>> {
-    let player_type = mc_data::registries::ENTITY_TYPE.id_of("minecraft:player").unwrap_or(0) as i32;
-    let mut v = vec![
-        mc_protocol::encode_packet(&play::BundleDelimiter {}),
-        mc_protocol::encode_packet(&play::AddEntity {
-            id: t.entity_id,
-            uuid: t.profile.id,
-            entity_type: player_type,
-            x: t.pos.x,
-            y: t.pos.y,
-            z: t.pos.z,
-            movement: Vec3::ZERO,
-            x_rot: pack_degrees(t.x_rot),
-            y_rot: pack_degrees(t.y_rot),
-            y_head_rot: pack_degrees(t.y_rot),
-            data: 0,
-        }),
-        mc_protocol::encode_packet(&play::SetEntityData {
-            id: t.entity_id,
-            values: entity_data(t),
-        }),
-    ];
-    let held = t.held_item().clone();
-    if !held.is_empty() {
-        v.push(mc_protocol::encode_packet(&play::SetEquipment { id: t.entity_id, slots: vec![(0, held)] }));
-    }
-    v.push(mc_protocol::encode_packet(&play::BundleDelimiter {}));
-    v
-}
-
 /// Entity data of a player as seen by others: shared flags, pose, skin layers, main hand.
 pub fn entity_data(t: &Player) -> Vec<(u8, play::EntityDataValue)> {
     let mut flags = 0i8;
@@ -1063,103 +1140,4 @@ pub fn entity_data(t: &Player) -> Vec<(u8, play::EntityDataValue)> {
         (15, play::EntityDataValue::Arm(t.info.main_hand)),
         (16, play::EntityDataValue::Byte(t.info.model_customisation as i8)),
     ]
-}
-
-/// vanilla: VecDeltaCodec.encode — round(value * 4096)
-fn encode_delta(v: f64) -> i64 {
-    mc_protocol::types::java_round(v * 4096.0)
-}
-
-/// Movement packets for one player's trackers this tick (vanilla `ServerEntity.sendChanges`).
-fn movement_packets(p: &mut Player) -> Vec<Vec<u8>> {
-    let mut out = Vec::new();
-    let s = &mut p.sync;
-    s.tick_count += 1;
-    let head = pack_degrees(p.y_rot);
-    if s.tick_count.is_multiple_of(PLAYER_UPDATE_INTERVAL) || s.dirty_data {
-        s.teleport_delay += 1;
-        let yr = pack_degrees(p.y_rot);
-        let xr = pack_degrees(p.x_rot);
-        let send_rot = (yr as i32 - s.y_rot as i32).abs() >= 1 || (xr as i32 - s.x_rot as i32).abs() >= 1;
-        let cur = (encode_delta(p.pos.x), encode_delta(p.pos.y), encode_delta(p.pos.z));
-        let (dx, dy, dz) = (cur.0 - s.base.0, cur.1 - s.base.1, cur.2 - s.base.2);
-        let moved = dx != 0 || dy != 0 || dz != 0;
-        let send_pos = moved || s.tick_count.is_multiple_of(60);
-        let fits = [dx, dy, dz].iter().all(|d| (i16::MIN as i64..=i16::MAX as i64).contains(d));
-        let pkt = if s.teleport_delay > 400 || s.on_ground != p.on_ground || (send_pos && !fits) {
-            s.on_ground = p.on_ground;
-            s.teleport_delay = 0;
-            Some(mc_protocol::encode_packet(&play::EntityPositionSync {
-                id: p.entity_id,
-                path: play::PositionPath::Linear(p.pos),
-                y_rot: p.y_rot,
-                x_rot: p.x_rot,
-                on_ground: p.on_ground,
-            }))
-        } else if send_pos {
-            let delta = play::VecDelta::Linear { xa: dx as i16, ya: dy as i16, za: dz as i16 };
-            Some(if send_rot {
-                mc_protocol::encode_packet(&play::MoveEntityPosRot {
-                    id: p.entity_id,
-                    delta,
-                    y_rot: yr,
-                    x_rot: xr,
-                    on_ground: p.on_ground,
-                })
-            } else {
-                mc_protocol::encode_packet(&play::MoveEntityPos { id: p.entity_id, delta, on_ground: p.on_ground })
-            })
-        } else if send_rot {
-            Some(mc_protocol::encode_packet(&play::MoveEntityRot {
-                id: p.entity_id,
-                on_ground: p.on_ground,
-                y_rot: yr,
-                x_rot: xr,
-            }))
-        } else {
-            None
-        };
-        if let Some(pkt) = pkt {
-            out.push(pkt);
-            if send_pos {
-                s.base = cur;
-            }
-            if send_rot {
-                s.y_rot = yr;
-                s.x_rot = xr;
-            }
-        }
-        if s.dirty_data {
-            s.dirty_data = false;
-            out.push(mc_protocol::encode_packet(&play::SetEntityData { id: p.entity_id, values: entity_data(p) }));
-        }
-    }
-    let s = &mut p.sync;
-    if (head as i32 - s.head as i32).abs() >= 1 {
-        s.head = head;
-        out.push(mc_protocol::encode_packet(&play::RotateHead { id: p.entity_id, head_y_rot: head }));
-    }
-    out
-}
-
-/// Positions inside a player's vertical bounds intersect a block? (used to refuse placement).
-pub fn player_intersects_block(p: &Player, x: i32, y: i32, z: i32, state: BlockState) -> bool {
-    // vanilla player bounding box: 0.6 wide, 1.8 tall (1.5 when crouching)
-    let h = if p.sneaking { 1.5 } else { 1.8 };
-    let (minx, maxx) = (p.pos.x - 0.3, p.pos.x + 0.3);
-    let (miny, maxy) = (p.pos.y, p.pos.y + h);
-    let (minz, maxz) = (p.pos.z - 0.3, p.pos.z + 0.3);
-    state.collision_shapes().iter().any(|b| {
-        let bx0 = x as f64 + b.min[0];
-        let bx1 = x as f64 + b.max[0];
-        let by0 = y as f64 + b.min[1];
-        let by1 = y as f64 + b.max[1];
-        let bz0 = z as f64 + b.min[2];
-        let bz1 = z as f64 + b.max[2];
-        bx0 < maxx && bx1 > minx && by0 < maxy && by1 > miny && bz0 < maxz && bz1 > minz
-    })
-}
-
-pub fn block_pos_of(v: Vec3) -> (i32, i32, i32) {
-    (floor(v.x), floor(v.y), floor(v.z))
 }

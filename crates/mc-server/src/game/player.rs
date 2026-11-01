@@ -1,4 +1,6 @@
 //! Per-player state: connection bookkeeping, position, chunk tracking/sending, inventory.
+//!
+//! OWNERSHIP: architect (core player state); new fields via a docs/STATUS.md request, logic in the owning agent's module.
 
 use std::collections::HashSet;
 use std::net::SocketAddr;
@@ -6,12 +8,16 @@ use std::time::Instant;
 
 use mc_protocol::packets::config::ClientInformation;
 use mc_protocol::packets::play::{self, PlayerAbilities, PosMoveRot};
-use mc_protocol::types::{ItemStack, Vec3};
+use mc_protocol::types::Vec3;
 use mc_protocol::{Component, GameProfile, Packet};
 use mc_world::ChunkPos;
 
 use crate::config::properties::GameMode;
+use crate::game::tracking::TrackedState;
+use crate::item::ItemStack;
+use crate::menu::Menu;
 use crate::net::conn::Outbound;
+use crate::physics::Aabb;
 use crate::shared::ConnId;
 
 /// Inventory menu size (vanilla `InventoryMenu`: result, 2x2 grid, 4 armor, 27 main, 9 hotbar,
@@ -140,25 +146,38 @@ impl Abilities {
     }
 }
 
-/// Survival digging in progress (vanilla `ServerPlayerGameMode` destroy state).
-#[derive(Clone, Debug)]
-pub struct Digging {
-    pub pos: mc_protocol::types::BlockPos,
-    pub start_tick: u64,
+
+/// vanilla `LivingEntity.SwingState` (server side: only the gate that limits swing packets).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SwingState {
+    /// (hand, animation type, duration) of the current swing
+    pub current: Option<(mc_protocol::types::Hand, i32, i32)>,
+    pub ticks: i32,
 }
 
-/// What other players last received about this player (vanilla `ServerEntity`).
-#[derive(Clone, Debug, Default)]
-pub struct SyncState {
-    /// Base position in 1/4096 blocks (vanilla `VecDeltaCodec`).
-    pub base: (i64, i64, i64),
-    pub y_rot: i8,
-    pub x_rot: i8,
-    pub head: i8,
-    pub on_ground: bool,
-    pub tick_count: u64,
-    pub teleport_delay: u32,
-    pub dirty_data: bool,
+impl SwingState {
+    /// vanilla startIfAble
+    pub fn start_if_able(&mut self, hand: mc_protocol::types::Hand, kind: i32, duration: i32) -> bool {
+        let able = match self.current {
+            None => true,
+            Some((_, _, d)) => self.ticks > d / 2 || self.ticks <= 0,
+        };
+        if able {
+            self.current = Some((hand, kind, duration));
+            self.ticks = 0;
+        }
+        able
+    }
+    /// vanilla tick
+    pub fn tick(&mut self) {
+        if let Some((_, _, d)) = self.current {
+            let i = self.ticks;
+            self.ticks += 1;
+            if i > d {
+                self.current = None;
+            }
+        }
+    }
 }
 
 pub struct Player {
@@ -194,23 +213,61 @@ pub struct Player {
     pub known_move_packets: u32,
     pub first_good: Vec3,
     pub last_good: Vec3,
+    /// vanilla ServerGamePacketListenerImpl.tickCount
+    pub connection_ticks: u64,
+    /// vanilla clientIsFloating / aboveGroundTickCount
+    pub client_is_floating: bool,
+    pub above_ground_ticks: i32,
+    /// vanilla Entity.horizontalCollision / verticalCollisionBelow from the last server move
+    pub horizontal_collision: bool,
+    pub vertical_collision_below: bool,
     // chunks
     pub view: Option<(ChunkPos, i32)>,
     pub sender: ChunkSender,
-    // inventory
+    // inventory (InventoryMenu-indexed storage, see menu::inventory)
     pub inventory: Vec<ItemStack>,
     pub selected: usize,
-    pub state_id: i32,
+    /// vanilla `inventoryMenu` (container id 0); taken out while a click runs on it
+    pub inventory_menu: Menu,
+    /// vanilla `containerMenu` when it is not the inventory menu
+    pub container_menu: Option<Menu>,
+    /// vanilla `containerCounter` (1..=100)
+    pub container_counter: i32,
+    // experience (vanilla Player)
+    pub experience_level: i32,
+    pub experience_progress: f32,
+    pub total_experience: i32,
+    /// vanilla takeXpDelay (orb pickup cooldown)
+    pub take_xp_delay: i32,
+    /// vanilla ServerPlayer.lastSentExp (-1 forces a resend)
+    pub last_sent_exp: i32,
+    pub swing: SwingState,
+    /// vanilla Entity.random of the player (pickup choice, drop spread)
+    pub random: mc_worldgen::random::LegacyRandom,
     // actions
-    pub digging: Option<Digging>,
+    /// vanilla ServerPlayerGameMode digging state
+    pub game_mode_state: crate::game::gamemode::GameModeState,
     pub ack_sequence: i32,
     pub sneaking: bool,
     pub sprinting: bool,
     pub last_action: Instant,
     pub chat_spam: i32,
+    /// vanilla dropSpamThrottler (creative drops)
+    pub drop_spam: i32,
+    /// vanilla LivingEntity last hand/armor stacks (equipment change detection)
+    pub last_equipment: Vec<ItemStack>,
     // entity tracking
+    /// Entity ids this player's client has spawned (players and entities).
     pub tracking: HashSet<i32>,
-    pub sync: SyncState,
+    /// What trackers last received about this player (vanilla `ServerEntity`); `seen_by` is
+    /// unused for players (their viewers are the players whose `tracking` contains our id).
+    pub tracked: TrackedState,
+    /// Shared flags / pose / skin layers changed (vanilla dirty SynchedEntityData).
+    pub entity_data_dirty: bool,
+    /// Moved since the last tracking pass (vanilla `ChunkMap.move` re-check).
+    pub tracking_dirty: bool,
+    /// Entity data values last sent (dirty detection for `SetEntityData`).
+    pub last_sent_data: Vec<(u8, play::EntityDataValue)>,
     pub health: f32,
     pub food: i32,
     pub saturation: f32,
@@ -236,6 +293,94 @@ impl Player {
     pub fn held_item(&self) -> &ItemStack {
         &self.inventory[HOTBAR_START + self.selected]
     }
+    /// Storage index of the selected hotbar slot.
+    pub fn selected_storage_slot(&self) -> usize {
+        HOTBAR_START + self.selected
+    }
+    /// vanilla getItemInHand(hand)
+    pub fn item_in_hand(&self, main: bool) -> &ItemStack {
+        if main { self.held_item() } else { &self.inventory[OFFHAND_SLOT] }
+    }
+    pub fn is_spectator(&self) -> bool {
+        self.game_mode == GameMode::Spectator
+    }
+    pub fn is_creative(&self) -> bool {
+        self.game_mode == GameMode::Creative
+    }
+    /// vanilla Player.hasInfiniteMaterials (abilities.instabuild)
+    pub fn has_infinite_materials(&self) -> bool {
+        self.abilities.instabuild
+    }
+    /// vanilla Player.preventsBlockDrops (abilities.instabuild)
+    pub fn prevents_block_drops(&self) -> bool {
+        self.abilities.instabuild
+    }
+    /// vanilla Player.isSecondaryUseActive (= isShiftKeyDown)
+    pub fn is_secondary_use_active(&self) -> bool {
+        self.sneaking
+    }
+    /// vanilla Player.hasCorrectToolForDrops
+    pub fn has_correct_tool_for_drops(&self, state: mc_data::BlockState) -> bool {
+        !state.physical().correct_tool || crate::item::tool::is_correct_tool_for_drops(self.held_item(), state)
+    }
+    /// Current pose height (vanilla EntityDimensions: standing 1.8f, crouching 1.5f).
+    pub fn height(&self) -> f32 {
+        if self.sneaking { 1.5 } else { 1.8 }
+    }
+    /// vanilla eye height (standing 1.62, crouching 1.27)
+    pub fn eye_height(&self) -> f32 {
+        if self.sneaking { 1.27 } else { 1.62 }
+    }
+    /// vanilla getBoundingBox (0.6 wide)
+    pub fn bounding_box(&self) -> Aabb {
+        Aabb::for_entity(self.pos, 0.6, self.height())
+    }
+    /// The client has the chunk (in view and already sent).
+    pub fn sees_chunk(&self, pos: ChunkPos) -> bool {
+        self.view.is_some_and(|(c, v)| is_within_distance(c.x, c.z, v, pos.x, pos.z, true)) && !self.sender.pending.contains(&pos)
+    }
+    /// vanilla Player.getXpNeededForNextLevel
+    pub fn xp_needed_for_next_level(&self) -> i32 {
+        if self.experience_level >= 30 {
+            112 + (self.experience_level - 30) * 9
+        } else if self.experience_level >= 15 {
+            37 + (self.experience_level - 15) * 5
+        } else {
+            7 + self.experience_level * 2
+        }
+    }
+    /// vanilla Player.giveExperienceLevels (level-up sound is sent by the caller's tick)
+    pub fn give_experience_levels(&mut self, levels: i32) {
+        self.experience_level = self.experience_level.saturating_add(levels);
+        if self.experience_level < 0 {
+            self.experience_level = 0;
+            self.experience_progress = 0.0;
+            self.total_experience = 0;
+        }
+        self.last_sent_exp = -1;
+    }
+    /// vanilla Player.giveExperiencePoints (+ ServerPlayer: lastSentExp = -1). Scoreboard
+    /// criteria are not updated (no scoreboard yet).
+    pub fn give_experience_points(&mut self, i: i32) {
+        self.experience_progress += i as f32 / self.xp_needed_for_next_level() as f32;
+        self.total_experience = (self.total_experience as i64 + i as i64).clamp(0, i32::MAX as i64) as i32;
+        while self.experience_progress < 0.0 {
+            let f = self.experience_progress * self.xp_needed_for_next_level() as f32;
+            if self.experience_level > 0 {
+                self.give_experience_levels(-1);
+                self.experience_progress = 1.0 + f / self.xp_needed_for_next_level() as f32;
+            } else {
+                self.give_experience_levels(-1);
+                self.experience_progress = 0.0;
+            }
+        }
+        while self.experience_progress >= 1.0 {
+            self.experience_progress = (self.experience_progress - 1.0) * self.xp_needed_for_next_level() as f32;
+            self.give_experience_levels(1);
+            self.experience_progress /= self.xp_needed_for_next_level() as f32;
+        }
+        self.last_sent_exp = -1;
+    }
     /// vanilla: ServerGamePacketListenerImpl.teleport
     pub fn teleport(&mut self, tick: u64, pos: Vec3, y_rot: f32, x_rot: f32) {
         self.awaiting_teleport_tick = tick;
@@ -252,8 +397,7 @@ impl Player {
     }
     pub fn eye_pos(&self) -> Vec3 {
         // vanilla: Player standing eye height 1.62 (crouching 1.27)
-        let h = if self.sneaking { 1.27 } else { 1.62 };
-        Vec3::new(self.pos.x, self.pos.y + h, self.pos.z)
+        Vec3::new(self.pos.x, self.pos.y + self.eye_height() as f64, self.pos.z)
     }
     /// vanilla: Player.blockInteractionRange (attribute base 4.5, creative 5.0)
     pub fn block_interaction_range(&self) -> f64 {

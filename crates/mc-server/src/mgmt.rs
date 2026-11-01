@@ -171,10 +171,10 @@ async fn handle(shared: Arc<Shared>, stream: TcpStream, peer: SocketAddr) -> any
     Ok(())
 }
 
-fn error(id: Value, code: i64, message: &str, data: Option<String>) -> Value {
+fn error(id: Value, code: i64, message: &str, data: Option<Value>) -> Value {
     let mut e = json!({ "code": code, "message": message });
-    if let Some(d) = data.filter(|d| !d.is_empty()) {
-        e["data"] = Value::String(d);
+    if let Some(d) = data.filter(|d| d.as_str() != Some("")) {
+        e["data"] = d;
     }
     json!({ "jsonrpc": "2.0", "id": id, "error": e })
 }
@@ -182,7 +182,7 @@ fn error(id: Value, code: i64, message: &str, data: Option<String>) -> Value {
 async fn process(shared: &Arc<Shared>, text: &str) -> Option<Value> {
     let req: Value = match serde_json::from_str(text) {
         Ok(v) => v,
-        Err(e) => return Some(error(Value::Null, -32700, "Parse error", Some(e.to_string()))),
+        Err(e) => return Some(error(Value::Null, -32700, "Parse error", Some(Value::String(e.to_string())))),
     };
     if let Value::Array(batch) = req {
         let mut out = Vec::new();
@@ -207,6 +207,9 @@ async fn call(shared: &Arc<Shared>, req: Value) -> Option<Value> {
     } else if method == "mcrs:metrics" && shared.engine.metrics.enabled {
         // served off the tick thread so it stays responsive under load
         Ok(shared.metrics.snapshot())
+    } else if method.starts_with("mcrs:skins/") {
+        // provider fetches are slow: run here and only hop onto the tick thread to apply
+        crate::game::skins::rpc(shared.clone(), &method, params).await
     } else {
         let (tx, rx) = tokio::sync::oneshot::channel();
         if shared.to_game.send(GameMsg::Rpc { method: method.clone(), params, reply: tx }).is_err() {
@@ -228,7 +231,8 @@ async fn call(shared: &Arc<Shared>, req: Value) -> Option<Value> {
                 -32600 => "Invalid Request",
                 _ => "Internal error",
             };
-            error(id, e.code, msg, Some(e.message))
+            // structured data (e.g. field errors) when given, else the human-readable message
+            error(id, e.code, msg, Some(e.data.unwrap_or(Value::String(e.message))))
         }
     })
 }
@@ -263,7 +267,11 @@ pub const METHODS: &[&str] = &[
     "minecraft:serversettings/status_replies/set", "minecraft:serversettings/entity_broadcast_range",
     "minecraft:serversettings/entity_broadcast_range/set", "minecraft:gamerules", "minecraft:gamerules/update",
     "mcrs:metrics", "mcrs:pregen/start", "mcrs:pregen/status", "mcrs:pregen/pause", "mcrs:pregen/resume",
-    "mcrs:pregen/cancel",
+    "mcrs:pregen/cancel", "mcrs:players/details", "mcrs:players/teleport", "mcrs:players/heal", "mcrs:players/feed",
+    "mcrs:players/effects/give", "mcrs:players/effects/clear", "mcrs:players/gamemode", "mcrs:players/give",
+    "mcrs:players/clear", "mcrs:players/xp", "mcrs:players/spawnpoint", "mcrs:players/kill", "mcrs:players/message",
+    "mcrs:skins/config", "mcrs:skins/config/set", "mcrs:skins/get", "mcrs:skins/set", "mcrs:skins/upload",
+    "mcrs:skins/reset", "mcrs:skins/list",
 ];
 
 /// Minimal OpenRPC discovery document (method names only; parameter schemas follow vanilla).

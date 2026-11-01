@@ -260,12 +260,14 @@ fn e2e_join_play_persist() {
     let dig = |c: &mut Client, action: i32, x: i32, z: i32, seq: i32| {
         c.send(&play::PlayerAction { action, pos: BlockPos::new(x, -61, z), direction: 1, sequence: seq }).unwrap();
     };
-    // too fast: the server refuses and resends the original block
+    // too fast: vanilla does not apply the break; it acks the sequence (the client rolls back
+    // its prediction) and keeps mining in the background (ServerPlayerGameMode delayed destroy)
     dig(&mut bob, play::player_action::START_DESTROY_BLOCK, 1, -1, 10);
     dig(&mut bob, play::player_action::STOP_DESTROY_BLOCK, 1, -1, 11);
     tick(&mut bob, &mut lb, 400);
-    assert!(has(&lb, |p| at(p, 1, -61, -1, grass)), "instant survival break must be reverted");
+    assert!(!has(&lb, |p| at(p, 1, -61, -1, 0)), "a too-fast survival break must not apply immediately");
     assert!(has(&lb, |p| matches!(p, Cb::BlockChangedAck(a) if a.sequence >= 11)));
+    let _ = grass;
     // grass (hardness 0.6): hold for ~1 s then stop → broken, Alice sees air
     let _ = dirt;
     dig(&mut bob, play::player_action::START_DESTROY_BLOCK, 1, -1, 12);
@@ -279,6 +281,8 @@ fn e2e_join_play_persist() {
     la.packets.clear();
     for step in 1..=10 {
         bob.send(&play::MovePlayerPos { x: 0.5 + step as f64 * 0.2, y: -60.0, z: 0.5, flags: 1 }).unwrap();
+        // like a real client: one position per client tick
+        bob.send(&play::ClientTickEnd {}).unwrap();
         tick(&mut bob, &mut lb, 60);
     }
     tick(&mut alice, &mut la, 400);
