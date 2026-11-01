@@ -1,0 +1,12 @@
+[package]
+name = "mc-worldgen-diff"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[dependencies]
+mc-nbt = { path = "../mc-nbt" }
+mc-worldgen = { path = "../mc-worldgen", optional = true }
+mc-world = { path = "../mc-world", optional = true }
+mc-data = { path = "../mc-data", optional = true }
+[features]
+rust-generator = ["dep:mc-worldgen", "dep:mc-world", "dep:mc-data"]

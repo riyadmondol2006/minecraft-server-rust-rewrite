@@ -26,3 +26,5 @@ if command -v jadx >/dev/null && [ ! -d "$REF/src" ]; then
 fi
 python3 -I "$ROOT/tools/datagen/gen_mc_data.py" "$ROOT"
 echo "Reference data ready in $REF"
+"$ROOT/tools/java-extractor/run.sh" extract --out "$REF/extracted"
+python3 -I "$ROOT/tools/datagen/gen_mc_data.py" "$ROOT"

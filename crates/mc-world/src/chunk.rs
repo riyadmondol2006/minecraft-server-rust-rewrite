@@ -5,16 +5,15 @@ use crate::light::LightNibbles;
 use crate::palette::{BiomeContainer, BlockContainer};
 use crate::pos::ChunkPos;
 
-/// Vanilla chunk generation statuses, in order.
+/// Vanilla 26.3 chunk generation statuses, in order (vanilla: `ChunkStatus`).
+/// Note 26.3 merged noise, surface and carvers into a single `terrain` status.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ChunkStatus {
     Empty,
     StructureStarts,
     StructureReferences,
     Biomes,
-    Noise,
-    Surface,
-    Carvers,
+    Terrain,
     Features,
     InitializeLight,
     Light,
@@ -23,14 +22,12 @@ pub enum ChunkStatus {
 }
 
 impl ChunkStatus {
-    pub const ALL: [ChunkStatus; 12] = [
+    pub const ALL: [ChunkStatus; 10] = [
         ChunkStatus::Empty,
         ChunkStatus::StructureStarts,
         ChunkStatus::StructureReferences,
         ChunkStatus::Biomes,
-        ChunkStatus::Noise,
-        ChunkStatus::Surface,
-        ChunkStatus::Carvers,
+        ChunkStatus::Terrain,
         ChunkStatus::Features,
         ChunkStatus::InitializeLight,
         ChunkStatus::Light,
@@ -43,9 +40,7 @@ impl ChunkStatus {
             ChunkStatus::StructureStarts => "minecraft:structure_starts",
             ChunkStatus::StructureReferences => "minecraft:structure_references",
             ChunkStatus::Biomes => "minecraft:biomes",
-            ChunkStatus::Noise => "minecraft:noise",
-            ChunkStatus::Surface => "minecraft:surface",
-            ChunkStatus::Carvers => "minecraft:carvers",
+            ChunkStatus::Terrain => "minecraft:terrain",
             ChunkStatus::Features => "minecraft:features",
             ChunkStatus::InitializeLight => "minecraft:initialize_light",
             ChunkStatus::Light => "minecraft:light",
@@ -54,11 +49,7 @@ impl ChunkStatus {
         }
     }
     pub fn from_name(n: &str) -> Option<Self> {
-        let n = if n.contains(':') {
-            n.to_owned()
-        } else {
-            format!("minecraft:{n}")
-        };
+        let n = if n.contains(':') { n.to_owned() } else { format!("minecraft:{n}") };
         Self::ALL.into_iter().find(|s| s.name() == n)
     }
 }

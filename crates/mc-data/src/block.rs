@@ -110,32 +110,8 @@ impl BlockState {
         a.contains(&self.0)
     }
 
-    /// True if this state carries a non-empty fluid state (water/lava source or flowing,
-    /// bubble columns, kelp, seagrass, or `waterlogged=true`).
-    ///
-    /// NOTE: derived from block names/properties; to be replaced by the exact table emitted by
-    /// `tools/java-extractor` (`FluidState.isEmpty()` per state).
-    pub fn has_fluid(self) -> bool {
-        static FLUID: OnceLock<Vec<bool>> = OnceLock::new();
-        FLUID.get_or_init(|| {
-            (0..STATE_COUNT as u16)
-                .map(|id| {
-                    let s = BlockState(id);
-                    let n = s.block().name();
-                    matches!(
-                        n,
-                        "minecraft:water"
-                            | "minecraft:lava"
-                            | "minecraft:bubble_column"
-                            | "minecraft:kelp"
-                            | "minecraft:kelp_plant"
-                            | "minecraft:seagrass"
-                            | "minecraft:tall_seagrass"
-                    ) || s.get("waterlogged") == Some("true")
-                })
-                .collect()
-        })[self.0 as usize]
-    }
+    /// True exactly when vanilla's fluid state is nonempty.
+    pub fn has_fluid(self) -> bool { !self.fluid().is_empty() }
 
     /// Value index of each property, in [`BlockInfo::properties`] order.
     fn decompose(self) -> impl Iterator<Item = (&'static PropertyDef, usize)> {

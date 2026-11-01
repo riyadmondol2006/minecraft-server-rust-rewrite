@@ -4,6 +4,8 @@
 
 pub mod block;
 pub mod registry;
+pub mod properties;
+pub use properties::{Aabb, FluidState, Item, EntityKind};
 
 #[rustfmt::skip]
 pub mod generated {
@@ -11,6 +13,7 @@ pub mod generated {
     pub mod packets;
     pub mod registries;
     pub mod version;
+    pub mod properties;
 }
 
 pub use block::{Block, BlockState, PropertyDef};
