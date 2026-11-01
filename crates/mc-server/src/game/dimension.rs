@@ -83,7 +83,7 @@ impl Game {
     /// The level-side half of vanilla `removePlayerImmediately`: other players and entities stop
     /// tracking the player, its chunk view is released (forget packets like vanilla's
     /// `applyChunkTrackingView(EMPTY)`).
-    fn remove_player_from_level(&mut self, i: usize) {
+    pub(crate) fn remove_player_from_level(&mut self, i: usize) {
         let eid = self.players[i].entity_id;
         let li = self.players[i].level;
         for (j, o) in self.players.iter_mut().enumerate() {

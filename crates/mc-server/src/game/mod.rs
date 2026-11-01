@@ -29,8 +29,9 @@ use mc_protocol::packets::play::{self, SpawnInfo, info_action};
 use mc_protocol::types::Vec3;
 use mc_protocol::Component;
 use mc_world::ChunkPos;
-use mc_worldgen::ChunkGenerator;
 use mc_worldgen::flat::FlatGenerator;
+
+use crate::chunk::WorldGen;
 use sha2::{Digest, Sha256};
 use tracing::{error, info, warn};
 
@@ -47,8 +48,14 @@ pub const MAX_VIEW_DISTANCE: i32 = 64;
 pub const TICK: Duration = Duration::from_millis(50);
 /// vanilla: MinecraftServer autosave period (6000 ticks = 5 minutes)
 const AUTOSAVE_TICKS: u64 = 6000;
-/// Minimum ticks a chunk stays loaded after its last viewer left (then `chunk-cache-size` applies).
+/// Minimum ticks a chunk stays loaded after no ticket reaches it (then `chunk-cache-size` applies).
 const UNLOAD_GRACE_TICKS: u64 = 100;
+/// Encoded chunk packets kept for re-sending (shared by all players), per level.
+const PACKET_CACHE_BYTES: usize = 128 << 20;
+/// Full chunks unloaded (saved and dropped) per level and tick at most.
+const UNLOAD_PER_TICK: usize = 24;
+/// How often finished chunk jobs are collected between ticks.
+const CHUNK_PUMP_INTERVAL: Duration = Duration::from_millis(4);
 
 pub struct Game {
     pub shared: Arc<Shared>,
@@ -70,6 +77,12 @@ pub struct Game {
     pub view_distance: i32,
     pub simulation_distance: i32,
     pub hashed_seed: i64,
+    /// Player loading tickets: entity id → (level, chunk, decoration-key sequence).
+    pub player_tickets: std::collections::HashMap<i32, (usize, ChunkPos, u64)>,
+    /// vanilla `LevelStorageAccess` lock (held while the server runs; checked before saves).
+    pub session: Option<mc_anvil::SessionLock>,
+    /// New world with `bonus_chest`: placed once the spawn chunk is ready.
+    pub bonus_chest_pending: bool,
 }
 
 /// vanilla: BiomeManager.obfuscateSeed — first 8 bytes (LE) of SHA-256 of the seed (LE).
@@ -83,12 +96,17 @@ impl Game {
         shared: Arc<Shared>,
         rx: Receiver<GameMsg>,
         threads: usize,
-        source: &dyn mc_registry::ResourceSource,
+        source: Arc<dyn mc_registry::ResourceSource>,
     ) -> anyhow::Result<Game> {
         let props = shared.props.read().clone();
         let world_dir = world::world_dir(&shared.dir, &props.level_name);
         std::fs::create_dir_all(&world_dir)?;
-        let mut world = WorldState::load_or_new(&world_dir, &props)?;
+        // pre-26.1 folder layouts need vanilla's FileFixerUpper first (never create a fresh
+        // world over them)
+        world::check_layout(&world_dir)?;
+        let session = mc_anvil::SessionLock::acquire(&world_dir)
+            .map_err(|e| anyhow::anyhow!("cannot lock world {}: {e} (is another server running on it?)", world_dir.display()))?;
+        let mut world = WorldState::load_or_new(&world_dir, &props, &shared.engine)?;
         let data = shared.data.clone();
         let biomes = Arc::new(data.biome_names.clone());
         let pool = Arc::new(
@@ -111,6 +129,7 @@ impl Game {
             .ok_or_else(|| anyhow::anyhow!("overworld dimension type missing from data pack"))?;
         crate::data::install(data.clone());
         crate::block::tags::install(&data.block_tags);
+        crate::item::resources::startup(source.as_ref(), &data.registries, &world_dir, world.seed); // agent C hook
         // vanilla ChunkMap clamps to 2..=32; mcrs allows up to 64 (vanilla clients still request
         // at most 32, and the effective radius is clamp(requested, 2, server)).
         let cap = shared.engine.limits.view_distance_cap.clamp(2, MAX_VIEW_DISTANCE);
@@ -118,54 +137,94 @@ impl Game {
         if props.view_distance != view {
             warn!("view-distance {} out of range 2..={cap} (mcrs.toml limits.view-distance-cap); using {view}", props.view_distance);
         }
+        // vanilla RegionFileVersion.configure: unknown names fall back to deflate
+        let compression = mc_anvil::Compression::from_property(&props.region_file_compression).unwrap_or_else(|| {
+            error!(
+                "Invalid `region-file-compression` value `{}` in server.properties. Please use one of: deflate, lz4, none",
+                props.region_file_compression
+            );
+            mc_anvil::Compression::Zlib
+        });
+        let storage_options = mc_anvil::RegionStorageOptions {
+            sync: props.sync_chunk_writes,
+            compression,
+            compression_level: Some(shared.engine.storage.compression_level.min(9)),
+            cache_size: shared.engine.cache.region_cache_size.max(1),
+            limits: Default::default(),
+        };
 
-        // Generator selection (be explicit in logs about what is really running).
-        let mut noise: Option<Arc<mc_worldgen::NoiseChunkGenerator>> = None;
-        let (generator, gen_name): (Arc<dyn ChunkGenerator>, String) = match &world.generator {
-            GeneratorSettings::Flat { layers, biome } => {
-                let g = flat_generator(layers, biome, &data, dim.min_y, dim.height)?;
-                (Arc::new(g), "minecraft:flat (superflat)".into())
-            }
-            GeneratorSettings::Noise => {
-                let biome_ids = |name: &str| data.registries.biome_id(name);
-                match mc_worldgen::NoiseChunkGenerator::new(source, "minecraft:overworld", world.seed, biome_ids) {
-                    Ok(g) => {
-                        let g = Arc::new(g);
-                        noise = Some(g.clone());
-                        (
-                            g,
-                            "vanilla noise (biomes, terrain, aquifers, surface rules; NO carvers, features or \
-                             structures yet; chunks are saved with status minecraft:terrain)"
-                                .into(),
-                        )
-                    }
-                    Err(e) if world.initialized => {
-                        anyhow::bail!("cannot build the noise generator for this existing world: {e:?}");
-                    }
-                    Err(e) => {
-                        warn!("noise generator unavailable ({e:?}); this NEW world will be SUPERFLAT");
-                        let layers = vec![
-                            ("minecraft:bedrock".to_string(), 1),
-                            ("minecraft:dirt".to_string(), 2),
-                            ("minecraft:grass_block".to_string(), 1),
-                        ];
-                        world.generator =
-                            GeneratorSettings::Flat { layers: layers.clone(), biome: "minecraft:plains".into() };
-                        let g = flat_generator(&layers, "minecraft:plains", &data, dim.min_y, dim.height)?;
-                        (Arc::new(g), "minecraft:flat (fallback)".into())
-                    }
+        // Generators: the complete vanilla pipeline for noise dimensions (structures when
+        // generate-structures is on), whole chunks for superflat.
+        let registry = if world.generate_structures {
+            match mc_worldgen::structure::StructureRegistry::load(source.clone()) {
+                Ok(r) => Some(r),
+                Err(e) => {
+                    error!("structure data could not be loaded ({e:?}); structures will not be generated");
+                    None
                 }
             }
+        } else {
+            None
+        };
+        let noise_gen = |name: &str| -> anyhow::Result<WorldGen> {
+            let ids = |b: &str| data.registries.biome_id(b);
+            let g = mc_worldgen::NoiseChunkGenerator::new(source.as_ref(), name, world.seed, ids).map_err(|e| anyhow::anyhow!("{e}"))?;
+            let Some(reg) = &registry else { return Ok(WorldGen::noise(name, g, None)) };
+            // the structure generator owns a separate noise generator (an Arc cycle otherwise)
+            let sg_noise = mc_worldgen::NoiseChunkGenerator::new(source.as_ref(), name, world.seed, ids).map_err(|e| anyhow::anyhow!("{e}"))?;
+            let sg = mc_worldgen::structure::StructureGenerator::new(reg.clone(), sg_noise).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+            let manager = Arc::new(mc_worldgen::structure::integration::StructureManager::new(sg));
+            let hooks = Arc::new(crate::chunk::LockedHooks { inner: manager.clone(), lock: Arc::new(parking_lot::Mutex::new(())) });
+            let lock = hooks.lock.clone();
+            let g = g.with_structure_hooks(hooks).map_err(|_| anyhow::anyhow!("generator unexpectedly shared"))?;
+            Ok(WorldGen::noise(name, g, Some((manager, lock))))
+        };
+        let pipeline_desc = |structures: bool| {
+            format!(
+                "vanilla pipeline: {}terrain (noise, aquifers, surface, carvers{}), features, mc-light lighting",
+                if structures { "structure starts/references, " } else { "" },
+                if structures { ", Beardifier" } else { "" }
+            )
+        };
+        let (overworld_gen, gen_name): (WorldGen, String) = match &world.generator {
+            GeneratorSettings::Flat { layers, biome } => {
+                let g = flat_generator(layers, biome, &data, dim.min_y, dim.height)?;
+                if world.generate_structures {
+                    warn!("unimplemented: structures in superflat worlds (villages of the flat preset) are not generated");
+                }
+                (WorldGen::direct("minecraft:overworld", "minecraft:flat", Arc::new(g)), "minecraft:flat (superflat)".into())
+            }
+            GeneratorSettings::Noise => match noise_gen("minecraft:overworld") {
+                Ok(g) => {
+                    let d = pipeline_desc(g.structures.is_some());
+                    (g, d)
+                }
+                Err(e) if world.initialized => {
+                    anyhow::bail!("cannot build the noise generator for this existing world: {e:?}");
+                }
+                Err(e) => {
+                    warn!("noise generator unavailable ({e:?}); this NEW world will be SUPERFLAT");
+                    let layers = vec![
+                        ("minecraft:bedrock".to_string(), 1),
+                        ("minecraft:dirt".to_string(), 2),
+                        ("minecraft:grass_block".to_string(), 1),
+                    ];
+                    world.generator = GeneratorSettings::Flat { layers: layers.clone(), biome: "minecraft:plains".into() };
+                    let g = flat_generator(&layers, "minecraft:plains", &data, dim.min_y, dim.height)?;
+                    (WorldGen::direct("minecraft:overworld", "minecraft:flat", Arc::new(g)), "minecraft:flat (fallback)".into())
+                }
+            },
         };
         info!("Overworld generator: {gen_name}; seed {}", world.seed);
-        let make_level = |name: &str, dim: crate::data::DimensionType, generator: Arc<dyn ChunkGenerator>, gen_name: String| {
-            let storage = Some(Arc::new(mc_anvil::RegionStorage::new(world::region_dir(&world_dir, name), props.sync_chunk_writes)));
-            let entity_storage =
-                Some(Arc::new(mc_anvil::RegionStorage::new(world::entities_dir(&world_dir, name), props.sync_chunk_writes)));
+        let make_level = |name: &str, dim: crate::data::DimensionType, wg: WorldGen, gen_name: String| {
+            let mut opts = storage_options.clone();
+            let storage = Some(Arc::new(mc_anvil::RegionStorage::with_options(world::region_dir(&world_dir, name), opts.clone())));
+            opts.sync = props.sync_chunk_writes;
+            let entity_storage = Some(Arc::new(mc_anvil::RegionStorage::with_options(world::entities_dir(&world_dir, name), opts)));
             Level::new(
                 name.into(),
                 dim,
-                generator,
+                Arc::new(wg),
                 gen_name,
                 storage,
                 entity_storage,
@@ -177,11 +236,14 @@ impl Game {
                 view,
             )
         };
-        let overworld = make_level("minecraft:overworld", dim, generator, gen_name);
-        if !world.initialized {
-            world.spawn = initial_spawn(overworld.generator.as_ref(), noise.as_deref());
+        let overworld = make_level("minecraft:overworld", dim, overworld_gen, gen_name);
+        let mut bonus_chest_pending = false;
+        let new_world = !world.initialized;
+        if new_world {
+            // noise worlds: vanilla setInitialSpawn on the pipeline below, once the game exists
+            world.spawn = initial_spawn(&overworld.wg);
             world.initialized = true;
-            info!("New world: spawn at {:?}", world.spawn);
+            bonus_chest_pending = world.bonus_chest;
         }
         let mut levels = vec![overworld];
         // vanilla WorldPresets: the nether and the end always use their noise settings (also
@@ -191,11 +253,14 @@ impl Game {
                 warn!("dimension type {name} missing from the data pack; {name} is not loaded");
                 continue;
             };
-            let biome_ids = |n: &str| data.registries.biome_id(n);
-            match mc_worldgen::NoiseChunkGenerator::new(source, name, world.seed, biome_ids) {
+            match noise_gen(name) {
                 Ok(g) => {
-                    info!("{name} generator: vanilla noise (no carvers/features/structures yet)");
-                    levels.push(make_level(name, d, Arc::new(g), "vanilla noise".into()));
+                    let desc = pipeline_desc(g.structures.is_some());
+                    info!("{name} generator: {desc}");
+                    if name == "minecraft:the_end" {
+                        info!("unimplemented: the End dragon fight (EndDragonFight) is not simulated; its saved data is kept unchanged");
+                    }
+                    levels.push(make_level(name, d, g, desc));
                 }
                 Err(e) => warn!("{name} not loaded: its generator cannot be built ({e:?})"),
             }
@@ -209,9 +274,10 @@ impl Game {
                 }
             }
         }
+        session.check().map_err(|e| anyhow::anyhow!("world session lock lost: {e}"))?;
         world.save(&world_dir, props.sync_chunk_writes)?;
         let hashed_seed = obfuscate_seed(world.seed);
-        Ok(Game {
+        let mut g = Game {
             shared,
             rx,
             tick: 0,
@@ -229,7 +295,18 @@ impl Game {
             view_distance: view,
             simulation_distance: props.simulation_distance.clamp(2, cap),
             hashed_seed,
-        })
+            player_tickets: std::collections::HashMap::new(),
+            session: Some(session),
+            bonus_chest_pending,
+        };
+        if new_world {
+            if let Some(spawn) = crate::chunk::bonus::initial_spawn(&mut g) {
+                g.world.spawn = spawn;
+                g.world.save(&g.world_dir, props.sync_chunk_writes)?;
+            }
+            info!("New world: spawn at {:?}", g.world.spawn);
+        }
+        Ok(g)
     }
 
     // ---- main loop -----------------------------------------------------------------------
@@ -242,37 +319,54 @@ impl Game {
         self.shared.started.store(true, Ordering::Relaxed);
         self.shared.notify("minecraft:notification/server/started", serde_json::json!({}));
         while !self.stopping {
+            // vanilla MinecraftServer.runServer: /tick sprint runs ticks back to back, /tick rate
+            // sets the tick length (agent B: ticks::TickRateManager)
+            let sprinting = !self.is_paused() && self.world.tick_rate.is_sprinting() && self.check_sprint_this_tick();
+            let tick_len = Duration::from_nanos(self.world.tick_rate.nanoseconds_per_tick.max(1) as u64);
             let now = Instant::now();
-            if now > next_tick {
+            if sprinting {
+                next_tick = now;
+                last_overload_warning = now;
+            } else if now > next_tick {
                 let behind = now - next_tick;
                 // vanilla: OVERLOADED_THRESHOLD (1 s) + 20 ticks, warning interval 10 s + 100 ticks
-                if behind > Duration::from_secs(1) + TICK * 20
-                    && next_tick.saturating_duration_since(last_overload_warning) >= Duration::from_secs(10) + TICK * 100
+                if behind > Duration::from_secs(1) + tick_len * 20
+                    && next_tick.saturating_duration_since(last_overload_warning) >= Duration::from_secs(10) + tick_len * 100
                 {
-                    let ticks = (behind.as_nanos() / TICK.as_nanos()) as u32;
+                    let ticks = (behind.as_nanos() / tick_len.as_nanos()) as u32;
                     warn!(
                         "Can't keep up! Is the server overloaded? Running {}ms or {} ticks behind",
                         behind.as_millis(),
                         ticks
                     );
-                    next_tick += TICK * ticks;
+                    next_tick += tick_len * ticks;
                     last_overload_warning = next_tick;
                 }
             }
-            next_tick += TICK;
+            if !sprinting {
+                next_tick += tick_len;
+            }
             let start = Instant::now();
             self.tick_server();
+            if sprinting {
+                self.world.tick_rate.end_tick_work();
+            }
             let work = start.elapsed();
             self.shared.metrics.record_tick(start, work);
-            // Wait for the next tick while still processing incoming messages.
+            // Wait for the next tick while still processing incoming messages and, like
+            // vanilla's waitUntilNextTick (main-thread executor), finished chunk work.
             loop {
                 let now = Instant::now();
                 if now >= next_tick || self.stopping {
                     break;
                 }
-                match self.rx.recv_timeout(next_tick - now) {
+                match self.rx.recv_timeout((next_tick - now).min(CHUNK_PUMP_INTERVAL)) {
                     Ok(msg) => self.handle_msg(msg),
-                    Err(RecvTimeoutError::Timeout) => break,
+                    Err(RecvTimeoutError::Timeout) => {
+                        if Instant::now() + Duration::from_millis(1) < next_tick {
+                            self.pump_chunks();
+                        }
+                    }
                     Err(RecvTimeoutError::Disconnected) => {
                         self.stopping = true;
                         break;
@@ -293,10 +387,17 @@ impl Game {
         }
         let paused = self.is_paused();
         if !paused {
-            self.world.game_time += 1;
-            if self.world.rules.bool("minecraft:advance_time") {
-                for c in self.world.clocks.iter_mut() {
-                    c.1 += 1;
+            // vanilla tickServer: tickRateManager.tick(), then clocks / game time only while the
+            // game runs normally (/tick freeze) — agent B hook
+            self.world.tick_rate.tick();
+        }
+        if !paused {
+            if self.world.tick_rate.runs_normally() {
+                self.world.game_time += 1;
+                if self.world.rules.bool("minecraft:advance_time") {
+                    for c in self.world.clocks.iter_mut() {
+                        c.1 += 1;
+                    }
                 }
             }
             if self.tick.is_multiple_of(20) {
@@ -304,24 +405,44 @@ impl Game {
                 self.broadcast(&p);
             }
         }
-        // chunk loading results (mcrs loads asynchronously; vanilla's chunk futures complete
-        // inside chunkSource.tick)
-        for li in 0..self.levels.len() {
-            let tick = self.tick;
-            let loaded = self.levels[li].collect_results(tick);
-            for (pos, entities) in loaded {
-                self.on_chunk_loaded(li, pos, entities);
-            }
+        // chunk pipeline (mcrs generates/loads asynchronously; vanilla's chunk futures complete
+        // inside chunkSource.tick): results, promotion to full, ticking-ready chunks
+        let t_start = Instant::now();
+        self.chunk_tick();
+        if self.bonus_chest_pending {
+            crate::chunk::bonus::try_place(self);
         }
+        let t_chunks = t_start.elapsed();
         // vanilla tickChildren: levels, then connections, then the player list
         if !paused {
             self.tick_levels();
         }
+        let t_levels = t_start.elapsed();
+        // vanilla light engine runs after the level tick; changed sections go to clients
+        self.light_tick();
+        let t_light = t_start.elapsed();
         self.tick_players();
         self.apply_deferred();
         self.pregen_tick();
-        self.update_chunk_tickets();
+        let t_players = t_start.elapsed();
+        self.unload_chunks();
+        let t_unload = t_start.elapsed();
         self.send_chunks();
+        let t_send = t_start.elapsed();
+        if t_send > Duration::from_millis(50) {
+            let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+            tracing::debug!(
+                "slow tick {}: {:.1} ms (chunk pipeline {:.1}, levels {:.1}, light {:.1}, players+pregen {:.1}, unload {:.1}, send {:.1})",
+                self.tick,
+                ms(t_send),
+                ms(t_chunks),
+                ms(t_levels - t_chunks),
+                ms(t_light - t_levels),
+                ms(t_players - t_light),
+                ms(t_unload - t_players),
+                ms(t_send - t_unload)
+            );
+        }
         admin::tick(self); // skins/admin integration hook
         if self.tick.is_multiple_of(600) {
             // vanilla: PlayerList.tick — refresh latency every 600 ticks
@@ -337,12 +458,25 @@ impl Game {
             }
         }
         if self.tick.is_multiple_of(20) {
+            let mut queued = 0;
             for l in &self.levels {
                 self.shared.metrics.set_loaded_chunks(&l.name, l.chunks.len() as u64);
+                queued += l.in_flight() as u64;
             }
+            // chunks some ticket waits for that are not full yet (pipeline entries)
+            self.shared.metrics.chunk_gen_queued.store(queued, Ordering::Relaxed);
             self.shared.metrics.players.store(self.players.len() as u64, Ordering::Relaxed);
             let stored: usize = self.levels.iter().map(|l| l.entities.len()).sum();
             self.shared.metrics.entities.store((self.players.len() + stored) as u64, Ordering::Relaxed);
+        }
+    }
+
+    /// vanilla `ServerTickRateManager.checkShouldSprintThisTick` incl. the finish report
+    /// (`commands.tick.sprint.report` to the console + ops, frozen state restored).
+    fn check_sprint_this_tick(&mut self) -> bool {
+        match self.world.tick_rate.check_should_sprint_this_tick() {
+            Ok(b) => b,
+            Err((tps, mspt)) => crate::block::commands::sprint_finished(self, tps, mspt),
         }
     }
 
@@ -536,6 +670,7 @@ impl Game {
             saturation: 5.0,
             saved_raw: mc_nbt::Compound::new(),
             removed: false,
+            combat: crate::combat::PlayerCombat::new(),
         };
         match world::load_player(&self.world_dir, &id) {
             Ok(Some(saved)) => {
@@ -632,6 +767,9 @@ impl Game {
             warning_time: 300, // vanilla 26.3 WorldBorder default
         });
         p.send(&self.time_packet());
+        // vanilla ServerTickRateManager.updateJoiningPlayer (agent B hook)
+        p.send(&self.world.tick_rate.state_packet());
+        p.send(&self.world.tick_rate.step_packet());
         p.send(&play::SetDefaultSpawnPosition {
             pos: play::GlobalPos {
                 dimension: "minecraft:overworld".into(),
@@ -715,6 +853,7 @@ impl Game {
         }
         let p = self.players.remove(i);
         skins::on_disconnect(self, p.profile.id); // skins hook
+        crate::item::resources::player_left(&p.profile.id); // agent C hook
         info!("{} lost connection: {reason}", p.profile.name);
         let left = Component::translatable("multiplayer.player.left", vec![Component::text(p.profile.name.clone())])
             .color("yellow");
@@ -796,16 +935,17 @@ impl Game {
             }
         }
         for pos in new.difference(&old) {
+            // vanilla markChunkPendingToSend: sent once the chunk is ticking-ready
+            p.sender.pending.insert(*pos);
             if let Some(ch) = level.chunks.get_mut(pos) {
                 ch.viewers += 1;
                 ch.unviewed_since = None;
-                p.sender.pending.insert(*pos);
             }
         }
         p.view = Some((center, vd));
     }
 
-    fn on_chunk_loaded(&mut self, li: usize, pos: ChunkPos, entities: Vec<mc_nbt::Compound>) {
+    pub(crate) fn on_chunk_loaded(&mut self, li: usize, pos: ChunkPos, entities: Vec<mc_nbt::Compound>) {
         // live block entities + scheduled ticks (vanilla LevelChunk post-load), then the
         // chunk's entities (vanilla PersistentEntitySectionManager loading)
         let game_time = self.world.game_time;
@@ -846,39 +986,17 @@ impl Game {
         }
     }
 
-    /// Request missing chunks nearest-first and unload unused ones.
-    fn update_chunk_tickets(&mut self) {
-        let max_in_flight = 256usize;
-        for li in 0..self.levels.len() {
-            let mut wanted: Vec<(i64, ChunkPos)> = Vec::new();
-            let mut keep: HashSet<ChunkPos> = HashSet::new();
-            for p in self.players.iter().filter(|p| p.level == li) {
-                let Some((c, v)) = p.view else { continue };
-                for pos in view_positions(c, v) {
-                    keep.insert(pos);
-                    if !self.levels[li].is_loaded(pos) && !self.levels[li].in_flight.contains(&pos) {
-                        let dx = (pos.x - c.x) as i64;
-                        let dz = (pos.z - c.z) as i64;
-                        wanted.push((dx * dx + dz * dz, pos));
-                    }
-                }
-            }
-            for pos in self.pregen.keep_positions(li) {
-                keep.insert(pos);
-            }
-            wanted.sort_by_key(|(d, _)| *d);
-            wanted.dedup_by_key(|(_, p)| *p);
-            let level = &mut self.levels[li];
-            for (_, pos) in wanted {
-                if level.in_flight() >= max_in_flight {
-                    break;
-                }
-                level.request(pos);
-            }
-            if self.tick.is_multiple_of(20) {
-                let cache = self.shared.engine.cache.chunk_cache_size;
-                let game_time = self.world.game_time;
-                level.unload_unviewed(self.tick, UNLOAD_GRACE_TICKS, &keep, cache, game_time);
+    /// Unload full chunks no ticket reaches (vanilla: holders above `MAX_LEVEL` are dropped),
+    /// keeping up to `chunk-cache-size` of the ones players used; bound the packet cache.
+    pub(crate) fn unload_chunks(&mut self) {
+        let cache = self.shared.engine.cache.chunk_cache_size;
+        let game_time = self.world.game_time;
+        let trim = self.tick.is_multiple_of(20);
+        for level in &mut self.levels {
+            // a bounded number per tick (saving snapshots costs tick time)
+            level.unload_unneeded(self.tick, UNLOAD_GRACE_TICKS, cache, game_time, UNLOAD_PER_TICK);
+            if trim {
+                level.trim_packet_cache(PACKET_CACHE_BYTES);
             }
         }
     }
@@ -893,7 +1011,7 @@ impl Game {
             }
             let center = p.chunk_pos();
             let level = &self.levels[p.level];
-            let mut avail: Vec<ChunkPos> = p.sender.pending.iter().copied().filter(|c| level.is_loaded(*c)).collect();
+            let mut avail: Vec<ChunkPos> = p.sender.pending.iter().copied().filter(|c| level.is_sendable(*c)).collect();
             avail.sort_by_key(|c| {
                 let dx = (c.x - center.x) as i64;
                 let dz = (c.z - center.z) as i64;
@@ -924,8 +1042,9 @@ impl Game {
             let p = &self.players[i];
             p.send(&play::ChunkBatchStart {});
             let mut n = 0;
+            let tick = self.tick;
             for c in &chunks {
-                if let Some(bytes) = self.levels[li].chunk_packet(*c) {
+                if let Some(bytes) = self.levels[li].chunk_packet(*c, tick) {
                     p.out.send_shared(bytes);
                     n += 1;
                 }
@@ -1032,6 +1151,22 @@ impl Game {
             info!("Saving the game (this may take a moment!)");
         }
         let sync = self.shared.props.read().sync_chunk_writes || flush;
+        // vanilla LevelStorageAccess.checkLock before saving: never write a world another
+        // process may own now
+        let lock_ok = match self.session.as_ref().map(|s| s.check()) {
+            Some(Err(e)) => {
+                error!("Not saving: {e}");
+                false
+            }
+            _ => true,
+        };
+        for l in &self.levels {
+            l.save_allowed.store(lock_ok, Ordering::Relaxed);
+        }
+        if !lock_ok {
+            self.shared.notify("minecraft:notification/server/saved", serde_json::json!({}));
+            return;
+        }
         for i in 0..self.players.len() {
             let p = &self.players[i];
             let nbt = inventory::player_nbt(p, &self.levels[p.level].name);
@@ -1039,6 +1174,8 @@ impl Game {
                 error!("Failed to save player data for {}: {e}", p.profile.name);
             }
         }
+        let online: Vec<uuid::Uuid> = self.players.iter().map(|p| p.profile.id).collect();
+        crate::item::resources::save_all(sync, &online); // agent C hook
         let mut n = 0;
         for l in &mut self.levels {
             n += l.save_chunks(false, flush, self.world.game_time);
@@ -1064,7 +1201,8 @@ impl Game {
         }
         self.save_all(true, true);
         for l in &self.levels {
-            l.wait_for_saves();
+            // vanilla RegionFileStorage.close: pad, fsync, close
+            l.close_storage();
         }
         self.players.clear();
         self.refresh_online();
@@ -1077,13 +1215,13 @@ impl Game {
     }
 }
 
-/// Spawn for a new world. vanilla (`ServerLevel.setInitialSpawn`) searches the climate for a
-/// suitable spawn biome; mcrs uses the first dry land column on a square spiral around the origin
-/// (16-block steps, up to 1024 blocks), standing on the noise surface.
-fn initial_spawn(generator: &dyn ChunkGenerator, noise: Option<&mc_worldgen::NoiseChunkGenerator>) -> (i32, i32, i32) {
+/// Provisional spawn of a new world: superflat = the top of column (0, 0); noise worlds get the
+/// vanilla search (`chunk::bonus::initial_spawn`) right after; this spiral of dry-land columns on
+/// the noise surface is only the fallback if that search cannot run.
+fn initial_spawn(wg: &WorldGen) -> (i32, i32, i32) {
     use mc_worldgen::proto::Hm;
-    if let Some(n) = noise {
-        let sea = generator.sea_level();
+    if let Some(n) = &wg.noise {
+        let sea = wg.sea_level;
         for i in 0..(129u64 * 129) {
             let p = pregen::spiral(ChunkPos::new(0, 0), i);
             let (x, z) = (p.x * 16 + 8, p.z * 16 + 8);
@@ -1095,7 +1233,8 @@ fn initial_spawn(generator: &dyn ChunkGenerator, noise: Option<&mc_worldgen::Noi
         }
         return (8, n.base_height(8, 8, Hm::WorldSurfaceWg), 8);
     }
-    let c = generator.generate(ChunkPos::new(0, 0));
+    let Some(g) = &wg.direct else { return (0, wg.sea_level, 0) };
+    let c = g.generate(ChunkPos::new(0, 0));
     for y in (c.min_y..=c.max_y()).rev() {
         if !c.get_block(0, y, 0).is_air() {
             return (0, y + 1, 0);

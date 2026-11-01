@@ -1,6 +1,6 @@
 //! vanilla `AbstractContainerMenu.doClick` (PICKUP, QUICK_MOVE, SWAP, CLONE, THROW,
 //! QUICK_CRAFT drag, PICKUP_ALL), `moveItemStackTo` and the menus' `quickMoveStack`.
-//! Bundle/item click overrides (`overrideStackedOnOther`) are not implemented (agent C).
+//! Bundle/item click overrides (`overrideStackedOnOther`) are not implemented yet.
 //!
 //! OWNERSHIP: agent C (inventories / crafting / recipes / loot / commands / advancements).
 
@@ -196,7 +196,8 @@ pub fn clicked(m: &mut Menu, ctx: &mut Ctx, player: usize, slot: i32, button: i3
             if carried.is_empty() {
                 let amount = if primary { clicked_item.count } else { (clicked_item.count + 1) / 2 };
                 if let Some(taken) = try_remove(m, ctx, player, s, amount, i32::MAX) {
-                    m.carried = taken;
+                    m.carried = taken.clone();
+                    on_take(m, ctx, player, s, &taken);
                 }
             } else if m.may_place(s, &carried) {
                 if same_item_same_components(&clicked_item, &carried) {
@@ -212,6 +213,7 @@ pub fn clicked(m: &mut Menu, ctx: &mut Ctx, player: usize, slot: i32, button: i3
                 && let Some(taken) = try_remove(m, ctx, player, s, clicked_item.count, carried.max_stack_size() - carried.count)
             {
                 m.carried.grow(taken.count);
+                on_take(m, ctx, player, s, &taken);
             }
         }
         // vanilla slot.setChanged(): container change notification (block entities marked dirty in set)
@@ -230,8 +232,12 @@ pub fn clicked(m: &mut Menu, ctx: &mut Ctx, player: usize, slot: i32, button: i3
         }
         if source.is_empty() {
             if m.may_pickup(ctx, player, s) {
-                ctx.players[player].inventory[inv_storage] = target;
+                ctx.players[player].inventory[inv_storage] = target.clone();
+                if m.slots[s].kind == SlotKind::CraftResult {
+                    super::crafting::on_swap_craft(m, target.count);
+                }
                 m.set(ctx, player, s, ItemStack::EMPTY);
+                on_take(m, ctx, player, s, &target);
             }
             return Ok(());
         }
@@ -257,13 +263,15 @@ pub fn clicked(m: &mut Menu, ctx: &mut Ctx, player: usize, slot: i32, button: i3
                 let part = src.split(max);
                 ctx.players[player].inventory[inv_storage] = src.normalized();
                 m.set(ctx, player, s, part);
+                on_take(m, ctx, player, s, &target);
                 let mut t = target;
                 if !inventory::add(&mut ctx.players[player], &mut t) && !t.is_empty() {
                     crate::entity::types::item::drop_from_player(ctx, player, t, false, true);
                 }
             } else {
-                ctx.players[player].inventory[inv_storage] = target;
+                ctx.players[player].inventory[inv_storage] = target.clone();
                 m.set(ctx, player, s, source);
+                on_take(m, ctx, player, s, &target);
             }
         }
         return Ok(());
@@ -342,7 +350,15 @@ fn try_remove(m: &Menu, ctx: &mut Ctx, player: usize, s: usize, amount: i32, max
         return None;
     }
     let mut c = cur;
-    let result = c.split(amount.min(max));
+    let n = amount.min(max);
+    let result = if m.slots[s].kind == SlotKind::CraftResult {
+        // vanilla ResultSlot.remove: removeCount bookkeeping; ResultContainer.removeItem takes
+        // the whole stack whatever the amount
+        super::crafting::on_result_remove(m, n, &c);
+        std::mem::replace(&mut c, ItemStack::EMPTY)
+    } else {
+        c.split(n)
+    };
     if result.is_empty() {
         return None;
     }
@@ -350,9 +366,22 @@ fn try_remove(m: &Menu, ctx: &mut Ctx, player: usize, s: usize, amount: i32, max
     Some(result)
 }
 
+/// vanilla `Slot.onTake(player, taken)` (result slots craft; other slots only setChanged).
+pub fn on_take(m: &Menu, ctx: &mut Ctx, player: usize, s: usize, taken: &ItemStack) {
+    if m.slots[s].kind == SlotKind::CraftResult {
+        super::crafting::on_take_result(m, ctx, player, taken);
+    }
+}
+
 /// vanilla Slot.safeTake
 fn safe_take(m: &Menu, ctx: &mut Ctx, player: usize, s: usize, amount: i32, max: i32) -> ItemStack {
-    try_remove(m, ctx, player, s, amount, max).unwrap_or(ItemStack::EMPTY)
+    match try_remove(m, ctx, player, s, amount, max) {
+        Some(t) => {
+            on_take(m, ctx, player, s, &t);
+            t
+        }
+        None => ItemStack::EMPTY,
+    }
 }
 
 /// vanilla Slot.safeInsert(stack, amount) — shrinks `input` by what was inserted.
@@ -423,7 +452,54 @@ pub fn quick_move_stack(m: &mut Menu, ctx: &mut Ctx, player: usize, s: usize) ->
     match m.kind {
         MenuKind::Inventory => inventory_quick_move(m, ctx, player, s),
         MenuKind::Chest { rows, .. } => chest_quick_move(m, ctx, player, s, rows as usize * 9),
+        MenuKind::Crafting { .. } => crafting_quick_move(m, ctx, player, s),
     }
+}
+
+/// Common tail of the menus' quickMoveStack: write back, `onTake`, drop result leftovers.
+fn quick_move_tail(m: &mut Menu, ctx: &mut Ctx, player: usize, s: usize, stack: ItemStack, clicked: ItemStack, result_slot: bool) -> ItemStack {
+    m.set(ctx, player, s, stack.clone());
+    if stack.count == clicked.count {
+        return ItemStack::EMPTY;
+    }
+    on_take(m, ctx, player, s, &stack);
+    if result_slot && !stack.is_empty() {
+        // vanilla player.drop(stack, false): leftovers of a quick craft that did not fit
+        crate::entity::types::item::drop_from_player(ctx, player, stack, false, false);
+    }
+    clicked
+}
+
+/// vanilla CraftingMenu.quickMoveStack
+fn crafting_quick_move(m: &mut Menu, ctx: &mut Ctx, player: usize, s: usize) -> ItemStack {
+    let mut stack = m.get(ctx, player, s);
+    if stack.is_empty() {
+        return ItemStack::EMPTY;
+    }
+    let clicked = stack.clone();
+    if s == 0 {
+        if !move_item_stack_to(m, ctx, player, &mut stack, 10, 46, true) {
+            return ItemStack::EMPTY;
+        }
+        let n = clicked.count - stack.count;
+        if n > 0 {
+            super::crafting::on_quick_craft(m, ctx, player, &clicked, n);
+        }
+    } else if (10..46).contains(&s) {
+        if !move_item_stack_to(m, ctx, player, &mut stack, 1, 10, false) {
+            let ok = if s < 37 {
+                move_item_stack_to(m, ctx, player, &mut stack, 37, 46, false)
+            } else {
+                move_item_stack_to(m, ctx, player, &mut stack, 10, 37, false)
+            };
+            if !ok {
+                return ItemStack::EMPTY;
+            }
+        }
+    } else if !move_item_stack_to(m, ctx, player, &mut stack, 10, 46, false) {
+        return ItemStack::EMPTY;
+    }
+    quick_move_tail(m, ctx, player, s, stack, clicked, s == 0)
 }
 
 /// vanilla ChestMenu.quickMoveStack
@@ -459,8 +535,12 @@ fn inventory_quick_move(m: &mut Menu, ctx: &mut Ctx, player: usize, s: usize) ->
         _ => None,
     };
     let ok = if s == 0 {
-        // crafting result → inventory (backwards); crafting itself is agent C's
-        move_item_stack_to(m, ctx, player, &mut stack, 9, 45, true)
+        let moved = move_item_stack_to(m, ctx, player, &mut stack, 9, 45, true);
+        let n = clicked.count - stack.count;
+        if moved && n > 0 {
+            super::crafting::on_quick_craft(m, ctx, player, &clicked, n);
+        }
+        moved
     } else if (1..9).contains(&s) {
         move_item_stack_to(m, ctx, player, &mut stack, 9, 45, false)
     } else if let Some(pos) = eq.as_deref().and_then(armor_index).filter(|p| m.get(ctx, player, *p).is_empty()) {
@@ -477,9 +557,5 @@ fn inventory_quick_move(m: &mut Menu, ctx: &mut Ctx, player: usize, s: usize) ->
     if !ok {
         return ItemStack::EMPTY;
     }
-    m.set(ctx, player, s, stack.clone());
-    if stack.count == clicked.count {
-        return ItemStack::EMPTY;
-    }
-    clicked
+    quick_move_tail(m, ctx, player, s, stack, clicked, s == 0)
 }

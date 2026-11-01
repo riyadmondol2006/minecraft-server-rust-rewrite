@@ -13,9 +13,18 @@
 //! * [`types`] — implemented entity types (item, experience orb, falling block) and the inert
 //!   [`types::unknown::UnknownEntity`] that preserves every other type.
 
+pub mod ai;
+pub mod attributes;
+pub mod damage;
 pub mod data;
+pub mod difficulty;
+pub mod effects;
+pub mod generated;
+pub mod living;
+pub mod mobs;
 pub mod motion;
 pub mod persist;
+pub mod spawn;
 pub mod store;
 pub mod types;
 
@@ -93,6 +102,36 @@ pub struct EntityBase {
     pub raw: Compound,
     /// Tracking / client sync state (vanilla `ChunkMap.TrackedEntity` + `ServerEntity`).
     pub tracked: TrackedState,
+    /// vanilla `LivingEntity` state (`None` for non-living types).
+    pub living: Option<Box<living::LivingState>>,
+    /// Damage requested by block hooks while the entity is being moved (`EntityRef::Entity`
+    /// carries only the base); applied by the entity's logic right after the hook returns.
+    pub pending: Vec<Pending>,
+    /// vanilla stuckSpeedMultiplier (cobwebs, berry bushes, powder snow)
+    pub stuck_speed_multiplier: Vec3,
+    /// vanilla isInPowderSnow / wasInPowderSnow
+    pub in_powder_snow: bool,
+    pub was_in_powder_snow: bool,
+    /// vanilla hasGlowingTag (`Glowing` NBT)
+    pub glowing_tag: bool,
+    /// vanilla vehicle / passengers (network ids)
+    pub vehicle: Option<i32>,
+    pub passengers: Vec<i32>,
+    /// vanilla boardingCooldown
+    pub boarding_cooldown: i32,
+    /// vanilla getDefaultDimensions overrides (babies, slime size): [width, height, eye height]
+    pub dims_override: Option<[f32; 3]>,
+}
+
+/// Work a block hook requested on an entity it only sees as [`EntityBase`].
+#[derive(Clone, Debug)]
+pub enum Pending {
+    /// vanilla `entity.hurtServer(level, source, amount)`
+    Hurt(damage::DamageSource, f32),
+    /// vanilla `entity.causeFallDamage(fallDistance, multiplier, source)`
+    Fall { distance: f64, multiplier: f32, source: damage::DamageSource },
+    /// vanilla `entity.lavaHurt()`
+    LavaHurt,
 }
 
 impl EntityBase {
@@ -131,10 +170,65 @@ impl EntityBase {
             data: SynchedData::for_entity(),
             raw: Compound::new(),
             tracked: TrackedState::for_kind(kind),
+            living: None,
+            pending: Vec::new(),
+            stuck_speed_multiplier: Vec3::ZERO,
+            in_powder_snow: false,
+            was_in_powder_snow: false,
+            glowing_tag: false,
+            vehicle: None,
+            passengers: Vec::new(),
+            boarding_cooldown: 0,
+            dims_override: None,
         }
     }
+    /// The living state (panics only on a programming error: call on living entities).
+    pub fn liv(&mut self) -> &mut living::LivingState {
+        self.living.as_deref_mut().expect("living entity")
+    }
+    pub fn liv_ref(&self) -> Option<&living::LivingState> {
+        self.living.as_deref()
+    }
+    /// vanilla LivingEntity.getHealth (synched data) — 0 for non-living entities
+    pub fn health(&self) -> f32 {
+        match self.data.get(living::data::HEALTH) {
+            Some(DataValue::Float(f)) if self.living.is_some() => *f,
+            _ => 0.0,
+        }
+    }
+    /// vanilla LivingEntity.setHealth (clamped to 0..max health)
+    pub fn set_health(&mut self, h: f32) {
+        let Some(st) = self.living.as_deref() else { return };
+        let max = st.max_health();
+        self.data.set(living::data::HEALTH, DataValue::Float(h.clamp(0.0, max)));
+    }
+    /// vanilla isDeadOrDying
+    pub fn is_dead_or_dying(&self) -> bool {
+        self.living.as_deref().is_some_and(|l| l.dead) || (self.living.is_some() && self.health() <= 0.0)
+    }
+    /// vanilla isAlive (LivingEntity: not removed and health > 0)
+    pub fn is_alive_living(&self) -> bool {
+        self.removed.is_none() && (self.living.is_none() || self.health() > 0.0)
+    }
+    /// vanilla makeStuckInBlock (cobweb etc.): `fallDistance` reset + multiplier
+    pub fn make_stuck_in_block(&mut self, multiplier: Vec3) {
+        self.fall_distance = 0.0;
+        self.stuck_speed_multiplier = multiplier;
+    }
+    /// vanilla getEyeY
+    pub fn eye_y(&self) -> f64 {
+        self.pos.y + self.eye_height() as f64
+    }
+    /// vanilla getEyePosition
+    pub fn eye_pos(&self) -> Vec3 {
+        Vec3::new(self.pos.x, self.eye_y(), self.pos.z)
+    }
+    /// vanilla isInWater (living entities track it in their state)
+    pub fn in_water(&self) -> bool {
+        self.living.as_deref().is_some_and(|l| l.in_water())
+    }
     pub fn dims(&self) -> [f32; 3] {
-        self.kind.dimensions()
+        self.dims_override.unwrap_or_else(|| self.kind.dimensions())
     }
     /// vanilla getBoundingBox (dimensions-based)
     pub fn bb(&self) -> Aabb {
@@ -214,6 +308,64 @@ pub trait EntityLogic: Send + 'static {
     /// Whether the entity is simulated at all (inert preserved entities return false).
     fn ticks(&self) -> bool {
         true
+    }
+    /// vanilla hurtServer (non-living default: not hurt). Living types delegate to
+    /// `living::hurt::hurt_server`.
+    fn hurt(&mut self, e: &mut EntityBase, ctx: &mut Ctx, source: &damage::DamageSource, amount: f32) -> bool {
+        false
+    }
+    /// vanilla isAttackable (player attacks)
+    fn is_attackable(&self) -> bool {
+        true
+    }
+    /// vanilla isPickable (player interaction ray)
+    fn is_pickable(&self, e: &EntityBase) -> bool {
+        false
+    }
+    /// vanilla isPushable
+    fn is_pushable(&self, e: &EntityBase) -> bool {
+        false
+    }
+    /// vanilla omnidirectionalAirMover (flying mobs: same drag on every axis)
+    fn omnidirectional_air_mover(&self) -> bool {
+        false
+    }
+    /// vanilla isAffectedByFluids
+    fn is_affected_by_fluids(&self) -> bool {
+        true
+    }
+    /// vanilla isPushedByFluid
+    fn is_pushed_by_fluid(&self, e: &EntityBase) -> bool {
+        true
+    }
+    /// vanilla interact(player, hand, location): `true` = consumed
+    fn interact(&mut self, e: &mut EntityBase, ctx: &mut Ctx, player: usize, main_hand: bool) -> crate::block::InteractionResult {
+        crate::block::InteractionResult::Pass
+    }
+    /// vanilla Mob.finalizeSpawn (fresh mobs from spawning, /summon, spawn eggs)
+    fn finalize_spawn(&mut self, e: &mut EntityBase, ctx: &mut Ctx, reason: crate::entity::mobs::SpawnReason, group: &mut crate::entity::mobs::GroupData) {}
+    /// vanilla Entity.checkDespawn (Mob: distance/peaceful despawn), called by the level
+    fn check_despawn(&mut self, e: &mut EntityBase, ctx: &mut Ctx) {}
+    /// vanilla Mob.setBaby (types with a baby flag)
+    fn set_baby(&mut self, e: &mut EntityBase, baby: bool) {}
+    /// vanilla Mob.removeWhenFarAway
+    fn remove_when_far_away(&self, e: &EntityBase, dist_sqr: f64) -> bool {
+        false
+    }
+    /// vanilla Mob.checkSpawnRules(level, reason) (PathfinderMob: walk target value ≥ 0)
+    fn check_spawn_rules(&self, e: &EntityBase, ctx: &Ctx, pos: BlockPos) -> bool {
+        true
+    }
+    /// vanilla Mob.checkSpawnObstruction: no liquid in the box and unobstructed
+    fn check_spawn_obstruction(&self, e: &EntityBase, ctx: &Ctx, bb: &crate::physics::Aabb) -> bool {
+        !crate::entity::living::fluid::contains_any_liquid(&*ctx.level, bb) && crate::entity::spawn::is_unobstructed(ctx, bb, e.id)
+    }
+    /// Mob-specific access for AI code (target selection, despawn checks).
+    fn mob(&self) -> Option<&crate::entity::ai::Mob> {
+        None
+    }
+    fn mob_mut(&mut self) -> Option<&mut crate::entity::ai::Mob> {
+        None
     }
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;

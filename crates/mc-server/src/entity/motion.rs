@@ -107,23 +107,67 @@ fn fluid_own_height(ctx: &Ctx, pos: BlockPos, s: BlockState) -> f32 {
     }
 }
 
-/// vanilla getBlockSpeedFactor
+/// vanilla getBlockSpeedFactor (+ LivingEntity: lerp by MOVEMENT_EFFICIENCY)
 fn block_speed_factor(e: &EntityBase, ctx: &Ctx, below_offset: f32) -> f32 {
     let here = ctx.block_state(e.block_position());
     let f = registry::movement(here.block()).1;
     let n = here.block().name();
-    if n == "minecraft:water" || n == "minecraft:bubble_column" {
-        return f;
-    }
-    if f as f64 == 1.0 {
+    let base = if n == "minecraft:water" || n == "minecraft:bubble_column" {
+        f
+    } else if f as f64 == 1.0 {
         registry::movement(ctx.block_state(on_pos(e, &*ctx.level, below_offset)).block()).1
     } else {
         f
+    };
+    match e.living.as_deref() {
+        // vanilla Mth.lerp(float delta, float a, float b) = a + delta * (b - a)
+        Some(st) => {
+            let eff = st.attributes.value(crate::entity::attributes::attr::MOVEMENT_EFFICIENCY) as f32;
+            base + eff * (1.0 - base)
+        }
+        None => base,
     }
 }
 
-/// vanilla Entity.move(MoverType.SELF, delta) for a non-player entity.
-pub fn move_self(e: &mut EntityBase, logic: &dyn EntityLogic, ctx: &mut Ctx, delta: Vec3, below_offset: f32) {
+/// vanilla maxUpStep for an entity (LivingEntity: STEP_HEIGHT attribute).
+pub fn max_up_step(e: &EntityBase, logic: &dyn EntityLogic) -> f32 {
+    match e.living.as_deref() {
+        Some(st) => st.attributes.value(crate::entity::attributes::attr::STEP_HEIGHT) as f32,
+        None => logic.max_up_step(),
+    }
+}
+
+/// vanilla getEffectiveGravity
+pub fn effective_gravity(e: &EntityBase, logic: &dyn EntityLogic) -> f64 {
+    if e.is_no_gravity() {
+        return 0.0;
+    }
+    match e.living.as_deref() {
+        Some(st) => st.effective_gravity(e.delta.y),
+        None => logic.default_gravity(),
+    }
+}
+
+/// vanilla computeModifiedFriction
+pub fn modified_friction(friction: f32, modifier: f32) -> f32 {
+    (1.0 - (1.0 - friction) * modifier).clamp(0.0, 1.0)
+}
+
+/// vanilla getAirDrag (LivingEntity: AIR_DRAG_MODIFIER-adjusted)
+pub fn air_drag(e: &EntityBase, logic: &dyn EntityLogic) -> f32 {
+    match e.living.as_deref() {
+        Some(st) => {
+            let m = st.attributes.value(crate::entity::attributes::attr::AIR_DRAG_MODIFIER) as f32;
+            modified_friction(if logic.omnidirectional_air_mover() { 0.91 } else { 0.98 }, m)
+        }
+        None => logic.air_drag(),
+    }
+}
+
+/// vanilla Entity.move(MoverType.SELF, delta) for a non-player entity (living or not).
+/// Block hooks (`fall_on`) that hurt the entity queue [`crate::entity::Pending`] work, which is
+/// applied here right after the hook returns.
+pub fn move_self(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx: &mut Ctx, delta: Vec3, below_offset: f32) {
     if e.no_physics {
         e.pos = vec::add(e.pos, delta);
         e.horizontal_collision = false;
@@ -132,19 +176,27 @@ pub fn move_self(e: &mut EntityBase, logic: &dyn EntityLogic, ctx: &mut Ctx, del
         e.minor_horizontal_collision = false;
         return;
     }
+    let mut delta = delta;
+    if vec::length_sqr(e.stuck_speed_multiplier) > 1.0E-7 {
+        let m = e.stuck_speed_multiplier;
+        delta = Vec3::new(delta.x * m.x, delta.y * m.y, delta.z * m.z);
+        e.stuck_speed_multiplier = Vec3::ZERO;
+        e.delta = Vec3::ZERO;
+    }
     let who = collider_for(e, ctx);
-    let movement = collide::collide(&*ctx.level, &who, &e.bb(), delta, logic.max_up_step(), e.on_ground, &[]);
+    let step = max_up_step(e, logic);
+    let movement = collide::collide(&*ctx.level, &who, &e.bb(), delta, step, e.on_ground, &[]);
     let len = vec::length_sqr(movement);
     if len > 1.0E-7 || vec::length_sqr(delta) - len < 1.0E-7 {
         if e.fall_distance != 0.0 && len >= 1.0 && fall_resetting_on_path(ctx, e.pos, movement) {
-            e.fall_distance = 0.0;
+            reset_fall_distance(e);
         }
         e.pos = vec::add(e.pos, movement);
     }
     let x_collision = !mth_equal(delta.x, movement.x);
     let z_collision = !mth_equal(delta.z, movement.z);
     e.horizontal_collision = x_collision || z_collision;
-    // server-side simulation is authoritative for these entities
+    // server-side simulation is authoritative for these entities (isLocalInstanceAuthoritative)
     e.vertical_collision = delta.y != movement.y;
     e.vertical_collision_below = e.vertical_collision && delta.y < 0.0;
     let below = e.vertical_collision_below;
@@ -153,7 +205,11 @@ pub fn move_self(e: &mut EntityBase, logic: &dyn EntityLogic, ctx: &mut Ctx, del
     e.minor_horizontal_collision = false;
     let effect_pos = on_pos_legacy(e, &*ctx.level);
     let effect_state = ctx.block_state(effect_pos);
-    check_fall_damage(e, ctx, movement.y, effect_state, effect_pos);
+    if e.living.is_some() {
+        crate::entity::living::tick::living_check_fall_damage(e, logic, ctx, movement.y, effect_state, effect_pos);
+    } else {
+        check_fall_damage(e, ctx, movement.y, effect_state, effect_pos);
+    }
     if e.removed.is_some() {
         return;
     }
@@ -162,6 +218,11 @@ pub fn move_self(e: &mut EntityBase, logic: &dyn EntityLogic, ctx: &mut Ctx, del
     }
     let f = block_speed_factor(e, ctx, below_offset) as f64;
     e.delta = Vec3::new(e.delta.x * f, e.delta.y, e.delta.z * f);
+}
+
+/// vanilla resetFallDistance
+pub fn reset_fall_distance(e: &mut EntityBase) {
+    e.fall_distance = 0.0;
 }
 
 /// vanilla checkFallDamage (non-living entities: fallOn hook, then reset)
@@ -175,6 +236,8 @@ fn check_fall_damage(e: &mut EntityBase, ctx: &mut Ctx, ya: f64, on_state: Block
             let fd = e.fall_distance;
             // vanilla: onState.getBlock().fallOn(level, state, pos, entity, fallDistance)
             behaviour(on_state.block()).fall_on(ctx, on_state, pos, EntityRef::Entity(e), fd);
+            // non-living entities: Entity.causeFallDamage only propagates to passengers
+            e.pending.clear();
         }
         e.fall_distance = 0.0;
     }
@@ -182,8 +245,13 @@ fn check_fall_damage(e: &mut EntityBase, ctx: &mut Ctx, ya: f64, on_state: Block
 
 /// vanilla restituteMovementAfterCollisions (block bounciness, e.g. slime blocks)
 fn restitute_after_collisions(e: &mut EntityBase, logic: &dyn EntityLogic, ctx: &Ctx, effect: BlockState, xc: bool, zc: bool, movement: Vec3) {
-    let gravity = if e.is_no_gravity() { 0.0 } else { logic.default_gravity() };
-    let mut restitution = 0.0f64; // getEntityBounciness default
+    let gravity = effective_gravity(e, logic);
+    let living = e.living.is_some();
+    // vanilla isSuppressingBounce (shift key: never for these entities) / getEntityBounciness
+    let mut restitution = match e.living.as_deref() {
+        Some(st) => st.attributes.value(crate::entity::attributes::attr::BOUNCINESS),
+        None => 0.0,
+    };
     let cur = e.delta;
     let mut after = cur;
     if xc {
@@ -196,20 +264,24 @@ fn restitute_after_collisions(e: &mut EntityBase, logic: &dyn EntityLogic, ctx: 
     if e.vertical_collision {
         if e.vertical_collision_below {
             let suppress = crate::block::behaviours::tag(effect, "minecraft:suppresses_bounce");
-            // non-living entities: block restitution * 0.8 (getBlockBounciness)
-            let block_bounce = registry::movement(effect.block()).3 as f64 * 0.8f32 as f64;
-            restitution = if -cur.y <= gravity || suppress { 0.0 } else { restitution.max(block_bounce) };
+            // vanilla getBlockBounciness: float restitution, * 0.8f for non-living entities
+            let mut bb = registry::movement(effect.block()).3;
+            if !living {
+                bb *= 0.8f32;
+            }
+            restitution = if -cur.y <= gravity || suppress { 0.0 } else { restitution.max(bb as f64) };
         }
         let (comp, drag) = if restitution > 0.0 {
             let portion = movement.y / cur.y;
             bounced = true;
-            (portion * gravity, lerp(portion, 1.0, logic.air_drag() as f64))
+            (portion * gravity, lerp(portion, 1.0, air_drag(e, logic) as f64))
         } else {
             (0.0, 1.0)
         };
         after = Vec3::new(after.x, (comp - cur.y) * drag * restitution, after.z);
     }
     if bounced {
+        // vanilla bounceOn (block hook, agent B) + gameEvent BOUNCE
         e.sync_position = true;
         let _ = (ctx, behaviour(effect.block()).class_name());
     }

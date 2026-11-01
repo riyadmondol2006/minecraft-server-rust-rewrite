@@ -13,15 +13,31 @@
 //! * [`behaviours`] — the behaviours themselves (add new files there).
 
 pub mod behaviours;
+#[cfg(test)]
+mod bench;
+pub mod bonemeal;
 pub mod classes;
+pub mod commands;
+#[cfg(test)]
+pub mod difftest;
+pub mod game_event;
+pub mod ids;
 pub mod neighbor;
 pub mod orientation;
 pub mod place;
+#[cfg(test)]
+mod plant_tests;
+pub mod pos;
+pub mod props;
 pub mod registry;
 pub mod shapes;
 pub mod signal;
 pub mod tags;
+#[cfg(test)]
+pub mod testkit;
 pub mod update;
+pub mod vanilla;
+pub mod weather;
 
 use mc_data::{Block, BlockState};
 use mc_protocol::types::{BlockPos, Direction, Vec3};
@@ -31,6 +47,7 @@ use crate::physics::collide::CollisionContext;
 use crate::physics::shape::Placed;
 pub use orientation::Orientation;
 pub use place::PlaceContext;
+pub use pos::PosExt;
 pub use registry::{behaviour, has_custom_collision};
 
 /// vanilla `Block.UPDATE_*` flags.
@@ -136,10 +153,8 @@ pub trait BlockBehaviour: Send + Sync {
     // ---- ticking -----------------------------------------------------------------------------
     /// vanilla: BlockBehaviour.tick (scheduled tick)
     fn tick(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos) {}
-    /// vanilla: BlockBehaviour.randomTick (default: tick, only called if randomly ticking)
-    fn random_tick(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos) {
-        self.tick(state, ctx, pos)
-    }
+    /// vanilla: BlockBehaviour.randomTick (default: nothing; only called if randomly ticking)
+    fn random_tick(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos) {}
     /// vanilla: BlockBehaviour.isRandomlyTicking (default: the block's `randomTicks()` property)
     fn is_randomly_ticking(&self, state: BlockState) -> bool {
         state.is_randomly_ticking()
@@ -175,8 +190,11 @@ pub trait BlockBehaviour: Send + Sync {
     fn entity_inside(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, entity: EntityRef<'_>) {}
     /// vanilla: Block.stepOn
     fn step_on(&self, ctx: &mut Ctx, pos: BlockPos, state: BlockState, entity: EntityRef<'_>) {}
-    /// vanilla: Block.fallOn — default delegates to the entity's fall damage (agent A).
-    fn fall_on(&self, ctx: &mut Ctx, state: BlockState, pos: BlockPos, entity: EntityRef<'_>, fall_distance: f64) {}
+    /// vanilla: Block.fallOn — default `entity.causeFallDamage(fallDistance, 1.0, fall)` (agent A:
+    /// `entity::living::cause_fall_damage_ref`; overrides call it with their own multiplier).
+    fn fall_on(&self, ctx: &mut Ctx, state: BlockState, pos: BlockPos, entity: EntityRef<'_>, fall_distance: f64) {
+        crate::entity::living::cause_fall_damage_ref(ctx, entity, fall_distance, 1.0);
+    }
 
     // ---- shapes ----------------------------------------------------------------------------------
     /// Whether `collision_shape` is overridden (lets collision skip the virtual call).
@@ -205,6 +223,11 @@ pub trait BlockBehaviour: Send + Sync {
     fn direct_signal(&self, state: BlockState, ctx: &Ctx, pos: BlockPos, dir: Direction) -> i32 {
         0
     }
+    /// vanilla: BlockBehaviour.shouldRedstoneWireConnectTo (`dir` = from the wire's side, `None`
+    /// for the diagonal up/down checks)
+    fn should_redstone_wire_connect_to(&self, state: BlockState, ctx: &Ctx, pos: BlockPos, dir: Option<Direction>) -> bool {
+        self.is_signal_source(state) && dir.is_some()
+    }
     /// vanilla: BlockBehaviour.hasAnalogOutputSignal
     fn has_analog_output_signal(&self, state: BlockState) -> bool {
         false
@@ -214,12 +237,30 @@ pub trait BlockBehaviour: Send + Sync {
         0
     }
 
+    // ---- bonemeal (vanilla `BonemealableBlock`; called only for blocks implementing it, see
+    // [`bonemeal::is_bonemealable`]) ----------------------------------------------------------
+    /// vanilla: BonemealableBlock.isValidBonemealTarget
+    fn is_valid_bonemeal_target(&self, state: BlockState, ctx: &Ctx, pos: BlockPos, source: bonemeal::Source) -> bool {
+        false
+    }
+    /// vanilla: BonemealableBlock.isBonemealSuccess (draws from the level random)
+    fn is_bonemeal_success(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, source: bonemeal::Source) -> bool {
+        false
+    }
+    /// vanilla: BonemealableBlock.performBonemeal
+    fn perform_bonemeal(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, source: bonemeal::Source) {}
+
     // ---- drops -------------------------------------------------------------------------------------
-    /// vanilla: Block.getDrops (loot tables). Default: [`behaviours::default_drops`] — the block's
-    /// own item when the tool is correct (NOT the loot table; agent C replaces this with the loot
-    /// engine).
+    /// vanilla: Block.getDrops — the block's loot table (agent C's engine, `loot::world`), with
+    /// the block entity still in the level if there is one.
     fn drops(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, tool: &crate::item::ItemStack) -> Vec<crate::item::ItemStack> {
-        behaviours::default_drops(state)
+        crate::loot::world::block_drops(ctx, pos, state, tool, None, None)
+    }
+    /// Whether `drops` is overridden with something other than the loot table (lets
+    /// [`behaviours::drop_resources_with`] pass the breaker and a captured block entity to the
+    /// loot table otherwise).
+    fn custom_drops(&self) -> bool {
+        false
     }
 }
 
@@ -230,11 +271,18 @@ pub fn player_will_destroy_default(ctx: &mut Ctx, pos: BlockPos, state: BlockSta
     state
 }
 
-/// vanilla `ServerLevel.tickFluid` → `FluidState.tick` (`FlowingFluid.tick`: spreading, source
-/// conversion). Not implemented yet (agent B): due fluid ticks are drained and dropped.
-pub fn fluid_tick(_ctx: &mut Ctx, pos: BlockPos, _state: BlockState, _kind: crate::ticks::FluidType) {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| tracing::warn!("unimplemented: fluid ticks (FlowingFluid.tick); first at {pos:?}"));
+/// vanilla `ServerLevel.tickFluid` → `FluidState.tick` (`FlowingFluid.tick`), see [`crate::fluid`].
+pub fn fluid_tick(ctx: &mut Ctx, pos: BlockPos, _state: BlockState, kind: crate::ticks::FluidType) {
+    crate::fluid::tick_fluid(ctx, pos, kind);
+}
+
+/// vanilla `ServerLevel.tickChunk`: `FluidState.randomTick` after the block's random tick (lava
+/// fire spread). Vanilla runs it for every randomly ticking fluid state, so lava *blocks* tick
+/// their fluid twice per selection (once via `LiquidBlock.randomTick`).
+pub fn fluid_random_tick(ctx: &mut Ctx, pos: BlockPos, state: BlockState) {
+    if crate::fluid::fluid_state(state).kind.is_randomly_ticking() {
+        crate::fluid::lava_random_tick(ctx, pos);
+    }
 }
 
 /// Collision shape of a state at a position (behaviour override or the mc-data shape).

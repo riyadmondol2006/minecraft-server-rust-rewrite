@@ -15,7 +15,10 @@
 
 pub mod chest;
 pub mod click;
+pub mod crafting;
 pub mod inventory;
+
+use std::cell::{Cell, RefCell};
 
 use mc_protocol::packets::play::{self, HashedStack};
 use mc_protocol::types::BlockPos;
@@ -51,6 +54,8 @@ pub enum Source {
     Player(usize),
     /// item `i` of the block entity at `pos`
     BlockEntity(BlockPos, usize),
+    /// item `i` of a container owned by the menu (crafting table grid/result, anvil inputs, ...)
+    Local(usize),
 }
 
 /// Slot behaviour (vanilla `Slot` subclasses).
@@ -85,6 +90,8 @@ pub enum MenuKind {
     Inventory,
     /// vanilla ChestMenu (`rows` × 9 container slots from one or two chests)
     Chest { rows: u8, first: BlockPos, second: Option<BlockPos> },
+    /// vanilla CraftingMenu (crafting table at `pos`; grid and result are menu-local)
+    Crafting { pos: BlockPos },
 }
 
 impl MenuKind {
@@ -92,6 +99,7 @@ impl MenuKind {
     pub fn menu_type(self) -> Option<&'static str> {
         match self {
             MenuKind::Inventory => None,
+            MenuKind::Crafting { .. } => Some("minecraft:crafting"),
             MenuKind::Chest { rows, .. } => Some(match rows {
                 1 => "minecraft:generic_9x1",
                 2 => "minecraft:generic_9x2",
@@ -108,14 +116,20 @@ pub struct Menu {
     pub container_id: i32,
     pub kind: MenuKind,
     pub slots: Vec<Slot>,
-    state_id: i32,
+    state_id: Cell<i32>,
     pub carried: ItemStack,
     quickcraft_status: i32,
     quickcraft_type: i32,
     quickcraft_slots: Vec<usize>,
-    remote_slots: Vec<Remote>,
+    remote_slots: RefCell<Vec<Remote>>,
     remote_carried: Remote,
     suppress_remote_updates: bool,
+    /// menu-owned containers ([`Source::Local`])
+    pub local: RefCell<Vec<ItemStack>>,
+    /// vanilla `ResultContainer.recipeUsed` (crafting)
+    pub recipe_used: RefCell<Option<String>>,
+    /// vanilla `ResultSlot.removeCount`
+    pub result_remove_count: Cell<i32>,
 }
 
 /// Item registries for network conversion.
@@ -126,18 +140,22 @@ fn reg<'a>(ctx: &'a Ctx) -> &'a crate::data::GameData {
 impl Menu {
     pub fn new(container_id: i32, kind: MenuKind, slots: Vec<Slot>) -> Menu {
         let n = slots.len();
+        let locals = slots.iter().filter_map(|s| if let Source::Local(i) = s.source { Some(i + 1) } else { None }).max().unwrap_or(0);
         Menu {
             container_id,
             kind,
             slots,
-            state_id: 0,
+            state_id: Cell::new(0),
             carried: ItemStack::EMPTY,
             quickcraft_status: 0,
             quickcraft_type: -1,
             quickcraft_slots: Vec::new(),
-            remote_slots: vec![Remote::Unknown; n],
+            remote_slots: RefCell::new(vec![Remote::Unknown; n]),
             remote_carried: Remote::Unknown,
             suppress_remote_updates: false,
+            local: RefCell::new(vec![ItemStack::EMPTY; locals]),
+            recipe_used: RefCell::new(None),
+            result_remove_count: Cell::new(0),
         }
     }
 
@@ -159,12 +177,12 @@ impl Menu {
     }
 
     pub fn state_id(&self) -> i32 {
-        self.state_id
+        self.state_id.get()
     }
     /// vanilla incrementStateId (15 bits)
-    pub fn increment_state_id(&mut self) -> i32 {
-        self.state_id = (self.state_id + 1) & 32767;
-        self.state_id
+    pub fn increment_state_id(&self) -> i32 {
+        self.state_id.set((self.state_id.get() + 1) & 32767);
+        self.state_id.get()
     }
     /// vanilla isValidSlotIndex
     pub fn is_valid_slot_index(&self, i: i32) -> bool {
@@ -174,7 +192,7 @@ impl Menu {
     pub fn uses_block_entity(&self, pos: BlockPos) -> bool {
         match self.kind {
             MenuKind::Chest { first, second, .. } => first == pos || second == Some(pos),
-            MenuKind::Inventory => false,
+            MenuKind::Inventory | MenuKind::Crafting { .. } => false,
         }
     }
 
@@ -189,12 +207,18 @@ impl Menu {
                 .and_then(|be| be.logic.container_ref())
                 .and_then(|c| c.get(s).cloned())
                 .unwrap_or(ItemStack::EMPTY),
+            Source::Local(s) => self.local.borrow().get(s).cloned().unwrap_or(ItemStack::EMPTY),
         }
     }
     /// vanilla Slot.set (container.setItem + setChanged)
     pub fn set(&self, ctx: &mut Ctx, player: usize, i: usize, stack: ItemStack) {
         let stack = stack.normalized();
         match self.slots[i].source {
+            Source::Local(s) => {
+                if let Some(v) = self.local.borrow_mut().get_mut(s) {
+                    *v = stack;
+                }
+            }
             Source::Player(s) => ctx.players[player].inventory[s] = stack,
             Source::BlockEntity(pos, s) => {
                 if let Some(c) = ctx.level.block_entity_mut(pos).and_then(|be| be.logic.container())
@@ -209,6 +233,10 @@ impl Menu {
                     ctx.update_neighbour_for_output_signal(pos, state.block());
                 }
             }
+        }
+        // vanilla CraftingContainer.setItem → menu.slotsChanged
+        if self.is_crafting_grid_slot(i) {
+            crafting::slot_changed_crafting_grid(self, ctx, player);
         }
     }
     /// vanilla Slot.getMaxStackSize() (container max 99; armor 1)
@@ -245,8 +273,9 @@ impl Menu {
     // ---- synchronisation (vanilla broadcastChanges / sendAllDataToRemote) ---------------------
 
     fn remote_matches(&mut self, i: Option<usize>, local: &ItemStack) -> bool {
+        let mut slots = self.remote_slots.borrow_mut();
         let r = match i {
-            Some(i) => &mut self.remote_slots[i],
+            Some(i) => &mut slots[i],
             None => &mut self.remote_carried,
         };
         match r {
@@ -278,7 +307,7 @@ impl Menu {
 
     fn send_all_items(&mut self, items: Vec<ItemStack>, p: &Player, r: &crate::data::GameData) {
         for (i, it) in items.iter().enumerate() {
-            self.remote_slots[i] = Remote::Stack(it.clone());
+            self.remote_slots.borrow_mut()[i] = Remote::Stack(it.clone());
         }
         self.remote_carried = Remote::Stack(self.carried.clone());
         let state_id = self.increment_state_id();
@@ -310,7 +339,7 @@ impl Menu {
             if !self.remote_matches(Some(i), &cur) {
                 let state_id = self.increment_state_id();
                 p.send(&play::ContainerSetSlot { container_id: self.container_id, state_id, slot: i as i16, item: cur.to_network(r) });
-                self.remote_slots[i] = Remote::Stack(cur);
+                self.remote_slots.borrow_mut()[i] = Remote::Stack(cur);
             }
         }
         let carried = self.carried.clone();
@@ -326,15 +355,15 @@ impl Menu {
     }
 
     /// vanilla setRemoteSlot (the client is known to hold `s`, e.g. after an explicit packet)
-    pub fn set_remote_slot(&mut self, i: usize, s: ItemStack) {
-        if let Some(r) = self.remote_slots.get_mut(i) {
+    pub fn set_remote_slot(&self, i: usize, s: ItemStack) {
+        if let Some(r) = self.remote_slots.borrow_mut().get_mut(i) {
             *r = Remote::Stack(s);
         }
     }
 
     /// vanilla handleContainerClick (after the container id / spectator / validity checks).
     pub fn handle_click(&mut self, ctx: &mut Ctx, player: usize, c: &play::ContainerClick) {
-        let full_resync = c.state_id != self.state_id;
+        let full_resync = c.state_id != self.state_id.get();
         self.suppress_remote_updates = true;
         if let Err(e) = click::clicked(self, ctx, player, c.slot as i32, c.button as i32, c.input) {
             // vanilla: the exception escapes the handler and is logged + suppressed; the rest of
@@ -344,10 +373,11 @@ impl Menu {
         }
         for (slot, h) in &c.changed {
             let s = *slot as i32;
-            if s >= 0 && (s as usize) < self.remote_slots.len() {
-                self.remote_slots[s as usize] = Remote::Hashed(h.clone());
+            let mut rs = self.remote_slots.borrow_mut();
+            if s >= 0 && (s as usize) < rs.len() {
+                rs[s as usize] = Remote::Hashed(h.clone());
             } else {
-                tracing::debug!("Incorrect slot index: {s} available slots: {}", self.remote_slots.len());
+                tracing::debug!("Incorrect slot index: {s} available slots: {}", rs.len());
             }
         }
         self.remote_carried = Remote::Hashed(c.carried.clone());
@@ -373,6 +403,15 @@ impl Menu {
                 }
             }
         }
+        if let MenuKind::Crafting { .. } = self.kind {
+            // vanilla CraftingMenu.removed → clearContainer(player, craftSlots)
+            for i in 1..10 {
+                let s = std::mem::replace(&mut self.local.borrow_mut()[i], ItemStack::EMPTY);
+                if !s.is_empty() {
+                    drop_or_place_in_inventory(ctx, player, s);
+                }
+            }
+        }
         if let MenuKind::Chest { first, second, .. } = self.kind {
             // vanilla ChestMenu.removed → container.stopOpen (CompoundContainer: both halves)
             crate::block_entity::chest::stop_open(ctx, first, player);
@@ -385,9 +424,14 @@ impl Menu {
     /// vanilla transferState(other): slots showing the same container slot take over the
     /// other menu's remote (client-known) state.
     pub fn transfer_state(&mut self, other: &Menu) {
+        let theirs = other.remote_slots.borrow();
+        let mut mine = self.remote_slots.borrow_mut();
         for (i, slot) in self.slots.iter().enumerate() {
+            if matches!(slot.source, Source::Local(_)) {
+                continue;
+            }
             if let Some(j) = other.slots.iter().position(|o| o.source == slot.source) {
-                self.remote_slots[i] = other.remote_slots[j].clone();
+                mine[i] = theirs[j].clone();
             }
         }
     }
@@ -396,6 +440,10 @@ impl Menu {
     pub fn still_valid(&self, ctx: &Ctx, player: usize) -> bool {
         match self.kind {
             MenuKind::Inventory => true,
+            MenuKind::Crafting { pos } => {
+                // vanilla stillValid(access, player, Blocks.CRAFTING_TABLE)
+                ctx.block_state(pos).block().name() == "minecraft:crafting_table" && ctx.players[player].within_block_range(pos.x, pos.y, pos.z, 4.0)
+            }
             MenuKind::Chest { first, second, .. } => {
                 // vanilla ChestBlockEntity.stillValid: block entity present + within 4 blocks of reach
                 [Some(first), second].into_iter().flatten().all(|p| {
@@ -411,6 +459,7 @@ fn player_slot(m: &Menu, p: &Player, i: usize) -> ItemStack {
     match m.slots[i].source {
         Source::Player(s) => p.inventory.get(s).cloned().unwrap_or(ItemStack::EMPTY),
         Source::BlockEntity(..) => ItemStack::EMPTY,
+        Source::Local(s) => m.local.borrow().get(s).cloned().unwrap_or(ItemStack::EMPTY),
     }
 }
 

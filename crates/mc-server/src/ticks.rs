@@ -166,11 +166,13 @@ pub struct LevelTicks<T: TickType> {
     containers: HashMap<ChunkPos, ChunkTicks<T>>,
     /// Ticks loaded from chunks whose type is unknown to this server (kept verbatim).
     raw_unknown: HashMap<ChunkPos, Vec<Compound>>,
+    /// vanilla `toRunThisTickSet` (UNIQUE_TICK_HASH: type + position) while ticks run
+    to_run_this_tick: HashSet<(T, BlockPos)>,
 }
 
 impl<T: TickType> Default for LevelTicks<T> {
     fn default() -> Self {
-        LevelTicks { containers: HashMap::new(), raw_unknown: HashMap::new() }
+        LevelTicks { containers: HashMap::new(), raw_unknown: HashMap::new(), to_run_this_tick: HashSet::new() }
     }
 }
 
@@ -260,6 +262,12 @@ impl<T: TickType> LevelTicks<T> {
         self.containers.values().map(|c| c.count()).sum()
     }
 
+    /// vanilla `LevelTicks.willTickThisTick(pos, type)`: the tick was collected for the current
+    /// run and has not run yet.
+    pub fn will_tick_this_tick(&self, pos: BlockPos, kind: T) -> bool {
+        self.to_run_this_tick.contains(&(kind, pos))
+    }
+
     /// vanilla: LevelTicks.tick collect phase (`sortContainersToTick` + `drainContainers` +
     /// `drainFromCurrentContainer`) — the ticks to run this game tick, in run order.
     /// `can_tick(chunk)` is vanilla's tickCheck (entity-ticking chunk).
@@ -300,6 +308,225 @@ impl<T: TickType> LevelTicks<T> {
             }
         }
         out
+    }
+}
+
+/// vanilla `LevelTicks.tick(gameTime, 65536, ServerLevel::tickBlock)`: collect (drain order),
+/// then run in order; `willTickThisTick` sees the not-yet-run rest of the batch.
+pub fn run_block_ticks(ctx: &mut crate::game::ctx::Ctx, now: i64) {
+    let ticks = {
+        let l = &mut *ctx.level;
+        let ticking = l.entity_ticking_set().clone();
+        l.block_ticks.collect(now, MAX_TICKS, |cp| ticking.contains(&cp))
+    };
+    if ticks.is_empty() {
+        return;
+    }
+    ctx.level.block_ticks.to_run_this_tick = ticks.iter().map(|t| (t.kind, t.pos)).collect();
+    for t in ticks {
+        ctx.level.block_ticks.to_run_this_tick.remove(&(t.kind, t.pos));
+        // vanilla ServerLevel.tickBlock: only if the block is still the scheduled one
+        let state = ctx.block_state(t.pos);
+        if state.block() == t.kind {
+            crate::block::behaviour(state.block()).tick(state, ctx, t.pos);
+        }
+    }
+    ctx.level.block_ticks.to_run_this_tick.clear();
+}
+
+/// vanilla `LevelTicks.tick(gameTime, 65536, ServerLevel::tickFluid)`.
+pub fn run_fluid_ticks(ctx: &mut crate::game::ctx::Ctx, now: i64) {
+    let ticks = {
+        let l = &mut *ctx.level;
+        let ticking = l.entity_ticking_set().clone();
+        l.fluid_ticks.collect(now, MAX_TICKS, |cp| ticking.contains(&cp))
+    };
+    if ticks.is_empty() {
+        return;
+    }
+    ctx.level.fluid_ticks.to_run_this_tick = ticks.iter().map(|t| (t.kind, t.pos)).collect();
+    for t in ticks {
+        ctx.level.fluid_ticks.to_run_this_tick.remove(&(t.kind, t.pos));
+        crate::fluid::tick_fluid(ctx, t.pos, t.kind);
+    }
+    ctx.level.fluid_ticks.to_run_this_tick.clear();
+}
+
+/// vanilla LevelTicks max ticks per run
+pub const MAX_TICKS: usize = 65536;
+
+/// vanilla `ServerLevel.handlingTick`: true from the start of `ServerLevel.tick` until block
+/// events ran (pistons decide instant retraction with it).
+pub fn set_handling_tick(v: bool) {
+    crate::redstone::piston::set_handling_tick(v);
+}
+
+/// vanilla `ServerLevel.tickChunk(chunk, tickSpeed)`: precipitation (`tickPrecipitation` at a
+/// random column, 1/48 per speed step) and random block / fluid ticks in randomly ticking
+/// sections (`getBlockRandomPos` LCG).
+pub fn tick_chunk(ctx: &mut crate::game::ctx::Ctx, cp: ChunkPos, speed: i32) {
+    let (min_x, min_z) = (cp.x * 16, cp.z * 16);
+    for _ in 0..speed.max(0) {
+        if ctx.level.random.next_int_bound(48) == 0 {
+            let pos = crate::game::tick::block_random_pos(ctx, min_x, 0, min_z, 15);
+            crate::block::weather::tick_precipitation(ctx, pos);
+        }
+    }
+    if speed <= 0 {
+        return;
+    }
+    let sections = ctx.level.randomly_ticking_sections(cp);
+    let min_section = ctx.level.dim.min_y >> 4;
+    for (si, ticking) in sections.into_iter().enumerate() {
+        if !ticking {
+            continue;
+        }
+        let min_y = (min_section + si as i32) * 16;
+        for _ in 0..speed {
+            let pos = crate::game::tick::block_random_pos(ctx, min_x, min_y, min_z, 15);
+            let state = ctx.block_state(pos);
+            let b = crate::block::behaviour(state.block());
+            if b.is_randomly_ticking(state) {
+                // every WeatheringCopper class's randomTick is ChangeOverTimeBlock.changeOverTime
+                if crate::block::behaviours::copper::is_weathering(state.block()) {
+                    crate::block::behaviours::copper::random_tick(ctx, state, pos);
+                } else {
+                    b.random_tick(state, ctx, pos);
+                }
+            }
+            crate::block::fluid_random_tick(ctx, pos, state);
+        }
+    }
+}
+
+/// vanilla `TickRateManager` + `ServerTickRateManager` (`/tick`): tick rate, freezing,
+/// stepping and sprinting. Clients are told through `ticking_state` / `ticking_step`.
+#[derive(Clone, Debug)]
+pub struct TickRateManager {
+    pub tickrate: f32,
+    pub nanoseconds_per_tick: i64,
+    pub frozen_ticks_to_run: i32,
+    pub run_game_elements: bool,
+    pub is_frozen: bool,
+    pub remaining_sprint_ticks: i64,
+    pub sprint_tick_start_time: Option<std::time::Instant>,
+    pub sprint_time_spend: i64,
+    pub scheduled_current_sprint_ticks: i64,
+    pub previous_is_frozen: bool,
+}
+
+impl Default for TickRateManager {
+    fn default() -> Self {
+        TickRateManager {
+            tickrate: 20.0,
+            nanoseconds_per_tick: 1_000_000_000 / 20,
+            frozen_ticks_to_run: 0,
+            run_game_elements: true,
+            is_frozen: false,
+            remaining_sprint_ticks: 0,
+            sprint_tick_start_time: None,
+            sprint_time_spend: 0,
+            scheduled_current_sprint_ticks: 0,
+            previous_is_frozen: false,
+        }
+    }
+}
+
+impl TickRateManager {
+    /// vanilla `setTickRate` (min 1)
+    pub fn set_tick_rate(&mut self, rate: f32) {
+        self.tickrate = rate.max(1.0);
+        self.nanoseconds_per_tick = (1_000_000_000f64 / self.tickrate as f64) as i64;
+    }
+    pub fn milliseconds_per_tick(&self) -> f32 {
+        self.nanoseconds_per_tick as f32 / 1_000_000.0
+    }
+    /// vanilla `runsNormally`
+    #[inline]
+    pub fn runs_normally(&self) -> bool {
+        self.run_game_elements
+    }
+    pub fn is_stepping_forward(&self) -> bool {
+        self.frozen_ticks_to_run > 0
+    }
+    pub fn is_sprinting(&self) -> bool {
+        self.scheduled_current_sprint_ticks > 0
+    }
+    /// vanilla `TickRateManager.tick` (start of every server tick)
+    pub fn tick(&mut self) {
+        self.run_game_elements = !self.is_frozen || self.frozen_ticks_to_run > 0;
+        if self.frozen_ticks_to_run > 0 {
+            self.frozen_ticks_to_run -= 1;
+        }
+    }
+    /// vanilla `isEntityFrozen` for non-player entities without player passengers.
+    pub fn is_entity_frozen(&self) -> bool {
+        !self.runs_normally()
+    }
+    /// vanilla `stepGameIfPaused`
+    pub fn step_game_if_paused(&mut self, ticks: i32) -> bool {
+        if !self.is_frozen {
+            return false;
+        }
+        self.frozen_ticks_to_run = ticks;
+        true
+    }
+    /// vanilla `stopStepping`
+    pub fn stop_stepping(&mut self) -> bool {
+        if self.frozen_ticks_to_run > 0 {
+            self.frozen_ticks_to_run = 0;
+            return true;
+        }
+        false
+    }
+    /// vanilla `requestGameToSprint` (returns whether a sprint was interrupted)
+    pub fn request_game_to_sprint(&mut self, time: i32) -> bool {
+        let interrupted = self.remaining_sprint_ticks > 0;
+        self.sprint_time_spend = 0;
+        self.scheduled_current_sprint_ticks = time as i64;
+        self.remaining_sprint_ticks = time as i64;
+        self.previous_is_frozen = self.is_frozen;
+        self.is_frozen = false;
+        interrupted
+    }
+    /// vanilla `finishTickSprint`: (ticks per second, ms per tick) for the report, then restores
+    /// the frozen state.
+    pub fn finish_tick_sprint(&mut self) -> (i32, String) {
+        let completed = self.scheduled_current_sprint_ticks - self.remaining_sprint_ticks;
+        let ms_to_complete = (self.sprint_time_spend as f64).max(1.0) / 1_000_000.0;
+        let tps = ((1000.0 * completed as f64) / ms_to_complete) as i32;
+        let mspt = if completed == 0 { self.milliseconds_per_tick() as f64 } else { ms_to_complete / completed as f64 };
+        self.scheduled_current_sprint_ticks = 0;
+        self.sprint_time_spend = 0;
+        self.remaining_sprint_ticks = 0;
+        self.is_frozen = self.previous_is_frozen;
+        (tps, format!("{mspt:.2}"))
+    }
+    /// vanilla `checkShouldSprintThisTick` (`None` = keep sprinting, `Some(report)` = finished)
+    pub fn check_should_sprint_this_tick(&mut self) -> Result<bool, (i32, String)> {
+        if !self.run_game_elements {
+            return Ok(false);
+        }
+        if self.remaining_sprint_ticks > 0 {
+            self.sprint_tick_start_time = Some(std::time::Instant::now());
+            self.remaining_sprint_ticks -= 1;
+            return Ok(true);
+        }
+        Err(self.finish_tick_sprint())
+    }
+    /// vanilla `endTickWork`
+    pub fn end_tick_work(&mut self) {
+        if let Some(t) = self.sprint_tick_start_time {
+            self.sprint_time_spend += t.elapsed().as_nanos() as i64;
+        }
+    }
+    /// `ClientboundTickingStatePacket.from(manager)`
+    pub fn state_packet(&self) -> mc_protocol::packets::play::TickingState {
+        mc_protocol::packets::play::TickingState { tick_rate: self.tickrate, frozen: self.is_frozen }
+    }
+    /// `ClientboundTickingStepPacket.from(manager)`
+    pub fn step_packet(&self) -> mc_protocol::packets::play::TickingStep {
+        mc_protocol::packets::play::TickingStep { steps: self.frozen_ticks_to_run }
     }
 }
 

@@ -304,6 +304,26 @@ impl Placed {
         }
         false
     }
+    /// vanilla `shape.isFullWide(findIndex(X, x - posX), ...)` for a world-space point.
+    pub fn is_full_at(&self, x: f64, y: f64, z: f64) -> bool {
+        let ix = self.find_index(Axis::X, x);
+        let iy = self.find_index(Axis::Y, y);
+        let iz = self.find_index(Axis::Z, z);
+        let g = &*self.grid;
+        ix >= 0 && iy >= 0 && iz >= 0 && (ix as usize) < g.size(Axis::X) && (iy as usize) < g.size(Axis::Y) && (iz as usize) < g.size(Axis::Z) && g.is_full(ix as usize, iy as usize, iz as usize)
+    }
+    /// Full cells in world space (one box per cell).
+    pub fn cells_world(&self) -> impl Iterator<Item = Aabb> + '_ {
+        let g = &*self.grid;
+        let [sx, sy, sz] = [g.size(Axis::X), g.size(Axis::Y), g.size(Axis::Z)];
+        (0..sx).flat_map(move |x| {
+            (0..sy).flat_map(move |y| {
+                (0..sz).filter(move |&z| self.grid.is_full(x, y, z)).map(move |z| {
+                    Aabb::new(self.get(Axis::X, x), self.get(Axis::Y, y), self.get(Axis::Z, z), self.get(Axis::X, x + 1), self.get(Axis::Y, y + 1), self.get(Axis::Z, z + 1))
+                })
+            })
+        })
+    }
     /// Bounds of the full cells in world space (vanilla `VoxelShape.bounds`); `None` if empty.
     pub fn bounds(&self) -> Option<Aabb> {
         let mut r: Option<Aabb> = None;

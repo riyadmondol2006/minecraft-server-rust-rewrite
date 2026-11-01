@@ -20,6 +20,8 @@
 
 pub mod components;
 pub mod hash;
+pub mod json_nbt;
+pub mod resources;
 pub mod tool;
 
 use mc_nbt::{Compound, List, Tag};
@@ -182,7 +184,7 @@ impl ItemStack {
     }
     /// vanilla: split — take up to `n` from this stack.
     pub fn split(&mut self, n: i32) -> ItemStack {
-        let take = n.min(self.count);
+        let take = n.min(self.get_count());
         let out = self.copy_with_count(take);
         self.shrink(take);
         out
@@ -196,11 +198,17 @@ impl ItemStack {
         self.count = 0;
         out
     }
-    pub fn grow(&mut self, n: i32) {
-        self.count += n;
+    /// vanilla `getCount()`: 0 for empty stacks (also when the raw count is negative)
+    pub fn get_count(&self) -> i32 {
+        if self.is_empty() { 0 } else { self.count }
     }
+    /// vanilla `grow` = `setCount(getCount() + n)`
+    pub fn grow(&mut self, n: i32) {
+        self.count = self.get_count().wrapping_add(n);
+    }
+    /// vanilla `shrink` = `grow(-n)`
     pub fn shrink(&mut self, n: i32) {
-        self.count -= n;
+        self.grow(n.wrapping_neg());
     }
     /// Normalize: empty stacks become [`ItemStack::EMPTY`].
     pub fn normalized(self) -> ItemStack {
@@ -209,6 +217,92 @@ impl ItemStack {
     pub fn is_enchanted(&self) -> bool {
         self.get("minecraft:enchantments").and_then(|t| t.as_compound()).is_some_and(|c| !c.is_empty())
     }
+    /// vanilla `ItemStack.is(Item)` by registry name.
+    pub fn is(&self, name: &str) -> bool {
+        !self.is_empty() && self.item_name() == name
+    }
+    /// vanilla `ItemStack.get(DataComponentType)`: the patch value, else the item's default
+    /// (converted from the jar's JSON), `None` if removed or absent. Network-only values read as
+    /// absent.
+    pub fn component(&self, type_name: &str) -> Option<std::borrow::Cow<'_, Tag>> {
+        let id = component_type_id(type_name)?;
+        if let Some(c) = self.added.iter().find(|c| c.type_id == id) {
+            return match &c.value {
+                ComponentValue::Nbt(t) => Some(std::borrow::Cow::Borrowed(t)),
+                ComponentValue::Net(_) => None,
+            };
+        }
+        if self.removed.contains(&id) {
+            return None;
+        }
+        default_component_nbt(self.item, id).map(std::borrow::Cow::Borrowed)
+    }
+    /// vanilla `ItemStack.has(DataComponentType)`
+    pub fn has_component(&self, type_name: &str) -> bool {
+        self.component(type_name).is_some()
+    }
+    /// vanilla `ItemStack.set(type, value)`: stores the value in the patch, or — when it equals
+    /// the item's default — drops the patch entry (vanilla `DataComponentPatch` keeps only
+    /// differences from the prototype).
+    pub fn set_component(&mut self, type_name: &str, value: Tag) {
+        let Some(id) = component_type_id(type_name) else { return };
+        if default_component_nbt(self.item, id).is_some_and(|d| *d == value) {
+            self.added.retain(|c| c.type_id != id);
+            self.removed.retain(|r| *r != id);
+            return;
+        }
+        self.set(type_name, value);
+    }
+    /// vanilla `ItemStack.remove(type)`: removes the patch value and, if the item has a default,
+    /// records the removal.
+    pub fn remove_component(&mut self, type_name: &str) {
+        let Some(id) = component_type_id(type_name) else { return };
+        self.added.retain(|c| c.type_id != id);
+        if default_component_nbt(self.item, id).is_some() {
+            if !self.removed.contains(&id) {
+                self.removed.push(id);
+            }
+        } else {
+            self.removed.retain(|r| *r != id);
+        }
+    }
+    /// vanilla `ItemStack.transmuteCopy(item, count)`: same patch on another item.
+    pub fn transmute_copy(&self, item: i32, count: i32) -> ItemStack {
+        if self.is_empty() {
+            return ItemStack::EMPTY;
+        }
+        ItemStack { item, count, added: self.added.clone(), removed: self.removed.clone() }
+    }
+    /// vanilla `ItemStack.limitSize`
+    pub fn limit_size(&mut self, max: i32) {
+        if !self.is_empty() && self.count > max {
+            self.count = max;
+        }
+    }
+    /// vanilla `ItemStack.setDamageValue` (clamped to 0..=max_damage)
+    pub fn set_damage_value(&mut self, v: i32) {
+        let v = v.clamp(0, self.max_damage());
+        self.set_component("minecraft:damage", Tag::Int(v));
+    }
+}
+
+/// Default component value of `item` as persistent NBT (`None` if the item has none).
+pub fn default_component_nbt(item: i32, type_id: i32) -> Option<&'static Tag> {
+    use std::sync::OnceLock;
+    type PerItem = OnceLock<Vec<(i32, Tag)>>;
+    static CACHE: OnceLock<Vec<PerItem>> = OnceLock::new();
+    let n = mc_data::registries::ITEM.len();
+    let cache = CACHE.get_or_init(|| (0..n).map(|_| OnceLock::new()).collect());
+    let list = cache.get(item as usize)?.get_or_init(|| {
+        let Some(serde_json::Value::Object(m)) = default_components(item) else { return Vec::new() };
+        m.iter()
+            .filter_map(|(k, v)| {
+                let id = component_type_id(k)?;
+                Some((id, json_nbt::component_json_to_nbt(k, v)))
+            })
+            .collect()
+    });
+    list.iter().find(|(id, _)| *id == type_id).map(|(_, t)| t)
 }
 
 /// vanilla: ItemStack.isSameItem

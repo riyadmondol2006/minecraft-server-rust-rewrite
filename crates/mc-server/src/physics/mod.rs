@@ -10,6 +10,7 @@
 //!   world-border collider, `findSupportingBlock`, `noCollision`.
 
 pub mod collide;
+pub mod raycast;
 pub mod shape;
 
 use mc_protocol::types::Vec3;

@@ -34,6 +34,32 @@ impl Ctx<'_> {
         if s.physical().redstone_conductor { signal.max(self.direct_signal_to(pos)) } else { signal }
     }
 
+    /// vanilla getControlInputSignal(pos, direction, onlyDiodes)
+    pub fn control_input_signal(&self, pos: BlockPos, dir: Direction, only_diodes: bool) -> i32 {
+        let s = self.block_state(pos);
+        if only_diodes {
+            return if crate::redstone::diode::is_diode(s) { self.direct_signal(pos, dir) } else { 0 };
+        }
+        let b = s.block();
+        if b == super::ids::REDSTONE_BLOCK {
+            return 15;
+        }
+        if b == super::ids::REDSTONE_WIRE {
+            return super::props::POWER.int(s);
+        }
+        if behaviour(b).is_signal_source(s) {
+            return self.direct_signal(pos, dir);
+        }
+        0
+    }
+
+    /// vanilla getBestOwnOrNeighbourSignal
+    pub fn best_own_or_neighbour_signal(&self, pos: BlockPos) -> i32 {
+        let s = self.block_state(pos);
+        let b = behaviour(s.block());
+        self.best_neighbor_signal(pos).max(if b.is_signal_source(s) { b.own_signal(s, self, pos) } else { 0 })
+    }
+
     /// vanilla hasSignal
     pub fn has_signal(&self, pos: BlockPos, dir: Direction) -> bool {
         self.signal(pos, dir) > 0

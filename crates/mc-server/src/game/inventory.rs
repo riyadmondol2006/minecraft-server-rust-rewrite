@@ -97,6 +97,11 @@ pub fn apply_saved(p: &mut Player, c: &Compound) {
             }
         }
     }
+    // vanilla ServerPlayer.readAdditionalSaveData: recipeBook
+    crate::advancement::recipe_book::load(&p.profile.id, c.get("recipeBook").and_then(|t| t.as_compound()));
+    // agent A: LivingEntity/Player/ServerPlayer combat keys (attributes, effects, food timers,
+    // fire, air, respawn config, last death location)
+    crate::combat::player::load_nbt(p, c);
 }
 
 /// Player data NBT (vanilla layout; unknown saved keys preserved).
@@ -108,6 +113,8 @@ pub fn player_nbt(p: &Player, dimension: &str) -> Compound {
     c.insert("Pos".into(), Tag::List(List::Double(vec![p.pos.x, p.pos.y, p.pos.z])));
     c.insert("Rotation".into(), Tag::List(List::Float(vec![p.y_rot, p.x_rot])));
     c.insert("OnGround".into(), Tag::Byte(p.on_ground as i8));
+    // vanilla ServerPlayer.addAdditionalSaveData: recipeBook
+    c.insert("recipeBook".into(), Tag::Compound(crate::advancement::recipe_book::to_nbt(&p.profile.id)));
     c.insert("Dimension".into(), Tag::String(dimension.into()));
     c.insert("playerGameType".into(), Tag::Int(p.game_mode as i32));
     match p.previous_game_mode {
@@ -155,6 +162,8 @@ pub fn player_nbt(p: &Player, dimension: &str) -> Compound {
     } else {
         c.insert("equipment".into(), Tag::Compound(eq));
     }
+    // agent A: LivingEntity/Player/ServerPlayer combat keys
+    crate::combat::player::save_nbt(p, &mut c);
     c
 }
 

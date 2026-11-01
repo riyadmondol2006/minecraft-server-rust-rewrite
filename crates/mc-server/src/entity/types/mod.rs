@@ -19,7 +19,7 @@ pub fn create(kind: EntityKind, seed: i64) -> Option<Box<dyn EntityLogic>> {
         "minecraft:item" => Box::new(item::ItemEntity::new(seed)),
         "minecraft:experience_orb" => Box::new(experience_orb::ExperienceOrb::new(seed)),
         "minecraft:falling_block" => Box::new(falling_block::FallingBlockEntity::default()),
-        _ => return None,
+        other => return crate::entity::mobs::create(other, seed),
     })
 }
 

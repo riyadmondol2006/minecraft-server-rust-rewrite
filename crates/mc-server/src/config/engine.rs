@@ -15,7 +15,8 @@ pub struct Threads {
     pub chunk_gen_threads: usize,
     /// region file write threads (chunk serialization + region writes)
     pub io_threads: usize,
-    /// light engine workers (accepted; mcrs has no separate light engine yet)
+    /// light engine workers (accepted; mcrs lights on the tick thread and uses the worker pool
+    /// for large batches, so this has no effect)
     pub lighting_threads: usize,
 }
 
@@ -30,7 +31,7 @@ impl Default for Threads {
 pub struct Cache {
     /// chunks kept loaded after leaving every player's view
     pub chunk_cache_size: usize,
-    /// open region file handles (accepted; mc-anvil uses a fixed 256-handle LRU)
+    /// open region file handles per storage (mc-anvil LRU, vanilla 256)
     pub region_cache_size: usize,
 }
 
@@ -43,7 +44,7 @@ impl Default for Cache {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Storage {
-    /// deflate level for chunk data (accepted; mc-anvil writes with its default level)
+    /// deflate level 0-9 for chunk data (gzip/zlib region compression)
     pub compression_level: u32,
     /// zlib level for compressed packets, 1-9
     pub network_compression_level: u32,
@@ -82,6 +83,15 @@ impl Default for MetricsCfg {
     }
 }
 
+/// New-world options vanilla's dedicated server has no property for.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct WorldCfg {
+    /// vanilla `WorldOptions.generateBonusChest` for worlds created by mcrs (existing worlds use
+    /// `world_gen_settings.dat`).
+    pub bonus_chest: bool,
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct EngineConfig {
@@ -90,6 +100,7 @@ pub struct EngineConfig {
     pub storage: Storage,
     pub limits: Limits,
     pub metrics: MetricsCfg,
+    pub world: WorldCfg,
 }
 
 impl EngineConfig {

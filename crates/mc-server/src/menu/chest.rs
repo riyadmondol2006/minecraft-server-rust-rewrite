@@ -41,6 +41,17 @@ pub fn open_menu(ctx: &mut Ctx, player: usize, title: Component, make: impl FnOn
     p.container_counter = p.container_counter % 100 + 1;
     let id = p.container_counter;
     let mut menu = make(ctx, id)?;
+    // vanilla RandomizableContainerBlockEntity.createMenu → unpackLootTable(player) (for a
+    // double chest: both halves, first then second)
+    let mut seen: Vec<BlockPos> = Vec::new();
+    for s in &menu.slots {
+        if let Source::BlockEntity(pos, _) = s.source
+            && !seen.contains(&pos)
+        {
+            seen.push(pos);
+            crate::loot::unpack_container(ctx, pos, Some(player));
+        }
+    }
     let Some(menu_type) = menu.kind.menu_type().and_then(|n| mc_data::registries::MENU.id_of(n)) else {
         tracing::warn!("menu type of {:?} missing from the registry", menu.kind);
         return None;

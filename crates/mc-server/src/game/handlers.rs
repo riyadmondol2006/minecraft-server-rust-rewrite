@@ -71,8 +71,9 @@ pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
             let p = &mut g.players[i];
             p.last_action = Instant::now();
             match c.action {
-                1 => p.sprinting = true,
-                2 => p.sprinting = false,
+                // vanilla setSprinting (agent A: sprint speed modifier)
+                1 => crate::combat::player::set_sprinting(p, true),
+                2 => crate::combat::player::set_sprinting(p, false),
                 _ => {}
             }
             p.entity_data_dirty = true;
@@ -117,8 +118,9 @@ pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
             let mut ctx = g.ctx(li);
             crate::block::behaviours::sign::update_sign_text(&mut ctx, i, s.pos, s.slot == 0, &s.lines);
         }
-        Sb::ClientCommand(_) => {}
-        Sb::CommandSuggestion(_) => {}
+        Sb::ClientCommand(c) => crate::combat::player::handle_client_command(g, i, c.action),
+        // agent C hook: tab completion over the vanilla command tree
+        Sb::CommandSuggestion(c) => crate::command::suggest::handle(g, i, c.id, &c.command),
         Sb::PingRequestPlay(p) => g.players[i].send(&play::PongResponsePlay { time: p.time }),
         Sb::PongPlay(_) => {}
         Sb::CustomPayloadPlay(_) => {}
@@ -126,7 +128,8 @@ pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
             // We never send start_configuration, so this is a protocol violation.
             kick(g, i, Component::translatable("multiplayer.disconnect.invalid_packet", vec![]));
         }
-        Sb::Attack(_) | Sb::Interact(_) => debug!("unimplemented: entity interaction/attack (agent A)"),
+        Sb::Attack(a) => crate::combat::attack::handle_attack(g, i, a.entity_id),
+        Sb::Interact(it) => crate::combat::attack::handle_interact(g, i, it.entity_id, it.hand == mc_protocol::types::Hand::Main, it.sneaking),
         Sb::ChangeGameModeS(_) => {}
         Sb::Unhandled(id) => {
             let name = mc_data::packets::play::serverbound::NAMES.get(id as usize).copied().unwrap_or("?");
@@ -219,7 +222,7 @@ pub fn drop_selected(ctx: &mut super::ctx::Ctx, i: usize, all: bool) {
     // vanilla containerMenu.findSlot(inventory, selected).ifPresent(setRemoteSlot(…, item))
     let sel = ctx.players[i].selected_storage_slot();
     let now = ctx.players[i].inventory[sel].clone();
-    let mut m = ctx.players[i].take_menu();
+    let m = ctx.players[i].take_menu();
     if let Some(idx) = m.slots.iter().position(|s| s.source == crate::menu::Source::Player(sel)) {
         m.set_remote_slot(idx, now);
     }

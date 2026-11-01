@@ -4,14 +4,21 @@
 //! unit struct, and add `(class name, &STATIC)` to [`bindings`]; every block whose class chain
 //! contains that class (and no more specific bound class) gets the behaviour.
 
+pub mod campfire;
+pub mod candle;
+pub mod cauldron;
 pub mod chest;
 pub mod connect;
+pub mod copper;
 pub mod double_plant;
+pub mod fire;
 pub mod gravity;
 pub mod lever;
 pub mod openable;
+pub mod portal;
 pub mod sign;
 pub mod spreading;
+pub mod vegetation;
 
 use mc_data::BlockState;
 use mc_protocol::types::{BlockPos, Direction};
@@ -50,17 +57,45 @@ pub fn bindings() -> Vec<(&'static str, &'static dyn BlockBehaviour)> {
         ("FenceGateBlock", &openable::GATE),
         ("LeverBlock", &lever::LEVER),
         ("ChestBlock", &chest::CHEST),
+        // agent C: menus opened by blocks (crate::menu)
+        ("CraftingTableBlock", &crate::menu::crafting::CRAFTING_TABLE),
         ("StandingSignBlock", &sign::STANDING),
         ("WallSignBlock", &sign::WALL),
         ("CeilingHangingSignBlock", &sign::CEILING_HANGING),
         ("WallHangingSignBlock", &sign::WALL_HANGING),
+        // VegetationBlock and its subclasses (survival, crops, saplings, bone meal, ...)
+        ("VegetationBlock", &vegetation::VEGETATION),
+        // DoublePlantBlock + TallFlowerBlock / TallSeagrassBlock / SmallDripleafBlock /
+        // PitcherCropBlock (their rules are switched on the class inside)
         ("DoublePlantBlock", &double_plant::DOUBLE_PLANT),
-        ("TallFlowerBlock", &double_plant::DOUBLE_PLANT),
-        // DoublePlantBlock subclasses with their own placement/survival rules (not ported yet):
-        // keep them plain instead of inheriting the tall-grass rules.
-        ("TallSeagrassBlock", &DEFAULT),
-        ("SmallDripleafBlock", &DEFAULT),
-        ("PitcherCropBlock", &DEFAULT),
+        // fluids (crate::fluid)
+        ("LiquidBlock", &crate::fluid::liquid_block::LIQUID),
+        ("BubbleColumnBlock", &crate::fluid::bubble_column::BUBBLE_COLUMN),
+        // fire and portals
+        ("FireBlock", &fire::FIRE),
+        ("SoulFireBlock", &fire::SOUL_FIRE),
+        ("NetherPortalBlock", &portal::NETHER_PORTAL),
+        ("AbstractCauldronBlock", &cauldron::CAULDRON),
+        // redstone (crate::redstone)
+        ("TntBlock", &crate::redstone::tnt::TNT),
+        ("RedstoneWireBlock", &crate::redstone::wire::WIRE),
+        ("DiodeBlock", &crate::redstone::diode::DIODE),
+        ("BaseTorchBlock", &crate::redstone::torch::TORCH),
+        ("WallTorchBlock", &crate::redstone::torch::WALL_TORCH),
+        ("RedstoneTorchBlock", &crate::redstone::torch::REDSTONE_TORCH),
+        ("RedstoneWallTorchBlock", &crate::redstone::torch::REDSTONE_WALL_TORCH),
+        ("ObserverBlock", &crate::redstone::observer::OBSERVER),
+        ("ButtonBlock", &crate::redstone::button::BUTTON),
+        ("BasePressurePlateBlock", &crate::redstone::plate::PLATE),
+        ("RedstoneLampBlock", &crate::redstone::misc::LAMP),
+        ("PoweredBlock", &crate::redstone::misc::POWERED_BLOCK),
+        ("TargetBlock", &crate::redstone::misc::TARGET),
+        ("CopperBulbBlock", &crate::redstone::misc::COPPER_BULB),
+        ("NoteBlock", &crate::redstone::misc::NOTE_BLOCK),
+        ("LightningRodBlock", &crate::redstone::misc::LIGHTNING_ROD),
+        ("PistonBaseBlock", &crate::redstone::piston::PISTON_BASE),
+        ("PistonHeadBlock", &crate::redstone::piston::PISTON_HEAD),
+        ("MovingPistonBlock", &crate::redstone::piston::MOVING_PISTON),
     ]
 }
 
@@ -85,30 +120,64 @@ pub fn legacy_fluid_block(state: BlockState) -> BlockState {
     water.default_state()
 }
 
-/// Placeholder drops while the loot-table engine (agent C) does not exist: the block's own item
-/// (vanilla `Block.asItem()`), one per block, nothing for air/items-less blocks. **Not vanilla
-/// loot** (stone drops stone, not cobblestone; glass drops glass; ...). Replace through
-/// `BlockBehaviour::drops` once loot tables are implemented.
-pub fn default_drops(state: BlockState) -> Vec<ItemStack> {
-    // the vanilla loot tables of two-part blocks drop from one part only (door/plant `half=lower`,
-    // bed `part=head`); keep that so breaking either half never duplicates the item
-    if state.get("half") == Some("upper") || state.get("part") == Some("foot") {
-        return Vec::new();
-    }
-    let item = super::registry::block_item(state.block());
-    if item == 0 {
-        return Vec::new();
-    }
-    vec![ItemStack::new(item, 1)]
-}
-
-/// vanilla `Block.dropResources(state, level, pos, blockEntity, breaker, tool)`: pops the drops
-/// (`BlockBehaviour::drops`) as item entities. `spawnAfterBreak` (ore experience) is agent C's.
+/// vanilla `Block.dropResources(state, level, pos, blockEntity, null, tool)`: pops the drops
+/// ([`BlockBehaviour::drops`], the loot table by default) as item entities, reading the block
+/// entity from the level. `spawnAfterBreak` (ore experience, silverfish) is agent C's.
 pub fn drop_resources(ctx: &mut Ctx, state: BlockState, pos: BlockPos, tool: &ItemStack) {
     let drops = super::behaviour(state.block()).drops(state, ctx, pos, tool);
     for s in drops {
         crate::entity::types::item::pop_resource(ctx, pos, s);
     }
+}
+
+/// vanilla `Block.dropResources(state, level, pos, blockEntity, breaker, tool)` with the breaking
+/// player and the block entity captured before the block was removed (the player break path
+/// removes the block first). Blocks with their own `drops` keep them; the loot table otherwise.
+pub fn drop_resources_with(
+    ctx: &mut Ctx,
+    state: BlockState,
+    pos: BlockPos,
+    block_entity: Option<(String, mc_nbt::Compound)>,
+    tool: &ItemStack,
+    breaker: Option<usize>,
+) {
+    let drops = if super::behaviour(state.block()).custom_drops() {
+        super::behaviour(state.block()).drops(state, ctx, pos, tool)
+    } else {
+        crate::loot::world::block_drops_with(ctx, pos, state, block_entity, tool, breaker, None)
+    };
+    for s in drops {
+        crate::entity::types::item::pop_resource(ctx, pos, s);
+    }
+}
+
+/// The block entity at `pos` as `(type, saveWithFullMetadata)` for [`drop_resources_with`].
+pub fn capture_block_entity(ctx: &Ctx, pos: BlockPos) -> Option<(String, mc_nbt::Compound)> {
+    ctx.level.block_entity(pos).map(|b| (b.type_name().to_owned(), b.save_full()))
+}
+
+/// vanilla `Block.dropFromBlockInteractLootTable` (`LootContextParamSets.BLOCK_INTERACT`), each
+/// stack popped at `pos` (vanilla `Block.popResource`). Returns whether anything dropped.
+pub fn drop_from_block_interact_loot_table(ctx: &mut Ctx, table: &str, pos: BlockPos, state: BlockState, tool: Option<&ItemStack>, player: Option<usize>) -> bool {
+    let res = crate::item::resources::get();
+    let Some(t) = res.loot.tables.get(table).cloned() else {
+        tracing::warn!("missing loot table {table}");
+        return false;
+    };
+    let params = crate::loot::LootParams {
+        origin: Some(mc_protocol::types::Vec3::new(pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5)),
+        block_state: Some(state),
+        block_entity: capture_block_entity(ctx, pos),
+        interacting_entity: player.map(|i| std::sync::Arc::new(crate::loot::world::player_snapshot(&ctx.players[i], &ctx.level.name))),
+        tool: tool.cloned(),
+        ..Default::default()
+    };
+    let items = crate::loot::world::run_table(ctx, &t, &params, 0);
+    let any = !items.is_empty();
+    for s in items {
+        crate::entity::types::item::pop_resource(ctx, pos, s);
+    }
+    any
 }
 
 /// vanilla `Fluids.WATER.getTickDelay(level)` = 5.

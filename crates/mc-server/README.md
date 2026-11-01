@@ -36,32 +36,41 @@ change behaviour in mcrs today: online-mode, prevent-proxy-connections, server-i
 max-players, white-list, enforce-whitelist, network-compression-threshold, view-distance (2..64,
 capped by `mcrs.toml` `limits.view-distance-cap`, default 32 like vanilla),
 simulation-distance, gamemode, force-gamemode, difficulty, hardcore, level-name, level-seed,
-level-type (`minecraft:normal` = mc-worldgen vanilla noise generator: biomes, terrain, aquifers,
-surface rules, but no carvers/features/structures yet; `minecraft:flat` = superflat),
-generator-settings (flat layers/biome), generate-structures (saved only), spawn-protection,
+level-type (`minecraft:normal` = the complete vanilla pipeline of mc-worldgen: structure
+starts/references, biomes, noise terrain with aquifers, surface rules, carvers, Beardifier,
+features, structure pieces, then mc-light lighting; `minecraft:flat` = superflat),
+generator-settings (flat layers/biome), generate-structures, spawn-protection,
 op-permission-level, allow-flight (reported), enable-status, hide-online-players,
 entity-broadcast-range-percentage, player-idle-timeout, pause-when-empty-seconds,
-accepts-transfers, rate-limit, chat/command-spam thresholds, sync-chunk-writes, log-ips,
+accepts-transfers, rate-limit, chat/command-spam thresholds, sync-chunk-writes,
+region-file-compression (deflate/lz4/none; invalid values fall back to deflate like vanilla), log-ips,
 resource-pack(+sha1/id/prompt/require), enable-code-of-conduct (`codeofconduct/<lang>.txt`),
 management-server-* (TLS not supported), status-heartbeat-interval.
-Accepted but not implemented: rcon, query, JMX, text filtering, max-tick-time watchdog,
-region-file-compression other than the default.
+Accepted but not implemented: rcon, query, JMX, text filtering, max-tick-time watchdog.
 
 `mcrs.toml` (engine tuning, spec in docs/mcrs-toml.md): `[threads] worker-threads,
-chunk-gen-threads, io-threads`, `[cache] chunk-cache-size`, `[storage] network-compression-level`,
-`[limits] view-distance-cap, max-pregen-radius`, `[metrics] enabled` are honoured;
-`lighting-threads`, `region-cache-size`, `compression-level` are accepted but have no effect yet. Console messages use the `en_us.json` from your server.jar (vanilla wording).
+chunk-gen-threads, io-threads`, `[cache] chunk-cache-size, region-cache-size`, `[storage]
+compression-level, network-compression-level`, `[limits] view-distance-cap, max-pregen-radius`,
+`[metrics] enabled`, `[world] bonus-chest` (new worlds; dedicated servers have no property for it)
+are honoured; `lighting-threads` is accepted without effect (lighting runs on the tick thread
+with a time budget). Console messages use the `en_us.json` from your server.jar (vanilla wording).
 `[skins]` configures the built-in skin restoring (on by default; all keys in crates/mc-skins/README.md);
 it can be changed live with `skin config reload` (console / level-4 players) or `mcrs:skins/config/set`.
 
 Files: `eula.txt`, `ops.json`, `whitelist.json`, `banned-players.json`, `banned-ips.json`,
 `usercache.json` (vanilla JSON formats and date format), `server-icon.png` (64×64 PNG).
 
-World (`world/`, vanilla 26.3 layout): `level.dat`, `data/minecraft/{world_clocks,game_rules,
-world_gen_settings,weather}.dat`, `dimensions/minecraft/overworld/region/*.mca` (via mc-anvil),
-`players/data/<uuid>.dat`. Noise-generated chunks are stored with status `minecraft:terrain` so
-the official server can finish them. Chunk or player files that cannot be read are never
-regenerated or overwritten: the chunk is not sent (error logged) and the player is refused.
+World (`world/`, vanilla 26.3 layout): `level.dat` (+ `level.dat_old` fallback), `data/minecraft/
+{world_clocks,game_rules,world_gen_settings,weather}.dat`, `dimensions/minecraft/<dim>/{region,
+entities}/*.mca` (via mc-anvil), `players/data/<uuid>.dat`, `session.lock` (held; checked before
+every save). Chunks are saved like vanilla: `full` with light, the rings around generated areas at
+their intermediate status (`terrain`/`features`/`initialize_light`/`light`, proto entities,
+`DUMMY` block entities, `*_WG` heightmaps) so either server can continue them. Records from older
+versions (1.18+, DataVersion ≥ 2852) are upgraded with mc-datafix on load and written back at 5023
+only after a successful upgrade; pre-26.1 folder layouts are refused (vanilla's FileFixerUpper is
+not implemented). Chunk, entity, player or saved-data files that cannot be read or upgraded are
+never regenerated or overwritten: the chunk is not generated/sent (error logged), the player is
+refused, the server does not start on an unreadable `data/*.dat`.
 
 ## Architecture
 
@@ -69,25 +78,37 @@ regenerated or overwritten: the chunk is not sent (error logged) and the player 
 tokio runtime (net)                         tick thread (authoritative, 20 TPS)
  ├─ listener → per-connection task           ├─ drain GameMsg queue (packets, joins, console, RPC)
  │   handshake / status / legacy ping        ├─ time + clocks, keep-alive, teleport timeouts
- │   login (RSA+AES/CFB8, session server)    ├─ chunk tickets → worker pool (load or generate)
+ │   login (RSA+AES/CFB8, session server)    ├─ chunk pipeline: ticket levels → load/generate jobs,
+ │                                           │    light (mc-light), full promotion, post-processing
  │   configuration (known packs, registries, ├─ chunk sending (vanilla PlayerChunkSender rate control,
  │     tags, code of conduct, resource pack) │    nearest first, packets encoded in parallel + cached)
  │   play: reader task decodes → GameMsg     ├─ entity tracking (players): spawn/remove, VecDelta moves,
  │         writer task: compress+encrypt     │    head rotation, position sync
  ├─ management WebSocket (JSON-RPC 2.0)      ├─ autosave every 6000 ticks, pregen driver
  └─ signal handler                           └─ metrics (MSPT history, TPS, counters)
-rayon worker pool: chunk generation, chunk loading, chunk encoding
+rayon worker pool: chunk loading + upgrades, terrain, decoration (3x3 exclusion, fixed order),
+                   proto → full conversion, chunk encoding
 rayon I/O pool (io-threads): chunk NBT serialization + region writes (async, tracked in flight)
 ```
 
 * `src/net/` — `conn.rs` (framing, crypto, compression, outbound queue with 64 MiB backlog cap),
   `login.rs`, `configuration.rs`, `mod.rs` (status, legacy ping).
 * `src/game/` — `mod.rs` (tick loop with vanilla catch-up rules, join sequence, chunk views,
-  entity tracking), `level.rs` (chunk map, async load/generate, saving, chunk packet encoding,
-  heightmaps, simplified sky light), `player.rs`, `handlers.rs` (packets), `commands.rs`,
+  entity tracking), `level.rs` (full chunks, light engine, saving, chunk packet encoding,
+  heightmaps), `player.rs`, `handlers.rs` (packets), `commands.rs`,
   `inventory.rs`, `world.rs` (level.dat & data files, game rules), `rpc.rs`, `pregen.rs`,
   `skins.rs` (skin restoring hooks, `/skin`, refresh sequence, `mcrs:skins/*`), `admin.rs`
   (`mcrs:players/*`, tick-thread bridge for async work).
+* `src/chunk/` — the chunk status pipeline (vanilla `ChunkMap`/`DistanceManager`/`ChunkPyramid`):
+  `tickets.rs` (ticket levels: players 31 within the view distance, pre-generation 33), `drive.rs`
+  (per-tick scheduling: loads, structure-start windows, terrain, decoration in deterministic key
+  order, `initialize_light`/`light`, `full`, eviction), `jobs.rs` (pool jobs, mc-datafix
+  upgrades), `proto_io.rs` (proto chunk ⇄ vanilla NBT), `serve.rs` (ticking-ready chunks,
+  `postProcessGeneration`, light updates to clients), `bonus.rs` (vanilla spawn search and bonus
+  chest on the pipeline), `tests.rs` (differential and determinism tests). Rules and the
+  determinism argument are in `src/chunk/mod.rs`.
+* `src/light/` — mc-light glue (chunk getter, saved light incl. the sections outside the world,
+  packet form).
 * `src/mgmt.rs` — Management Protocol server; `src/metrics.rs`; `src/data.rs` (vanilla data via
   mc-registry).
 * Gameplay (entities, blocks, block entities, items, menus, physics, scheduled ticks,
@@ -144,6 +165,14 @@ with positional params.
 * `cargo test -p mc-server` — unit tests + `tests/e2e.rs` (spawns `mcrs`, two protocol clients:
   join, chunks, visibility, op/gamemode, place/break, chat, /list, permissions, management API,
   pregen, keep-alive, duplicate login, restart persistence). Needs `server.jar` at the repo root.
+* `tests/world_pipeline.rs` — noise world end to end (vanilla spawn search, lit chunks, a village
+  bell in the chunk packets, a torch's light update reaching the second client); `--ignored`:
+  10,201-chunk pre-generation reporting chunks/s, MSPT p99, TPS, RSS. Ports 25860–25869.
+* `cargo test -p mc-server --lib chunk::` — proto chunk round trip, pre-generation through the
+  real `Game`; `-- --ignored` adds `vanilla_pipeline_diff` (region files vs the official server's
+  `WgPipeline` dumps, `MCRS_ORACLE_DUMPS=<dump dir>`), `determinism_1_vs_8_threads`,
+  `memory_per_full_chunk`, and the light comparison (`make_light_world`,
+  `tools/vanilla_relight.py`, `compare_light_worlds`) — see docs/STATUS.md "World pipeline".
 * `cargo run -p mc-protocol --example probe -- HOST PORT [secs] [name]` — joins any server and
   decodes everything it sends (use against the official server for differential checks).
 * `cargo run -p mc-server --example chunkdiff -- vanillaHost:port mcrsHost:port` — compares chunk

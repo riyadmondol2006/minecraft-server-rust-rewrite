@@ -18,10 +18,6 @@ use mc_world::ChunkPos;
 use super::Game;
 use super::ctx::Ctx;
 use crate::block::behaviour;
-use crate::ticks::FluidType;
-
-/// vanilla LevelTicks max ticks per run
-const MAX_TICKS: usize = 65536;
 
 impl Game {
     /// A [`Ctx`] over level `li`.
@@ -62,20 +58,33 @@ impl Game {
 
 /// vanilla `ServerLevel.tick`.
 pub fn tick_level(ctx: &mut Ctx) {
+    // vanilla TickRateManager.runsNormally (/tick freeze): frozen levels skip weather, block /
+    // fluid ticks, random ticks, block events and block entities (agent B hook)
+    let runs = ctx.world.tick_rate.runs_normally();
+    crate::ticks::set_handling_tick(true); // vanilla ServerLevel.handlingTick (agent B hook)
     // world border: static extent (lerping borders are not implemented)
-    tick_weather(ctx);
+    if runs {
+        tick_weather(ctx);
+    }
     // time: the overworld's tickTime runs in Game::tick_server (shared by all levels)
     let now = ctx.game_time();
-    run_block_ticks(ctx, now);
-    run_fluid_ticks(ctx, now);
-    // chunk source: tickChunks (random ticks) → broadcastChangedChunks → chunkMap.tick
-    tick_chunks(ctx);
+    if runs {
+        run_block_ticks(ctx, now);
+        run_fluid_ticks(ctx, now);
+        // chunk source: tickChunks (random ticks) → broadcastChangedChunks → chunkMap.tick
+        tick_chunks(ctx);
+    }
     ctx.broadcast_changed_chunks();
     ctx.track_entities();
     ctx.track_players();
-    run_block_events(ctx);
+    if runs {
+        run_block_events(ctx);
+    }
+    crate::ticks::set_handling_tick(false);
     tick_entities(ctx);
-    crate::block_entity::tick_block_entities(ctx);
+    if runs {
+        crate::block_entity::tick_block_entities(ctx);
+    }
     // changes made by entities/block entities go out with the next broadcast (vanilla: same)
 }
 
@@ -162,37 +171,14 @@ fn tick_weather(ctx: &mut Ctx) {
 
 // ---- scheduled ticks ------------------------------------------------------------------------
 
-/// vanilla `blockTicks.tick(gameTime, 65536, this::tickBlock)`
+/// vanilla `blockTicks.tick(gameTime, 65536, this::tickBlock)` (agent B: `ticks.rs`)
 fn run_block_ticks(ctx: &mut Ctx, now: i64) {
-    let ticks = {
-        let l = &mut *ctx.level;
-        let ticking = l.entity_ticking_set().clone();
-        l.block_ticks.collect(now, MAX_TICKS, |cp| ticking.contains(&cp))
-    };
-    for t in ticks {
-        // vanilla tickBlock: only if the block is still the scheduled one
-        let state = ctx.block_state(t.pos);
-        if state.block() == t.kind {
-            behaviour(state.block()).tick(state, ctx, t.pos);
-        }
-    }
+    crate::ticks::run_block_ticks(ctx, now);
 }
 
-/// vanilla `fluidTicks.tick(gameTime, 65536, this::tickFluid)`. Fluid flow (`FlowingFluid.tick`)
-/// is agent B's; until then due fluid ticks are drained and reported once.
+/// vanilla `fluidTicks.tick(gameTime, 65536, this::tickFluid)` (agent B: `ticks.rs` → `fluid`)
 fn run_fluid_ticks(ctx: &mut Ctx, now: i64) {
-    let ticks = {
-        let l = &mut *ctx.level;
-        let ticking = l.entity_ticking_set().clone();
-        l.fluid_ticks.collect(now, MAX_TICKS, |cp| ticking.contains(&cp))
-    };
-    for t in ticks {
-        let state = ctx.block_state(t.pos);
-        let f = state.fluid();
-        if FluidType::by_name(f.kind) == Some(t.kind) || (f.kind.starts_with("minecraft:flowing_") && FluidType::by_name(&f.kind.replace("flowing_", "")) == Some(t.kind)) {
-            crate::block::fluid_tick(ctx, t.pos, state, t.kind);
-        }
-    }
+    crate::ticks::run_fluid_ticks(ctx, now);
 }
 
 // ---- chunk ticking (random ticks) ------------------------------------------------------------
@@ -201,41 +187,14 @@ fn run_fluid_ticks(ctx: &mut Ctx, now: i64) {
 /// Mob spawning (`tickSpawningChunk`) and lightning are agent A's hooks.
 fn tick_chunks(ctx: &mut Ctx) {
     let speed = ctx.rule_int("minecraft:random_tick_speed");
-    for cp in ctx.level.entity_ticking_chunks() {
-        tick_chunk(ctx, cp, speed);
-    }
+    // agent A: natural spawning (spawn state, shuffled spawning chunks) before the random ticks
+    crate::entity::spawn::tick_chunks(ctx, |ctx, cp| tick_chunk(ctx, cp, speed));
 }
 
-/// vanilla `ServerLevel.tickChunk(chunk, tickSpeed)`
+/// vanilla `ServerLevel.tickChunk(chunk, tickSpeed)` (agent B: `ticks.rs` — precipitation,
+/// random block and fluid ticks)
 fn tick_chunk(ctx: &mut Ctx, cp: ChunkPos, speed: i32) {
-    let (min_x, min_z) = (cp.x * 16, cp.z * 16);
-    for _ in 0..speed.max(0) {
-        if ctx.level.random.next_int_bound(48) == 0 {
-            // vanilla tickPrecipitation(getBlockRandomPos(minX, 0, minZ, 15)): snow/ice and
-            // cauldron filling are agent B's; the position draw is kept for the LCG sequence
-            let _ = block_random_pos(ctx, min_x, 0, min_z, 15);
-        }
-    }
-    if speed <= 0 {
-        return;
-    }
-    let sections = ctx.level.randomly_ticking_sections(cp);
-    let min_section = ctx.level.dim.min_y >> 4;
-    for (si, ticking) in sections.into_iter().enumerate() {
-        if !ticking {
-            continue;
-        }
-        let min_y = (min_section + si as i32) * 16;
-        for _ in 0..speed {
-            let pos = block_random_pos(ctx, min_x, min_y, min_z, 15);
-            let state = ctx.block_state(pos);
-            let b = behaviour(state.block());
-            if b.is_randomly_ticking(state) {
-                b.random_tick(state, ctx, pos);
-            }
-            // vanilla FluidState.randomTick (lava fire spread) is agent B's
-        }
-    }
+    crate::ticks::tick_chunk(ctx, cp, speed);
 }
 
 /// vanilla `Level.getBlockRandomPos` (LCG on `randValue`).
@@ -281,11 +240,23 @@ fn tick_entities(ctx: &mut Ctx) {
         if e.base.removed.is_some() || !e.logic.ticks() {
             continue;
         }
-        // vanilla: non-players tick only inside entity-ticking chunks
-        if !ctx.level.is_entity_ticking(e.base.chunk_pos()) {
+        // vanilla TickRateManager.isEntityFrozen (/tick freeze; player passengers are not
+        // modelled yet) — agent B hook
+        if ctx.world.tick_rate.is_entity_frozen() {
             continue;
         }
         let Some(mut e) = ctx.level.entities.take(h) else { continue };
+        // agent A: vanilla entity.checkDespawn() runs for every entity of the tick list
+        e.logic.check_despawn(&mut e.base, ctx);
+        // vanilla: non-players tick only inside entity-ticking chunks
+        if e.base.removed.is_some() || !ctx.level.is_entity_ticking(e.base.chunk_pos()) {
+            let removed = e.base.removed.is_some();
+            ctx.level.entities.put_back(h, e);
+            if removed {
+                ctx.remove_entity(h);
+            }
+            continue;
+        }
         e.tick(ctx);
         let removed = e.base.removed.is_some();
         ctx.level.entities.put_back(h, e);
@@ -298,6 +269,7 @@ fn tick_entities(ctx: &mut Ctx) {
 /// vanilla `ServerPlayer.tick` (the level-phase part): menu sync and validity.
 fn server_player_tick(ctx: &mut Ctx, i: usize) {
     super::gamemode::tick(ctx, i);
+    crate::combat::player::server_tick(ctx, i); // agent A: damage cooldown, creative ranges
     let mut m = ctx.players[i].take_menu();
     m.broadcast_changes(ctx, i);
     let valid = m.still_valid(ctx, i);
@@ -316,6 +288,11 @@ pub fn player_do_tick(ctx: &mut Ctx, i: usize) {
             p.take_xp_delay -= 1;
         }
         p.swing.tick();
+    }
+    // agent A: LivingEntity/Player tick state (fire, air, effects, death, regeneration, ...)
+    crate::combat::player::living_tick(ctx, i);
+    if i >= ctx.players.len() {
+        return;
     }
     // vanilla Player.aiStep: touch entities in bb.inflate(1, 0.5, 1) (not spectators / dead)
     if ctx.players[i].health > 0.0 && !ctx.players[i].is_spectator() {
@@ -357,6 +334,8 @@ pub fn player_do_tick(ctx: &mut Ctx, i: usize) {
         crate::menu::chest::close_container(ctx, i);
     }
     detect_equipment_updates(ctx, i);
+    // agent A: FoodData.tick + SetHealth sync (vanilla Player.tick / ServerPlayer.doTick)
+    crate::combat::player::do_tick_end(ctx, i);
     // vanilla doTick: experience sync
     let p = &mut ctx.players[i];
     if p.total_experience != p.last_sent_exp {
@@ -448,19 +427,15 @@ mod bench {
         let (tx, rx) = crossbeam_channel::unbounded();
         let metrics = Arc::new(crate::metrics::Metrics::new());
         let shared = Arc::new(crate::shared::Shared::new(dir.path().to_path_buf(), props, lists, data, keypair, None, None, tx, metrics, engine));
-        let mut g = Game::new(shared, rx, 4, source.as_ref()).unwrap();
-        // load the area
+        let mut g = Game::new(shared, rx, 4, Arc::from(source)).unwrap();
+        // load the area (a forced full ticket through the chunk pipeline)
         let area: Vec<ChunkPos> = (-4..=4).flat_map(|x| (-4..=4).map(move |z| ChunkPos::new(x, z))).collect();
-        for &c in &area {
-            g.levels[0].request(c);
-        }
+        g.levels[0].force_area(1, -5, -5, 5, 5);
         let end = Instant::now() + Duration::from_secs(60);
-        while area.iter().any(|c| !g.levels[0].chunks.get(c).is_some_and(|l| l.entities_loaded)) {
+        while area.iter().any(|c| !g.levels[0].chunks.get(c).is_some_and(|l| l.entities_loaded && l.ready)) {
             assert!(Instant::now() < end, "chunks did not load");
-            let t = g.tick;
-            for (pos, ents) in g.levels[0].collect_results(t) {
-                g.on_chunk_loaded(0, pos, ents);
-            }
+            g.tick += 1;
+            g.chunk_tick();
             std::thread::sleep(Duration::from_millis(5));
         }
         g.levels[0].update_ticking(&[ChunkPos::new(0, 0)], 4);

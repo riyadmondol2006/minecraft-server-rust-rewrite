@@ -152,6 +152,27 @@ impl EntityLogic for ItemEntity {
     fn is_item_entity(&self) -> bool {
         true
     }
+    /// vanilla ItemEntity.hurtServer (mob damage needs mob_griefing; `damage_resistant` stacks)
+    fn hurt(&mut self, e: &mut EntityBase, ctx: &mut Ctx, source: &crate::entity::damage::DamageSource, amount: f32) -> bool {
+        if crate::entity::living::hurt::is_invulnerable_to_base(e, source) {
+            return false;
+        }
+        let by_mob = source.causing.as_ref().is_some_and(crate::combat::actor_is_mob);
+        if (!ctx.rule_bool("minecraft:mob_griefing") && by_mob) || !crate::combat::equipment::can_be_hurt_by(&self.item, source) {
+            return false;
+        }
+        e.sync_velocity = true;
+        self.health = (self.health as f32 - amount) as i32;
+        if self.health <= 0 {
+            // vanilla Item.onDestroyed: shulker boxes / bundles spill their contents
+            if self.item.get("minecraft:container").is_some() || self.item.get("minecraft:bundle_contents").is_some() {
+                static ONCE: std::sync::Once = std::sync::Once::new();
+                ONCE.call_once(|| tracing::warn!("unimplemented: destroyed container items do not spill their contents"));
+            }
+            e.discard();
+        }
+        true
+    }
     fn tick(&mut self, e: &mut EntityBase, ctx: &mut Ctx) {
         if self.item.is_empty() {
             e.discard();

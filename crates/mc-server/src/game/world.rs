@@ -129,6 +129,8 @@ pub struct WorldState {
     pub rules: GameRules,
     pub generator: GeneratorSettings,
     pub generate_structures: bool,
+    /// vanilla `WorldOptions.generateBonusChest` (`world_gen_settings.dat` `bonus_chest`).
+    pub bonus_chest: bool,
     /// Raw `level.dat` Data compound of an existing world (unmodelled keys are preserved).
     pub raw_level: Compound,
     pub initialized: bool,
@@ -137,6 +139,9 @@ pub struct WorldState {
     /// vanilla FeatureFlags.REDSTONE_EXPERIMENTS enabled (level.dat `enabled_features` or the
     /// `redstone_experiments` data pack).
     pub redstone_experiments: bool,
+    /// vanilla `ServerTickRateManager` (`/tick`; agent B, `ticks.rs`). Not persisted (vanilla
+    /// neither).
+    pub tick_rate: crate::ticks::TickRateManager,
 }
 
 /// vanilla `WeatherData`
@@ -206,18 +211,57 @@ fn wrap_data(data: Compound) -> Compound {
     c
 }
 
-fn read_data(world: &Path, name: &str) -> Option<Compound> {
+/// A `data/minecraft/<name>.dat` file's `data` compound, upgraded by mc-datafix if it was
+/// written by an older version. `Ok(None)` = absent. Unreadable or newer files are an error:
+/// they must never be replaced by defaults on the next save.
+fn read_data(world: &Path, name: &str) -> anyhow::Result<Option<Compound>> {
     let p = data_file(world, name);
     if !p.exists() {
-        return None;
+        return Ok(None);
     }
-    match mc_anvil::read_gzip_nbt(&p) {
-        Ok(c) => c.get("data").and_then(|d| d.as_compound()).cloned(),
-        Err(e) => {
-            warn!("could not read {}: {e}", p.display());
-            None
+    let root = mc_anvil::read_gzip_nbt(&p).map_err(|e| anyhow::anyhow!("{} is unreadable ({e}); it is not overwritten", p.display()))?;
+    let root = match mc_anvil::version_status(&root) {
+        mc_anvil::VersionStatus::Current => root,
+        mc_anvil::VersionStatus::Older(v) => {
+            let kind = mc_datafix::SavedData::from_path("minecraft", name)
+                .ok_or_else(|| anyhow::anyhow!("{}: no upgrade path for this saved data type", p.display()))?;
+            let up = mc_datafix::upgrade(mc_datafix::DataKind::SavedData(kind), root, v)
+                .map_err(|e| anyhow::anyhow!("{}: cannot upgrade from DataVersion {v}: {e}; nothing was changed", p.display()))?;
+            tracing::info!("Upgraded {} from DataVersion {v}", p.display());
+            up
         }
+        mc_anvil::VersionStatus::Newer(v) => {
+            anyhow::bail!("{} was written by a newer version (DataVersion {v}); refusing to load or overwrite it", p.display())
+        }
+        mc_anvil::VersionStatus::Missing => root,
+    };
+    Ok(root.get("data").and_then(|d| d.as_compound()).cloned())
+}
+
+/// First DataVersion with the 26.x world layout (vanilla FileFixerUpper fixes at 4772: dimension
+/// folders, `players/data`, level.dat split into `data/*.dat`).
+pub const LAYOUT_26_1: i32 = 4772;
+
+/// Refuse a pre-26.1 folder layout: vanilla moves its files with `FileFixerUpper`
+/// (`DimensionStorageFileFix`, `PlayerStorageFileFix`, `LevelDatToSavedDataFileFix`, ...),
+/// which mcrs does not implement. Starting on such a world would create a fresh one next to
+/// the old data, so nothing is touched and the server does not start.
+pub fn check_layout(world: &Path) -> anyhow::Result<()> {
+    let legacy: Vec<&str> = ["region", "DIM-1", "DIM1", "playerdata", "entities", "poi"]
+        .into_iter()
+        .filter(|d| world.join(d).is_dir())
+        .collect();
+    if legacy.is_empty() {
+        return Ok(());
     }
+    anyhow::bail!(
+        "world {} uses the pre-26.1 folder layout ({}). It needs vanilla's world-layout upgrade \
+         (FileFixerUpper: dimension and player folders, level.dat split into data/*.dat), which \
+         mcrs does not implement yet. Open the world once with the official 26.3 server, then \
+         start mcrs; mcrs upgrades older records (1.18+) itself afterwards. Nothing was changed.",
+        world.display(),
+        legacy.join(", ")
+    )
 }
 
 fn get_i64(c: &Compound, k: &str) -> Option<i64> {
@@ -229,8 +273,10 @@ impl WorldState {
     pub fn load_or_new(
         world: &Path,
         props: &crate::config::properties::ServerProperties,
+        engine: &crate::config::engine::EngineConfig,
     ) -> anyhow::Result<WorldState> {
         let level_dat = world.join("level.dat");
+        let level_dat_old = world.join("level.dat_old");
         let mut st = WorldState {
             level_name: props.level_name.clone(),
             seed: parse_seed(&props.level_seed),
@@ -246,16 +292,44 @@ impl WorldState {
             rules: GameRules::default(),
             generator: generator_from_props(props),
             generate_structures: props.generate_structures,
+            bonus_chest: engine.world.bonus_chest,
             raw_level: Compound::new(),
             initialized: false,
             weather: Weather::default(),
             redstone_experiments: false,
+            tick_rate: crate::ticks::TickRateManager::default(),
         };
-        if !level_dat.exists() {
+        if !level_dat.exists() && !level_dat_old.exists() {
             return Ok(st);
         }
-        let ld = mc_anvil::LevelData::read(world).map_err(|e| anyhow::anyhow!("level.dat: {e}"))?;
-        let data = ld.data().map_err(|e| anyhow::anyhow!("level.dat: {e}"))?.clone();
+        // vanilla getUnfixedDataTagWithFallback + restoreLevelDataFromOld (caller holds the
+        // session lock), then DataFixers for older worlds
+        let load = mc_anvil::LevelData::load(world).map_err(|e| anyhow::anyhow!("level.dat: {e}"))?;
+        if let mc_anvil::LevelSource::Backup { primary_error, corrupted } = &load.source {
+            warn!(
+                "level.dat was unreadable ({primary_error}); restored from level.dat_old{}",
+                corrupted.as_ref().map(|c| format!(", damaged file kept as {}", c.display())).unwrap_or_default()
+            );
+        }
+        let mut data = load.level.data().map_err(|e| anyhow::anyhow!("level.dat: {e}"))?.clone();
+        match load.version {
+            mc_anvil::VersionStatus::Current => {}
+            mc_anvil::VersionStatus::Older(v) if v < LAYOUT_26_1 => anyhow::bail!(
+                "level.dat has DataVersion {v} (before 26.1): this world needs vanilla's world-layout upgrade \
+                 (FileFixerUpper), which mcrs does not implement yet. Open it once with the official 26.3 \
+                 server first. Nothing was changed."
+            ),
+            mc_anvil::VersionStatus::Older(v) => {
+                data = mc_datafix::upgrade(mc_datafix::DataKind::Level, data, v)
+                    .map_err(|e| anyhow::anyhow!("level.dat: cannot upgrade from DataVersion {v}: {e}; nothing was changed"))?;
+                tracing::info!("Upgraded level.dat from DataVersion {v} to {}", mc_data::WORLD_VERSION);
+            }
+            mc_anvil::VersionStatus::Newer(v) => anyhow::bail!(
+                "level.dat was written by a newer version (DataVersion {v} > {}); refusing to load or overwrite it",
+                mc_data::WORLD_VERSION
+            ),
+            mc_anvil::VersionStatus::Missing => anyhow::bail!("level.dat has no DataVersion; refusing to load or overwrite it"),
+        }
         st.initialized = data.get("initialized").and_then(|v| v.as_bool()).unwrap_or(true);
         st.game_time = get_i64(&data, "Time").unwrap_or(0);
         if let Some(Tag::Compound(sp)) = data.get("spawn") {
@@ -287,23 +361,24 @@ impl WorldState {
                 .and_then(|d| d.as_compound())
                 .is_some_and(|d| feature(d.get("Enabled"), "redstone_experiments"));
         st.raw_level = data;
-        if let Some(c) = read_data(world, "weather") {
+        if let Some(c) = read_data(world, "weather")? {
             st.weather = Weather::from_nbt(&c);
         }
-        if let Some(c) = read_data(world, "world_clocks") {
+        if let Some(c) = read_data(world, "world_clocks")? {
             st.clocks = c
                 .iter()
                 .map(|(k, v)| (k.clone(), v.as_compound().and_then(|c| get_i64(c, "total_ticks")).unwrap_or(0)))
                 .collect();
         }
-        if let Some(c) = read_data(world, "world_gen_settings") {
+        if let Some(c) = read_data(world, "world_gen_settings")? {
             if let Some(s) = get_i64(&c, "seed") {
                 st.seed = s;
             }
             st.generate_structures = c.get("generate_structures").and_then(|v| v.as_bool()).unwrap_or(true);
+            st.bonus_chest = c.get("bonus_chest").and_then(|v| v.as_bool()).unwrap_or(false);
             st.generator = parse_generator(&c).unwrap_or(GeneratorSettings::Noise);
         }
-        if let Some(c) = read_data(world, "game_rules") {
+        if let Some(c) = read_data(world, "game_rules")? {
             for (k, v) in &c {
                 let val = match (st.rules.get(k), v) {
                     (Some(RuleValue::Bool(_)), t) => t.as_bool().map(RuleValue::Bool),
@@ -473,7 +548,7 @@ impl WorldState {
             dims.insert(name.into(), Tag::Compound(d));
         }
         let mut c = Compound::new();
-        c.insert("bonus_chest".into(), Tag::Byte(0));
+        c.insert("bonus_chest".into(), Tag::Byte(self.bonus_chest as i8));
         c.insert("dimensions".into(), Tag::Compound(dims));
         c.insert("generate_structures".into(), Tag::Byte(self.generate_structures as i8));
         c.insert("seed".into(), Tag::Long(self.seed));
@@ -577,11 +652,19 @@ pub fn load_player(world: &Path, id: &uuid::Uuid) -> anyhow::Result<Option<Compo
         return Ok(None);
     }
     let c = mc_anvil::read_gzip_nbt(&p).map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?;
-    match c.get("DataVersion").and_then(|v| v.as_i32()) {
-        Some(v) if v > mc_data::WORLD_VERSION => {
+    match mc_anvil::version_status(&c) {
+        mc_anvil::VersionStatus::Newer(v) => {
             anyhow::bail!("{} has DataVersion {v}, newer than this server ({})", p.display(), mc_data::WORLD_VERSION)
         }
-        _ => Ok(Some(c)),
+        // vanilla PlayerDataStorage.load → DataFixTypes.PLAYER.updateToCurrentVersion; written
+        // back at 5023 by the next save
+        mc_anvil::VersionStatus::Older(v) => {
+            let up = mc_datafix::upgrade(mc_datafix::DataKind::Player, c, v)
+                .map_err(|e| anyhow::anyhow!("{}: cannot upgrade from DataVersion {v}: {e}", p.display()))?;
+            tracing::info!("Upgraded player data {} from DataVersion {v}", p.display());
+            Ok(Some(up))
+        }
+        mc_anvil::VersionStatus::Current | mc_anvil::VersionStatus::Missing => Ok(Some(c)),
     }
 }
 
@@ -619,12 +702,12 @@ mod tests {
         let props = crate::config::properties::ServerProperties::from_map(
             [("level-type".to_string(), "minecraft:flat".to_string()), ("level-seed".into(), "42".into())].into(),
         );
-        let mut st = WorldState::load_or_new(dir.path(), &props).unwrap();
+        let mut st = WorldState::load_or_new(dir.path(), &props, &Default::default()).unwrap();
         st.game_time = 1234;
         st.spawn = (1, -60, 2);
         st.set_clock("minecraft:overworld", 6000);
         st.save(dir.path(), false).unwrap();
-        let st2 = WorldState::load_or_new(dir.path(), &props).unwrap();
+        let st2 = WorldState::load_or_new(dir.path(), &props, &Default::default()).unwrap();
         assert_eq!(st2.game_time, 1234);
         assert_eq!(st2.seed, 42);
         assert_eq!(st2.spawn, (1, -60, 2));

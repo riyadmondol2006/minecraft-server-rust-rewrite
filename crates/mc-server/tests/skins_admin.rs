@@ -420,8 +420,10 @@ fn players_rpc_methods() {
     assert_eq!(d["health"], 20.0);
     assert_eq!(d["max_health"], 20.0);
     assert_eq!(d["food"], 20);
-    assert!(d["xp_level"].is_null() && d["effects"].is_null(), "unsupported values are null: {d}");
-    assert!(d["unsupported"].as_array().unwrap().contains(&json!("effects")));
+    // gameplay-A: xp / effects / spawn / last death are modelled now; ender chests are not
+    assert_eq!(d["xp_level"], 0, "{d}");
+    assert_eq!(d["effects"], json!([]), "{d}");
+    assert!(d["ender_chest"].is_null() && d["unsupported"].as_array().unwrap().contains(&json!("ender_chest")), "{d}");
     assert_eq!(err(&call("mcrs:players/details", json!({ "player": "Nobody" }))).0, -32602);
 
     // teleport: coordinates + rotation, to a player, to spawn; validation
@@ -491,17 +493,22 @@ fn players_rpc_methods() {
     tick(&mut carol, &mut lc, 300);
     assert!(has(&lc, |p| matches!(p, Cb::DisguisedChat(c) if c.message.to_plain() == "hello from the panel" && c.chat_type.name.to_plain() == "Server")));
 
-    // not supported yet → explicit errors, never success
-    for (m, p) in [
-        ("mcrs:players/effects/give", json!({ "player": "Carol", "effect": "minecraft:speed", "seconds": 10, "amplifier": 1, "particles": false })),
-        ("mcrs:players/effects/clear", json!({ "player": "Carol" })),
-        ("mcrs:players/xp", json!({ "player": "Carol", "mode": "add", "amount": 5, "unit": "levels" })),
-        ("mcrs:players/spawnpoint", json!({ "player": "Carol", "dimension": "minecraft:overworld", "x": 0, "y": 0, "z": 0 })),
-        ("mcrs:players/kill", json!({ "player": "Carol" })),
-    ] {
-        let (_, msg) = err(&call(m, p));
-        assert!(msg.contains("not implemented yet"), "{m}: {msg}");
-    }
+    // effects / xp / spawn point / kill (gameplay-A: combat/admin.rs, vanilla command semantics)
+    ok(&call("mcrs:players/effects/give", json!({ "player": "Carol", "effect": "minecraft:speed", "seconds": 10, "amplifier": 1, "particles": false })));
+    assert_eq!(err(&call("mcrs:players/effects/give", json!({ "player": "Carol", "effect": "minecraft:nope" }))).0, -32602);
+    let d = call("mcrs:players/details", json!({ "player": "Carol" }));
+    assert_eq!(ok(&d)[0]["effects"][0]["effect"], "minecraft:speed");
+    ok(&call("mcrs:players/effects/clear", json!({ "player": "Carol" })));
+    assert_eq!(err(&call("mcrs:players/effects/clear", json!({ "player": "Carol" }))).0, -32602, "nothing left to clear");
+    ok(&call("mcrs:players/xp", json!({ "player": "Carol", "mode": "add", "amount": 5, "unit": "levels" })));
+    assert_eq!(ok(&call("mcrs:players/details", json!({ "player": "Carol" })))[0]["xp_level"], 5);
+    ok(&call("mcrs:players/spawnpoint", json!({ "player": "Carol", "dimension": "minecraft:overworld", "x": 0, "y": 0, "z": 0 })));
+    assert_eq!(ok(&call("mcrs:players/details", json!({ "player": "Carol" })))[0]["spawn"]["y"], 0);
+    tick(&mut carol, &mut lc, 300);
+    assert!(has(&lc, |p| matches!(p, Cb::Unhandled(_))) || lc.count("play", "minecraft:update_mob_effect") > 0);
+    ok(&call("mcrs:players/kill", json!({ "player": "Carol" })));
+    tick(&mut carol, &mut lc, 300);
+    assert!(has(&lc, |p| matches!(p, Cb::SetHealth(h) if h.health == 0.0)), "killed");
     assert_eq!(err(&call("mcrs:players/frobnicate", json!({}))).0, -32601);
 
     // console parity commands
@@ -510,7 +517,7 @@ fn players_rpc_methods() {
     srv.console("clear Carol minecraft:stone");
     srv.wait_for("Removed 3 item(s) from player Carol", Duration::from_secs(5));
     srv.console("kill Carol");
-    srv.wait_for("not implemented yet in mcrs: /kill", Duration::from_secs(5));
+    srv.wait_for("Killed Carol", Duration::from_secs(5));
     srv.console("tell Carol psst");
     tick(&mut carol, &mut lc, 300);
     assert!(has(&lc, |p| matches!(p, Cb::DisguisedChat(c) if c.message.to_plain() == "psst")));

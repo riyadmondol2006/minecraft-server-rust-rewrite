@@ -22,7 +22,7 @@ pub const GAMEMASTERS: i32 = 2;
 pub const ADMINS: i32 = 3;
 pub const OWNERS: i32 = 4;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Source {
     Console,
     Player(usize),
@@ -95,16 +95,40 @@ fn t(s: impl Into<String>) -> Component {
     Component::text(s)
 }
 
+/// A player's command (vanilla `performUnsignedChatCommand` → `Commands.performPrefixedCommand`).
 pub fn execute_player(g: &mut Game, i: usize, line: &str) {
-    dispatch(&mut Ctx { g, src: Source::Player(i) }, line);
+    if is_skin(line) {
+        dispatch(&mut Ctx { g, src: Source::Player(i) }, line);
+        return;
+    }
+    let src = crate::command::source::CmdSource::player(g, i);
+    crate::command::exec::run_line(g, src, line);
 }
 
+/// A console command (vanilla `DedicatedServer.handleConsoleInputs`).
 pub fn execute_console(g: &mut Game, line: &str) {
     let line = line.trim().trim_start_matches('/');
     if line.is_empty() {
         return;
     }
-    dispatch(&mut Ctx { g, src: Source::Console }, line);
+    if is_skin(line) {
+        dispatch(&mut Ctx { g, src: Source::Console }, line);
+        return;
+    }
+    let src = crate::command::source::CmdSource::console(g);
+    crate::command::exec::run_line(g, src, line);
+}
+
+/// `/skin` is mcrs's own command (not in the vanilla tree): handled by `skins.rs`.
+fn is_skin(line: &str) -> bool {
+    let first = line.trim_start_matches('/').split(' ').next().unwrap_or("");
+    first == "skin" || first == "minecraft:skin"
+}
+
+/// Commands already parsed by the vanilla tree that are implemented here in string form
+/// (`raw` = the command text from its root literal on). Errors are returned, not printed.
+pub fn legacy(g: &mut Game, src: Source, raw: &str) -> R {
+    run_def(&mut Ctx { g, src }, raw)
 }
 
 struct Def {
@@ -147,11 +171,15 @@ const DEFS: &[Def] = &[
     Def { name: "execute", aliases: &[], level: GAMEMASTERS },
     // real permission checks come from the [skins] config (mc-skins SkinCommand::authorize)
     Def { name: "skin", aliases: &[], level: ALL },
+    // agent B: block/commands.rs (vanilla SetBlockCommand / FillCommand / TickCommand)
+    Def { name: "setblock", aliases: &[], level: GAMEMASTERS },
+    Def { name: "fill", aliases: &[], level: GAMEMASTERS },
+    Def { name: "tick", aliases: &[], level: ADMINS },
 ];
 
 fn dispatch(ctx: &mut Ctx<'_>, line: &str) {
     let line = line.trim();
-    let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
+    let (name, _) = line.split_once(' ').unwrap_or((line, ""));
     let name = name.to_lowercase();
     let name = name.strip_prefix("minecraft:").unwrap_or(&name).to_owned();
     let Some(def) = DEFS.iter().find(|d| d.name == name || d.aliases.contains(&name.as_str())) else {
@@ -163,8 +191,21 @@ fn dispatch(ctx: &mut Ctx<'_>, line: &str) {
         ctx.err(tr("command.unknown.command", vec![]));
         return;
     }
+    if let Err(e) = run_def(ctx, line) {
+        ctx.err(e);
+    }
+}
+
+fn run_def(ctx: &mut Ctx<'_>, line: &str) -> R {
+    let line = line.trim();
+    let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
+    let name = name.to_lowercase();
+    let name = name.strip_prefix("minecraft:").unwrap_or(&name).to_owned();
+    let Some(def) = DEFS.iter().find(|d| d.name == name || d.aliases.contains(&name.as_str())) else {
+        return Err(tr("command.unknown.command", vec![]));
+    };
     let args: Vec<&str> = rest.split_whitespace().collect();
-    let r = match def.name {
+    match def.name {
         "stop" => {
             ctx.ok(tr("commands.stop.stopping", vec![]), true);
             ctx.g.stopping = true;
@@ -224,14 +265,14 @@ fn dispatch(ctx: &mut Ctx<'_>, line: &str) {
         "experience" => Err(not_implemented("/xp: player experience")),
         "spawnpoint" => Err(not_implemented("/spawnpoint: player respawn points")),
         "execute" => super::dimension::execute_command(ctx.g, ctx.src, rest),
+        "setblock" => crate::block::commands::setblock(ctx.g, ctx.src, &args),
+        "fill" => crate::block::commands::fill(ctx.g, ctx.src, &args),
+        "tick" => crate::block::commands::tick(ctx.g, ctx.src, &args),
         "skin" => {
             let level = ctx.level();
             super::skins::execute(ctx.g, ctx.src, level, rest)
         }
         _ => Err(tr("command.unknown.command", vec![])),
-    };
-    if let Err(e) = r {
-        ctx.err(e);
     }
 }
 
@@ -894,24 +935,13 @@ fn cmd_gamerule(ctx: &mut Ctx<'_>, args: &[&str]) -> R {
 
 // ---- command tree ---------------------------------------------------------------------------
 
-/// Brigadier parser with its network properties (vanilla `ArgumentTypeInfo.serializeToNetwork`).
+/// Brigadier parser with its network properties (vanilla `ArgumentTypeInfo.serializeToNetwork`),
+/// for the `/skin` subtree (the vanilla tree is built by `command::tree`).
 #[derive(Clone)]
 enum Parser {
     /// StringArgumentType: 0 single word, 1 quotable phrase, 2 greedy phrase
     String(i32),
-    /// IntegerArgumentType with optional min/max
-    Int(Option<i32>, Option<i32>),
-    /// EntityArgument (single, players only)
-    Entity(bool, bool),
     GameProfile,
-    Vec3,
-    Message,
-    GameMode,
-    /// TimeArgument min ticks
-    Time(i32),
-    ItemStack,
-    ItemPredicate,
-    Bool,
 }
 
 impl Parser {
@@ -924,32 +954,7 @@ impl Parser {
                 props.put_varint(*mode);
                 id("brigadier:string")
             }
-            Parser::Int(min, max) => {
-                let flags = (min.is_some() as u8) | ((max.is_some() as u8) << 1);
-                props.put_u8(flags);
-                if let Some(m) = min {
-                    props.put_i32(*m);
-                }
-                if let Some(m) = max {
-                    props.put_i32(*m);
-                }
-                id("brigadier:integer")
-            }
-            Parser::Entity(single, players) => {
-                props.put_u8((*single as u8) | ((*players as u8) << 1));
-                id("minecraft:entity")
-            }
             Parser::GameProfile => id("minecraft:game_profile"),
-            Parser::Vec3 => id("minecraft:vec3"),
-            Parser::Message => id("minecraft:message"),
-            Parser::GameMode => id("minecraft:gamemode"),
-            Parser::Time(min) => {
-                props.put_i32(*min);
-                id("minecraft:time")
-            }
-            Parser::ItemStack => id("minecraft:item_stack"),
-            Parser::ItemPredicate => id("minecraft:item_predicate"),
-            Parser::Bool => id("brigadier:bool"),
         };
         (pid, props)
     }
@@ -990,19 +995,15 @@ impl TreeBuilder {
             CommandNode { flags, children: vec![], redirect: 0, name: name.into(), parser: Some(p.encode()), suggestions: None },
         )
     }
-    fn redirect(&mut self, parent: usize, name: &str, to: usize, restricted: bool) {
-        let mut flags = node_flags::LITERAL | node_flags::REDIRECT;
-        if restricted {
-            flags |= node_flags::RESTRICTED;
-        }
-        self.add(parent, CommandNode { flags, children: vec![], redirect: to as i32, name: name.into(), parser: None, suggestions: None });
-    }
 }
 
 /// Commands packet including `/skin` (shown per the live `[skins]` config, like the mod's
 /// `requires(canUseSkinCommand || canUseConfigCommand)`).
 pub fn commands_packet_for(shared: &crate::shared::Shared, level: i32) -> Commands {
-    let mut c = commands_packet(level);
+    // the vanilla tree (generated from the official report), filtered for `level`
+    let mut src = crate::command::source::CmdSource::console_for_tests();
+    src.permission = level;
+    let mut c = crate::command::tree::commands_packet(&src);
     if let (Some(cfg), Some(syntax)) = (super::skins::command_visible(shared, level), super::skins::command_syntax(shared)) {
         add_skin_tree(&mut c, &cfg, &syntax, level);
     }
@@ -1051,106 +1052,12 @@ fn add_skin_tree(c: &mut Commands, cfg: &mc_skins::SkinsConfig, syntax: &mc_skin
     c.nodes = b.nodes;
 }
 
-/// Commands packet for a player with `level` permissions (only usable commands are sent).
+/// Commands packet for a player with `level` permissions (only usable commands are sent): the
+/// vanilla tree generated from the official report (`command/tree_gen.rs`).
 pub fn commands_packet(level: i32) -> Commands {
-    let mut b = TreeBuilder {
-        nodes: vec![CommandNode { flags: node_flags::ROOT, children: vec![], redirect: 0, name: std::string::String::new(), parser: None, suggestions: None }],
-    };
-    let ok = |l: i32| level >= l;
-    let r = |l: i32| l > ALL;
-    use Parser::*;
-    if ok(OWNERS) {
-        b.lit(0, "stop", true, true);
-        let s = b.lit(0, "save-all", true, true);
-        b.lit(s, "flush", true, true);
-        b.lit(0, "save-on", true, true);
-        b.lit(0, "save-off", true, true);
-    }
-    if ok(GAMEMASTERS) {
-        let s = b.lit(0, "say", false, true);
-        b.arg(s, "message", Message, true, true);
-        let tp = b.lit(0, "teleport", false, true);
-        b.arg(tp, "location", Vec3, true, true);
-        let dest = b.arg(tp, "destination", Entity(true, false), true, true);
-        let _ = dest;
-        let targets = b.arg(tp, "targets", Entity(false, false), false, true);
-        b.arg(targets, "location", Vec3, true, true);
-        b.arg(targets, "destination", Entity(true, false), true, true);
-        b.redirect(0, "tp", tp, true);
-        let gm = b.lit(0, "gamemode", false, true);
-        let gma = b.arg(gm, "gamemode", GameMode, true, true);
-        b.arg(gma, "target", Entity(false, true), true, true);
-        let time = b.lit(0, "time", false, true);
-        let set = b.lit(time, "set", false, true);
-        for m in ["day", "noon", "night", "midnight"] {
-            b.lit(set, m, true, true);
-        }
-        b.arg(set, "time", Time(0), true, true);
-        let add = b.lit(time, "add", false, true);
-        b.arg(add, "time", Time(i32::MIN), true, true);
-        let q = b.lit(time, "query", false, true);
-        for m in ["daytime", "gametime", "day", "time"] {
-            b.lit(q, m, true, true);
-        }
-        let d = b.lit(0, "difficulty", true, true);
-        for m in ["peaceful", "easy", "normal", "hard"] {
-            b.lit(d, m, true, true);
-        }
-        b.lit(0, "seed", true, true);
-        let give = b.lit(0, "give", false, true);
-        let gt = b.arg(give, "targets", Entity(false, true), false, true);
-        let gi = b.arg(gt, "item", ItemStack, true, true);
-        b.arg(gi, "count", Int(Some(1), None), true, true);
-        let clear = b.lit(0, "clear", true, true);
-        let ct = b.arg(clear, "targets", Entity(false, true), true, true);
-        let ci = b.arg(ct, "item", ItemPredicate, true, true);
-        b.arg(ci, "maxCount", Int(Some(0), None), true, true);
-        let gr = b.lit(0, "gamerule", false, true);
-        for (k, v) in super::world::DEFAULT_RULES {
-            let short = k.strip_prefix("minecraft:").unwrap_or(k);
-            let n = b.lit(gr, short, true, true);
-            match v {
-                RuleValue::Bool(_) => b.arg(n, "value", Bool, true, true),
-                RuleValue::Int(_) => b.arg(n, "value", Int(None, None), true, true),
-            };
-        }
-    }
-    if ok(ADMINS) {
-        for name in ["op", "deop", "pardon"] {
-            let n = b.lit(0, name, false, true);
-            b.arg(n, "targets", GameProfile, true, true);
-        }
-        let k = b.lit(0, "kick", false, true);
-        let kt = b.arg(k, "targets", Entity(false, true), true, true);
-        b.arg(kt, "reason", Message, true, true);
-        let ban = b.lit(0, "ban", false, true);
-        let bt = b.arg(ban, "targets", GameProfile, true, true);
-        b.arg(bt, "reason", Message, true, true);
-        let bi = b.lit(0, "ban-ip", false, true);
-        let bit = b.arg(bi, "target", String(0), true, true);
-        b.arg(bit, "reason", Message, true, true);
-        let pi = b.lit(0, "pardon-ip", false, true);
-        b.arg(pi, "target", String(0), true, true);
-        let wl = b.lit(0, "whitelist", false, true);
-        for m in ["on", "off", "list", "reload"] {
-            b.lit(wl, m, true, true);
-        }
-        for m in ["add", "remove"] {
-            let n = b.lit(wl, m, false, true);
-            b.arg(n, "targets", GameProfile, true, true);
-        }
-    }
-    let l = b.lit(0, "list", true, r(ALL));
-    b.lit(l, "uuids", true, false);
-    let msg = b.lit(0, "msg", false, false);
-    let mt = b.arg(msg, "targets", Entity(false, true), false, false);
-    b.arg(mt, "message", Message, true, false);
-    b.redirect(0, "tell", msg, false);
-    b.redirect(0, "w", msg, false);
-    let me = b.lit(0, "me", false, false);
-    b.arg(me, "action", String(2), true, false);
-    b.lit(0, "help", true, false);
-    Commands { nodes: b.nodes, root: 0 }
+    let mut src = crate::command::source::CmdSource::console_for_tests();
+    src.permission = level;
+    crate::command::tree::commands_packet(&src)
 }
 
 #[cfg(test)]
@@ -1227,14 +1134,41 @@ mod tests {
                                 r.i32().unwrap();
                             }
                         }
+                        "brigadier:long" => {
+                            let f = r.u8().unwrap();
+                            for bit in [1, 2] {
+                                if f & bit != 0 {
+                                    r.i64().unwrap();
+                                }
+                            }
+                        }
+                        "brigadier:float" => {
+                            let f = r.u8().unwrap();
+                            for bit in [1, 2] {
+                                if f & bit != 0 {
+                                    r.f32().unwrap();
+                                }
+                            }
+                        }
+                        "brigadier:double" => {
+                            let f = r.u8().unwrap();
+                            for bit in [1, 2] {
+                                if f & bit != 0 {
+                                    r.f64().unwrap();
+                                }
+                            }
+                        }
                         "brigadier:string" => assert!((0..3).contains(&r.varint().unwrap())),
                         "minecraft:entity" => assert!(r.u8().unwrap() < 4),
+                        "minecraft:score_holder" => assert!(r.u8().unwrap() < 2),
                         "minecraft:time" => {
                             r.i32().unwrap();
                         }
-                        "brigadier:bool" | "minecraft:game_profile" | "minecraft:vec3" | "minecraft:message"
-                        | "minecraft:gamemode" | "minecraft:item_stack" | "minecraft:item_predicate" => {}
-                        other => panic!("unexpected parser {other}"),
+                        "minecraft:resource_or_tag" | "minecraft:resource_or_tag_key" | "minecraft:resource" | "minecraft:resource_key"
+                        | "minecraft:resource_selector" => {
+                            r.string(32767).unwrap();
+                        }
+                        _ => {}
                     }
                     if flags & 16 != 0 {
                         r.string(32767).unwrap();

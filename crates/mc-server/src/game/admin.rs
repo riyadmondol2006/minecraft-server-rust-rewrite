@@ -110,7 +110,7 @@ fn summary_json(g: &Game, p: &Player) -> Value {
         "dimension": g.levels[p.level].name,
         "pos": { "x": round2(p.pos.x), "y": round2(p.pos.y), "z": round2(p.pos.z) },
         "health": p.health,
-        "max_health": MAX_HEALTH,
+        "max_health": p.combat.living.max_health(),
         "food": p.food,
         "ping_ms": p.latency,
     })
@@ -419,21 +419,58 @@ pub fn rpc(g: &mut Game, method: &str, params: &Value) -> Result<Value, RpcError
             info!("You whisper to {}: {text}", g.players[i].profile.name);
             ok()
         }
-        "mcrs:players/effects/give" | "mcrs:players/effects/clear" => {
-            online_param(g, params)?;
-            Err(not_implemented("mob effects (mcrs has no status effect system)"))
+        // agent A: combat/admin.rs (vanilla command semantics)
+        "mcrs:players/effects/give" => {
+            let i = online_param(g, params)?;
+            let effect = str_param(params, "effect").ok_or_else(|| RpcError::invalid_params("missing parameter 'effect'"))?.to_owned();
+            let seconds = i64_param(params, "seconds")?;
+            let amplifier = i64_param(params, "amplifier")?.unwrap_or(0);
+            let particles = params.get("particles").and_then(Value::as_bool).unwrap_or(true);
+            crate::combat::admin::give_effect(g, i, &effect, seconds, amplifier, particles).map_err(RpcError::invalid_params)?;
+            log_action(g, i, &format!("given effect {effect}"));
+            ok()
+        }
+        "mcrs:players/effects/clear" => {
+            let i = online_param(g, params)?;
+            if !crate::combat::admin::clear_effects(g, i) {
+                return Err(RpcError::invalid_params(format!("{} has no effects to remove", g.players[i].profile.name)));
+            }
+            log_action(g, i, "cleared effects");
+            ok()
         }
         "mcrs:players/xp" => {
-            online_param(g, params)?;
-            Err(not_implemented("experience (mcrs does not track player experience)"))
+            let i = online_param(g, params)?;
+            let set = match str_param(params, "mode") {
+                Some("set") => true,
+                Some("add") => false,
+                _ => return Err(RpcError::invalid_params("'mode' must be set or add")),
+            };
+            let levels = match str_param(params, "unit") {
+                Some("levels") => true,
+                Some("points") | None => false,
+                _ => return Err(RpcError::invalid_params("'unit' must be levels or points")),
+            };
+            let amount = i64_param(params, "amount")?.ok_or_else(|| RpcError::invalid_params("missing parameter 'amount'"))?;
+            crate::combat::admin::xp(g, i, set, amount, levels).map_err(RpcError::invalid_params)?;
+            log_action(g, i, &format!("xp {} {amount} {}", if set { "set" } else { "add" }, if levels { "levels" } else { "points" }));
+            ok()
         }
         "mcrs:players/spawnpoint" => {
-            online_param(g, params)?;
-            Err(not_implemented("player respawn points"))
+            let i = online_param(g, params)?;
+            let dim = str_param(params, "dimension").unwrap_or("minecraft:overworld").to_owned();
+            let c = |k: &str| -> Result<i32, RpcError> { i64_param(params, k)?.map(|v| v.clamp(i32::MIN as i64, i32::MAX as i64) as i32).ok_or_else(|| RpcError::invalid_params(format!("missing parameter '{k}'"))) };
+            let (x, y, z) = (c("x")?, c("y")?, c("z")?);
+            crate::combat::admin::spawnpoint(g, i, &dim, x, y, z).map_err(RpcError::invalid_params)?;
+            log_action(g, i, &format!("spawn point set to {x}, {y}, {z} in {dim}"));
+            ok()
         }
         "mcrs:players/kill" => {
-            online_param(g, params)?;
-            Err(not_implemented("player death and respawn"))
+            let i = online_param(g, params)?;
+            crate::combat::admin::kill(g, i).map_err(RpcError::invalid_params)?;
+            if i < g.players.len() {
+                log_action(g, i, "killed");
+            }
+            ok()
         }
         _ => Err(RpcError::not_found(format!("Method not found: {method}"))),
     }
@@ -551,13 +588,12 @@ fn details_json(g: &Game, i: usize) -> Value {
     o.insert("selected_slot".into(), json!(p.selected));
     // What mcrs does not model yet is reported as null and listed in `unsupported`
     // (never as invented values).
-    o.insert("xp_level".into(), Value::Null);
-    o.insert("xp_progress".into(), Value::Null);
-    o.insert("effects".into(), Value::Null);
+    // agent A: xp, effects, respawn point, last death location, max health, absorption, air
+    for (k, val) in crate::combat::admin::details(g, i) {
+        o.insert(k.into(), val);
+    }
     o.insert("ender_chest".into(), Value::Null);
-    o.insert("spawn".into(), Value::Null);
-    o.insert("last_death".into(), Value::Null);
-    o.insert("unsupported".into(), json!(["xp", "effects", "ender_chest", "spawn", "last_death"]));
+    o.insert("unsupported".into(), json!(["ender_chest"]));
     let skin = super::skins::current_textures(&p.profile)
         .and_then(|t| mc_skins::decode_textures(&t))
         .map(|t| json!({ "url": t.skin_url, "model": t.model.as_str() }));

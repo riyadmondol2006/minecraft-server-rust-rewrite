@@ -154,6 +154,40 @@ pub fn face_covers(p: &Placed, dir: Direction, rect: [f64; 4]) -> bool {
     true
 }
 
+/// vanilla `shape.getFaceShape(dir).isEmpty()` (local coordinates): no full cell in the slice
+/// at `0.9999999` (positive directions) / `1.0E-7` (negative ones).
+pub fn face_shape_is_empty(p: &Placed, dir: Direction) -> bool {
+    let g = &p.grid;
+    if g.is_empty() {
+        return true;
+    }
+    let a = dir.axis();
+    let (u, v) = other_axes(a);
+    let coord = if dir.is_positive() { 0.9999999 } else { 1.0E-7 };
+    let n = g.size(a);
+    let mut idx: isize = -1;
+    for i in 0..=n {
+        if local(p, a, i) <= coord {
+            idx = i as isize;
+        }
+    }
+    if idx < 0 || idx as usize >= n {
+        return true;
+    }
+    for iu in 0..g.size(u) {
+        for iv in 0..g.size(v) {
+            let mut c = [0usize; 3];
+            c[a.idx()] = idx as usize;
+            c[u.idx()] = iu;
+            c[v.idx()] = iv;
+            if g.is_full(c[0], c[1], c[2]) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// vanilla `Block.isFaceFull(shape, direction)`.
 pub fn is_face_full(p: &Placed, dir: Direction) -> bool {
     face_covers(p, dir, [0.0, 1.0, 0.0, 1.0])
@@ -166,9 +200,87 @@ pub fn support_shape(state: BlockState, pos: BlockPos) -> Placed {
     Placed { grid: GridRef::Static(shape_grid(p.support)), model_offset, pos: [0.0; 3], is_full_block: false }
 }
 
+/// vanilla `BlockStateBase.getShape(level, pos)` (outline shape, model offset applied) placed at
+/// the block position (world coordinates), e.g. for `Entity.checkInsideBlocks`.
+pub fn outline_shape(state: BlockState, pos: BlockPos) -> Placed {
+    let p = state.physical();
+    let model_offset = if p.outline_offset { state.offset(pos.x, pos.y, pos.z) } else { [0.0; 3] };
+    Placed { grid: GridRef::Static(shape_grid(p.outline)), model_offset, pos: [pos.x as f64, pos.y as f64, pos.z as f64], is_full_block: false }
+}
+
 /// vanilla `BlockStateBase.isFaceSturdy(level, pos, direction)` (SupportType.FULL).
 pub fn is_face_sturdy(state: BlockState, pos: BlockPos, dir: Direction) -> bool {
-    is_face_full(&support_shape(state, pos), dir)
+    sturdy_cached(state, pos, dir, 0)
+}
+
+/// Per-state cache of the three support types × six faces (vanilla caches `isFaceSturdy` per
+/// state in `BlockStateBase.Cache.faceSturdy` too). States whose support shape moves with
+/// the position (offset blocks) are computed every time.
+fn sturdy_cached(state: BlockState, pos: BlockPos, dir: Direction, kind: u32) -> bool {
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static CACHE: OnceLock<Box<[AtomicU32]>> = OnceLock::new();
+    const DONE: u32 = 1 << 31;
+    if state.physical().support_offset {
+        return sturdy_compute(state, pos, dir, kind);
+    }
+    let cache = CACHE.get_or_init(|| (0..BlockState::COUNT).map(|_| AtomicU32::new(0)).collect());
+    let slot = &cache[state.0 as usize];
+    let mut v = slot.load(Ordering::Relaxed);
+    if v & DONE == 0 {
+        let origin = BlockPos::new(0, 0, 0);
+        v = DONE;
+        for k in 0..3u32 {
+            for d in Direction::ALL {
+                if sturdy_compute(state, origin, d, k) {
+                    v |= 1 << (k * 6 + d as u32);
+                }
+            }
+        }
+        slot.store(v, Ordering::Relaxed);
+    }
+    v & (1 << (kind * 6 + dir as u32)) != 0
+}
+
+fn sturdy_compute(state: BlockState, pos: BlockPos, dir: Direction, kind: u32) -> bool {
+    match kind {
+        0 => is_face_full(&support_shape(state, pos), dir),
+        1 => center_compute(state, pos, dir),
+        _ => rigid_compute(state, pos, dir),
+    }
+}
+
+/// vanilla `isFaceSturdy(level, pos, direction, SupportType.CENTER)` (`Block.canSupportCenter`):
+/// the face covers `Block.column(2, 0, 10)` projected on the face plane.
+pub fn is_face_sturdy_center(state: BlockState, pos: BlockPos, dir: Direction) -> bool {
+    sturdy_cached(state, pos, dir, 1)
+}
+
+fn center_compute(state: BlockState, pos: BlockPos, dir: Direction) -> bool {
+    let p = support_shape(state, pos);
+    let (x, y, z) = ([0.4375, 0.5625], [0.0, 0.625], [0.4375, 0.5625]);
+    let rect = match dir.axis() {
+        Axis::Y => [x[0], x[1], z[0], z[1]],
+        Axis::X => [y[0], y[1], z[0], z[1]],
+        Axis::Z => [x[0], x[1], y[0], y[1]],
+    };
+    face_covers(&p, dir, rect)
+}
+
+/// vanilla `isFaceSturdy(level, pos, direction, SupportType.RIGID)`: the face covers the block
+/// minus `Block.column(12, 0, 16)` (a 2-pixel ring on up/down faces, the whole face on the
+/// sides, where the ring's projection is full).
+pub fn is_face_sturdy_rigid(state: BlockState, pos: BlockPos, dir: Direction) -> bool {
+    sturdy_cached(state, pos, dir, 2)
+}
+
+fn rigid_compute(state: BlockState, pos: BlockPos, dir: Direction) -> bool {
+    let p = support_shape(state, pos);
+    if dir.axis() != Axis::Y {
+        return face_covers(&p, dir, [0.0, 1.0, 0.0, 1.0]);
+    }
+    let (a, b) = (0.125, 0.875);
+    [[0.0, 1.0, 0.0, a], [0.0, 1.0, b, 1.0], [0.0, a, 0.0, 1.0], [b, 1.0, 0.0, 1.0]].into_iter().all(|r| face_covers(&p, dir, r))
 }
 
 /// vanilla `getCollisionShape(level, pos)` (empty context) in block-local coordinates.

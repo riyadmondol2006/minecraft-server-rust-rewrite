@@ -93,6 +93,8 @@ impl Ctx<'_> {
         if old == state {
             return None;
         }
+        // vanilla: heightmaps (raw_set_block) → light engine section status / checkBlock
+        self.level.light_block_changed(pos, old, state, section_was_empty);
         let block = state.block();
         let block_changed = old.block() != block;
         let moved_by_piston = flags & UPDATE_MOVE_BY_PISTON != 0;
@@ -141,8 +143,9 @@ impl Ctx<'_> {
         // vanilla spawnDestroyParticles → levelEvent 2001 to everyone nearby except the breaker
         self.level_event(breaker, 2001, pos, state.0 as i32);
         if drop {
-            let tool = crate::item::ItemStack::EMPTY;
-            crate::block::behaviours::drop_resources(self, state, pos, &tool);
+            // vanilla dropResources(state, this, pos, blockEntity, breaker, ItemStack.EMPTY)
+            let be = crate::block::behaviours::capture_block_entity(self, pos);
+            crate::block::behaviours::drop_resources_with(self, state, pos, be, &crate::item::ItemStack::EMPTY, breaker);
         }
         let fluid = crate::block::behaviours::legacy_fluid_block(state);
         self.set_block_limit(pos, fluid, UPDATE_ALL, limit)
@@ -269,4 +272,19 @@ impl Ctx<'_> {
 /// vanilla `Direction.getNearest`-free helper: the direction from `a` to adjacent `b`.
 pub fn direction_between(a: BlockPos, b: BlockPos) -> Option<Direction> {
     Direction::ALL.into_iter().find(|d| a.relative(*d) == b)
+}
+
+impl crate::game::level::Level {
+    /// **Light hook (agent D):** called by `Ctx::chunk_set_block_state` for every stored block
+    /// change, at vanilla's point in `LevelChunk.setBlockState` (after the section and
+    /// heightmaps changed, before block-entity side effects, `affectNeighborsAfterRemoval` and
+    /// `onPlace`): vanilla `lightEngine.updateSectionStatus(pos, isEmpty)` when the section's
+    /// emptiness changed, then `skyLightSources.update` + `lightEngine.checkBlock(pos)` when
+    /// `LightEngine.hasDifferentLightProperties(old, new)`. Replace this body with the
+    /// `mc-light` calls (`LevelLight::block_changed(&chunk, x, y, z, old, new,
+    /// section_was_empty)`), or move the method into `game/level.rs` and delete this one.
+    #[inline]
+    pub fn light_block_changed(&mut self, pos: BlockPos, old: BlockState, new: BlockState, section_was_empty: bool) {
+        let _ = (pos, old, new, section_was_empty);
+    }
 }

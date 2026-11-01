@@ -10,6 +10,8 @@
 //! (with the block change batch, or explicitly via [`send_update`]).
 
 pub mod chest;
+pub mod comparator;
+pub mod piston;
 pub mod sign;
 
 use std::any::Any;
@@ -80,6 +82,9 @@ impl BlockEntityLogic for GenericBlockEntity {
 }
 
 pub struct BlockEntity {
+    /// Creation order (vanilla registers a block entity's ticker when it is created or loaded;
+    /// tickers run in registration order).
+    pub seq: u64,
     /// `minecraft:block_entity_type` registry id
     pub kind: i32,
     pub pos: BlockPos,
@@ -141,6 +146,8 @@ fn logic_for(type_name: &str) -> Box<dyn BlockEntityLogic> {
     match type_name {
         "minecraft:chest" | "minecraft:trapped_chest" => Box::new(chest::ChestBlockEntity::default()),
         "minecraft:sign" | "minecraft:hanging_sign" => Box::new(sign::SignBlockEntity::default()),
+        "minecraft:comparator" => Box::new(comparator::ComparatorBlockEntity::default()),
+        "minecraft:piston" => Box::new(piston::PistonMovingBlockEntity::default()),
         "minecraft:banner" | "minecraft:skull" | "minecraft:decorated_pot" | "minecraft:beacon" | "minecraft:jigsaw" => {
             Box::new(GenericBlockEntity { sends_data: true })
         }
@@ -161,14 +168,31 @@ pub fn load(nbt: &Compound, pos: BlockPos, state: BlockState) -> Option<BlockEnt
     }
     let mut logic = logic_for(&id);
     logic.load(&raw);
-    Some(BlockEntity { kind: kind as i32, pos, state, raw, logic })
+    Some(BlockEntity { seq: next_seq(), kind: kind as i32, pos, state, raw, logic })
 }
 
-/// vanilla `EntityBlock.newBlockEntity` for the state's block entity type.
+/// Global block-entity creation counter (see [`BlockEntity::seq`]).
+fn next_seq() -> u64 {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// vanilla `EntityBlock.newBlockEntity` for the state's block entity type (`None` for
+/// `MovingPistonBlock`, whose block entity is installed explicitly by the piston code).
 pub fn create_for_state(state: BlockState, pos: BlockPos) -> Option<BlockEntity> {
+    if state.block() == crate::block::ids::MOVING_PISTON {
+        return None;
+    }
     let name = state.physical().block_entity_type?;
     let kind = mc_data::registries::BLOCK_ENTITY_TYPE.id_of(name)? as i32;
-    Some(BlockEntity { kind, pos, state, raw: Compound::new(), logic: logic_for(name) })
+    Some(BlockEntity { seq: next_seq(), kind, pos, state, raw: Compound::new(), logic: logic_for(name) })
+}
+
+/// A block entity of `type_name` with the given logic (vanilla `new XBlockEntity(...)` +
+/// `level.setBlockEntity`).
+pub fn new_block_entity(type_name: &str, pos: BlockPos, state: BlockState, logic: Box<dyn BlockEntityLogic>) -> Option<BlockEntity> {
+    let kind = mc_data::registries::BLOCK_ENTITY_TYPE.id_of(type_name)? as i32;
+    Some(BlockEntity { seq: next_seq(), kind, pos, state, raw: Compound::new(), logic })
 }
 
 /// vanilla `BlockEntityType.isValid(state)`: the state's block uses this type.
@@ -200,8 +224,18 @@ pub fn ensure_for_state(ctx: &mut Ctx, pos: BlockPos, state: BlockState) {
     }
 }
 
-/// vanilla `BlockEntity.preRemoveSideEffects`: containers drop their contents.
+/// vanilla `BlockEntity.preRemoveSideEffects`: containers drop their contents; moving pistons
+/// finish their move (`PistonMovingBlockEntity.finalTick`).
 pub fn pre_remove_side_effects(ctx: &mut Ctx, pos: BlockPos, _old: BlockState) {
+    let piston = ctx
+        .level
+        .block_entity(pos)
+        .and_then(|be| be.logic_as::<piston::PistonMovingBlockEntity>())
+        .copied();
+    if let Some(p) = piston {
+        crate::redstone::piston::pre_remove_final_tick(ctx, pos, &p);
+        return;
+    }
     let items: Vec<ItemStack> = match ctx.level.block_entity_mut(pos).and_then(|be| be.logic.container()) {
         Some(c) => c.drain(..).filter(|s| !s.is_empty()).collect(),
         None => return,
@@ -250,6 +284,25 @@ pub fn send_update(ctx: &mut Ctx, pos: BlockPos) {
     }
 }
 
+/// vanilla `BlockEntity.loadWithComponents` from command NBT (`/setblock`, `/fill`): the tag
+/// replaces the saved data (keys `id`/`x`/`y`/`z` ignored). Returns whether the saved form
+/// changed (vanilla compares `saveWithoutMetadata` before and after).
+pub fn load_with_components(ctx: &mut Ctx, pos: BlockPos, tag: &Compound) -> bool {
+    let Some(be) = ctx.level.block_entity_mut(pos) else { return false };
+    let before = be.save_without_metadata();
+    let mut raw = tag.clone();
+    for k in ["id", "x", "y", "z"] {
+        raw.shift_remove(k);
+    }
+    be.logic.load(&raw);
+    be.raw = raw;
+    let changed = be.save_without_metadata() != before;
+    if changed {
+        ctx.level.mark_dirty(mc_world::ChunkPos::new(pos.x >> 4, pos.z >> 4));
+    }
+    changed
+}
+
 /// vanilla FallingBlockEntity landing: merge `TileEntityData` into the new block entity.
 pub fn merge_falling_data(ctx: &mut Ctx, pos: BlockPos, data: &Compound) {
     let Some(be) = ctx.level.block_entity_mut(pos) else { return };
@@ -286,9 +339,23 @@ pub fn state_from_nbt(c: &Compound) -> Option<BlockState> {
     Some(s)
 }
 
-/// vanilla `ServerLevel.tickBlockEntities` (ticking block entities in ticking chunks).
+/// vanilla `ServerLevel.tickBlockEntities`: tickers in registration order (block entities
+/// created during this phase tick from the next tick on, like vanilla's pending tickers), only
+/// in block-ticking chunks (`shouldTickBlocksAt`).
 pub fn tick_block_entities(ctx: &mut Ctx) {
-    for pos in ctx.level.ticking_block_entities() {
+    let mut order: Vec<(u64, BlockPos)> = Vec::new();
+    for (cp, c) in ctx.level.chunks.iter() {
+        if !ctx.level.is_block_ticking(*cp) {
+            continue;
+        }
+        for be in c.block_entities.values() {
+            if be.logic.ticks(be.state) {
+                order.push((be.seq, be.pos));
+            }
+        }
+    }
+    order.sort_unstable_by_key(|e| e.0);
+    for (_, pos) in order {
         let Some(mut be) = ctx.level.take_block_entity(pos) else { continue };
         let state = ctx.block_state(pos);
         if state.block() == be.state.block() && be.logic.ticks(state) {

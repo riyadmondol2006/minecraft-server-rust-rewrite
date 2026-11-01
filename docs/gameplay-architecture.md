@@ -60,7 +60,15 @@ known gaps are in `docs/STATUS.md` → "Gameplay core".
 | `block_entity/` | `BlockEntity`, `ChestBlockEntity`, `SignBlockEntity`, generic | B (container items: C) |
 | `ticks.rs` | `LevelTicks`, `LevelChunkTicks`, `ScheduledTick`, `SavedTick` | B |
 | `item/` | `ItemStack` + `DataComponentPatch`, component codecs, `HashOps`, `Tool` | C |
-| `menu/` | `AbstractContainerMenu` (clicks, sync), `InventoryMenu`, `ChestMenu`, `Inventory` ops | C |
+| `menu/` | `AbstractContainerMenu` (clicks, sync), `InventoryMenu`, `ChestMenu`, `CraftingMenu` + `ResultSlot` (`crafting.rs`), `Inventory` ops | C |
+| `item/resources.rs` | `ReloadableServerResources` (+ tags of every registry, dynamic registry names) | C |
+| `loot/` | `LootTable`/pools/entries/functions/conditions, number providers, `RandomSequences`, block/entity/chest drop entry points (`world.rs`) | C |
+| `predicate/` | item/block/location/entity/damage-source predicates, `NbtUtils.compareNbt` | C |
+| `enchant/` | `Enchantment` registry, `EnchantmentHelper` (levels, `selectEnchantment`, costs) | C |
+| `recipe/` | `RecipeManager`, all recipe types, `CraftingInput`, assembling/remainders | C |
+| `command/` | Brigadier (`reader`, `tree` + generated `tree_gen`), argument types (`args`, `selector`, `blocks`, `item_predicate`, `snbt`, `nbt_path`), `CommandSourceStack` (`source`), execution + `/execute` (`exec`), commands (`cmds*.rs`), tab completion (`suggest`), scoreboard + command storage saved data | C |
+| `advancement/` | stats (`ServerStatsCounter`), recipe book (`ServerRecipeBook`) | C |
+| `game/commands.rs` | console/player entry points, string-form admin commands (called after vanilla parsing), `/skin`, Commands packet | C |
 
 ## 3. Tick order (vanilla 26.3)
 
@@ -195,9 +203,22 @@ constructor), its `quickMoveStack` in `menu/click.rs::quick_move_stack`, `still_
 `removed`. Open it with `menu::chest::open_menu`. Data slots (furnace progress) need
 `ContainerSetData` (packet exists) — add them to `Menu` when the first menu needs them.
 
-**Add a command (C).** `game/commands.rs` belongs to the commands owner; add the `Def` + the
-dispatch arm and the Brigadier node there. Gameplay effects must go through `Game`/`Ctx` APIs
-(`change_dimension`, `menu::inventory::add`, `ctx.set_block`), never by editing state directly.
+**Add a command (C).** The tree is vanilla's (generated from the official server's live
+dispatcher: `tools/oracle-c/run.sh tree` + `gen_commands.py` → `command/tree_gen.rs`), so parsing,
+permissions, error messages, the Commands packet and tab completion need no per-command code.
+Implement the behaviour in `command/cmds.rs::dispatch` (match the root literal, look at
+`path` for the subcommand) and read typed arguments by node name with the accessors in
+`command/exec.rs` (`int`, `double`, `string`, `vec3`, `block_pos`, `entities`, `players`,
+`score_holders`, …). Output with `exec::success(g, src, component, broadcast)`; errors are
+`CmdError`s (`exec::tr(key, args)`) — the chain reports them like vanilla (silent once forked).
+Gameplay effects must go through `Game`/`Ctx` APIs (`change_dimension`, `menu::inventory::add`,
+`ctx.set_block`), never by editing state directly. Unimplemented mechanics answer
+`exec::not_implemented("…")`.
+
+**Drops (A/B → C).** Blocks: `loot::block_drops(ctx, pos, state, &tool, breaker, explosion)`
+before the block entity is removed; entities: `loot::entity_drops(ctx, snapshot, table, seed,
+DeathContext)`; containers with a `LootTable`: `loot::unpack_container(ctx, pos, player)` before
+reading items.
 
 **Add a data component codec (C).** Add the type to `item/components.rs::codec_of` (and hashing
 in `item/hash.rs`). Round-trip tests against vanilla NBT/network bytes are mandatory.

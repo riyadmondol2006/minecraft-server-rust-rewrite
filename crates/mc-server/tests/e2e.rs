@@ -483,11 +483,16 @@ fn e2e_noise_world() {
     assert!(m["result"]["chunk_gen"]["completed_total"].as_u64().unwrap() >= 40, "{m}");
     drop(c);
     srv.stop();
-    // generated noise chunks are stored with the generator's status (vanilla can resume them)
-    let region = dir.path().join("world/dimensions/minecraft/overworld/region/r.0.0.mca");
+    // the complete pipeline: chunks around the player are saved full and lit; the rings around
+    // them at their intermediate status (vanilla can resume them)
+    let level_dat = mc_anvil::read_gzip_nbt(dir.path().join("world/level.dat")).unwrap();
+    let spawn = level_dat.get("Data").and_then(|d| d.as_compound()).and_then(|d| d.get("spawn")).and_then(|s| s.as_compound()).and_then(|s| s.get("pos")).and_then(|p| p.as_int_array()).unwrap().to_vec();
+    let (cx, cz) = (spawn[0] >> 4, spawn[2] >> 4);
+    let region = dir.path().join(format!("world/dimensions/minecraft/overworld/region/r.{}.{}.mca", cx >> 5, cz >> 5));
     let mut rf = mc_anvil::RegionFile::open_read_only(&region).expect("region file");
-    let nbt = rf.read_nbt(0, 0).unwrap().expect("chunk 0,0 saved");
-    assert_eq!(nbt.get("Status").and_then(|s| s.as_str()), Some("minecraft:terrain"));
+    let nbt = rf.read_nbt(cx, cz).unwrap().expect("spawn chunk saved");
+    assert_eq!(nbt.get("Status").and_then(|s| s.as_str()), Some("minecraft:full"));
+    assert_eq!(nbt.get("isLightOn"), Some(&mc_nbt::Tag::Byte(1)));
     let gen_settings = std::fs::read(dir.path().join("world/data/minecraft/world_gen_settings.dat")).unwrap();
     assert!(!gen_settings.is_empty());
 }

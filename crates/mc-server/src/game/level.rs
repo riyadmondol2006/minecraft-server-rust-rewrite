@@ -1,46 +1,61 @@
-//! One dimension (vanilla `ServerLevel` state + `ChunkMap`/`ServerChunkCache` storage):
-//! loaded chunks with their block entities, scheduled ticks and entities; asynchronous
-//! load/generation on a worker pool; persistence via mc-anvil (`region/` and `entities/`);
-//! cached network encoding of chunks; per-section block-change batching (vanilla
-//! `ChunkHolder.changedBlocksPerSection`).
+//! One dimension (vanilla `ServerLevel` state + `ChunkMap`/`ServerChunkCache` storage): full
+//! chunks with their block entities, scheduled ticks and entities; the chunk status pipeline
+//! (`crate::chunk`, generation and loading on the worker pool); the light engine (mc-light);
+//! persistence via mc-anvil (`region/` and `entities/`); cached network encoding of chunks;
+//! per-section block-change batching (vanilla `ChunkHolder.changedBlocksPerSection`).
 //!
-//! OWNERSHIP: architect (core). Chunk status is simplified: a chunk is absent, in flight, or
-//! fully loaded; ticking levels come from player simulation distance (vanilla
-//! `DistanceManager` PLAYER_SIMULATION tickets: entity ticking = Chebyshev distance
-//! ≤ simulation distance, block ticking ≤ simulation distance + 1).
+//! OWNERSHIP: gameplay agent D (world pipeline). Ticking ranges come from player simulation
+//! distance (vanilla `DistanceManager` PLAYER_SIMULATION tickets: entity ticking = Chebyshev
+//! distance ≤ simulation distance, block ticking ≤ simulation distance + 1); loading levels
+//! from `chunk::tickets`.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
-use crossbeam_channel::{Receiver, Sender};
 use mc_anvil::{ChunkData, RegionStorage};
 use mc_data::{Block, BlockState};
-use mc_nbt::{Compound, List, Tag};
+use mc_light::{LevelLight, LightLayer};
+use mc_nbt::{Compound, Tag};
 use mc_protocol::encode_packet;
 use mc_protocol::packets::play::{HeightmapData, LevelChunkWithLight, LightData};
-use mc_protocol::types::{BitSet, BlockPos};
-use mc_world::{Chunk, ChunkPos, ChunkStatus, HeightmapType, LightNibbles};
-use mc_worldgen::ChunkGenerator;
+use mc_protocol::types::BlockPos;
+use mc_world::{Chunk, ChunkPos, HeightmapType};
 use mc_worldgen::random::LegacyRandom;
-use tracing::{debug, warn};
+use parking_lot::Mutex;
+use tracing::warn;
 
 use crate::block::neighbor::NeighborUpdater;
 use crate::block_entity::BlockEntity;
+use crate::chunk::jobs::{JobCtx, PendingEntitySaves, PendingSave, PendingSaves};
+use crate::chunk::tickets::{Owner, Ticket};
+use crate::chunk::{Pipeline, Status, WorldGen};
 use crate::data::DimensionType;
 use crate::entity::EntityStore;
 use crate::metrics::Metrics;
 use crate::physics::collide::{BlockView, BorderBox};
 use crate::ticks::{FluidType, LevelTicks};
 
+/// Light state of a full chunk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ChunkLight {
+    /// Loaded from disk, not yet known to the engine.
+    None,
+    /// `initialize_light` done, needs `light` (neighbours at `initialize_light` first).
+    Initialized,
+    Lit,
+}
+
 pub struct LoadedChunk {
     pub data: ChunkData,
     pub dirty: bool,
-    /// Cached `level_chunk_with_light` payload (id + body); cleared on any change.
+    /// Cached `level_chunk_with_light` payload (id + body), shared by every player it is sent
+    /// to; cleared on any block, block entity or light change.
     pub packet: Option<Arc<Vec<u8>>>,
+    /// Tick the cached packet was last used (packet cache eviction).
+    pub packet_used: u64,
     /// Number of players whose tracking view contains this chunk.
     pub viewers: u32,
-    /// Tick at which the chunk stopped being viewed (for delayed unload).
+    /// Tick at which the chunk stopped being viewed (kept for callers; unloading uses levels).
     pub unviewed_since: Option<u64>,
     /// Typed block entities (the `data.block_entities` list is only filled when saving).
     pub block_entities: HashMap<BlockPos, BlockEntity>,
@@ -50,14 +65,14 @@ pub struct LoadedChunk {
     pub ticking_sections: Option<Vec<bool>>,
     /// Entities of this chunk were loaded from `entities/` (or the chunk is new).
     pub entities_loaded: bool,
-}
-
-pub enum ChunkResult {
-    /// (pos, chunk, generated, entity records from `entities/`)
-    Loaded(ChunkPos, Box<ChunkData>, bool, Vec<Compound>),
-    Failed(ChunkPos, String),
-    /// Re-inserted synchronously from a pending save (reported so viewers get it).
-    Restored(ChunkPos),
+    pub light: ChunkLight,
+    /// vanilla ChunkHolder ticking future complete: post-processed, its 3x3 neighbourhood is
+    /// full, sent to players whose view contains it.
+    pub ready: bool,
+    /// Tick since which no ticket reaches the chunk (level > 44).
+    pub unneeded_since: Option<u64>,
+    /// A player ticket needed the chunk (it may stay in the `chunk-cache-size` cache).
+    pub cacheable: bool,
 }
 
 /// vanilla BlockEventData
@@ -69,37 +84,46 @@ pub struct BlockEventData {
     pub b1: i32,
 }
 
-/// Entity chunk records being written (`None` = clear the record).
-type PendingEntitySaves = Arc<parking_lot::Mutex<HashMap<ChunkPos, Option<Arc<Vec<Compound>>>>>>;
+/// Records that must be written with `write_replacing` (upgraded by mc-datafix).
+pub type ReplaceSet = Arc<Mutex<HashSet<ChunkPos>>>;
 
 pub struct Level {
     pub name: String,
     pub dim: DimensionType,
     pub sea_level: i32,
-    pub generator: Arc<dyn ChunkGenerator>,
+    pub wg: Arc<WorldGen>,
     pub generator_name: String,
     pub storage: Option<Arc<RegionStorage>>,
     /// `entities/` region storage (vanilla EntityStorage).
     pub entity_storage: Option<Arc<RegionStorage>>,
+    /// Full chunks (vanilla `LevelChunk`s); gameplay sees only these.
     pub chunks: HashMap<ChunkPos, LoadedChunk>,
-    pub in_flight: HashSet<ChunkPos>,
-    /// Chunks whose stored data could not be read: never regenerated (that would overwrite the
-    /// original data) and never re-requested.
-    pub failed: HashSet<ChunkPos>,
-    results_tx: Sender<ChunkResult>,
-    results_rx: Receiver<ChunkResult>,
+    /// Chunks below `full` (`crate::chunk`).
+    pub pipeline: Pipeline,
+    /// vanilla `ThreadedLevelLightEngine` (mc-light; owns all light data).
+    pub light: LevelLight,
     pub biomes: Arc<Vec<String>>,
-    pool: Arc<rayon::ThreadPool>,
+    pub(crate) pool: Arc<rayon::ThreadPool>,
     /// Dedicated region-write workers (`mcrs.toml` threads.io-threads).
     io_pool: Arc<rayon::ThreadPool>,
-    metrics: Arc<Metrics>,
-    /// Chunk snapshots being written in the background. A chunk requested while its save is in
-    /// flight is restored from here (never from possibly stale disk data).
-    pending_saves: Arc<parking_lot::Mutex<HashMap<ChunkPos, Arc<ChunkData>>>>,
-    /// Entity chunk records being written (`None` = clear the record).
-    pending_entity_saves: PendingEntitySaves,
+    pub(crate) metrics: Arc<Metrics>,
+    /// Snapshots being written in the background (a chunk needed again while its save is in
+    /// flight is restored from here, never from possibly stale disk data).
+    pub(crate) pending_saves: PendingSaves,
+    pub(crate) pending_entity_saves: PendingEntitySaves,
+    /// Serializes "is this still the newest snapshot?" + write, so an older snapshot can never
+    /// overwrite a newer one on a second I/O thread.
+    write_lock: Arc<Mutex<()>>,
+    pub(crate) replace: ReplaceSet,
+    pub(crate) replace_entities: ReplaceSet,
     /// Chunks known to have no entity record on disk (vanilla EntityStorage.emptyChunks).
     empty_entity_chunks: HashSet<ChunkPos>,
+    /// Full chunks that are not `ready` yet.
+    pub(crate) not_ready: HashSet<ChunkPos>,
+    /// `force_area` tickets (tests, tools).
+    pub forced: Vec<Ticket>,
+    /// The write-protection check before saves (`SessionLock::check`); `false` = saving refused.
+    pub(crate) save_allowed: Arc<std::sync::atomic::AtomicBool>,
 
     // ---- gameplay state (vanilla ServerLevel) ---------------------------------------------
     pub entities: EntityStore,
@@ -136,7 +160,7 @@ impl Level {
     pub fn new(
         name: String,
         dim: DimensionType,
-        generator: Arc<dyn ChunkGenerator>,
+        wg: Arc<WorldGen>,
         generator_name: String,
         storage: Option<Arc<RegionStorage>>,
         entity_storage: Option<Arc<RegionStorage>>,
@@ -147,32 +171,36 @@ impl Level {
         max_chained_neighbor_updates: i32,
         view_distance: i32,
     ) -> Self {
-        let (results_tx, results_rx) = crossbeam_channel::unbounded();
-        let sea_level = generator.sea_level();
+        let sea_level = wg.sea_level;
         // vanilla RandomSource.create() / randValue = RandomSource.create().nextInt()
         let seed: i64 = rand::random();
         let mut random = LegacyRandom::new(seed);
         let rand_value = random.next_int();
+        let light = crate::light::engine_for(dim.min_y, dim.height, dim.has_skylight);
         Level {
             name,
             dim,
             sea_level,
-            generator,
+            wg,
             generator_name,
             storage,
             entity_storage,
             chunks: HashMap::new(),
-            in_flight: HashSet::new(),
-            failed: HashSet::new(),
-            results_tx,
-            results_rx,
+            pipeline: Pipeline::default(),
+            light,
             biomes,
             pool,
             io_pool,
             metrics,
-            pending_saves: Arc::new(parking_lot::Mutex::new(HashMap::new())),
-            pending_entity_saves: Arc::new(parking_lot::Mutex::new(HashMap::new())),
+            pending_saves: Arc::new(Mutex::new(HashMap::new())),
+            pending_entity_saves: Arc::new(Mutex::new(HashMap::new())),
+            write_lock: Arc::new(Mutex::new(())),
+            replace: Arc::new(Mutex::new(HashSet::new())),
+            replace_entities: Arc::new(Mutex::new(HashSet::new())),
             empty_entity_chunks: HashSet::new(),
+            not_ready: HashSet::new(),
+            forced: Vec::new(),
+            save_allowed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             entities: EntityStore::new(),
             block_ticks: LevelTicks::default(),
             fluid_ticks: LevelTicks::default(),
@@ -196,8 +224,25 @@ impl Level {
         }
     }
 
+    pub(crate) fn job_ctx(&self) -> JobCtx {
+        JobCtx {
+            wg: self.wg.clone(),
+            storage: self.storage.clone(),
+            entity_storage: self.entity_storage.clone(),
+            pending_saves: self.pending_saves.clone(),
+            pending_entity_saves: self.pending_entity_saves.clone(),
+            biome_names: self.biomes.clone(),
+        }
+    }
+
+    /// A full chunk is loaded (vanilla `getChunkNow != null`).
     pub fn is_loaded(&self, pos: ChunkPos) -> bool {
         self.chunks.contains_key(&pos)
+    }
+
+    /// Ready to be sent / ticking-ready (vanilla ticking future complete).
+    pub fn is_sendable(&self, pos: ChunkPos) -> bool {
+        self.chunks.get(&pos).is_some_and(|c| c.ready)
     }
 
     pub fn max_y(&self) -> i32 {
@@ -208,81 +253,25 @@ impl Level {
         self.border
     }
 
-    /// Request a chunk (load from disk, else generate) on the worker pool.
-    pub fn request(&mut self, pos: ChunkPos) {
-        if self.chunks.contains_key(&pos) || self.failed.contains(&pos) || self.in_flight.contains(&pos) {
-            return;
-        }
-        if let Some(data) = self.pending_saves.lock().get(&pos).cloned() {
-            // Still being written: reuse the in-memory snapshot (and keep it dirty).
-            self.chunks.insert(pos, new_loaded((*data).clone(), true, None));
-            let _ = self.results_tx.send(ChunkResult::Restored(pos));
-            self.metrics.chunk_gen_queued.fetch_add(1, Ordering::Relaxed);
-            return;
-        }
-        self.in_flight.insert(pos);
-        self.metrics.chunk_gen_queued.fetch_add(1, Ordering::Relaxed);
-        let generator = self.generator.clone();
-        let storage = self.storage.clone();
-        let entity_storage = self.entity_storage.clone();
-        let pending_entities = self.pending_entity_saves.lock().get(&pos).cloned();
-        let biomes = self.biomes.clone();
-        let tx = self.results_tx.clone();
-        let (min_y, height) = (self.dim.min_y, self.dim.height);
-        let metrics = self.metrics.clone();
-        self.pool.spawn(move || {
-            let r = match load_or_generate(pos, generator.as_ref(), storage.as_deref(), &biomes, min_y, height, &metrics) {
-                ChunkResult::Loaded(p, d, g, _) => {
-                    // entity records: an in-flight save wins over disk (never read stale data)
-                    let ents = match pending_entities {
-                        Some(Some(v)) => Ok((*v).clone()),
-                        Some(None) => Ok(Vec::new()),
-                        None => load_entities(entity_storage.as_deref(), pos),
-                    };
-                    match ents {
-                        Ok(e) => ChunkResult::Loaded(p, d, g, e),
-                        Err(e) => ChunkResult::Failed(pos, format!("entity chunk: {e}")),
-                    }
-                }
-                other => other,
-            };
-            let _ = tx.send(r);
-        });
+    /// Keep the square `[x0, x1] x [z0, z1]` at `full` (a forced ticket, vanilla `FORCED`-like
+    /// at level 33). Replaces an earlier area with the same `id`.
+    pub fn force_area(&mut self, id: u32, x0: i32, z0: i32, x1: i32, z1: i32) {
+        self.forced.retain(|t| t.owner != Owner::Forced(id));
+        let seq = self.pipeline.tickets.next_seq();
+        self.forced.push(Ticket { owner: Owner::Forced(id), seq, band: 0, level: crate::chunk::level::FULL, x0, z0, x1, z1 });
+    }
+    pub fn unforce_area(&mut self, id: u32) {
+        self.forced.retain(|t| t.owner != Owner::Forced(id));
     }
 
-    /// Drain finished jobs; returns (position, entity records) of chunks that became loaded.
-    pub fn collect_results(&mut self, tick: u64) -> Vec<(ChunkPos, Vec<Compound>)> {
-        let mut done = Vec::new();
-        while let Ok(r) = self.results_rx.try_recv() {
-            self.metrics.chunk_gen_queued.fetch_sub(1, Ordering::Relaxed);
-            match r {
-                ChunkResult::Loaded(pos, data, generated, entities) => {
-                    self.in_flight.remove(&pos);
-                    self.chunks.insert(pos, new_loaded(*data, generated, Some(tick)));
-                    done.push((pos, entities));
-                }
-                ChunkResult::Restored(pos) => {
-                    let ents = match self.pending_entity_saves.lock().get(&pos).cloned() {
-                        Some(Some(v)) => (*v).clone(),
-                        _ => Vec::new(),
-                    };
-                    done.push((pos, ents));
-                }
-                ChunkResult::Failed(pos, e) => {
-                    self.in_flight.remove(&pos);
-                    self.failed.insert(pos);
-                    tracing::error!(
-                        "chunk {pos} in {} could not be loaded and will not be sent or overwritten: {e}",
-                        self.name
-                    );
-                }
-            }
-        }
-        done
+    /// Generation / load work still waiting for a ticket.
+    pub fn in_flight(&self) -> usize {
+        self.pipeline.in_progress()
     }
 
     /// Turn the stored block entities and scheduled ticks of a newly loaded chunk into live
-    /// state (vanilla `LevelChunk` post-load + `LevelTicks.addContainer`).
+    /// state (vanilla `LevelChunk` post-load + `LevelTicks.addContainer`; generated chunks:
+    /// `LevelChunk.promotePendingBlockEntity`, `DUMMY` placeholders are created from the state).
     pub fn activate_chunk(&mut self, pos: ChunkPos, game_time: i64) {
         let Some(c) = self.chunks.get_mut(&pos) else { return };
         if !c.block_entities.is_empty() {
@@ -303,7 +292,17 @@ impl Level {
                 continue;
             }
             let state = c.data.chunk.get_block((x & 15) as u32, y, (z & 15) as u32);
-            if let Some(b) = crate::block_entity::load(&be, bp, state) {
+            let made = if be.get("id").and_then(|v| v.as_str()) == Some("DUMMY") {
+                // vanilla promotePendingBlockEntity: newBlockEntity from the state, if any
+                let b = crate::block_entity::create_for_state(state, bp);
+                if b.is_none() {
+                    warn!("Tried to load a DUMMY block entity @ {bp:?} but found not block entity block {} at location", state.block().name());
+                }
+                b
+            } else {
+                crate::block_entity::load(&be, bp, state)
+            };
+            if let Some(b) = made {
                 c.block_entities.insert(bp, b);
             }
         }
@@ -311,10 +310,6 @@ impl Level {
         let ft = std::mem::take(&mut c.data.fluid_ticks);
         self.block_ticks.load_chunk(pos, &bt, game_time);
         self.fluid_ticks.load_chunk(pos, &ft, game_time);
-    }
-
-    pub fn in_flight(&self) -> usize {
-        self.in_flight.len()
     }
 
     // ---- blocks ------------------------------------------------------------------------
@@ -327,35 +322,29 @@ impl Level {
         Some(c.data.chunk.get_block((x & 15) as u32, y, (z & 15) as u32))
     }
 
-    /// Sky light at a position under mcrs's simplified light model (the same column algorithm
-    /// as [`sky_light_sections`], i.e. what clients receive): vertical only, no block light.
-    /// Above the world 15, below it / unloaded 0, no sky (Nether/End) 0.
+    /// Sky light at a position (vanilla `getBrightness(LightLayer.SKY, pos)`, mc-light).
+    /// Unloaded chunks read 0 like vanilla's empty light storage outside loaded sections; no-sky
+    /// dimensions 0.
     pub fn approx_sky_light(&self, pos: BlockPos) -> i32 {
-        if !self.dim.has_skylight {
+        if !self.dim.has_skylight || !self.chunks.contains_key(&ChunkPos::new(pos.x >> 4, pos.z >> 4)) {
             return 0;
         }
-        let Some(c) = self.chunks.get(&ChunkPos::new(pos.x >> 4, pos.z >> 4)) else { return 0 };
-        let chunk = &c.data.chunk;
-        if pos.y > chunk.max_y() {
-            return 15;
-        }
-        if pos.y < chunk.min_y {
-            return 0;
-        }
-        let (x, z) = ((pos.x & 15) as u32, (pos.z & 15) as u32);
-        let mut level: i32 = 15;
-        for y in (pos.y..=chunk.max_y()).rev() {
-            let opacity = chunk.get_block(x, y, z).physical().light_block as i32;
-            if opacity > 0 {
-                level = (level - opacity).max(0);
-            } else if level < 15 {
-                level -= 1;
-            }
-            if level <= 0 {
-                return 0;
-            }
-        }
-        level
+        self.light.light_value(LightLayer::Sky, pos.x, pos.y, pos.z) as i32
+    }
+
+    /// vanilla `Level.getBrightness(layer, pos)`.
+    pub fn brightness(&self, layer: LightLayer, pos: BlockPos) -> i32 {
+        self.light.light_value(layer, pos.x, pos.y, pos.z) as i32
+    }
+
+    /// vanilla `BlockAndLightGetter.canSeeSky` (sky light 15 at the position).
+    pub fn can_see_sky(&self, pos: BlockPos) -> bool {
+        self.brightness(LightLayer::Sky, pos) >= 15
+    }
+
+    /// vanilla `Level.getRawBrightness(pos, skyDarken)` (`max(sky - skyDarken, block)`).
+    pub fn raw_brightness(&self, pos: BlockPos, sky_darken: i32) -> i32 {
+        self.light.raw_brightness(pos.x, pos.y, pos.z, sky_darken)
     }
 
     pub fn section_is_empty(&self, pos: BlockPos) -> bool {
@@ -364,20 +353,28 @@ impl Level {
         c.data.chunk.sections.get(i as usize).is_none_or(|s| s.has_only_air())
     }
 
-    /// Store a block without side effects (heightmaps + packet cache invalidation only).
-    /// Returns the previous state, or `None` if the chunk is not loaded / y out of range.
+    /// Store a block without side effects: heightmaps (vanilla `Heightmap.update`), the light
+    /// engine (vanilla `LevelChunk.setBlockState` → `checkBlock` / section status), packet cache
+    /// invalidation. Returns the previous state, or `None` if the chunk is not loaded / y out of
+    /// range. Light becomes visible after the per-tick `run_updates`.
     pub fn raw_set_block(&mut self, pos: BlockPos, s: BlockState) -> Option<BlockState> {
         if pos.y < self.dim.min_y || pos.y >= self.dim.min_y + self.dim.height as i32 {
             return None;
         }
+        let preds = self.wg.noise.as_ref().map(|g| &g.core.terrain.motion);
         let c = self.chunks.get_mut(&ChunkPos::new(pos.x >> 4, pos.z >> 4))?;
         let (lx, lz) = ((pos.x & 15) as u32, (pos.z & 15) as u32);
+        let si = ((pos.y - self.dim.min_y) >> 4) as usize;
+        let section_was_empty = c.data.chunk.sections.get(si).is_none_or(|s| s.has_only_air());
         let old = c.data.chunk.set_block(lx, pos.y, lz, s);
         if old != s {
             c.dirty = true;
             c.packet = None;
             c.ticking_sections = None;
-            update_heightmaps_column(&mut c.data.chunk, lx, lz);
+            update_heightmaps(&mut c.data.chunk, lx, pos.y, lz, s, preds);
+            if c.light != ChunkLight::None {
+                self.light.block_changed(&c.data.chunk, pos.x, pos.y, pos.z, old, s, section_was_empty);
+            }
         }
         Some(old)
     }
@@ -473,7 +470,8 @@ impl Level {
     // ---- ticking ranges ---------------------------------------------------------------------------
 
     /// Recompute ticking chunks from player chunk positions (vanilla PLAYER_SIMULATION tickets
-    /// propagated by Chebyshev distance).
+    /// propagated by Chebyshev distance). Only ticking-ready chunks tick (vanilla: the chunk's
+    /// holder must be at least block/entity ticking).
     pub fn update_ticking(&mut self, player_chunks: &[ChunkPos], simulation_distance: i32) {
         self.entity_ticking.clear();
         self.block_ticking.clear();
@@ -482,7 +480,7 @@ impl Level {
             for x in c.x - r..=c.x + r {
                 for z in c.z - r..=c.z + r {
                     let cp = ChunkPos::new(x, z);
-                    if !self.chunks.contains_key(&cp) {
+                    if !self.chunks.get(&cp).is_some_and(|c| c.ready) {
                         continue;
                     }
                     let d = (x - c.x).abs().max((z - c.z).abs());
@@ -549,19 +547,22 @@ impl Level {
 
     // ---- network encoding --------------------------------------------------------------
 
-    /// `level_chunk_with_light` payload for a loaded chunk (cached).
-    pub fn chunk_packet(&mut self, pos: ChunkPos) -> Option<Arc<Vec<u8>>> {
-        let has_sky = self.dim.has_skylight;
+    /// `level_chunk_with_light` payload for a loaded chunk (cached, shared by all players).
+    pub fn chunk_packet(&mut self, pos: ChunkPos, tick: u64) -> Option<Arc<Vec<u8>>> {
+        if !self.chunks.contains_key(&pos) {
+            return None;
+        }
+        let light = crate::light::packet_light(self.light.packet_data(pos, None, None));
         let c = self.chunks.get_mut(&pos)?;
         if c.packet.is_none() {
-            c.packet = Some(Arc::new(encode_chunk(&c.data, &c.block_entities, has_sky)));
+            c.packet = Some(Arc::new(encode_chunk(&c.data, &c.block_entities, light)));
         }
+        c.packet_used = tick;
         c.packet.clone()
     }
 
-    /// Positions of loaded chunks without a cached packet among `wanted` (for parallel encoding).
+    /// Encode the chunks among `wanted` without a cached packet in parallel.
     pub fn encode_missing(&mut self, wanted: &[ChunkPos]) {
-        let has_sky = self.dim.has_skylight;
         let todo: Vec<ChunkPos> = wanted
             .iter()
             .copied()
@@ -570,16 +571,17 @@ impl Level {
             .into_iter()
             .collect();
         if todo.len() <= 1 {
-            for p in todo {
-                self.chunk_packet(p);
-            }
             return;
         }
+        // light data is read on this thread (the engine is not Sync), blocks in parallel
+        let lights: Vec<(ChunkPos, LightData)> =
+            todo.iter().map(|p| (*p, crate::light::packet_light(self.light.packet_data(*p, None, None)))).collect();
         let chunks = &self.chunks;
         let encoded: Vec<(ChunkPos, Vec<u8>)> = self.pool.install(|| {
             use rayon::prelude::*;
-            todo.par_iter()
-                .filter_map(|p| chunks.get(p).map(|c| (*p, encode_chunk(&c.data, &c.block_entities, has_sky))))
+            lights
+                .into_par_iter()
+                .filter_map(|(p, l)| chunks.get(&p).map(|c| (p, encode_chunk(&c.data, &c.block_entities, l))))
                 .collect()
         });
         for (p, bytes) in encoded {
@@ -589,18 +591,106 @@ impl Level {
         }
     }
 
+    /// Bound the shared packet cache: drop the least recently used payloads beyond `budget`
+    /// bytes (they are rebuilt on demand).
+    pub fn trim_packet_cache(&mut self, budget: usize) {
+        let total: usize = self.chunks.values().filter_map(|c| c.packet.as_ref()).map(|p| p.len()).sum();
+        if total <= budget {
+            return;
+        }
+        let mut v: Vec<(u64, ChunkPos, usize)> =
+            self.chunks.iter().filter_map(|(p, c)| c.packet.as_ref().map(|b| (c.packet_used, *p, b.len()))).collect();
+        v.sort_unstable();
+        let mut over = total - budget;
+        for (_, p, n) in v {
+            if over == 0 {
+                break;
+            }
+            if let Some(c) = self.chunks.get_mut(&p) {
+                c.packet = None;
+            }
+            over = over.saturating_sub(n);
+        }
+    }
+
     // ---- saving --------------------------------------------------------------------------
 
-    /// Snapshot of a chunk for saving: block entities and scheduled ticks written into it.
+    /// The `structures` compound to save for `pos` (the structure manager's copy when it is
+    /// authoritative, otherwise whatever the record had).
+    pub(crate) fn structures_nbt(&self, pos: ChunkPos) -> Option<Compound> {
+        let m = self.wg.structures.as_ref()?;
+        if !self.pipeline.starts_checked.contains(&pos) {
+            return None;
+        }
+        let _g = self.wg.structure_lock.lock();
+        Some(m.chunk_structures_nbt(pos))
+    }
+
+    /// The structure manager's copy of `pos` is authoritative: the I/O job writes it (the memo
+    /// is not pruned while a save is pending).
+    pub(crate) fn wants_structures(&self, pos: ChunkPos) -> bool {
+        self.wg.structures.is_some() && self.pipeline.starts_checked.contains(&pos)
+    }
+
+    /// Records without structure data get vanilla's empty `structures` compound (what vanilla
+    /// writes when `generate-structures=false` or nothing is near).
+    fn ensure_structures_key(raw: &mut Compound) {
+        if !raw.contains_key("structures") {
+            let mut c = Compound::new();
+            c.insert("References".into(), Tag::Compound(Compound::new()));
+            c.insert("starts".into(), Tag::Compound(Compound::new()));
+            raw.insert("structures".into(), Tag::Compound(c));
+        }
+    }
+
+    /// Snapshot of a full chunk for saving: block entities, scheduled ticks, light, structures.
     fn snapshot(&self, pos: ChunkPos, game_time: i64) -> Option<ChunkData> {
         let c = self.chunks.get(&pos)?;
-        let mut d = c.data.clone();
-        let mut bes: Vec<&BlockEntity> = c.block_entities.values().collect();
+        Some(self.snapshot_of(pos, c.data.clone(), &c.block_entities, c.light, game_time))
+    }
+
+    /// [`Level::snapshot`] from the chunk's data (moved out when the chunk is unloaded).
+    fn snapshot_of(&self, pos: ChunkPos, mut d: ChunkData, block_entities: &HashMap<BlockPos, BlockEntity>, light: ChunkLight, game_time: i64) -> ChunkData {
+        let mut bes: Vec<&BlockEntity> = block_entities.values().collect();
         bes.sort_by_key(|b| (b.pos.y, b.pos.z, b.pos.x));
-        d.block_entities = bes.into_iter().map(|b| b.save_full()).collect();
+        if !block_entities.is_empty() || d.block_entities.is_empty() {
+            d.block_entities = bes.into_iter().map(|b| b.save_full()).collect();
+        }
         d.block_ticks = self.block_ticks.save_chunk(pos, game_time);
         d.fluid_ticks = self.fluid_ticks.save_chunk(pos, game_time);
-        Some(d)
+        if light != ChunkLight::None {
+            crate::light::apply_saved_light(&mut d, self.light.saved_sections(pos), light == ChunkLight::Lit);
+        }
+        if !self.wants_structures(pos) {
+            Self::ensure_structures_key(&mut d.raw_extra);
+        }
+        d.chunk.last_update = game_time;
+        d
+    }
+
+    /// Snapshot of a pipeline chunk (proto or lit) for saving.
+    pub(crate) fn entry_snapshot(&self, pos: ChunkPos, game_time: i64) -> Option<PendingSave> {
+        let e = self.pipeline.entries.get(&pos)?;
+        if let Some(g) = &e.proto {
+            let mut g = (**g).clone();
+            if !self.wants_structures(pos) {
+                Self::ensure_structures_key(&mut g.extra);
+            }
+            g.extra.insert("LastUpdate".into(), Tag::Long(game_time));
+            return Some(PendingSave::Proto(Arc::new(g)));
+        }
+        let d = e.lit.as_ref()?;
+        let mut d = (**d).clone();
+        let lit = e.status >= Status::Light;
+        if e.status >= Status::InitLight {
+            crate::light::apply_saved_light(&mut d, self.light.saved_sections(pos), lit);
+            d.chunk.status = if lit { mc_world::ChunkStatus::Light } else { mc_world::ChunkStatus::InitializeLight };
+        }
+        if !self.wants_structures(pos) {
+            Self::ensure_structures_key(&mut d.raw_extra);
+        }
+        d.chunk.last_update = game_time;
+        Some(PendingSave::Data(Arc::new(d)))
     }
 
     /// Entity records of a chunk (vanilla EntityStorage.storeEntities input).
@@ -608,9 +698,10 @@ impl Level {
         self.entities.in_chunk(pos).into_iter().filter_map(|h| self.entities.get(h)).filter_map(crate::entity::persist::save).collect()
     }
 
-    /// Write dirty chunks (or all with `all`) and every loaded chunk's entities. With `wait`,
-    /// block until written (shutdown, `save-all flush`); otherwise snapshots are written in the
-    /// background without stalling the tick. Returns the number of chunks scheduled.
+    /// Write dirty chunks (or all with `all`), dirty pipeline chunks and every loaded chunk's
+    /// entities. With `wait`, block until written and fsynced (shutdown, `save-all flush`);
+    /// otherwise snapshots are written in the background. Returns the number of chunks
+    /// scheduled.
     pub fn save_chunks(&mut self, all: bool, wait: bool, game_time: i64) -> usize {
         if self.storage.is_none() {
             return 0;
@@ -622,7 +713,7 @@ impl Level {
             let dirty = self.chunks.get(&pos).is_some_and(|c| c.dirty);
             if dirty || all {
                 if let Some(d) = self.snapshot(pos, game_time) {
-                    jobs.push((pos, Arc::new(d)));
+                    jobs.push((pos, PendingSave::Data(Arc::new(d))));
                 }
                 if let Some(c) = self.chunks.get_mut(&pos) {
                     c.dirty = false;
@@ -632,11 +723,33 @@ impl Level {
                 entity_jobs.push((pos, self.entity_records(pos)));
             }
         }
+        // vanilla saveAllChunks also writes proto chunks
+        let protos: Vec<ChunkPos> = self
+            .pipeline
+            .entries
+            .iter()
+            .filter(|(_, e)| e.dirty && matches!(e.status, Status::Terrain | Status::Features | Status::InitLight | Status::Light))
+            .filter(|(_, e)| e.proto.is_some() || e.lit.is_some())
+            .map(|(p, _)| *p)
+            .collect();
+        for p in protos {
+            if let Some(s) = self.entry_snapshot(p, game_time) {
+                jobs.push((p, s));
+                if let Some(e) = self.pipeline.entries.get_mut(&p) {
+                    e.dirty = false;
+                }
+            }
+        }
         let n = jobs.len();
         self.write_async(jobs);
         self.write_entities_async(entity_jobs);
         if wait {
             self.wait_for_saves();
+            for s in [&self.storage, &self.entity_storage].into_iter().flatten() {
+                if let Err(e) = s.flush_all() {
+                    tracing::error!("failed to flush region files of {}: {e}", self.name);
+                }
+            }
         }
         n
     }
@@ -648,36 +761,82 @@ impl Level {
         }
     }
 
-    fn write_async(&self, jobs: Vec<(ChunkPos, Arc<ChunkData>)>) {
+    /// vanilla `RegionFileStorage.close` for both storages (shutdown).
+    pub fn close_storage(&self) {
+        self.wait_for_saves();
+        for s in [&self.storage, &self.entity_storage].into_iter().flatten() {
+            if let Err(e) = s.close_all() {
+                tracing::error!("failed to close region files of {}: {e}", self.name);
+            }
+        }
+    }
+
+    pub(crate) fn write_async(&self, jobs: Vec<(ChunkPos, PendingSave)>) {
         let Some(storage) = self.storage.clone() else { return };
         if jobs.is_empty() {
             return;
         }
+        let jobs: Vec<(ChunkPos, PendingSave, bool)> = jobs.into_iter().map(|(p, j)| (p, j, self.wants_structures(p))).collect();
+        if !self.save_allowed.load(std::sync::atomic::Ordering::Relaxed) {
+            warn!("not saving {} chunks of {}: the world's session lock is no longer held", jobs.len(), self.name);
+            return;
+        }
         {
             let mut pending = self.pending_saves.lock();
-            for (p, d) in &jobs {
+            for (p, d, _) in &jobs {
                 pending.insert(*p, d.clone());
             }
         }
         let pending = self.pending_saves.clone();
         let biomes = self.biomes.clone();
+        let wg = self.wg.clone();
         let name = self.name.clone();
+        let lock = self.write_lock.clone();
+        let replace = self.replace.clone();
         for chunk_jobs in jobs.chunks(64) {
             let chunk_jobs = chunk_jobs.to_vec();
-            let (storage, pending, biomes, name) = (storage.clone(), pending.clone(), biomes.clone(), name.clone());
+            let (storage, pending, biomes, wg, name, lock, replace) =
+                (storage.clone(), pending.clone(), biomes.clone(), wg.clone(), name.clone(), lock.clone(), replace.clone());
             self.io_pool.spawn(move || {
-                for (pos, data) in chunk_jobs {
-                    match data.to_nbt(biomes.as_ref()) {
-                        Ok(nbt) => {
-                            if let Err(e) = storage.write(pos.x, pos.z, &nbt) {
-                                warn!("failed to save chunk {pos} in {name}: {e}");
-                            }
+                for (pos, snap, structures) in chunk_jobs {
+                    let nbt = match &snap {
+                        PendingSave::Data(d) => d.to_nbt(biomes.as_ref()),
+                        PendingSave::Proto(g) => match &wg.biomes {
+                            Some(b) => crate::chunk::proto_io::gen_to_data(g, b).to_nbt(biomes.as_ref()),
+                            None => Err(mc_anvil::Error::Invalid("proto chunk without a biome map".into())),
+                        },
+                    };
+                    // the structure manager's `structures` (serialized here, not on the tick)
+                    let nbt = nbt.map(|mut n| {
+                        if structures && let Some(m) = &wg.structures {
+                            let s = {
+                                let _s = wg.structure_lock.lock();
+                                m.chunk_structures_nbt(pos)
+                            };
+                            n.insert("structures".into(), Tag::Compound(s));
                         }
-                        Err(e) => warn!("failed to serialize chunk {pos} in {name}: {e}"),
-                    }
-                    let mut p = pending.lock();
-                    if p.get(&pos).is_some_and(|d| Arc::ptr_eq(d, &data)) {
-                        p.remove(&pos);
+                        n
+                    });
+                    let _g = lock.lock();
+                    let latest = pending.lock().get(&pos).is_some_and(|d| same_snapshot(d, &snap));
+                    if latest {
+                        match nbt {
+                            Ok(nbt) => {
+                                let replacing = replace.lock().remove(&pos);
+                                let r = if replacing { storage.write_replacing(pos.x, pos.z, &nbt) } else { storage.write(pos.x, pos.z, &nbt) };
+                                if let Err(e) = r {
+                                    warn!("failed to save chunk {pos} in {name}: {e}");
+                                    if replacing {
+                                        replace.lock().insert(pos);
+                                    }
+                                }
+                            }
+                            Err(e) => warn!("failed to serialize chunk {pos} in {name}: {e}"),
+                        }
+                        let mut p = pending.lock();
+                        if p.get(&pos).is_some_and(|d| same_snapshot(d, &snap)) {
+                            p.remove(&pos);
+                        }
                     }
                 }
             });
@@ -687,6 +846,9 @@ impl Level {
     /// vanilla EntityStorage.storeEntities: empty chunks clear their record once.
     fn write_entities_async(&mut self, jobs: Vec<(ChunkPos, Vec<Compound>)>) {
         let Some(storage) = self.entity_storage.clone() else { return };
+        if !self.save_allowed.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
         let mut work: Vec<(ChunkPos, Option<Arc<Vec<Compound>>>)> = Vec::new();
         for (pos, ents) in jobs {
             if ents.is_empty() {
@@ -709,71 +871,81 @@ impl Level {
         }
         let pending = self.pending_entity_saves.clone();
         let name = self.name.clone();
+        let lock = self.write_lock.clone();
+        let replace = self.replace_entities.clone();
         self.io_pool.spawn(move || {
             for (pos, ents) in work {
-                let r = match &ents {
-                    Some(list) => storage.write(pos.x, pos.z, &mc_anvil::entity_chunk(pos.x, pos.z, (**list).clone())),
-                    None => storage.clear(pos.x, pos.z),
-                };
-                if let Err(e) = r {
-                    warn!("failed to save entities of chunk {pos} in {name}: {e}");
-                }
-                let mut p = pending.lock();
-                let same = match (p.get(&pos), &ents) {
+                let _g = lock.lock();
+                let same = |p: &HashMap<ChunkPos, Option<Arc<Vec<Compound>>>>| match (p.get(&pos), &ents) {
                     (Some(Some(a)), Some(b)) => Arc::ptr_eq(a, b),
                     (Some(None), None) => true,
                     _ => false,
                 };
-                if same {
+                if !same(&pending.lock()) {
+                    continue; // a newer snapshot is pending
+                }
+                let replacing = replace.lock().remove(&pos);
+                let r = match &ents {
+                    Some(list) => {
+                        let rec = mc_anvil::entity_chunk(pos.x, pos.z, (**list).clone());
+                        if replacing { storage.write_replacing(pos.x, pos.z, &rec) } else { storage.write(pos.x, pos.z, &rec) }
+                    }
+                    None => storage.clear(pos.x, pos.z),
+                };
+                if let Err(e) = r {
+                    warn!("failed to save entities of chunk {pos} in {name}: {e}");
+                    if replacing {
+                        replace.lock().insert(pos);
+                    }
+                }
+                let mut p = pending.lock();
+                if same(&p) {
                     p.remove(&pos);
                 }
             }
         });
     }
 
-    /// Unload unviewed chunks: each must have been unviewed for at least `grace` ticks, and at
-    /// most `cache` of them are kept (oldest unloaded first). Returns the unloaded positions.
-    pub fn unload_unviewed(&mut self, tick: u64, grace: u64, keep: &HashSet<ChunkPos>, cache: usize, game_time: i64) -> Vec<ChunkPos> {
-        let mut idle: Vec<(u64, ChunkPos)> = self
+    /// Unload full chunks no ticket reaches any more: each must have been unneeded for at least
+    /// `grace` ticks; at most `cache` of the chunks players needed stay (oldest unloaded first),
+    /// chunks only pre-generation needed are not cached. Returns the unloaded positions.
+    pub fn unload_unneeded(&mut self, tick: u64, grace: u64, cache: usize, game_time: i64, max: usize) -> Vec<ChunkPos> {
+        let mut idle: Vec<(u64, ChunkPos, bool)> = self
             .chunks
             .iter()
-            .filter(|(p, c)| c.viewers == 0 && !keep.contains(p))
-            .filter_map(|(p, c)| c.unviewed_since.map(|t| (t, *p)))
-            .filter(|(t, _)| tick >= t + grace)
+            .filter_map(|(p, c)| c.unneeded_since.map(|t| (t, *p, c.cacheable)))
+            // chunks only pre-generation needed go at once (no grace, no cache)
+            .filter(|(t, _, cacheable)| !cacheable || tick >= t + grace)
             .collect();
-        if idle.len() <= cache {
-            // Cached chunks do not need their encoded packets.
-            for (_, p) in &idle {
-                if let Some(c) = self.chunks.get_mut(p) {
-                    c.packet = None;
-                }
+        idle.sort_unstable_by_key(|(t, p, _)| (*t, p.x, p.z));
+        let cached = idle.iter().filter(|(_, _, c)| *c).count();
+        let mut drop_cached = cached.saturating_sub(cache);
+        let mut victims = Vec::new();
+        for (_, p, cacheable) in idle {
+            if !cacheable {
+                victims.push(p);
+            } else if drop_cached > 0 {
+                drop_cached -= 1;
+                victims.push(p);
+            } else if let Some(c) = self.chunks.get_mut(&p) {
+                // cached chunks do not need their encoded packets
+                c.packet = None;
             }
-            return Vec::new();
         }
-        idle.sort_unstable();
-        let victims: Vec<ChunkPos> = idle[..idle.len() - cache].iter().map(|(_, p)| *p).collect();
+        victims.truncate(max);
         self.evict(&victims, game_time);
         victims
     }
 
-    /// Save (if dirty) and remove the given chunks if nobody views them. Returns the removed.
-    pub fn drop_unviewed(&mut self, positions: &[ChunkPos], game_time: i64) -> Vec<ChunkPos> {
-        let victims: Vec<ChunkPos> =
-            positions.iter().copied().filter(|p| self.chunks.get(p).is_some_and(|c| c.viewers == 0)).collect();
-        self.evict(&victims, game_time);
-        victims
-    }
-
-    /// Save and drop chunks with their block entities, ticks and entities (vanilla chunk
-    /// unload + `PersistentEntitySectionManager` unload: entities are saved, then removed).
-    fn evict(&mut self, victims: &[ChunkPos], game_time: i64) {
+    /// Save (if dirty) and drop full chunks with their block entities, ticks, entities and light
+    /// (vanilla chunk unload + `PersistentEntitySectionManager` unload + light
+    /// `updateChunkStatus`).
+    pub(crate) fn evict(&mut self, victims: &[ChunkPos], game_time: i64) {
         let mut dirty = Vec::new();
         let mut entity_jobs = Vec::new();
+        let (mut t_ent, mut t_snap, mut t_light) = (std::time::Duration::ZERO, std::time::Duration::ZERO, std::time::Duration::ZERO);
         for p in victims {
-            let is_dirty = self.chunks.get(p).is_some_and(|c| c.dirty);
-            if is_dirty && let Some(d) = self.snapshot(*p, game_time) {
-                dirty.push((*p, Arc::new(d)));
-            }
+            let t0 = std::time::Instant::now();
             if self.chunks.get(p).is_some_and(|c| c.entities_loaded) {
                 entity_jobs.push((*p, self.entity_records(*p)));
                 for h in self.entities.in_chunk(*p) {
@@ -786,26 +958,67 @@ impl Level {
                     }
                 }
             }
+            let t1 = std::time::Instant::now();
+            t_ent += t1 - t0;
+            if let Some(c) = self.chunks.remove(p) {
+                if c.dirty {
+                    let d = self.snapshot_of(*p, c.data, &c.block_entities, c.light, game_time);
+                    dirty.push((*p, PendingSave::Data(Arc::new(d))));
+                }
+                let t2 = std::time::Instant::now();
+                t_snap += t2 - t1;
+                if c.light != ChunkLight::None {
+                    self.light.unload_chunk(*p);
+                }
+                t_light += t2.elapsed();
+            }
             self.block_ticks.unload_chunk(*p);
             self.fluid_ticks.unload_chunk(*p);
-            self.chunks.remove(p);
+            self.not_ready.remove(p);
+        }
+        if t_ent + t_snap + t_light > std::time::Duration::from_millis(20) {
+            tracing::debug!(
+                "evict {} chunks: entities {:?}, snapshots {:?}, light {:?}",
+                victims.len(),
+                t_ent,
+                t_snap,
+                t_light
+            );
         }
         self.write_async(dirty);
         self.write_entities_async(entity_jobs);
     }
+
+    /// Insert a full chunk (generated or loaded).
+    pub(crate) fn insert_full(&mut self, pos: ChunkPos, data: ChunkData, dirty: bool, light: ChunkLight, tick: u64) {
+        self.chunks.insert(
+            pos,
+            LoadedChunk {
+                data,
+                dirty,
+                packet: None,
+                packet_used: tick,
+                viewers: 0,
+                unviewed_since: Some(tick),
+                block_entities: HashMap::new(),
+                section_changes: None,
+                ticking_sections: None,
+                entities_loaded: false,
+                light,
+                ready: false,
+                unneeded_since: None,
+                cacheable: false,
+            },
+        );
+        self.not_ready.insert(pos);
+    }
 }
 
-fn new_loaded(data: ChunkData, dirty: bool, unviewed_since: Option<u64>) -> LoadedChunk {
-    LoadedChunk {
-        data,
-        dirty,
-        packet: None,
-        viewers: 0,
-        unviewed_since,
-        block_entities: HashMap::new(),
-        section_changes: None,
-        ticking_sections: None,
-        entities_loaded: false,
+fn same_snapshot(a: &PendingSave, b: &PendingSave) -> bool {
+    match (a, b) {
+        (PendingSave::Data(x), PendingSave::Data(y)) => Arc::ptr_eq(x, y),
+        (PendingSave::Proto(x), PendingSave::Proto(y)) => Arc::ptr_eq(x, y),
+        _ => false,
     }
 }
 
@@ -816,205 +1029,76 @@ impl BlockView for Level {
     }
 }
 
-/// Read an entity chunk record (vanilla EntityStorage.loadEntities). Unreadable records are an
-/// error (the chunk then fails to load and nothing is overwritten).
-fn load_entities(storage: Option<&RegionStorage>, pos: ChunkPos) -> Result<Vec<Compound>, String> {
-    let Some(s) = storage else { return Ok(Vec::new()) };
-    match s.read(pos.x, pos.z) {
-        Ok(Some(rec)) => {
-            if let Some(Tag::IntArray(p)) = rec.get("Position")
-                && (p.len() != 2 || p[0] != pos.x || p[1] != pos.z)
-            {
-                warn!("entity chunk {pos} has a mismatched Position {p:?}; loading anyway");
-            }
-            Ok(crate::entity::persist::chunk_entities(&rec))
-        }
-        Ok(None) => Ok(Vec::new()),
-        Err(e) => Err(e.to_string()),
+/// vanilla `Heightmap.Types` predicates; the data-driven `blocks_motion_in_heightmap*` tags of
+/// the generator when there is one (exactly what worldgen uses), else the physical approximation.
+fn heightmap_opaque(t: HeightmapType, s: BlockState, preds: Option<&mc_worldgen::proto::HmPreds>) -> bool {
+    use mc_worldgen::proto::Hm;
+    if let Some(p) = preds {
+        let hm = match t {
+            HeightmapType::WorldSurfaceWg => Hm::WorldSurfaceWg,
+            HeightmapType::WorldSurface => Hm::WorldSurface,
+            HeightmapType::OceanFloorWg => Hm::OceanFloorWg,
+            HeightmapType::OceanFloor => Hm::OceanFloor,
+            HeightmapType::MotionBlocking => Hm::MotionBlocking,
+            HeightmapType::MotionBlockingNoLeaves => Hm::MotionBlockingNoLeaves,
+        };
+        return p.opaque(hm, s);
     }
-}
-
-fn load_or_generate(
-    pos: ChunkPos,
-    generator: &dyn ChunkGenerator,
-    storage: Option<&RegionStorage>,
-    biomes: &Vec<String>,
-    min_y: i32,
-    height: u32,
-    metrics: &Metrics,
-) -> ChunkResult {
-    // Stored chunk data is never replaced on read errors: fail loudly and keep the file intact.
-    let mut keep_raw = Compound::new();
-    if let Some(s) = storage {
-        match s.read(pos.x, pos.z) {
-            Ok(Some(nbt)) => match ChunkData::from_nbt(nbt, min_y, height, biomes) {
-                Ok(mut data) if data.chunk.status >= ChunkStatus::Terrain => {
-                    finalize_chunk(&mut data.chunk);
-                    metrics.chunks_loaded_from_disk.fetch_add(1, Ordering::Relaxed);
-                    return ChunkResult::Loaded(pos, Box::new(data), false, Vec::new());
-                }
-                Ok(data) => {
-                    // No terrain yet (e.g. structure starts / biomes only): generating terrain
-                    // loses nothing; keep the stored extra data (structure starts/references).
-                    debug!("chunk {pos} on disk has status {:?}; generating terrain", data.chunk.status);
-                    keep_raw = data.raw_extra;
-                }
-                Err(e) => return ChunkResult::Failed(pos, format!("unreadable chunk NBT: {e}")),
-            },
-            Ok(None) => {}
-            Err(e) => return ChunkResult::Failed(pos, format!("region read: {e}")),
-        }
-    }
-    let mut chunk = generator.generate(pos);
-    if chunk.min_y != min_y || chunk.height() != height {
-        return ChunkResult::Failed(pos, "generator geometry does not match dimension type".into());
-    }
-    // Keep the generator's status (noise terrain = minecraft:terrain) so the official server can
-    // resume generation of the missing stages if the world is moved back to it.
-    finalize_chunk(&mut chunk);
-    metrics.chunks_generated.fetch_add(1, Ordering::Relaxed);
-    ChunkResult::Loaded(
-        pos,
-        Box::new(ChunkData {
-            chunk,
-            block_entities: Vec::new(),
-            block_ticks: List::Empty,
-            fluid_ticks: List::Empty,
-            raw_extra: keep_raw,
-        }),
-        true,
-        Vec::new(),
-    )
-}
-
-/// Recompute section counters, client heightmaps and the simplified sky light.
-fn finalize_chunk(chunk: &mut Chunk) {
-    for s in &mut chunk.sections {
-        s.recount();
-    }
-    for t in [HeightmapType::WorldSurface, HeightmapType::MotionBlocking, HeightmapType::MotionBlockingNoLeaves] {
-        recompute_heightmap(chunk, t);
-    }
-}
-
-/// vanilla: Heightmap.Types predicates
-fn heightmap_pred(t: HeightmapType, s: BlockState) -> bool {
+    let blocks_motion = {
+        let n = s.block().name();
+        n != "minecraft:cobweb" && n != "minecraft:bamboo_sapling" && s.physical().solid
+    };
     match t {
         HeightmapType::WorldSurface | HeightmapType::WorldSurfaceWg => !s.is_air(),
-        HeightmapType::MotionBlocking | HeightmapType::OceanFloor | HeightmapType::OceanFloorWg => {
-            blocks_motion(s) || (t == HeightmapType::MotionBlocking && s.has_fluid())
-        }
-        HeightmapType::MotionBlockingNoLeaves => (blocks_motion(s) || s.has_fluid()) && !is_leaves(s),
+        HeightmapType::OceanFloor | HeightmapType::OceanFloorWg => blocks_motion,
+        HeightmapType::MotionBlocking => blocks_motion || s.has_fluid(),
+        HeightmapType::MotionBlockingNoLeaves => (blocks_motion || s.has_fluid()) && !s.block().name().ends_with("_leaves"),
     }
 }
 
-/// vanilla: BlockBehaviour.BlockStateBase.blocksMotion (legacy solid, minus cobweb/bamboo sapling)
-fn blocks_motion(s: BlockState) -> bool {
-    let n = s.block().name();
-    n != "minecraft:cobweb" && n != "minecraft:bamboo_sapling" && s.physical().solid
-}
-
-fn is_leaves(s: BlockState) -> bool {
-    s.block().name().ends_with("_leaves")
-}
-
-fn recompute_heightmap(chunk: &mut Chunk, t: HeightmapType) {
-    chunk.recompute_heightmap(t, |s| heightmap_pred(t, s));
-}
-
-fn update_heightmaps_column(chunk: &mut Chunk, x: u32, z: u32) {
+/// vanilla `Heightmap.update` for every heightmap the chunk has.
+fn update_heightmaps(chunk: &mut Chunk, x: u32, y: i32, z: u32, s: BlockState, preds: Option<&mc_worldgen::proto::HmPreds>) {
     let min_y = chunk.min_y;
-    let max_y = chunk.max_y();
-    for t in [HeightmapType::WorldSurface, HeightmapType::MotionBlocking, HeightmapType::MotionBlockingNoLeaves] {
-        let mut h = 0u16;
-        for y in (min_y..=max_y).rev() {
-            if heightmap_pred(t, chunk.get_block(x, y, z)) {
-                h = (y - min_y + 1) as u16;
-                break;
-            }
+    let kinds: Vec<HeightmapType> = chunk.heightmaps.iter().map(|h| h.kind).collect();
+    for t in kinds {
+        let first = min_y + chunk.heightmap(t).map_or(0, |h| h.get_relative(x as usize, z as usize) as i32);
+        if y <= first - 2 {
+            continue;
         }
-        chunk.heightmap_mut(t).set_relative(x as usize, z as usize, h);
-    }
-}
-
-/// Simplified sky light: 15 down to the first light-blocking block in each column, then
-/// attenuated by each block's light_block (no horizontal propagation). No block light.
-pub fn sky_light_sections(chunk: &Chunk) -> Vec<LightNibbles> {
-    let n = chunk.sections.len();
-    let mut out: Vec<LightNibbles> = (0..n).map(|_| LightNibbles::new(0)).collect();
-    for z in 0..16usize {
-        for x in 0..16usize {
-            let mut level: i32 = 15;
-            for y in (chunk.min_y..=chunk.max_y()).rev() {
-                let s = chunk.get_block(x as u32, y, z as u32);
-                let opacity = s.physical().light_block as i32;
-                if opacity > 0 {
-                    level = (level - opacity).max(0);
-                } else if level < 15 {
-                    // Below the direct-sky column light no longer passes without loss.
-                    level -= 1;
-                }
-                if level == 0 {
+        let new = if heightmap_opaque(t, s, preds) {
+            if y >= first { Some(y + 1) } else { None }
+        } else if first - 1 == y {
+            let mut found = min_y;
+            for yy in (min_y..y).rev() {
+                if heightmap_opaque(t, chunk.get_block(x, yy, z), preds) {
+                    found = yy + 1;
                     break;
                 }
-                let si = ((y - chunk.min_y) >> 4) as usize;
-                out[si].set(x, (y & 15) as usize, z, level as u8);
             }
+            Some(found)
+        } else {
+            None
+        };
+        if let Some(h) = new {
+            chunk.heightmap_mut(t).set_relative(x as usize, z as usize, (h - min_y) as u16);
         }
     }
-    out
 }
 
 /// vanilla: ClientboundLevelChunkWithLightPacket(LevelChunk, LightEngine, null, null)
-pub fn encode_chunk(data: &ChunkData, block_entities: &HashMap<BlockPos, BlockEntity>, has_sky: bool) -> Vec<u8> {
+pub fn encode_chunk(data: &ChunkData, block_entities: &HashMap<BlockPos, BlockEntity>, light: LightData) -> Vec<u8> {
     let chunk = &data.chunk;
     let height = chunk.height();
     let mut sections = Vec::with_capacity(chunk.sections.len() * 64);
     for s in &chunk.sections {
         s.write_network(&mut sections);
     }
+    // vanilla ClientboundLevelChunkPacketData: heightmaps with `sendToClient` (WORLD_SURFACE,
+    // MOTION_BLOCKING, MOTION_BLOCKING_NO_LEAVES)
     let heightmaps = [HeightmapType::WorldSurface, HeightmapType::MotionBlocking, HeightmapType::MotionBlockingNoLeaves]
         .into_iter()
-        .filter_map(|t| {
-            chunk.heightmap(t).map(|h| HeightmapData { kind: t.network_id(), data: h.to_longs(height) })
-        })
+        .filter_map(|t| chunk.heightmap(t).map(|h| HeightmapData { kind: t.network_id(), data: h.to_longs(height) }))
         .collect();
-    let n = chunk.sections.len();
-    let mut light = LightData {
-        sky_y_mask: BitSet::new(),
-        block_y_mask: BitSet::new(),
-        empty_sky_y_mask: BitSet::new(),
-        empty_block_y_mask: BitSet::new(),
-        sky_updates: Vec::new(),
-        block_updates: Vec::new(),
-    };
-    // Light sections span one below and one above the chunk (index 0 = min section - 1). Like
-    // vanilla, data layers exist only up to one section above the highest non-empty section; the
-    // client treats sections above that as open sky.
-    let top = chunk.sections.iter().rposition(|s| !s.has_only_air());
-    if let Some(top) = top {
-        let last = (top + 2).min(n + 1); // light index of the section above the top one
-        if has_sky {
-            let sky = sky_light_sections(chunk);
-            for i in 0..=last {
-                let nib = match i {
-                    0 => None,
-                    i if i == n + 1 => Some(LightNibbles::new(15)),
-                    i => Some(sky[i - 1].clone()),
-                };
-                match nib {
-                    Some(l) if !l.is_uniform(0) => {
-                        light.sky_y_mask.set(i);
-                        light.sky_updates.push(l.0.to_vec());
-                    }
-                    _ => light.empty_sky_y_mask.set(i),
-                }
-            }
-        }
-        for i in 0..=last {
-            light.empty_block_y_mask.set(i);
-        }
-    }
     // Block entities: live typed ones, or (chunks not yet activated) the stored list.
     let mut infos: Vec<mc_protocol::packets::play::BlockEntityInfo> = block_entities.values().map(|b| b.chunk_info()).collect();
     if block_entities.is_empty() {
@@ -1035,60 +1119,108 @@ pub fn encode_chunk(data: &ChunkData, block_entities: &HashMap<BlockPos, BlockEn
     encode_packet(&p)
 }
 
+/// Recompute section counters and the client heightmaps of a chunk built outside the
+/// generator (tests, flat chunks without heightmaps).
+pub fn finalize_chunk(chunk: &mut Chunk) {
+    for s in &mut chunk.sections {
+        s.recount();
+    }
+    for t in [HeightmapType::WorldSurface, HeightmapType::MotionBlocking, HeightmapType::MotionBlockingNoLeaves, HeightmapType::OceanFloor] {
+        chunk.recompute_heightmap(t, |s| heightmap_opaque(t, s, None));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mc_nbt::List;
+    use mc_worldgen::ChunkGenerator;
 
     #[test]
-    fn flat_chunk_encodes_and_decodes() {
-        let plains = 0u16;
-        let generator = mc_worldgen::flat::FlatGenerator::classic(plains);
+    fn flat_chunk_encodes_and_decodes_with_engine_light() {
+        let generator = mc_worldgen::flat::FlatGenerator::classic(0);
         let mut chunk = generator.generate(ChunkPos::new(0, 0));
         finalize_chunk(&mut chunk);
-        let data = ChunkData {
-            chunk,
-            block_entities: Vec::new(),
-            block_ticks: List::Empty,
-            fluid_ticks: List::Empty,
-            raw_extra: Compound::new(),
-        };
-        let payload = encode_chunk(&data, &HashMap::new(), true);
+        let mut light = LevelLight::new(-64, 384, true);
+        let mut map = HashMap::new();
+        for x in -1..=1 {
+            for z in -1..=1 {
+                let mut c = generator.generate(ChunkPos::new(x, z));
+                finalize_chunk(&mut c);
+                map.insert(ChunkPos::new(x, z), c);
+            }
+        }
+        let list: Vec<(&Chunk, bool)> = map.values().map(|c| (c, false)).collect();
+        light.initialize_light(&list, &map);
+        light.light_chunks(&[(ChunkPos::new(0, 0), false)], &map);
+        let data = ChunkData { chunk, block_entities: Vec::new(), block_ticks: List::Empty, fluid_ticks: List::Empty, raw_extra: Compound::new() };
+        let payload = encode_chunk(&data, &HashMap::new(), crate::light::packet_light(light.packet_data(ChunkPos::new(0, 0), None, None)));
         let (id, body) = mc_protocol::packets::split_id(&payload).unwrap();
         assert_eq!(id, mc_data::packets::play::clientbound::LEVEL_CHUNK_WITH_LIGHT);
         let p: LevelChunkWithLight = mc_protocol::packets::decode_body(body).unwrap();
         assert_eq!(p.heightmaps.len(), 3);
-        // vanilla flat: light data for the bottom section and the one above, bottom boundary empty
+        // vanilla flat: sky layers for the bottom section and the one above, the boundary below
+        // the world empty (same masks the official server sends, tests/vanilla_diff.rs)
         assert_eq!(p.light.sky_updates.len(), 2);
-        assert_eq!(count(&p.light.empty_sky_y_mask, 26), 1);
-        assert_eq!(count(&p.light.empty_block_y_mask, 26), 3);
+        assert!(p.light.empty_sky_y_mask.get(0));
         // Grass at y=-61 → WORLD_SURFACE height = -60 - (-64) = 4
         assert_eq!(data.chunk.heightmap(HeightmapType::WorldSurface).unwrap().get_relative(0, 0), 4);
     }
 
     #[test]
-    fn region_round_trip_keeps_blocks() {
-        let dir = tempfile::tempdir().unwrap();
-        let storage = RegionStorage::new(dir.path(), false);
+    fn saved_light_round_trips_through_the_record() {
         let generator = mc_worldgen::flat::FlatGenerator::classic(0);
-        let mut chunk = generator.generate(ChunkPos::new(0, 0));
-        chunk.status = ChunkStatus::Full;
-        let stone = BlockState::parse("minecraft:stone").unwrap();
-        chunk.set_block(5, -60, 5, stone);
-        let data = ChunkData { chunk, block_entities: vec![], block_ticks: List::Empty, fluid_ticks: List::Empty, raw_extra: Compound::new() };
-        let biomes: Vec<String> = vec!["minecraft:plains".into()];
-        storage.write(0, 0, &data.to_nbt(&biomes).unwrap()).unwrap();
-        let metrics = Metrics::new();
-        match load_or_generate(ChunkPos::new(0, 0), &generator, Some(&storage), &biomes, -64, 384, &metrics) {
-            ChunkResult::Loaded(_, d, generated, _) => {
-                assert!(!generated, "should come from disk, status {:?}", d.chunk.status);
-                assert_eq!(d.chunk.get_block(5, -60, 5), stone);
+        let mut map = HashMap::new();
+        for x in -1..=1 {
+            for z in -1..=1 {
+                let mut c = generator.generate(ChunkPos::new(x, z));
+                finalize_chunk(&mut c);
+                map.insert(ChunkPos::new(x, z), c);
             }
-            ChunkResult::Failed(_, e) => panic!("{e}"),
-            ChunkResult::Restored(_) => panic!("unexpected restore"),
+        }
+        let mut light = LevelLight::new(-64, 384, true);
+        let list: Vec<(&Chunk, bool)> = map.values().map(|c| (c, false)).collect();
+        light.initialize_light(&list, &map);
+        light.light_chunks(&[(ChunkPos::new(0, 0), false)], &map);
+        let pos = ChunkPos::new(0, 0);
+        let mut chunk = map[&pos].clone();
+        chunk.status = mc_world::ChunkStatus::Full;
+        let mut data = ChunkData { chunk, block_entities: Vec::new(), block_ticks: List::Empty, fluid_ticks: List::Empty, raw_extra: Compound::new() };
+        let saved = light.saved_sections(pos);
+        crate::light::apply_saved_light(&mut data, saved.clone(), true);
+        let biomes: Vec<String> = vec!["minecraft:plains".into()];
+        let nbt = data.to_nbt(&biomes).unwrap();
+        let back = ChunkData::from_nbt(nbt, -64, 384, &biomes).unwrap();
+        assert!(back.chunk.is_light_on);
+        // reload into a fresh engine and compare what it would save again
+        let mut l2 = LevelLight::new(-64, 384, true);
+        l2.load_chunk_light(pos, crate::light::stored_light(&back));
+        l2.initialize_light(&[(&back.chunk, true)], &mc_light::NoChunks);
+        // same values; a reloaded engine may materialize all-zero layers the first one left
+        // unmaterialized (mc-light README: semantically identical, not saved by vanilla either way)
+        let again = l2.saved_sections(pos);
+        for s in &saved {
+            let a = again.iter().find(|a| a.y == s.y).unwrap_or_else(|| panic!("section {} kept", s.y));
+            assert_eq!(a.block_light, s.block_light, "block light of section {}", s.y);
+            assert_eq!(a.sky_light, s.sky_light, "sky light of section {}", s.y);
+        }
+        for a in again.iter().filter(|a| !saved.iter().any(|s| s.y == a.y)) {
+            assert!(a.block_light.iter().chain(a.sky_light.iter()).all(|l| l.iter().all(|&b| b == 0)), "extra section {} is all zero", a.y);
         }
     }
 
-    fn count(b: &BitSet, n: usize) -> usize {
-        (0..n).filter(|i| b.get(*i)).count()
+    #[test]
+    fn heightmap_update_matches_rescan() {
+        let generator = mc_worldgen::flat::FlatGenerator::classic(0);
+        let mut chunk = generator.generate(ChunkPos::new(0, 0));
+        finalize_chunk(&mut chunk);
+        let stone = BlockState::parse("minecraft:stone").unwrap();
+        for (y, s) in [(10, stone), (20, stone), (20, BlockState::AIR), (10, BlockState::AIR), (-61, BlockState::AIR)] {
+            chunk.set_block(3, y, 4, s);
+            update_heightmaps(&mut chunk, 3, y, 4, s, None);
+            let mut fresh = chunk.clone();
+            finalize_chunk(&mut fresh);
+            assert_eq!(chunk.heightmaps, fresh.heightmaps, "after setting y={y}");
+        }
     }
 }

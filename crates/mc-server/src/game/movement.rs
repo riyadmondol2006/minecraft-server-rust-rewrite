@@ -2,9 +2,13 @@
 //! speed check, server-side collision of the reported move (`Entity.move(MoverType.PLAYER)`),
 //! "moved wrongly" and new-collision rollback, floating (flying) kick.
 //!
-//! Not modelled (agent A): fall damage (`doCheckFallDamage`), block step/inside effects for
-//! players, stuck-speed blocks (cobweb), edge back-off while sneaking (the client already
-//! stays on the edge, so the server's move result is the same), impulse grace time.
+//! Server-side consequences of the move: jump and movement exhaustion, fall damage
+//! (`doCheckFallDamage` → `checkFallDamage` → `Block.fallOn`), known movement, fall distance
+//! reset when moving up (agent A's `combat::player`).
+//!
+//! Not modelled: block step/inside effects for players, stuck-speed blocks (cobweb), edge
+//! back-off while sneaking (the client already stays on the edge, so the server's move result
+//! is the same), impulse grace time, elytra / riptide speed allowances.
 //!
 //! OWNERSHIP: agent A (entities / mob AI / physics / combat).
 
@@ -145,7 +149,8 @@ fn position_change(g: &mut Game, i: usize, rx: f64, ry: f64, rz: f64, ryr: f32, 
     let start = g.players[i].pos;
     let p = &g.players[i];
     let (xd, yd, zd) = (tx - p.first_good.x, ty - p.first_good.y, tz - p.first_good.z);
-    let expected = 0.0; // vanilla getDeltaMovement().lengthSqr(): no server-side impulses yet
+    // vanilla getDeltaMovement().lengthSqr(): the server-side impulses (knockback, explosions)
+    let expected = vec::length_sqr(p.combat.delta);
     let moved = xd * xd + yd * yd + zd * zd;
     let check = g.world.rules.bool("minecraft:player_movement_check");
     let p = &mut g.players[i];
@@ -166,8 +171,13 @@ fn position_change(g: &mut Game, i: usize, rx: f64, ry: f64, rz: f64, ryr: f32, 
     let old_box = g.players[i].bounding_box();
     let p = &g.players[i];
     let (xd2, yd2, zd2) = (tx - p.last_good.x, ty - p.last_good.y, tz - p.last_good.z);
-    // (vanilla movedUpwards → jumpFromGround / resetFallDistance: exhaustion and fall
-    // distance are agent A's)
+    let moved_upwards = yd2 > 0.0;
+    if p.on_ground && !on_ground && moved_upwards {
+        let li = p.level;
+        let mut ctx = g.ctx(li);
+        crate::combat::player::jump_from_ground(&mut ctx, i);
+    }
+    let p = &g.players[i];
     let stands_on_something = p.vertical_collision_below;
     player_move(g, i, Vec3::new(xd2, yd2, zd2));
     let p = &g.players[i];
@@ -189,6 +199,12 @@ fn position_change(g: &mut Game, i: usize, rx: f64, ry: f64, rz: f64, ryr: f32, 
         if rollback {
             let tick = g.tick;
             g.players[i].teleport(tick, start, tyr, txr);
+            let d = vec::sub(g.players[i].pos, start);
+            {
+                let mut ctx = g.ctx(li);
+                crate::combat::player::do_check_fall_damage(&mut ctx, i, d, on_ground);
+            }
+            g.apply_deferred();
             return;
         }
     }
@@ -213,9 +229,30 @@ fn position_change(g: &mut Game, i: usize, rx: f64, ry: f64, rz: f64, ryr: f32, 
     p.on_ground = on_ground;
     p.horizontal_collision = horizontal_collision;
     let client_delta = vec::sub(p.pos, start);
-    if vec::length_sqr(client_delta) > 9.999999747378752E-6 {
-        p.last_action = std::time::Instant::now();
+    let li = p.level;
+    {
+        let mut ctx = g.ctx(li);
+        crate::combat::player::check_supporting_block(&mut ctx, i, on_ground, Some(client_delta));
+        crate::combat::player::do_check_fall_damage(&mut ctx, i, client_delta, on_ground);
+        if i < ctx.players.len() {
+            // vanilla handlePlayerKnownMovement
+            let p = &mut ctx.players[i];
+            if vec::length_sqr(client_delta) > 9.999999747378752E-6 {
+                p.last_action = std::time::Instant::now();
+            }
+            p.combat.known_movement = client_delta;
+            if moved_upwards {
+                // vanilla resetFallDistance
+                p.combat.fall_distance = 0.0;
+            }
+            crate::combat::player::check_movement_statistics(&mut ctx, i, client_delta.x, client_delta.y, client_delta.z);
+        }
     }
+    g.apply_deferred();
+    if i >= g.players.len() {
+        return;
+    }
+    let p = &mut g.players[i];
     p.last_good = p.pos;
     if p.chunk_pos() != old_chunk {
         g.update_view(i);

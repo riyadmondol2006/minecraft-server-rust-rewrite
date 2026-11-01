@@ -6,17 +6,28 @@ pub mod config {
     pub mod lists;
     pub mod properties;
 }
+pub mod advancement; // agent C: advancements, stats, recipe book
 pub mod block;
 pub mod block_entity;
+pub mod command; // agent C: command engine, scoreboard, storage, NBT paths
+pub mod chunk; // agent D: chunk status pipeline
+pub mod combat; // agent A: combat, player living state
 pub mod data;
+pub mod enchant; // agent C: enchantments
 pub mod entity;
+pub mod fluid; // agent B: fluids
 pub mod game;
 pub mod item;
+pub mod light; // agent D: mc-light integration
+pub mod loot; // agent C: loot tables
 pub mod menu;
 pub mod metrics;
 pub mod mgmt;
 pub mod net;
 pub mod physics;
+pub mod predicate; // agent C: data-driven predicates
+pub mod recipe; // agent C: recipes
+pub mod redstone; // agent B: redstone components
 pub mod shared;
 pub mod ticks;
 
@@ -211,7 +222,8 @@ pub fn run(opts: Options) -> anyhow::Result<()> {
     let listener = runtime
         .block_on(tokio::net::TcpListener::bind((ip.as_str(), port)))
         .with_context(|| format!("FAILED TO BIND TO PORT {port}"))?;
-    let game = game::Game::new(shared.clone(), rx, threads, source.as_ref())?;
+    let source: Arc<dyn mc_registry::ResourceSource> = Arc::from(source);
+    let game = game::Game::new(shared.clone(), rx, threads, source.clone())?;
     drop(source);
     runtime.spawn(net::run_listener(shared.clone(), listener));
     game::admin::install(&shared, runtime.handle().clone())?; // skins/admin integration

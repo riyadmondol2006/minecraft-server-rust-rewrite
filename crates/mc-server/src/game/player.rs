@@ -274,6 +274,8 @@ pub struct Player {
     /// Raw saved player NBT (unmodelled keys are preserved on save).
     pub saved_raw: mc_nbt::Compound,
     pub removed: bool,
+    /// Living/combat state (agent A: `crate::combat::PlayerCombat`).
+    pub combat: crate::combat::PlayerCombat,
 }
 
 impl Player {

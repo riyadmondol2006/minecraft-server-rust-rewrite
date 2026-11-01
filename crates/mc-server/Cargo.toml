@@ -21,6 +21,8 @@ mc-protocol.workspace = true
 mc-registry.workspace = true
 mc-anvil.workspace = true
 mc-worldgen.workspace = true
+mc-light = { path = "../mc-light" }
+mc-datafix = { path = "../mc-datafix" }
 mc-skins = { path = "../mc-skins" }
 anyhow.workspace = true
 thiserror.workspace = true

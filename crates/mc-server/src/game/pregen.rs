@@ -1,15 +1,25 @@
-//! World pre-generation tasks (`mcrs:pregen/*` management methods). Chunks are generated on the
-//! worker pool nearest-first (square spiral), saved, and dropped from memory unless a player views
-//! them. Progress is broadcast as `mcrs:notification/pregen/progress`.
+//! World pre-generation tasks (`mcrs:pregen/*` management methods), driven through the normal
+//! chunk pipeline: a task is a full-status ticket (level 33) on a window of rows that moves
+//! z-then-x through 32-chunk-wide bands of the square. All windows of a task share one
+//! decoration-key sequence, so decoration follows the global z-then-x order inside each band
+//! (= the worldgen differential oracle's order for squares up to 32 chunks wide) independently of
+//! thread count and timing. Finished chunks are saved and dropped (they bypass the chunk cache).
+//! Progress is broadcast as `mcrs:notification/pregen/progress`.
 
-use std::collections::HashSet;
 use std::time::Instant;
 
 use mc_world::ChunkPos;
 use serde_json::{Value, json};
 
 use super::Game;
+use crate::chunk::level;
+use crate::chunk::tickets::{Owner, Ticket};
 use crate::shared::RpcError;
+
+/// Band width (chunks).
+pub const BAND: i32 = 32;
+/// Rows of a band ticketed at once.
+const WINDOW_ROWS: i32 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -37,11 +47,13 @@ pub struct Task {
     pub center: ChunkPos,
     pub radius: i32,
     pub state: State,
-    /// Next spiral index to request.
-    next: u64,
+    /// Decoration-key sequence of the task.
+    seq: u64,
+    /// Current band and first unfinished row.
+    band: i32,
+    row: i32,
     pub total: u64,
     pub done: u64,
-    in_flight: HashSet<ChunkPos>,
     started: Instant,
     /// Time spent running (excludes pauses), for the rate.
     active_secs: f64,
@@ -49,6 +61,43 @@ pub struct Task {
 }
 
 impl Task {
+    fn x0(&self) -> i32 {
+        self.center.x - self.radius
+    }
+    fn z0(&self) -> i32 {
+        self.center.z - self.radius
+    }
+    fn x1(&self) -> i32 {
+        self.center.x + self.radius
+    }
+    fn z1(&self) -> i32 {
+        self.center.z + self.radius
+    }
+    fn bands(&self) -> i32 {
+        (2 * self.radius + 1 + BAND - 1) / BAND
+    }
+    /// Columns of the current band.
+    fn band_cols(&self) -> (i32, i32) {
+        let a = self.x0() + self.band * BAND;
+        (a, (a + BAND - 1).min(self.x1()))
+    }
+    /// The ticket of the current window (`None` when finished or not running).
+    pub fn ticket(&self) -> Option<Ticket> {
+        if self.state != State::Running || self.band >= self.bands() {
+            return None;
+        }
+        let (bx0, bx1) = self.band_cols();
+        Some(Ticket {
+            owner: Owner::Pregen(self.id),
+            seq: self.seq,
+            band: self.band,
+            level: level::FULL,
+            x0: bx0,
+            z0: self.row,
+            x1: bx1,
+            z1: (self.row + WINDOW_ROWS - 1).min(self.z1()),
+        })
+    }
     fn rate(&self) -> f64 {
         let secs = self.active_secs + self.last_resume.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
         if secs < 0.5 { 0.0 } else { self.done as f64 / secs }
@@ -100,54 +149,53 @@ pub struct PregenManager {
 }
 
 impl PregenManager {
-    /// Chunks that must not be unloaded by the regular unloader yet.
-    pub fn keep_positions(&self, level: usize) -> Vec<ChunkPos> {
-        self.tasks.iter().filter(|t| t.level == level).flat_map(|t| t.in_flight.iter().copied()).collect()
+    /// The pre-generation tickets of level `li`.
+    pub fn tickets(&self, li: usize) -> Vec<Ticket> {
+        self.tasks.iter().filter(|t| t.level == li).filter_map(|t| t.ticket()).collect()
     }
 }
 
-/// Per-tick driver: request chunks, collect finished ones, save and drop them.
+/// Per-tick driver: count finished rows, advance windows, notify.
 pub fn tick(g: &mut Game) {
     if g.pregen.tasks.is_empty() {
         return;
     }
-    let budget_per_task = 512usize;
     let mut notify = Vec::new();
     for ti in 0..g.pregen.tasks.len() {
         let li = g.pregen.tasks[ti].level;
-        // collect completions
-        let finished: Vec<ChunkPos> =
-            g.pregen.tasks[ti].in_flight.iter().copied().filter(|p| g.levels[li].is_loaded(*p)).collect();
-        for p in &finished {
-            g.pregen.tasks[ti].in_flight.remove(p);
-            g.pregen.tasks[ti].done += 1;
-        }
-        // persist and drop finished chunks nobody is looking at (they bypass the chunk cache)
-        if !finished.is_empty() {
-            let game_time = g.world.game_time;
-            g.levels[li].drop_unviewed(&finished, game_time);
+        loop {
+            let t = &g.pregen.tasks[ti];
+            if t.state != State::Running || t.band >= t.bands() {
+                break;
+            }
+            let (bx0, bx1) = t.band_cols();
+            let row = t.row;
+            let level = &g.levels[li];
+            // a row is done when every chunk is full; chunks within 3 of an unreadable chunk can
+            // never be (it is never generated or overwritten) and are skipped
+            let complete = (bx0..=bx1).all(|x| {
+                let p = ChunkPos::new(x, row);
+                level.is_loaded(p) || level.pipeline.failed.iter().any(|f| crate::chunk::cheb(*f, p) <= 3)
+            });
+            if !complete {
+                break;
+            }
+            let t = &mut g.pregen.tasks[ti];
+            t.done += (bx1 - bx0 + 1) as u64;
+            t.row += 1;
+            if t.row > t.z1() {
+                t.band += 1;
+                t.row = t.z0();
+            }
         }
         let t = &mut g.pregen.tasks[ti];
-        if t.state == State::Running {
-            let side = (2 * t.radius as u64 + 1).pow(2);
-            while t.in_flight.len() < budget_per_task && t.next < side && g.levels[li].in_flight() < 1024 {
-                let pos = spiral(t.center, t.next);
-                t.next += 1;
-                if g.levels[li].is_loaded(pos) {
-                    t.done += 1;
-                    continue;
-                }
-                g.levels[li].request(pos);
-                t.in_flight.insert(pos);
+        if t.state == State::Running && t.band >= t.bands() {
+            t.state = State::Done;
+            if let Some(r) = t.last_resume.take() {
+                t.active_secs += r.elapsed().as_secs_f64();
             }
-            if t.next >= side && t.in_flight.is_empty() {
-                t.state = State::Done;
-                if let Some(r) = t.last_resume.take() {
-                    t.active_secs += r.elapsed().as_secs_f64();
-                }
-                tracing::info!("pregen {} finished: {} chunks in {:.1}s", t.id, t.done, t.active_secs);
-                notify.push(t.json());
-            }
+            tracing::info!("pregen {} finished: {} chunks in {:.1}s", t.id, t.done, t.active_secs);
+            notify.push(t.json());
         }
         if g.tick.is_multiple_of(20) && g.pregen.tasks[ti].state == State::Running {
             notify.push(g.pregen.tasks[ti].json());
@@ -175,6 +223,32 @@ fn obj(params: &Value) -> Value {
     }
 }
 
+/// Start a task (also used by tests and tools).
+pub fn start(g: &mut Game, li: usize, center: ChunkPos, radius: i32) -> u32 {
+    g.pregen.next_id += 1;
+    let id = g.pregen.next_id;
+    let seq = g.levels[li].pipeline.tickets.next_seq();
+    let r = radius.max(0);
+    let task = Task {
+        id,
+        level: li,
+        dimension: g.levels[li].name.clone(),
+        center,
+        radius: r,
+        state: State::Running,
+        seq,
+        band: 0,
+        row: center.z - r,
+        total: (2 * r as u64 + 1).pow(2),
+        done: 0,
+        started: Instant::now(),
+        active_secs: 0.0,
+        last_resume: Some(Instant::now()),
+    };
+    g.pregen.tasks.push(task);
+    id
+}
+
 pub fn rpc(g: &mut Game, method: &str, params: &Value) -> Result<Value, RpcError> {
     let params = obj(params);
     match method {
@@ -196,26 +270,8 @@ pub fn rpc(g: &mut Game, method: &str, params: &Value) -> Result<Value, RpcError
             if !(0..=max).contains(&r) {
                 return Err(RpcError::invalid_params(format!("radius_chunks must be 0..={max} (mcrs.toml limits.max-pregen-radius)")));
             }
-            g.pregen.next_id += 1;
-            let id = g.pregen.next_id;
-            let task = Task {
-                id,
-                level: li,
-                dimension: dim,
-                center: ChunkPos::new(cx, cz),
-                radius: r as i32,
-                state: State::Running,
-                next: 0,
-                total: (2 * r as u64 + 1).pow(2),
-                done: 0,
-                in_flight: HashSet::new(),
-                started: Instant::now(),
-                active_secs: 0.0,
-                last_resume: Some(Instant::now()),
-            };
-            let j = task.json();
-            g.pregen.tasks.push(task);
-            Ok(j)
+            let id = start(g, li, ChunkPos::new(cx, cz), r as i32);
+            Ok(g.pregen.tasks.iter().find(|t| t.id == id).map(|t| t.json()).unwrap_or(Value::Null))
         }
         "mcrs:pregen/status" => {
             if params.get("id").is_some() {
@@ -257,6 +313,7 @@ pub fn rpc(g: &mut Game, method: &str, params: &Value) -> Result<Value, RpcError
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     #[test]
     fn spiral_covers_square_once() {
@@ -268,5 +325,33 @@ mod tests {
             assert!(set.iter().all(|p| (p.x - c.x).abs() <= r && (p.z - c.z).abs() <= r));
         }
         assert_eq!(spiral(c, 0), c);
+    }
+
+    #[test]
+    fn bands_cover_the_square() {
+        let mut t = Task {
+            id: 1,
+            level: 0,
+            dimension: String::new(),
+            center: ChunkPos::new(0, 0),
+            radius: 40,
+            state: State::Running,
+            seq: 1,
+            band: 0,
+            row: -40,
+            total: 81 * 81,
+            done: 0,
+            started: Instant::now(),
+            active_secs: 0.0,
+            last_resume: None,
+        };
+        assert_eq!(t.bands(), 3);
+        let mut cols = 0;
+        for b in 0..t.bands() {
+            t.band = b;
+            let (a, z) = t.band_cols();
+            cols += z - a + 1;
+        }
+        assert_eq!(cols, 81);
     }
 }

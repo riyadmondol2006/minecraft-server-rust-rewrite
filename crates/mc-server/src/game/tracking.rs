@@ -342,6 +342,21 @@ pub fn pairing_packets(e: &Entity, reg: &dyn crate::item::components::Registries
     if !values.is_empty() {
         v.push(mc_protocol::encode_packet(&play::SetEntityData { id: b.id, values: crate::entity::data::to_network(&values, reg) }));
     }
+    if let Some(st) = b.living.as_deref() {
+        // vanilla sendPairingData: syncable attributes, then non-empty equipment
+        let attrs: Vec<_> = st.attributes.syncable().collect();
+        if !attrs.is_empty() {
+            v.push(mc_protocol::encode_packet(&crate::combat::packets::attributes_packet(b.id, attrs.into_iter())));
+        }
+        let slots: Vec<(u8, mc_protocol::types::ItemStack)> = crate::combat::items::Slot::ALL
+            .iter()
+            .filter(|s| !st.equipment[**s as usize].is_empty())
+            .map(|s| (*s as u8, st.equipment[*s as usize].to_network(reg)))
+            .collect();
+        if !slots.is_empty() {
+            v.push(mc_protocol::encode_packet(&play::SetEquipment { id: b.id, slots }));
+        }
+    }
     v.push(mc_protocol::encode_packet(&play::BundleDelimiter {}));
     v
 }
@@ -476,6 +491,13 @@ impl Ctx<'_> {
                     if !dirty.is_empty() {
                         e.base.tracked.broadcast(&play::SetEntityData { id: eid, values: crate::entity::data::to_network(&dirty, reg) });
                     }
+                    // vanilla sendDirtyEntityData: dirty syncable attributes of living entities
+                    if let Some(st) = e.base.living.as_deref_mut()
+                        && st.attributes.to_sync != 0
+                    {
+                        let pkt = crate::combat::packets::attributes_packet(eid, st.attributes.take_to_sync().into_iter());
+                        e.base.tracked.broadcast(&pkt);
+                    }
                 }
                 if ch.clear_needs_sync {
                     e.base.needs_sync = false;
@@ -510,8 +532,13 @@ pub fn player_pairing_packets(t: &crate::game::player::Player, reg: &dyn crate::
             y_head_rot: pack_degrees(t.y_rot),
             data: 0,
         }),
-        mc_protocol::encode_packet(&play::SetEntityData { id: t.entity_id, values: crate::game::entity_data(t) }),
+        mc_protocol::encode_packet(&play::SetEntityData { id: t.entity_id, values: crate::combat::player::player_entity_data(t) }),
     ];
+    // vanilla sendPairingData: syncable attributes (agent A)
+    let attrs: Vec<_> = t.combat.living.attributes.syncable().collect();
+    if !attrs.is_empty() {
+        v.push(mc_protocol::encode_packet(&crate::combat::packets::attributes_packet(t.entity_id, attrs.into_iter())));
+    }
     // vanilla: equipment of living entities (non-empty slots)
     let eq = [
         (0u8, t.held_item()),
@@ -550,7 +577,8 @@ impl Ctx<'_> {
                 let (viewer, target) = (&self.players[v], &self.players[t]);
                 // vanilla ServerPlayer.broadcastToPlayer
                 let broadcast = if viewer.is_spectator() { true } else { !target.is_spectator() };
-                let visible = viewer.level == li && !viewer.removed && broadcast && visible_to(target.pos, target.chunk_pos(), range, viewer, server_view);
+                // a dead player is removed from the level after tickDeath (agent A)
+                let visible = viewer.level == li && !viewer.removed && broadcast && !target.combat.removed_after_death && visible_to(target.pos, target.chunk_pos(), range, viewer, server_view);
                 let tid = target.entity_id;
                 let tracked = viewer.tracking.contains(&tid);
                 if visible && !tracked {
@@ -595,7 +623,7 @@ impl Ctx<'_> {
             let mut to_self = Vec::new();
             if ch.send_dirty_data && self.players[t].entity_data_dirty {
                 self.players[t].entity_data_dirty = false;
-                let cur = crate::game::entity_data(&self.players[t]);
+                let cur = crate::combat::player::player_entity_data(&self.players[t]);
                 let last = std::mem::take(&mut self.players[t].last_sent_data);
                 let dirty: Vec<_> = cur.iter().filter(|(k, v)| !last.iter().any(|(lk, lv)| lk == k && lv == v)).cloned().collect();
                 self.players[t].last_sent_data = cur;
@@ -605,6 +633,21 @@ impl Ctx<'_> {
                     out.push(pkt.clone());
                     to_self.push(pkt);
                 }
+            }
+            if ch.send_dirty_data && self.players[t].combat.living.attributes.to_sync != 0 {
+                // vanilla sendDirtyEntityData: attributes to trackers and self (agent A)
+                let p = &mut self.players[t];
+                let pkt = mc_protocol::encode_packet(&crate::combat::packets::attributes_packet(eid, p.combat.living.attributes.take_to_sync().into_iter()));
+                out.push(pkt.clone());
+                to_self.push(pkt);
+            }
+            if self.players[t].combat.sync_velocity {
+                // vanilla sendChanges: syncVelocity → SetEntityMotion to trackers and self
+                let p = &mut self.players[t];
+                p.combat.sync_velocity = false;
+                let pkt = mc_protocol::encode_packet(&play::SetEntityMotion { id: eid, movement: p.combat.delta });
+                out.push(pkt.clone());
+                to_self.push(pkt);
             }
             if out.is_empty() && to_self.is_empty() {
                 continue;

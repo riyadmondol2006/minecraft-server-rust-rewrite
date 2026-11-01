@@ -174,6 +174,24 @@ impl Orientation {
     pub fn directions(self) -> [Direction; 6] {
         self.info().neighbors
     }
+    /// vanilla: getHorizontalDirections (`directions()` off the up axis, in order)
+    pub fn horizontal_directions(self) -> [Direction; 4] {
+        let n = self.info().neighbors;
+        let up = axis(self.up());
+        let mut out = [Direction::North; 4];
+        let mut i = 0;
+        for d in n {
+            if axis(d) != up && i < 4 {
+                out[i] = d;
+                i += 1;
+            }
+        }
+        out
+    }
+    /// vanilla: getVerticalDirections (`directions()` on the up axis: up⁻, up)
+    pub fn vertical_directions(self) -> [Direction; 2] {
+        [self.up().opposite(), self.up()]
+    }
     pub fn with_front(self, front: Direction) -> Orientation {
         Orientation(self.info().with_front[ord(front)])
     }

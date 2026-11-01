@@ -36,10 +36,15 @@ const BASE_KEYS: &[&str] = &[
 
 /// vanilla Entity.saveWithId (`id` + base + type-specific + preserved raw keys).
 pub fn save(e: &Entity) -> Option<Compound> {
-    let b = &e.base;
-    if b.removed.is_some_and(|r| r.should_destroy()) {
+    if e.base.removed.is_some_and(|r| r.should_destroy()) {
         return None;
     }
+    save_parts(&e.base, &*e.logic)
+}
+
+/// vanilla Entity.saveWithoutId-style NBT of an entity given as parts (also for entities that
+/// are currently taken out of the store, e.g. a mob dying during its own tick).
+pub fn save_parts<L: super::EntityLogic + ?Sized>(b: &super::EntityBase, logic: &L) -> Option<Compound> {
     let mut c = b.raw.clone();
     c.insert("id".into(), Tag::String(mc_data::registries::ENTITY_TYPE.name_of(b.kind.0 as u32)?.into()));
     c.insert("Pos".into(), Tag::List(List::Double(vec![b.pos.x, b.pos.y, b.pos.z])));
@@ -72,7 +77,7 @@ pub fn save(e: &Entity) -> Option<Compound> {
     } else {
         c.shift_remove("Tags");
     }
-    e.logic.save(b, &mut c);
+    logic.save(b, &mut c);
     Some(c)
 }
 
@@ -142,6 +147,12 @@ pub fn load(c: &Compound, id: i32, seed: i64) -> Option<Entity> {
         }
         for k in logic.owned_keys() {
             raw.shift_remove(*k);
+        }
+        if logic.mob().is_some() {
+            // vanilla LivingEntity + Mob keys (written back by save_mob_common)
+            for k in super::living::LIVING_KEYS.iter().chain(super::ai::MOB_KEYS) {
+                raw.shift_remove(*k);
+            }
         }
     } else {
         // inert entities keep their whole record; only base keys are refreshed on save

@@ -101,6 +101,18 @@ impl EntityLogic for ExperienceOrb {
     fn default_gravity(&self) -> f64 {
         0.03
     }
+    /// vanilla ExperienceOrb.hurtServer
+    fn hurt(&mut self, e: &mut EntityBase, _ctx: &mut Ctx, source: &crate::entity::damage::DamageSource, amount: f32) -> bool {
+        if crate::entity::living::hurt::is_invulnerable_to_base(e, source) {
+            return false;
+        }
+        e.sync_velocity = true;
+        self.health = (self.health as f32 - amount) as i32;
+        if self.health <= 0 {
+            e.discard();
+        }
+        true
+    }
     fn tick(&mut self, e: &mut EntityBase, ctx: &mut Ctx) {
         base_tick(e, ctx);
         let colliding = !motion::no_collision(e, ctx, &e.bb());
