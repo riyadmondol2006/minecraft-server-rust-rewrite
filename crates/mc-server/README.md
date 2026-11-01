@@ -48,10 +48,9 @@ Accepted but not implemented: rcon, query, JMX, text filtering, max-tick-time wa
 region-file-compression other than the default.
 
 `mcrs.toml` (engine tuning, spec in docs/mcrs-toml.md): `[threads] worker-threads,
-chunk-gen-threads`, `[cache] chunk-cache-size`, `[storage] network-compression-level`,
+chunk-gen-threads, io-threads`, `[cache] chunk-cache-size`, `[storage] network-compression-level`,
 `[limits] view-distance-cap, max-pregen-radius`, `[metrics] enabled` are honoured;
-`io-threads`, `lighting-threads`, `region-cache-size`, `compression-level` are accepted but have no
-effect yet. Console messages use the `en_us.json` from your server.jar (vanilla wording).
+`lighting-threads`, `region-cache-size`, `compression-level` are accepted but have no effect yet. Console messages use the `en_us.json` from your server.jar (vanilla wording).
 
 Files: `eula.txt`, `ops.json`, `whitelist.json`, `banned-players.json`, `banned-ips.json`,
 `usercache.json` (vanilla JSON formats and date format), `server-icon.png` (64×64 PNG).
@@ -75,7 +74,8 @@ tokio runtime (net)                         tick thread (authoritative, 20 TPS)
  │         writer task: compress+encrypt     │    head rotation, position sync
  ├─ management WebSocket (JSON-RPC 2.0)      ├─ autosave every 6000 ticks, pregen driver
  └─ signal handler                           └─ metrics (MSPT history, TPS, counters)
-rayon worker pool: chunk generation, chunk NBT (de)serialization, region I/O, chunk encoding
+rayon worker pool: chunk generation, chunk loading, chunk encoding
+rayon I/O pool (io-threads): chunk NBT serialization + region writes (async, tracked in flight)
 ```
 
 * `src/net/` — `conn.rs` (framing, crypto, compression, outbound queue with 64 MiB backlog cap),

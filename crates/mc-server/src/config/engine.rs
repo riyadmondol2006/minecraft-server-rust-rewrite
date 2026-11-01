@@ -13,7 +13,7 @@ pub struct Threads {
     pub worker_threads: usize,
     /// world generation workers; 0 = cores - 1 (min 1)
     pub chunk_gen_threads: usize,
-    /// region file IO threads (accepted; region I/O currently runs on the chunk worker pool)
+    /// region file write threads (chunk serialization + region writes)
     pub io_threads: usize,
     /// light engine workers (accepted; mcrs has no separate light engine yet)
     pub lighting_threads: usize,

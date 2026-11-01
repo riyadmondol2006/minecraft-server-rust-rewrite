@@ -40,8 +40,9 @@ client was run** — everything below was exercised by the protocol-level test c
   26.3), unknown keys kept, Java escaping; key set identical to the official server's file
   **[vanilla, unit]**. eula.txt, ops/whitelist/banned-players/banned-ips/usercache in vanilla
   JSON + date formats **[unit]**. `mcrs.toml` (docs/mcrs-toml.md) read: threads, chunk-cache-size,
-  network-compression-level, view-distance-cap (2–64), max-pregen-radius, metrics.enabled; accepted
-  but not effective: io-threads, lighting-threads, region-cache-size, storage.compression-level.
+  network-compression-level, view-distance-cap (2–64), max-pregen-radius, metrics.enabled,
+  io-threads (dedicated region-write pool); accepted but not effective: lighting-threads,
+  region-cache-size, storage.compression-level.
 - ✅ Status (MOTD, sample, favicon 64×64, `enforcesSecureChat:false`), ping, legacy 1.6 ping
   **[e2e]**; login offline/online, compression, encryption, bans/IP bans/whitelist/max players,
   duplicate-login kick, protocol-mismatch messages **[e2e for offline, online(mock), duplicate]**.
@@ -78,7 +79,13 @@ client was run** — everything below was exercised by the protocol-level test c
   (saved under `mcrs:components`). Entities/POI are not loaded or saved.
 - ✅ Tick loop: one authoritative thread, 50 ms ticks, vanilla catch-up/skip ("Can't keep up!")
   rules, pause-when-empty, MSPT/TPS metrics. Network I/O, compression and encryption on tokio;
-  generation, chunk (de)serialization, region I/O and chunk encoding on a rayon pool.
+  generation, chunk loading and chunk encoding on a rayon pool; chunk serialization + region
+  writes on a separate I/O pool, asynchronously (in-flight saves are tracked so a chunk
+  re-requested mid-save is restored from memory, never from stale disk data).
+- 📊 Measured (release build, 16 cores, this machine, not an isolated benchmark): `mcrs:pregen`
+  radius 24 = 2,401 vanilla-noise chunks in 4.2 s ≈ 575 chunks/s generated+saved, TPS 20.0,
+  MSPT avg 0.07 ms / p99 0.25 ms during the run, RSS 162 MiB; all 2,401 chunks present in the
+  region files after `stop`. Startup to "Done" 0.4–1.0 s.
 - ✅ Gameplay: keep-alive (15 s, timeout) **[e2e]**, teleport confirm (26.3 echo), movement
   validation (NaN/bounds, one position per tick, "moved too quickly"; **no block collision checks**),
   player visibility (spawn/remove, VecDelta moves, rotation, head, position sync) **[e2e]**,

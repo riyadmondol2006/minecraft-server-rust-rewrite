@@ -89,6 +89,13 @@ impl Game {
                 .thread_name(|i| format!("mcrs-worker-{i}"))
                 .build()?,
         );
+        let io_threads = shared.engine.threads.io_threads.clamp(1, 64);
+        let io_pool = Arc::new(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(io_threads)
+                .thread_name(|i| format!("mcrs-io-{i}"))
+                .build()?,
+        );
         let dim = data
             .dimension_types
             .get("minecraft:overworld")
@@ -146,6 +153,7 @@ impl Game {
             storage,
             biomes,
             pool,
+            io_pool,
             shared.metrics.clone(),
         );
         if !world.initialized {
@@ -678,11 +686,10 @@ impl Game {
                 viewers += 1;
             }
         }
+        let tick = self.tick;
         if let Some(ch) = self.levels[li].chunks.get_mut(&pos) {
             ch.viewers = viewers;
-            if viewers > 0 {
-                ch.unviewed_since = None;
-            }
+            ch.unviewed_since = if viewers > 0 { None } else { Some(tick) };
         }
     }
 
@@ -926,7 +933,7 @@ impl Game {
         }
         let mut n = 0;
         for l in &mut self.levels {
-            n += l.save_chunks(false);
+            n += l.save_chunks(false, flush);
         }
         if let Err(e) = self.world.save(&self.world_dir, sync) {
             error!("Failed to save level data: {e}");
@@ -948,6 +955,9 @@ impl Game {
             p.out.disconnect(Component::translatable("multiplayer.disconnect.server_shutdown", vec![]));
         }
         self.save_all(true, true);
+        for l in &self.levels {
+            l.wait_for_saves();
+        }
         self.players.clear();
         self.refresh_online();
         // Let writer tasks flush the disconnect packets.

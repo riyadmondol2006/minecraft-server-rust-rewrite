@@ -124,7 +124,6 @@ pub fn tick(g: &mut Game) {
         }
         // persist and drop finished chunks nobody is looking at (they bypass the chunk cache)
         if !finished.is_empty() {
-            g.levels[li].save_chunks(false);
             g.levels[li].drop_unviewed(&finished);
         }
         let t = &mut g.pregen.tasks[ti];

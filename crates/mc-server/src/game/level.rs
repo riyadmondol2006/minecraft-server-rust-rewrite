@@ -34,6 +34,8 @@ pub struct LoadedChunk {
 pub enum ChunkResult {
     Loaded(ChunkPos, Box<ChunkData>, bool),
     Failed(ChunkPos, String),
+    /// Re-inserted synchronously from a pending save (reported so viewers get it).
+    Restored(ChunkPos),
 }
 
 pub struct Level {
@@ -52,7 +54,12 @@ pub struct Level {
     results_rx: Receiver<ChunkResult>,
     pub biomes: Arc<Vec<String>>,
     pool: Arc<rayon::ThreadPool>,
+    /// Dedicated region-write workers (`mcrs.toml` threads.io-threads).
+    io_pool: Arc<rayon::ThreadPool>,
     metrics: Arc<Metrics>,
+    /// Chunk snapshots being written in the background. A chunk requested while its save is in
+    /// flight is restored from here (never from possibly stale disk data).
+    pending_saves: Arc<parking_lot::Mutex<HashMap<ChunkPos, Arc<ChunkData>>>>,
 }
 
 impl Level {
@@ -65,6 +72,7 @@ impl Level {
         storage: Option<Arc<RegionStorage>>,
         biomes: Arc<Vec<String>>,
         pool: Arc<rayon::ThreadPool>,
+        io_pool: Arc<rayon::ThreadPool>,
         metrics: Arc<Metrics>,
     ) -> Self {
         let (results_tx, results_rx) = crossbeam_channel::unbounded();
@@ -83,7 +91,9 @@ impl Level {
             results_rx,
             biomes,
             pool,
+            io_pool,
             metrics,
+            pending_saves: Arc::new(parking_lot::Mutex::new(HashMap::new())),
         }
     }
 
@@ -93,9 +103,20 @@ impl Level {
 
     /// Request a chunk (load from disk, else generate) on the worker pool.
     pub fn request(&mut self, pos: ChunkPos) {
-        if self.chunks.contains_key(&pos) || self.failed.contains(&pos) || !self.in_flight.insert(pos) {
+        if self.chunks.contains_key(&pos) || self.failed.contains(&pos) || self.in_flight.contains(&pos) {
             return;
         }
+        if let Some(data) = self.pending_saves.lock().get(&pos).cloned() {
+            // Still being written: reuse the in-memory snapshot (and keep it dirty).
+            self.chunks.insert(
+                pos,
+                LoadedChunk { data: (*data).clone(), dirty: true, packet: None, viewers: 0, unviewed_since: None },
+            );
+            let _ = self.results_tx.send(ChunkResult::Restored(pos));
+            self.metrics.chunk_gen_queued.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        self.in_flight.insert(pos);
         self.metrics.chunk_gen_queued.fetch_add(1, Ordering::Relaxed);
         let generator = self.generator.clone();
         let storage = self.storage.clone();
@@ -129,6 +150,7 @@ impl Level {
                     );
                     done.push(pos);
                 }
+                ChunkResult::Restored(pos) => done.push(pos),
                 ChunkResult::Failed(pos, e) => {
                     self.in_flight.remove(&pos);
                     self.failed.insert(pos);
@@ -219,32 +241,69 @@ impl Level {
 
     // ---- saving --------------------------------------------------------------------------
 
-    /// Serialize dirty chunks (or all with `all`) and write them through the region storage.
-    /// Returns the number of chunks written.
-    pub fn save_chunks(&mut self, all: bool) -> usize {
-        let Some(storage) = self.storage.clone() else { return 0 };
-        let biomes = self.biomes.clone();
+    /// Write dirty chunks (or all with `all`). With `wait`, block until written (shutdown,
+    /// `save-all flush`); otherwise snapshots are written in the background without stalling the
+    /// tick. Returns the number of chunks scheduled.
+    pub fn save_chunks(&mut self, all: bool, wait: bool) -> usize {
+        if self.storage.is_none() {
+            return 0;
+        }
         let mut jobs = Vec::new();
         for (pos, c) in self.chunks.iter_mut() {
             if c.dirty || all {
-                jobs.push((*pos, c.data.clone()));
+                jobs.push((*pos, Arc::new(c.data.clone())));
                 c.dirty = false;
             }
         }
         let n = jobs.len();
+        self.write_async(jobs);
+        if wait {
+            self.wait_for_saves();
+        }
+        n
+    }
+
+    /// Block until all background saves finished.
+    pub fn wait_for_saves(&self) {
+        while !self.pending_saves.lock().is_empty() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    fn write_async(&self, jobs: Vec<(ChunkPos, Arc<ChunkData>)>) {
+        let Some(storage) = self.storage.clone() else { return };
+        if jobs.is_empty() {
+            return;
+        }
+        {
+            let mut pending = self.pending_saves.lock();
+            for (p, d) in &jobs {
+                pending.insert(*p, d.clone());
+            }
+        }
+        let pending = self.pending_saves.clone();
+        let biomes = self.biomes.clone();
         let name = self.name.clone();
-        self.pool.install(|| {
-            use rayon::prelude::*;
-            jobs.par_iter().for_each(|(pos, data)| match data.to_nbt(biomes.as_ref()) {
-                Ok(nbt) => {
-                    if let Err(e) = storage.write(pos.x, pos.z, &nbt) {
-                        warn!("failed to save chunk {pos} in {name}: {e}");
+        for chunk_jobs in jobs.chunks(64) {
+            let chunk_jobs = chunk_jobs.to_vec();
+            let (storage, pending, biomes, name) = (storage.clone(), pending.clone(), biomes.clone(), name.clone());
+            self.io_pool.spawn(move || {
+                for (pos, data) in chunk_jobs {
+                    match data.to_nbt(biomes.as_ref()) {
+                        Ok(nbt) => {
+                            if let Err(e) = storage.write(pos.x, pos.z, &nbt) {
+                                warn!("failed to save chunk {pos} in {name}: {e}");
+                            }
+                        }
+                        Err(e) => warn!("failed to serialize chunk {pos} in {name}: {e}"),
+                    }
+                    let mut p = pending.lock();
+                    if p.get(&pos).is_some_and(|d| Arc::ptr_eq(d, &data)) {
+                        p.remove(&pos);
                     }
                 }
-                Err(e) => warn!("failed to serialize chunk {pos} in {name}: {e}"),
             });
-        });
-        n
+        }
     }
 
     /// Unload unviewed chunks: each must have been unviewed for at least `grace` ticks, and at
@@ -280,34 +339,15 @@ impl Level {
     }
 
     fn evict(&mut self, victims: &[ChunkPos]) {
-        if victims.is_empty() {
-            return;
-        }
-        if let Some(storage) = self.storage.clone() {
-            let biomes = self.biomes.clone();
-            let dirty: Vec<(ChunkPos, ChunkData)> = victims
-                .iter()
-                .filter_map(|p| self.chunks.get(p).filter(|c| c.dirty).map(|c| (*p, c.data.clone())))
-                .collect();
-            let name = self.name.clone();
-            if !dirty.is_empty() {
-                self.pool.spawn(move || {
-                    for (pos, data) in dirty {
-                        match data.to_nbt(biomes.as_ref()) {
-                            Ok(nbt) => {
-                                if let Err(e) = storage.write(pos.x, pos.z, &nbt) {
-                                    warn!("failed to save chunk {pos} in {name}: {e}");
-                                }
-                            }
-                            Err(e) => warn!("failed to serialize chunk {pos}: {e}"),
-                        }
-                    }
-                });
+        let mut dirty = Vec::new();
+        for p in victims {
+            if let Some(c) = self.chunks.remove(p)
+                && c.dirty
+            {
+                dirty.push((*p, Arc::new(c.data)));
             }
         }
-        for p in victims {
-            self.chunks.remove(p);
-        }
+        self.write_async(dirty);
     }
 }
 
@@ -580,6 +620,7 @@ mod tests {
                 assert_eq!(d.chunk.get_block(5, -60, 5), stone);
             }
             ChunkResult::Failed(_, e) => panic!("{e}"),
+            ChunkResult::Restored(_) => panic!("unexpected restore"),
         }
     }
 
