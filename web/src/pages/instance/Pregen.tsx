@@ -3,6 +3,15 @@ import { ApiError, fmtBytes, fmtDuration, fmtNum, get, live, post } from "../../
 import { Button, Card, Empty, Field, Notice, Unsupported, useAction } from "../../components/ui";
 import { useInst } from "../Instance";
 
+// mcrs sends `mcrs:notification/pregen/progress` with positional params (the task object's values in
+// key order, see mgmt.rs). Rebuild the object; ignore anything that is not a task.
+const PREGEN_KEYS = ["center_x", "center_z", "chunks_per_sec", "dimension", "done", "elapsed_s", "eta_s", "id", "radius_chunks", "state", "total"];
+function pregenTask(data: any): any | null {
+  let d = data;
+  if (Array.isArray(d)) d = d.length === 1 && d[0] && typeof d[0] === "object" ? d[0] : d.length === PREGEN_KEYS.length ? Object.fromEntries(PREGEN_KEYS.map((k, i) => [k, d[i]])) : null;
+  return d && typeof d === "object" && d.id != null ? d : null;
+}
+
 export function PregenTab() {
   const { id, d, can } = useInst();
   const feature = d.features?.pregen;
@@ -30,12 +39,13 @@ export function PregenTab() {
     load();
     const t = window.setInterval(load, 5000);
     const off = live.on((e) => {
-      if (e.instance === id && e.kind === "pregen" && e.data) {
+      const d = e.instance === id && e.kind === "pregen" ? pregenTask(e.data) : null;
+      if (d) {
         setTasks((cur) => {
           const list = cur ? cur.slice() : [];
-          const i = list.findIndex((x) => x.id === e.data.id);
-          if (i >= 0) list[i] = { ...list[i], ...e.data };
-          else list.push(e.data);
+          const i = list.findIndex((x) => x.id === d.id);
+          if (i >= 0) list[i] = { ...list[i], ...d };
+          else list.push(d);
           return list;
         });
       }

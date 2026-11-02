@@ -80,6 +80,7 @@ h2 { font-size: 17px; }
 h3 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
 p { margin: 0 0 0.6em; }
 .num { font-variant-numeric: tabular-nums; font-family: var(--mono); }
+td.num, th.num { white-space: nowrap; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 ::selection { background: var(--accent-soft); }
 
@@ -236,6 +237,7 @@ textarea.input { height: auto; padding: 8px 10px; font-family: var(--mono); font
 /* ---------------------------------------------------------------- tabs */
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 18px; overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
+@media (min-width: 721px) { .tabs { flex-wrap: wrap; overflow-x: visible; } }
 .tab { border: 0; background: none; color: var(--muted); font: 550 13px var(--sans); padding: 9px 12px 10px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
 .tab:hover { color: var(--text); }
 .tab.on { color: var(--text); border-bottom-color: var(--accent); }

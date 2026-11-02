@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 // ---------------------------------------------------------------------------------------------
 // Router (history API; the backend serves index.html for unknown paths)
@@ -122,10 +122,18 @@ export function Card({ title, actions, children, pad = true, className }: { titl
 }
 
 export function Field({ label, hint, error, children, htmlFor }: { label: ReactNode; hint?: ReactNode; error?: string | null; children: ReactNode; htmlFor?: string }) {
+  // Associate the label with a native control child (accessible name + click-to-focus) unless the caller did.
+  const auto = useId();
+  let control = children;
+  let target = htmlFor;
+  if (!target && isValidElement<{ id?: string }>(children) && typeof children.type === "string" && ["input", "select", "textarea"].includes(children.type)) {
+    target = children.props.id ?? auto;
+    if (!children.props.id) control = cloneElement(children, { id: target });
+  }
   return (
     <div className="field">
-      <label htmlFor={htmlFor}>{label}</label>
-      {children}
+      <label htmlFor={target}>{label}</label>
+      {control}
       {error ? <div className="err">{error}</div> : hint ? <div className="hint">{hint}</div> : null}
     </div>
   );
