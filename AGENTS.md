@@ -49,6 +49,9 @@ Java-vs-Rust benchmark suite. Read `docs/ARCHITECTURE.md` before writing code.
   small, delete large temporary artefacts (worlds, dumps, downloaded jars you no longer need)
   before you finish, and never leave multi-GB outputs in `/tmp`. Reference dumps that your
   committed tests read must stay under `run/<your-area>/` and be documented in your README.
+- Keep the shared tree compiling at every step: create a module (even a minimal one) before
+  adding call sites that use it, and never leave edits half-done across a long-running step.
+  Agents can be interrupted at any moment (e.g. API rate limits); a broken tree blocks everyone.
 
 ## Definition of done for a task
 - Code compiles without warnings in your crates, tests pass, clippy is clean or justified.
