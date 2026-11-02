@@ -1,0 +1,48 @@
+# Preliminary run at modest scale on the shared development machine (other agents were building
+# and testing at the same time). Results are labelled accordingly. See docs/benchmarks.md.
+name = "preliminary"
+label = "preliminary — shared, loaded machine"
+seed = "12345"
+repeats = 3
+server_cpus = "0-7"     # servers and generation kernels
+bench_cpus = "12-15"    # mcrs-bench + bots (set by tools/bench/run.sh)
+memory_max = "6G"
+java_args = ["-Xmx4G"]
+view_distance = 10
+simulation_distance = 10
+port = 25680
+mgmt_port = 25681
+
+[kernel]
+chunks = [1000, 10000]
+threads = [1, 4, 8]
+warmups = 1
+max_single_thread_chunks = 1000   # 10,000 chunks only on 4/8 threads in this run
+
+[lifecycle]
+settle_s = 15
+idle_window_s = 60
+
+[join]
+view_distances = [8, 16, 32]
+timeout_s = 600
+settle_s = 10
+
+[players]
+counts = [1, 10, 25]
+window_s = 60
+warmup_s = 10
+view_distance = 8
+speed = 0.5
+stagger_ms = 200
+
+[explore]
+targets = [1000, 10000]
+view_distance = 8
+
+[pregen]
+targets = [1000, 10000]
+threads = [1, 8]
+
+[correctness]
+radius = 8

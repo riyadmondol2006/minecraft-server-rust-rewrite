@@ -1,0 +1,40 @@
+# Fast end-to-end check of the harness itself (minutes). Numbers from this are not benchmarks.
+name = "smoke"
+label = "harness smoke test — not a benchmark"
+seed = "12345"
+repeats = 1
+server_cpus = "0-7"
+bench_cpus = "12-15"
+memory_max = "6G"
+java_args = ["-Xmx4G"]
+port = 25682
+mgmt_port = 25683
+
+[kernel]
+chunks = [64]
+threads = [2]
+
+[lifecycle]
+settle_s = 5
+idle_window_s = 10
+
+[join]
+view_distances = [4]
+timeout_s = 300
+settle_s = 3
+
+[players]
+counts = [2]
+window_s = 10
+warmup_s = 3
+
+[explore]
+targets = [300]
+view_distance = 4
+
+[pregen]
+targets = [100]
+threads = [2]
+
+[correctness]
+radius = 1

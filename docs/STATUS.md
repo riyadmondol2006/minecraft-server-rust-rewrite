@@ -429,10 +429,49 @@ clouds); lightning (charged creepers only via NBT); other blocks' `onExplosionHi
 components in combat (agent C's engine; neutral values); step sounds; water currents pushing
 non-living entities; entity portals.
 
-**Known issues**: under `/tick freeze` + `/tick step` vanilla never ignites daylight-burning
-mobs while mcrs does (normal ticking burns in both; seen in [diff-A], not explained yet).
+**Known issues**: (resolved by A2) the earlier note that vanilla never ignites daylight-burning
+mobs under `/tick freeze` + `/tick step` was wrong: `tests/physics_diff.rs`
+`frozen_sun_burn_probe` shows vanilla igniting 12/12 zombies after 60 single steps, like mcrs.
 Explosion victims are visited stored entities first, then players (vanilla: one section-ordered
 list) — only matters for level-random order when several victims die and drop loot.
+
+### Gameplay A2 — brain AI, villagers, golems, zombie villagers (agent A2)
+Modules: `entity/ai/brain/` (Brain framework), `entity/poi.rs` (POI manager + storage),
+`entity/mobs/villager/` (Villager, data, gossip, trades, villager brain), `entity/mobs/golem.rs`,
+`entity/mobs/neutral.rs`, `entity/mobs/zombie_villager.rs` (+ `Variant::ZombieVillager` in A's
+`zombie.rs`), `entity/mobs/pickup.rs`, `entity/mobs/killed.rs`, `entity/spawn/util.rs`,
+`entity/living/sleep.rs`, `entity/dismount.rs`, `entity/riding.rs`. Tests: `tests/villager.rs`
+(opt-in, launches the official server; harness `tests/a2_common/`), unit tests in the modules.
+- ✅ Brain framework: memories with TTLs + NBT (`Brain.memories`), sensors with randomized
+  periods, activities with requirements / erase-on-exit, priority-ordered behaviours in Java
+  `HashMap` bucket order (Activity hash = `String.hashCode`), `OneShot`/`Gate`/`RunOne` with
+  `ShufflingList`, schedules from the `villager_schedule` timelines **[unit]**.
+- ✅ POIs: `PoiManager` (sections, Java `HashSet` order, tickets, `sectionsToVillage`, consistency
+  check on chunk load, block-change hook), vanilla `poi/` region storage **[unit]**.
+- ✅ Villagers: professions from job sites (acquire → walk → claim → profession), beds (home),
+  meeting points, schedules (work / meet / rest / idle / play for babies), sleeping in beds,
+  gossip (decay, transfer, reputation), food sharing / inventory, farmers (harvest, plant,
+  bonemeal; composting logged ❌), breeding, panic, golem summoning, trades generated from the
+  `trade_set` data with the per-world random sequences, restocking, levelling, special prices
+  **[diff-A2: `job_site_and_bed_claiming_match_vanilla` — profession, job site and home memories
+  and the librarian's generated offers identical to vanilla]**.
+- ✅ Iron golems: vanilla goal set (melee with knock-up, move towards target, back to village,
+  village stroll, offer flower, defend village vs. players with reputation ≤ −100, hurt-by,
+  angry-at players, enemies), NeutralMob anger (`anger_end_time` / `angry_at`), iron-ingot repair,
+  crackiness sounds, spawn obstruction rule **[diff-A2: `villagers_summon_a_golem_that_kills_the_
+  zombie` — three villagers that slept summon a golem, which kills the zombie, in both servers]**.
+- ✅ Zombie villagers: random profession at construction, villager data/gossips/offers/xp,
+  golden-apple cure under weakness (strength, conversion time, iron bars / beds speed-up),
+  `finishConversion` (preserved bound items, reputation `ZOMBIE_VILLAGER_CURED`, nausea, level
+  events 1026 / 1027); villagers killed by any zombie on normal (50 %) / hard become zombie
+  villagers (`killedEntity` hook) **[diff-A2: `zombie_villager_infection_and_cure_match_vanilla`]**.
+- ✅ Mob item pickup (`Mob.wantsToPickUp/pickUpItem/equipItemIfPossible`, armour/weapon
+  comparison, drop chances, guaranteed drops); `Entity.killedEntity` (player `minecraft:killed`
+  stat, zombie conversions).
+- ❌ Merchant menu: C2's (request in Cross-team requests); trading is refused and logged.
+- ❌ Not yet: wandering traders, villager composting (26.3 compostable component), cartographer
+  trades with `minecraft:villager/variant` predicates (C's predicate engine), CURED_ZOMBIE_VILLAGER
+  advancement trigger.
 
 ### Gameplay C — items, inventories, crafting, recipes, loot, commands, advancements (agent C)
 Modules: `item/` (+`json_nbt`, `resources`), `menu/` (+`crafting`), `loot/`, `recipe/`, `predicate/`,
@@ -1297,7 +1336,8 @@ bench-results/preliminary-REPORT.md, bench-results/charts/; raw logs in bench-re
     235 / 300, mcrs 406 / 432. mcrs barely scales from 4 to 8 threads (+4–7 %; Java +28 % at 10 k) —
     worth profiling (shared biome-cache mutex is a suspect). Kernel RSS Java 630–1400 MiB vs mcrs 58–88 MiB.
   - Correctness (mcrs pregen output vs vanilla `terrain` status, 289 chunks): biomes 100 %, blocks
-    99.08 %, heightmaps 99.32 % — the differences are carvers + structure terrain adaptation, which HEAD lacks.
+    99.08 %, heightmaps 99.32 %; per-section first differences are ~97 % vanilla air/water/lava vs mcrs stone/deepslate,
+    i.e. carved caves (carvers are missing at HEAD); structure terrain adaptation is also missing.
   - NOT like-for-like (vanilla runs its full pipeline / simulation): explore 9,712 chunks Java 45 vs mcrs
     256 chunks/s; cold join view 32 (3,725 chunks) Java 85 s vs mcrs 11 s; startup 12.9 s vs 0.65 s; idle
     RSS 733 vs 61 MiB; mcrs pregen 10,201 chunks 59 (1 thread) / 215 (8 threads) chunks/s (no vanilla equivalent).
@@ -1545,3 +1585,4 @@ Crate `mc-datafix` (new; API, coverage table, quirks and reproduction in `crates
 - [gameplay-C2 → A] Please call the advancement triggers where the events happen: `crate::advancement::triggers::player_killed_entity(ctx, player, victim_snapshot, at)` on a kill, `used_totem(ctx, player, &totem)` in `checkTotemDeathProtection`, `changed_dimension(ctx, player, from, to)` after a dimension change (ids as `"minecraft:the_nether"`). Projectile items (bows, crossbows, tridents, snowballs, eggs, pearls, splash/lingering potions, XP bottles, fireworks, wind charges) wait for projectile entities; `item/use_item.rs::item_use` is where they plug in.
 - [gameplay-C2 → B] Hopper transfer, dispenser/dropper behaviours, crafter crafting and shulker lid animation are still missing; the block entities (`menu/container.rs`, `menu/crafter.rs`) keep the items, menus and comparator output. Call `crate::advancement::triggers::crafter_recipe_crafted(ctx, player, recipe_id, &items)` for players near a crafter that crafts.
 - [gameplay-A2 (brain AI/villagers/vehicles) → architect, B, D] Small additive hooks (please keep): `game/level.rs`: field `Level.poi: crate::entity::poi::PoiManager` (+ `poi: Default::default()` in `Level::new`), first line of `Level::evict` → `crate::entity::poi::on_chunks_unloaded(self, victims)`; `game/mod.rs`: `crate::entity::poi::on_chunk_loaded(..)` right after `activate_chunk` in `on_chunk_loaded`, `crate::entity::poi::save_all(l, flush)` after each `save_chunks` in `save_all`; `block/update.rs` `set_block_limit`: the old "POI storage is not maintained" comment is now `crate::entity::poi::on_block_state_change(self.level, pos, old, new)` (vanilla `updatePOIOnBlockStateChange`). POI data lives in `<dimension>/poi/` (vanilla layout, mc-anvil codec), written by a background writer thread.
+- [gameplay-A2 → gameplay-C2] **Merchant menu** (vanilla `MerchantMenu`/`MerchantContainer`/`MerchantResultSlot`): villagers are simulated now (`entity/mobs/villager/`), offers are generated from `trade_set` data with the per-world random sequences (verified identical to vanilla in `tests/villager.rs`). The menu is yours; the merchant side is ready: `villager::with_villager(ctx, villager_entity_id, |v, base, ctx| …)` gives `&mut Villager`; `v.offers(base, ctx)` (lazy `getOffers`), `v.set_trading_player(base, ctx, None)` when the menu closes (vanilla `removed` → `setTradingPlayer(null)`), `v.notify_trade(base, ctx, offer_index)` after a result is taken (uses, xp, level-up timer, regeneration, xp orbs), `v.notify_trade_updated(base, ctx, &stack)` on result-slot changes, `v.data.level`, `v.villager_xp`, `v.can_restock()`-style flags via `trades::merchant_offers_packet(container_id, offers, level, xp, show_progress, can_restock, reg)` (vanilla `ClientboundMerchantOffersPacket` body); `MerchantOffers::recipe_for(a, b, selected)`, `MerchantOffer::satisfied_by(a, b)` / `take(&mut a, &mut b)` / `assemble()`. `villager::open_trading_screen(v, base, ctx, player)` is the seam called by `Villager.mobInteract` after `startTrading` (special prices + trading player already set): it currently logs `unimplemented: merchant menu` and clears the trading player. Please replace its body with opening your menu (title = the villager's display name, `OpenScreen` type `minecraft:merchant`, then the offers packet), and route `SelectTrade` to `MerchantMenu.setSelectionHint/tryMoveItems`.

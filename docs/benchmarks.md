@@ -42,10 +42,11 @@ Outputs (scenario `name` = prefix):
 
 ## What each workload does (and does not) compare
 
-mcrs at the committed HEAD that `tools/bench/run.sh` measures by default implements biomes, noise
-terrain (aquifers, ore veins) and surface rules; carvers exist only in the uncommitted working
-tree at the time of writing. It has **no structures (beardifier), features, mobs/entities,
-redstone or full lighting**. Workloads are therefore split into stage-equivalent ones (identical
+`tools/bench/run.sh` measures the committed HEAD. The preliminary run (commit `ee80a4c`) measured
+an mcrs that generated biomes, noise terrain (aquifers, ore veins) and surface rules only — **no
+carvers, structures, features, mobs/entities, redstone or full lighting**. Later commits add more
+of the game (`b31d0f1`: full world pipeline, lighting, fluids, redstone); re-run to measure them
+and keep the labels below in mind for whatever the measured commit still lacks. Workloads are therefore split into stage-equivalent ones (identical
 work) and end-to-end ones (complete vanilla server vs. partial mcrs), and labelled as such.
 
 | Workload | Java | mcrs | Equivalent? |

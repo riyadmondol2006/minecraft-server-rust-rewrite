@@ -1,0 +1,1518 @@
+{
+  "schema": "mcrs-bench/1",
+  "suite": "generation",
+  "title": "World generation throughput — preliminary — shared, loaded machine",
+  "description": "mcrs-bench scenario `preliminary`, run preliminary-20261102-022940",
+  "timestamp": "2026-11-02T04:32:51.957929641+06:00",
+  "conditions": {
+    "bench_cpus": "12-15",
+    "bot_behaviour": "offline-mode login, ClientInformation with the workload's view distance, answers keep-alive/ping/teleport, chunk_batch_received with desired_chunks_per_tick = 64; client_tick_end every tick; walking bots start after their initial view arrived and send move_player_pos every move_interval_ticks ticks (default 10 = 2 Hz, 5 blocks per packet = 10 blocks/s) at y = fly_y in creative flight; the walking bots are first teleported (console `tp`) to (0.5, fly_y, 0.5) so both servers see identical paths; the explorer is teleported with console `tp` through waypoints around chunk explore.origin; chunk packets are not decoded beyond their coordinates",
+    "command_lines": [
+      "[kernel-1000-t1-java-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /usr/bin/java -Xmx4G -cp '<genbench classpath>' GenBench bench minecraft:overworld 12345 1 1000 3 1",
+      "[kernel-1000-t1-rust-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 1 --chunks 1000 --reps 3 --warmups 1 --stages noise-surface",
+      "[kernel-1000-t1-rust-terrain] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 1 --chunks 1000 --reps 3 --warmups 1 --stages terrain",
+      "[kernel-1000-t4-java-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /usr/bin/java -Xmx4G -cp '<genbench classpath>' GenBench bench minecraft:overworld 12345 4 1000 3 1",
+      "[kernel-1000-t4-rust-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 4 --chunks 1000 --reps 3 --warmups 1 --stages noise-surface",
+      "[kernel-1000-t4-rust-terrain] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 4 --chunks 1000 --reps 3 --warmups 1 --stages terrain",
+      "[kernel-1000-t8-java-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /usr/bin/java -Xmx4G -cp '<genbench classpath>' GenBench bench minecraft:overworld 12345 8 1000 3 1",
+      "[kernel-1000-t8-rust-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 8 --chunks 1000 --reps 3 --warmups 1 --stages noise-surface",
+      "[kernel-1000-t8-rust-terrain] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 8 --chunks 1000 --reps 3 --warmups 1 --stages terrain",
+      "[kernel-10000-t4-java-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /usr/bin/java -Xmx4G -cp '<genbench classpath>' GenBench bench minecraft:overworld 12345 4 10000 3 1",
+      "[kernel-10000-t4-rust-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 4 --chunks 10000 --reps 3 --warmups 1 --stages noise-surface",
+      "[kernel-10000-t4-rust-terrain] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 4 --chunks 10000 --reps 3 --warmups 1 --stages terrain",
+      "[kernel-10000-t8-java-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /usr/bin/java -Xmx4G -cp '<genbench classpath>' GenBench bench minecraft:overworld 12345 8 10000 3 1",
+      "[kernel-10000-t8-rust-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 8 --chunks 10000 --reps 3 --warmups 1 --stages noise-surface",
+      "[kernel-10000-t8-rust-terrain] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 8 --chunks 10000 --reps 3 --warmups 1 --stages terrain",
+      "[001-lifecycle-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/001-lifecycle-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-0 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[001-lifecycle-java-restart] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/001-lifecycle-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-1 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[002-lifecycle-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/002-lifecycle-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-2 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/002-lifecycle-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[002-lifecycle-rust-restart] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/002-lifecycle-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-3 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/002-lifecycle-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[003-lifecycle-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/003-lifecycle-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-4 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/003-lifecycle-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[003-lifecycle-rust-restart] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/003-lifecycle-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-5 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/003-lifecycle-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[004-lifecycle-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/004-lifecycle-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-6 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[004-lifecycle-java-restart] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/004-lifecycle-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-7 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[005-lifecycle-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/005-lifecycle-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-8 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[005-lifecycle-java-restart] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/005-lifecycle-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-9 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[006-lifecycle-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/006-lifecycle-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-10 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/006-lifecycle-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[006-lifecycle-rust-restart] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/006-lifecycle-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-11 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/006-lifecycle-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[007-join-v8-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/007-join-v8-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-12 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[008-join-v8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/008-join-v8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-13 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/008-join-v8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[009-join-v8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/009-join-v8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-14 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/009-join-v8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[010-join-v8-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/010-join-v8-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-15 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[011-join-v8-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/011-join-v8-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-16 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[012-join-v8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/012-join-v8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-17 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/012-join-v8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[013-join-v16-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/013-join-v16-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-18 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[014-join-v16-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/014-join-v16-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-19 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/014-join-v16-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[015-join-v16-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/015-join-v16-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-20 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/015-join-v16-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[016-join-v16-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/016-join-v16-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-21 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[017-join-v16-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/017-join-v16-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-22 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[018-join-v16-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/018-join-v16-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-23 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/018-join-v16-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[019-join-v32-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/019-join-v32-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-24 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[020-join-v32-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/020-join-v32-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-25 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/020-join-v32-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[021-join-v32-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/021-join-v32-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-26 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/021-join-v32-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[022-join-v32-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/022-join-v32-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-27 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[023-join-v32-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/023-join-v32-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-28 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[024-join-v32-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/024-join-v32-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-29 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/024-join-v32-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[025-players-1-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/025-players-1-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-30 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[026-players-1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/026-players-1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-31 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/026-players-1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[027-players-1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/027-players-1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-32 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/027-players-1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[028-players-1-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/028-players-1-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-33 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[029-players-1-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/029-players-1-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-34 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[030-players-1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/030-players-1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-35 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/030-players-1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[031-players-10-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/031-players-10-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-36 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[032-players-10-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/032-players-10-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-37 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/032-players-10-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[033-players-10-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/033-players-10-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-38 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/033-players-10-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[034-players-10-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/034-players-10-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-39 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[035-players-10-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/035-players-10-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-40 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[036-players-10-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/036-players-10-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-41 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/036-players-10-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[037-players-25-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/037-players-25-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-42 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[038-players-25-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/038-players-25-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-43 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/038-players-25-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[039-players-25-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/039-players-25-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-44 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/039-players-25-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[040-players-25-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/040-players-25-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-45 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[041-players-25-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/041-players-25-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-46 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[042-players-25-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/042-players-25-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-47 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/042-players-25-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[043-explore-1000-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/043-explore-1000-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-48 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[044-explore-1000-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/044-explore-1000-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-49 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/044-explore-1000-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[045-explore-1000-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/045-explore-1000-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-50 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/045-explore-1000-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[046-explore-1000-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/046-explore-1000-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-51 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[047-explore-1000-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/047-explore-1000-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-52 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[048-explore-1000-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/048-explore-1000-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-53 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/048-explore-1000-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[049-explore-10000-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/049-explore-10000-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-54 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[050-explore-10000-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/050-explore-10000-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-55 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/050-explore-10000-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[051-explore-10000-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/051-explore-10000-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-56 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/051-explore-10000-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[052-explore-10000-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/052-explore-10000-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-57 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[053-explore-10000-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/053-explore-10000-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-58 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[054-explore-10000-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/054-explore-10000-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-59 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/054-explore-10000-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[055-pregen-1000-t1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/055-pregen-1000-t1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-60 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/055-pregen-1000-t1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 1",
+      "[056-pregen-1000-t1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/056-pregen-1000-t1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-61 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/056-pregen-1000-t1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 1",
+      "[057-pregen-1000-t1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/057-pregen-1000-t1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-62 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/057-pregen-1000-t1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 1",
+      "[058-pregen-1000-t8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/058-pregen-1000-t8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-63 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/058-pregen-1000-t8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 8",
+      "[059-pregen-1000-t8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/059-pregen-1000-t8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-64 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/059-pregen-1000-t8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 8",
+      "[060-pregen-1000-t8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/060-pregen-1000-t8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-65 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/060-pregen-1000-t8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 8",
+      "[061-pregen-10000-t1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/061-pregen-10000-t1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-66 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/061-pregen-10000-t1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 1",
+      "[062-pregen-10000-t1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/062-pregen-10000-t1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-67 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/062-pregen-10000-t1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 1",
+      "[063-pregen-10000-t1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/063-pregen-10000-t1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-68 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/063-pregen-10000-t1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 1",
+      "[064-pregen-10000-t8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/064-pregen-10000-t8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-69 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/064-pregen-10000-t8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 8",
+      "[065-pregen-10000-t8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/065-pregen-10000-t8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-70 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/065-pregen-10000-t8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 8",
+      "[066-pregen-10000-t8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/066-pregen-10000-t8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-71 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/066-pregen-10000-t8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 8",
+      "[067-correctness-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/067-correctness-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-72 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/067-correctness-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'"
+    ],
+    "duration_s": 7390.988,
+    "finished": "2026-11-02T04:32:51.957929641+06:00",
+    "hardware": {
+      "block_devices": "NAME    ROTA   SIZE MODEL\nloop0      0  63.8M \nloop1      0   142M \nloop2      0     4K \nloop3      0  55.5M \nloop4      0  44.7M \nloop5      0 164.8M \nloop7      0  91.7M \nzram0      0     8G \nnvme0n1    0 238.5G UMIS RPJTJ256MEE1OWX\nnvme1n1    0 953.9G Acer FA100 1TB NVMe PCIe",
+      "cores_per_socket": "8",
+      "cpu": "AMD Ryzen 7 5800H with Radeon Graphics",
+      "cpu_max_mhz": "4465.2612",
+      "cpus_online": 16,
+      "disk_df": "Filesystem     Type  Size  Used Avail Use% Mounted on\n/dev/nvme1n1p4 ext4  731G  675G   23G  97% /",
+      "git": {
+        "commit": "ee80a4c3352b335ed51dc3652d25589e62c890e4",
+        "uncommitted_paths": 93
+      },
+      "java_runtime": "openjdk version \"25.0.4.1\" 2026-08-18\nOpenJDK Runtime Environment (Red_Hat-25.0.4.1.1-1) (build 25.0.4.1+1)\nOpenJDK 64-Bit Server VM (Red_Hat-25.0.4.1.1-1) (build 25.0.4.1+1, mixed mode, sharing)",
+      "java_version": "openjdk version \"25.0.4.1\" 2026-08-18",
+      "kernel": "Linux 7.2.11-300.fc45.x86_64 #1 SMP PREEMPT_DYNAMIC Thu Oct 15 17:29:26 UTC 2026 x86_64",
+      "os": "Fedora Linux 45 (Workstation Edition)",
+      "ram_gib": 29.2,
+      "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+      "threads_per_core": "2"
+    },
+    "java_args": [
+      "-Xmx4G"
+    ],
+    "label": "preliminary — shared, loaded machine",
+    "load_summary": "host busy cores sampled before each run (3 s, includes other agents): 0.4–13.0; 1-min loadavg 2.7–15.6 on 16 CPUs; noisy (>2 background cores) during: run, kernel, lifecycle, join, players, explore, pregen",
+    "mcrs_binary": "/home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs (release profile, built 2026-11-02T02:13:10.464968605+06:00, sha256 80681991fc0753f69105b540d366042790e4ad24d169c8075e81ced9b0c27c26, --threads default = available CPUs) — built from the shared working tree, which other agents were editing; see hardware.git",
+    "mcrs_source": "git HEAD ee80a4c3352b335ed51dc3652d25589e62c890e4 (committed tree via git archive; uncommitted work in the shared checkout excluded)",
+    "mcrs_toml": "[limits]\nview-distance-cap = 64\n\n[skins]\nenabled = false\n",
+    "memory_limit": "systemd user scope MemoryMax=6G, MemorySwapMax=0 (both servers); Java heap -Xmx4G",
+    "noisy_threshold_cores": 2.0,
+    "noisy_workloads": [
+      "run",
+      "kernel",
+      "lifecycle",
+      "join",
+      "players",
+      "explore",
+      "pregen"
+    ],
+    "raw_dir": "bench-results/raw/preliminary-20261102-022940",
+    "repeats": 3,
+    "run_id": "preliminary-20261102-022940",
+    "scenario": "preliminary",
+    "seed": "12345",
+    "server_cpus": "0-7",
+    "server_jar": "/home/riyadm/Downloads/Minecraft server Rust/server.jar (sha256 d052f14d7a173734fba553711e5b570162e2f2a313267ee31a21b975a679be64)",
+    "server_properties": {
+      "allow-flight": "true",
+      "enable-status": "true",
+      "enforce-whitelist": "false",
+      "gamemode": "creative",
+      "level-name": "world",
+      "level-seed": "12345",
+      "level-type": "minecraft:normal",
+      "management-server-enabled": "true",
+      "management-server-host": "127.0.0.1",
+      "management-server-port": "25681",
+      "management-server-secret": "<random 40-char secret>",
+      "management-server-tls-enabled": "false",
+      "max-players": "1000",
+      "online-mode": "false",
+      "pause-when-empty-seconds": "0",
+      "player-idle-timeout": "0",
+      "server-ip": "127.0.0.1",
+      "server-port": "25680",
+      "simulation-distance": "10",
+      "spawn-protection": "0",
+      "view-distance": "<per workload>",
+      "white-list": "false"
+    },
+    "started": "2026-11-02T02:29:40.969423050+06:00"
+  },
+  "metrics": [
+    {
+      "name": "kernel_1000_t1_chunks_per_s",
+      "label": "Gen kernel 1000 chunks, 1 thread(s)",
+      "unit": "chunks/s",
+      "better": "higher",
+      "group": "generation-kernel",
+      "note": "Stage-equivalent: vanilla 26.3 doCreateBiomes + doFill (noise, aquifers, ore veins) + buildSurface via tools/bench/java/GenBench.java vs the same steps through mc-worldgen's stage API (chunk_biomes, fill_noise, build_surface; `mcrs-bench gen-kernel --stages noise-surface`). No carvers, structures, features, light, scheduler or I/O on either side. Same chunk positions, thread count and CPU set; one warm-up rep per process discarded.",
+      "java": {
+        "value": 87.40651435994475,
+        "samples": [
+          73.20449683511339,
+          86.35691936543554,
+          102.65812687928533
+        ],
+        "stddev": 14.754840491652601,
+        "min": 73.20449683511339,
+        "max": 102.65812687928533,
+        "n": 3
+      },
+      "rust": {
+        "value": 122.94716296466451,
+        "samples": [
+          117.2972632737995,
+          121.31203415636014,
+          130.2321914638339
+        ],
+        "stddev": 6.620674171498466,
+        "min": 117.2972632737995,
+        "max": 130.2321914638339,
+        "n": 3
+      }
+    },
+    {
+      "name": "kernel_1000_t1_peak_rss_mb",
+      "label": "Gen kernel 1000 chunks, 1 thr: process peak RSS",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-kernel",
+      "java": {
+        "value": 631.76171875,
+        "samples": [
+          631.76171875
+        ],
+        "stddev": null,
+        "min": 631.76171875,
+        "max": 631.76171875,
+        "n": 1
+      },
+      "rust": {
+        "value": 58.19140625,
+        "samples": [
+          58.19140625
+        ],
+        "stddev": null,
+        "min": 58.19140625,
+        "max": 58.19140625,
+        "n": 1
+      }
+    },
+    {
+      "name": "kernel_1000_t1_mcrs_terrain_chunks_per_s",
+      "label": "mcrs generate() as the server uses it, 1000 chunks, 1 thread(s)",
+      "unit": "chunks/s",
+      "better": "higher",
+      "group": "generation-kernel",
+      "note": "mcrs `ChunkGenerator::generate` as the server calls it: the stage-equivalent steps + conversion to a final chunk (+ carvers only in mc-worldgen builds that have them; the git-HEAD build measured here does not). Rust-only row.",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "GenBench runs no vanilla carvers in isolation (they need a WorldGenRegion); compare the stage-equivalent row above"
+      },
+      "rust": {
+        "value": 113.21346084121161,
+        "samples": [
+          102.34361369269863,
+          111.99268082316995,
+          125.30408800776628
+        ],
+        "stddev": 11.528814903647199,
+        "min": 102.34361369269863,
+        "max": 125.30408800776628,
+        "n": 3
+      }
+    },
+    {
+      "name": "kernel_1000_t4_chunks_per_s",
+      "label": "Gen kernel 1000 chunks, 4 thread(s)",
+      "unit": "chunks/s",
+      "better": "higher",
+      "group": "generation-kernel",
+      "note": "Stage-equivalent: vanilla 26.3 doCreateBiomes + doFill (noise, aquifers, ore veins) + buildSurface via tools/bench/java/GenBench.java vs the same steps through mc-worldgen's stage API (chunk_biomes, fill_noise, build_surface; `mcrs-bench gen-kernel --stages noise-surface`). No carvers, structures, features, light, scheduler or I/O on either side. Same chunk positions, thread count and CPU set; one warm-up rep per process discarded.",
+      "java": {
+        "value": 304.171998354951,
+        "samples": [
+          269.3359656435042,
+          286.8141771100489,
+          356.3658523112998
+        ],
+        "stddev": 46.03825324803079,
+        "min": 269.3359656435042,
+        "max": 356.3658523112998,
+        "n": 3
+      },
+      "rust": {
+        "value": 428.53848656141514,
+        "samples": [
+          408.0902099961336,
+          447.99095267576973,
+          429.5342970123423
+        ],
+        "stddev": 19.969002114208568,
+        "min": 408.0902099961336,
+        "max": 447.99095267576973,
+        "n": 3
+      }
+    },
+    {
+      "name": "kernel_1000_t4_peak_rss_mb",
+      "label": "Gen kernel 1000 chunks, 4 thr: process peak RSS",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-kernel",
+      "java": {
+        "value": 785.30859375,
+        "samples": [
+          785.30859375
+        ],
+        "stddev": null,
+        "min": 785.30859375,
+        "max": 785.30859375,
+        "n": 1
+      },
+      "rust": {
+        "value": 67.9609375,
+        "samples": [
+          67.9609375
+        ],
+        "stddev": null,
+        "min": 67.9609375,
+        "max": 67.9609375,
+        "n": 1
+      }
+    },
+    {
+      "name": "kernel_1000_t4_mcrs_terrain_chunks_per_s",
+      "label": "mcrs generate() as the server uses it, 1000 chunks, 4 thread(s)",
+      "unit": "chunks/s",
+      "better": "higher",
+      "group": "generation-kernel",
+      "note": "mcrs `ChunkGenerator::generate` as the server calls it: the stage-equivalent steps + conversion to a final chunk (+ carvers only in mc-worldgen builds that have them; the git-HEAD build measured here does not). Rust-only row.",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "GenBench runs no vanilla carvers in isolation (they need a WorldGenRegion); compare the stage-equivalent row above"
+      },
+      "rust": {
+        "value": 422.19439064093257,
+        "samples": [
+          376.46032711373425,
+          420.82026030120835,
+          469.30258450785493
+        ],
+        "stddev": 46.4363797593218,
+        "min": 376.46032711373425,
+        "max": 469.30258450785493,
+        "n": 3
+      }
+    },
+    {
+      "name": "kernel_1000_t8_chunks_per_s",
+      "label": "Gen kernel 1000 chunks, 8 thread(s)",
+      "unit": "chunks/s",
+      "better": "higher",
+      "group": "generation-kernel",
+      "note": "Stage-equivalent: vanilla 26.3 doCreateBiomes + doFill (noise, aquifers, ore veins) + buildSurface via tools/bench/java/GenBench.java vs the same steps through mc-worldgen's stage API (chunk_biomes, fill_noise, build_surface; `mcrs-bench gen-kernel --stages noise-surface`). No carvers, structures, features, light, scheduler or I/O on either side. Same chunk positions, thread count and CPU set; one warm-up rep per process discarded.",
+      "java": {
+        "value": 285.6290442787938,
+        "samples": [
+          246.14760536532856,
+          286.2379375755132,
+          324.50158989553967
+        ],
+        "stddev": 39.18054091287195,
+        "min": 246.14760536532856,
+        "max": 324.50158989553967,
+        "n": 3
+      },
+      "rust": {
+        "value": 446.0360533033415,
+        "samples": [
+          371.9015009711025,
+          425.65705498856244,
+          540.5496039503595
+        ],
+        "stddev": 86.15116562682621,
+        "min": 371.9015009711025,
+        "max": 540.5496039503595,
+        "n": 3
+      }
+    },
+    {
+      "name": "kernel_1000_t8_peak_rss_mb",
+      "label": "Gen kernel 1000 chunks, 8 thr: process peak RSS",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-kernel",
+      "java": {
+        "value": 950.6640625,
+        "samples": [
+          950.6640625
+        ],
+        "stddev": null,
+        "min": 950.6640625,
+        "max": 950.6640625,
+        "n": 1
+      },
+      "rust": {
+        "value": 83.90625,
+        "samples": [
+          83.90625
+        ],
+        "stddev": null,
+        "min": 83.90625,
+        "max": 83.90625,
+        "n": 1
+      }
+    },
+    {
+      "name": "kernel_1000_t8_mcrs_terrain_chunks_per_s",
+      "label": "mcrs generate() as the server uses it, 1000 chunks, 8 thread(s)",
+      "unit": "chunks/s",
+      "better": "higher",
+      "group": "generation-kernel",
+      "note": "mcrs `ChunkGenerator::generate` as the server calls it: the stage-equivalent steps + conversion to a final chunk (+ carvers only in mc-worldgen builds that have them; the git-HEAD build measured here does not). Rust-only row.",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "GenBench runs no vanilla carvers in isolation (they need a WorldGenRegion); compare the stage-equivalent row above"
+      },
+      "rust": {
+        "value": 449.7256175873899,
+        "samples": [
+          409.1399854879602,
+          443.4102468002944,
+          496.6266204739149
+        ],
+        "stddev": 44.083905866260224,
+        "min": 409.1399854879602,
+        "max": 496.6266204739149,
+        "n": 3
+      }
+    },
+    {
+      "name": "kernel_10000_t4_chunks_per_s",
+      "label": "Gen kernel 10000 chunks, 4 thread(s)",
+      "unit": "chunks/s",
+      "better": "higher",
+      "group": "generation-kernel",
+      "note": "Stage-equivalent: vanilla 26.3 doCreateBiomes + doFill (noise, aquifers, ore veins) + buildSurface via tools/bench/java/GenBench.java vs the same steps through mc-worldgen's stage API (chunk_biomes, fill_noise, build_surface; `mcrs-bench gen-kernel --stages noise-surface`). No carvers, structures, features, light, scheduler or I/O on either side. Same chunk positions, thread count and CPU set; one warm-up rep per process discarded.",
+      "java": {
+        "value": 234.95168567588175,
+        "samples": [
+          217.14745247928863,
+          221.9705569374456,
+          265.73704761091096
+        ],
+        "stddev": 26.76974908841384,
+        "min": 217.14745247928863,
+        "max": 265.73704761091096,
+        "n": 3
+      },
+      "rust": {
+        "value": 405.5819862558935,
+        "samples": [
+          414.3191835628987,
+          403.8730194141643,
+          398.5537557906177
+        ],
+        "stddev": 8.020449112135164,
+        "min": 398.5537557906177,
+        "max": 414.3191835628987,
+        "n": 3
+      }
+    },
+    {
+      "name": "kernel_10000_t4_peak_rss_mb",
+      "label": "Gen kernel 10000 chunks, 4 thr: process peak RSS",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-kernel",
+      "java": {
+        "value": 1400.51953125,
+        "samples": [
+          1400.51953125
+        ],
+        "stddev": null,
+        "min": 1400.51953125,
+        "max": 1400.51953125,
+        "n": 1
+      },
+      "rust": {
+        "value": 69.41015625,
+        "samples": [
+          69.41015625
+        ],
+        "stddev": null,
+        "min": 69.41015625,
+        "max": 69.41015625,
+        "n": 1
+      }
+    },
+    {
+      "name": "kernel_10000_t4_mcrs_terrain_chunks_per_s",
+      "label": "mcrs generate() as the server uses it, 10000 chunks, 4 thread(s)",
+      "unit": "chunks/s",
+      "better": "higher",
+      "group": "generation-kernel",
+      "note": "mcrs `ChunkGenerator::generate` as the server calls it: the stage-equivalent steps + conversion to a final chunk (+ carvers only in mc-worldgen builds that have them; the git-HEAD build measured here does not). Rust-only row.",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "GenBench runs no vanilla carvers in isolation (they need a WorldGenRegion); compare the stage-equivalent row above"
+      },
+      "rust": {
+        "value": 336.3086672941736,
+        "samples": [
+          313.58713804963,
+          351.9332308535486,
+          343.405632979342
+        ],
+        "stddev": 20.134073104665823,
+        "min": 313.58713804963,
+        "max": 351.9332308535486,
+        "n": 3
+      }
+    },
+    {
+      "name": "kernel_10000_t8_chunks_per_s",
+      "label": "Gen kernel 10000 chunks, 8 thread(s)",
+      "unit": "chunks/s",
+      "better": "higher",
+      "group": "generation-kernel",
+      "note": "Stage-equivalent: vanilla 26.3 doCreateBiomes + doFill (noise, aquifers, ore veins) + buildSurface via tools/bench/java/GenBench.java vs the same steps through mc-worldgen's stage API (chunk_biomes, fill_noise, build_surface; `mcrs-bench gen-kernel --stages noise-surface`). No carvers, structures, features, light, scheduler or I/O on either side. Same chunk positions, thread count and CPU set; one warm-up rep per process discarded.",
+      "java": {
+        "value": 299.680448146564,
+        "samples": [
+          319.22890640732,
+          294.7062187167507,
+          285.10621931562133
+        ],
+        "stddev": 17.59677988737741,
+        "min": 285.10621931562133,
+        "max": 319.22890640732,
+        "n": 3
+      },
+      "rust": {
+        "value": 432.2708800691432,
+        "samples": [
+          426.81113067521665,
+          431.06967526832904,
+          438.9318342638836
+        ],
+        "stddev": 6.148986388113504,
+        "min": 426.81113067521665,
+        "max": 438.9318342638836,
+        "n": 3
+      }
+    },
+    {
+      "name": "kernel_10000_t8_peak_rss_mb",
+      "label": "Gen kernel 10000 chunks, 8 thr: process peak RSS",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-kernel",
+      "java": {
+        "value": 1398.828125,
+        "samples": [
+          1398.828125
+        ],
+        "stddev": null,
+        "min": 1398.828125,
+        "max": 1398.828125,
+        "n": 1
+      },
+      "rust": {
+        "value": 87.80078125,
+        "samples": [
+          87.80078125
+        ],
+        "stddev": null,
+        "min": 87.80078125,
+        "max": 87.80078125,
+        "n": 1
+      }
+    },
+    {
+      "name": "kernel_10000_t8_mcrs_terrain_chunks_per_s",
+      "label": "mcrs generate() as the server uses it, 10000 chunks, 8 thread(s)",
+      "unit": "chunks/s",
+      "better": "higher",
+      "group": "generation-kernel",
+      "note": "mcrs `ChunkGenerator::generate` as the server calls it: the stage-equivalent steps + conversion to a final chunk (+ carvers only in mc-worldgen builds that have them; the git-HEAD build measured here does not). Rust-only row.",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "GenBench runs no vanilla carvers in isolation (they need a WorldGenRegion); compare the stage-equivalent row above"
+      },
+      "rust": {
+        "value": 445.43368003183895,
+        "samples": [
+          440.9887994128877,
+          443.70809396216595,
+          451.60414672046306
+        ],
+        "stddev": 5.514039814691116,
+        "min": 440.9887994128877,
+        "max": 451.60414672046306,
+        "n": 3
+      }
+    },
+    {
+      "name": "explore_1000_chunks_per_s",
+      "label": "Explore 728 required chunks: chunks/s",
+      "unit": "chunks/s",
+      "better": "higher",
+      "group": "generation-server",
+      "note": "One bot is teleported (console `tp`) through 7 waypoints (square spiral around chunk [500, 500], 8 chunks apart, view 8, y 300) and waits at each until every chunk of its view has arrived; measured from the first view complete to the last. Java runs its full pipeline (structures, carvers, features, light); mcrs terrain only (noise, surface, carvers). Not stage-equivalent.",
+      "java": {
+        "value": 40.699797841577634,
+        "samples": [
+          44.799470315875006,
+          40.90011223125632,
+          36.399810977601575
+        ],
+        "stddev": 4.203410953118344,
+        "min": 36.399810977601575,
+        "max": 44.799470315875006,
+        "n": 3
+      },
+      "rust": {
+        "value": 308.0179558046121,
+        "samples": [
+          323.54412208147073,
+          330.893776844286,
+          269.61596848807966
+        ],
+        "stddev": 33.45951028747258,
+        "min": 269.61596848807966,
+        "max": 330.893776844286,
+        "n": 3
+      }
+    },
+    {
+      "name": "explore_1000_seconds",
+      "label": "Explore 728 required chunks: wall time",
+      "unit": "s",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": 18.01658605,
+        "samples": [
+          16.250192131,
+          17.799462159999997,
+          20.000103859000006
+        ],
+        "stddev": 1.884361053422234,
+        "min": 16.250192131,
+        "max": 20.000103859000006,
+        "n": 3
+      },
+      "rust": {
+        "value": 2.383439378333333,
+        "samples": [
+          2.250079511,
+          2.2001018180000003,
+          2.7001368059999997
+        ],
+        "stddev": 0.27540404493654974,
+        "min": 2.2001018180000003,
+        "max": 2.7001368059999997,
+        "n": 3
+      }
+    },
+    {
+      "name": "explore_1000_chunks",
+      "label": "Explore 728 required chunks: new chunks actually received",
+      "unit": "chunks",
+      "better": "higher",
+      "group": "generation-server",
+      "note": "Should equal the required count; more means the server also sent chunks outside the tracked views",
+      "java": {
+        "value": 728.0,
+        "samples": [
+          728.0,
+          728.0,
+          728.0
+        ],
+        "stddev": 0.0,
+        "min": 728.0,
+        "max": 728.0,
+        "n": 3
+      },
+      "rust": {
+        "value": 728.0,
+        "samples": [
+          728.0,
+          728.0,
+          728.0
+        ],
+        "stddev": 0.0,
+        "min": 728.0,
+        "max": 728.0,
+        "n": 3
+      }
+    },
+    {
+      "name": "explore_1000_cpu_s",
+      "label": "Explore ≈1000 chunks: server CPU time",
+      "unit": "cpu-s",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": 49.61000000000001,
+        "samples": [
+          45.42,
+          48.07,
+          55.34
+        ],
+        "stddev": 5.13617562005039,
+        "min": 45.42,
+        "max": 55.34,
+        "n": 3
+      },
+      "rust": {
+        "value": 16.05666666666667,
+        "samples": [
+          15.68,
+          15.27,
+          17.22
+        ],
+        "stddev": 1.0281212639243158,
+        "min": 15.27,
+        "max": 17.22,
+        "n": 3
+      }
+    },
+    {
+      "name": "explore_1000_peak_rss_mb",
+      "label": "Explore ≈1000 chunks: server peak RSS",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": 1420.64453125,
+        "samples": [
+          1905.7734375,
+          1215.1875,
+          1140.97265625
+        ],
+        "stddev": 421.7694897899802,
+        "min": 1140.97265625,
+        "max": 1905.7734375,
+        "n": 3
+      },
+      "rust": {
+        "value": 165.51953125,
+        "samples": [
+          165.46484375,
+          165.3046875,
+          165.7890625
+        ],
+        "stddev": 0.24677485112636072,
+        "min": 165.3046875,
+        "max": 165.7890625,
+        "n": 3
+      }
+    },
+    {
+      "name": "explore_1000_disk_write_mb",
+      "label": "Explore ≈1000 chunks: bytes written by the server process",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": 121.3359375,
+        "samples": [
+          122.86328125,
+          118.69140625,
+          122.453125
+        ],
+        "stddev": 2.299394743519137,
+        "min": 118.69140625,
+        "max": 122.86328125,
+        "n": 3
+      },
+      "rust": {
+        "value": 16.388020833333332,
+        "samples": [
+          16.3984375,
+          16.3984375,
+          16.3671875
+        ],
+        "stddev": 0.018042195912175804,
+        "min": 16.3671875,
+        "max": 16.3984375,
+        "n": 3
+      }
+    },
+    {
+      "name": "explore_1000_world_mb",
+      "label": "Explore ≈1000 chunks: world size on disk after save",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": 31.615818977355957,
+        "samples": [
+          31.64582061767578,
+          31.520705223083496,
+          31.680931091308594
+        ],
+        "stddev": 0.08422087644124625,
+        "min": 31.520705223083496,
+        "max": 31.680931091308594,
+        "n": 3
+      },
+      "rust": {
+        "value": 5.479878743489583,
+        "samples": [
+          5.4798784255981445,
+          5.479877471923828,
+          5.479880332946777
+        ],
+        "stddev": 1.4567615810889688e-06,
+        "min": 5.479877471923828,
+        "max": 5.479880332946777,
+        "n": 3
+      }
+    },
+    {
+      "name": "explore_10000_chunks_per_s",
+      "label": "Explore 9712 required chunks: chunks/s",
+      "unit": "chunks/s",
+      "better": "higher",
+      "group": "generation-server",
+      "note": "One bot is teleported (console `tp`) through 124 waypoints (square spiral around chunk [500, 500], 8 chunks apart, view 8, y 300) and waits at each until every chunk of its view has arrived; measured from the first view complete to the last. Java runs its full pipeline (structures, carvers, features, light); mcrs terrain only (noise, surface, carvers). Not stage-equivalent.",
+      "java": {
+        "value": 45.05863808337332,
+        "samples": [
+          44.36561433593001,
+          48.5842706547638,
+          42.226029259426134
+        ],
+        "stddev": 3.235277398653264,
+        "min": 42.226029259426134,
+        "max": 48.5842706547638,
+        "n": 3
+      },
+      "rust": {
+        "value": 255.6856245384134,
+        "samples": [
+          240.09504185173236,
+          258.29992084427914,
+          268.6619109192287
+        ],
+        "stddev": 14.461756842134273,
+        "min": 240.09504185173236,
+        "max": 268.6619109192287,
+        "n": 3
+      }
+    },
+    {
+      "name": "explore_10000_seconds",
+      "label": "Explore 9712 required chunks: wall time",
+      "unit": "s",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": 216.26955845333336,
+        "samples": [
+          218.908272665,
+          199.900088426,
+          230.000314269
+        ],
+        "stddev": 15.22261503382517,
+        "min": 199.900088426,
+        "max": 230.000314269,
+        "n": 3
+      },
+      "rust": {
+        "value": 38.066624323666666,
+        "samples": [
+          40.450647898,
+          37.599701805,
+          36.149523267999996
+        ],
+        "stddev": 2.1882483290355057,
+        "min": 36.149523267999996,
+        "max": 40.450647898,
+        "n": 3
+      }
+    },
+    {
+      "name": "explore_10000_chunks",
+      "label": "Explore 9712 required chunks: new chunks actually received",
+      "unit": "chunks",
+      "better": "higher",
+      "group": "generation-server",
+      "note": "Should equal the required count; more means the server also sent chunks outside the tracked views",
+      "java": {
+        "value": 9712.0,
+        "samples": [
+          9712.0,
+          9712.0,
+          9712.0
+        ],
+        "stddev": 0.0,
+        "min": 9712.0,
+        "max": 9712.0,
+        "n": 3
+      },
+      "rust": {
+        "value": 9712.0,
+        "samples": [
+          9712.0,
+          9712.0,
+          9712.0
+        ],
+        "stddev": 0.0,
+        "min": 9712.0,
+        "max": 9712.0,
+        "n": 3
+      }
+    },
+    {
+      "name": "explore_10000_cpu_s",
+      "label": "Explore ≈10000 chunks: server CPU time",
+      "unit": "cpu-s",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": 510.82666666666665,
+        "samples": [
+          513.98,
+          475.68,
+          542.82
+        ],
+        "stddev": 33.680892703925394,
+        "min": 475.68,
+        "max": 542.82,
+        "n": 3
+      },
+      "rust": {
+        "value": 175.73000000000002,
+        "samples": [
+          170.92,
+          184.08,
+          172.19
+        ],
+        "stddev": 7.259139067410141,
+        "min": 170.92,
+        "max": 184.08,
+        "n": 3
+      }
+    },
+    {
+      "name": "explore_10000_peak_rss_mb",
+      "label": "Explore ≈10000 chunks: server peak RSS",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": 1982.18359375,
+        "samples": [
+          2053.8203125,
+          1756.6796875,
+          2136.05078125
+        ],
+        "stddev": 199.57322289880918,
+        "min": 1756.6796875,
+        "max": 2136.05078125,
+        "n": 3
+      },
+      "rust": {
+        "value": 569.9166666666666,
+        "samples": [
+          560.6796875,
+          570.04296875,
+          579.02734375
+        ],
+        "stddev": 9.174480183052976,
+        "min": 560.6796875,
+        "max": 579.02734375,
+        "n": 3
+      }
+    },
+    {
+      "name": "explore_10000_disk_write_mb",
+      "label": "Explore ≈10000 chunks: bytes written by the server process",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": 732.74609375,
+        "samples": [
+          735.4375,
+          734.67578125,
+          728.125
+        ],
+        "stddev": 4.020066473112378,
+        "min": 728.125,
+        "max": 735.4375,
+        "n": 3
+      },
+      "rust": {
+        "value": 122.3671875,
+        "samples": [
+          123.6796875,
+          121.7109375,
+          121.7109375
+        ],
+        "stddev": 1.1366583424670758,
+        "min": 121.7109375,
+        "max": 123.6796875,
+        "n": 3
+      }
+    },
+    {
+      "name": "explore_10000_world_mb",
+      "label": "Explore ≈10000 chunks: world size on disk after save",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": 130.94264284769693,
+        "samples": [
+          130.9713306427002,
+          131.32672691345215,
+          130.52987098693848
+        ],
+        "stddev": 0.3992018087278691,
+        "min": 130.52987098693848,
+        "max": 131.32672691345215,
+        "n": 3
+      },
+      "rust": {
+        "value": 40.6830088297526,
+        "samples": [
+          40.68301296234131,
+          40.68300819396973,
+          40.68300533294678
+        ],
+        "stddev": 3.854228863074666e-06,
+        "min": 40.68300533294678,
+        "max": 40.68301296234131,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_1000_t1_chunks_per_s",
+      "label": "Pregen 1089 chunks, 1 thread(s)",
+      "unit": "chunks/s",
+      "better": "higher",
+      "group": "generation-server",
+      "note": "mcrs `mcrs:pregen/start` radius 16 = 1089 chunks, `--threads 1`; terrain only, saved to disk. Vanilla has no pre-generation command (see explore_* for an end-to-end comparison).",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 81.01137365699397,
+        "samples": [
+          56.29717617871164,
+          93.3913045251454,
+          93.34564026712486
+        ],
+        "stddev": 21.40313502860662,
+        "min": 56.29717617871164,
+        "max": 93.3913045251454,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_1000_t1_cpu_s",
+      "label": "Pregen 1089 chunks, 1 thr: CPU time",
+      "unit": "cpu-s",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 11.366666666666667,
+        "samples": [
+          12.2,
+          10.93,
+          10.97
+        ],
+        "stddev": 0.7219649114280642,
+        "min": 10.93,
+        "max": 12.2,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_1000_t1_peak_rss_mb",
+      "label": "Pregen 1089 chunks, 1 thr: peak RSS",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 79.88151041666667,
+        "samples": [
+          71.09765625,
+          84.3046875,
+          84.2421875
+        ],
+        "stddev": 7.6071050392676005,
+        "min": 71.09765625,
+        "max": 84.3046875,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_1000_t1_disk_write_mb",
+      "label": "Pregen 1089 chunks, 1 thr: bytes written",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 12.91015625,
+        "samples": [
+          12.91015625,
+          12.91015625,
+          12.91015625
+        ],
+        "stddev": 0.0,
+        "min": 12.91015625,
+        "max": 12.91015625,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_1000_t1_world_mb",
+      "label": "Pregen 1089 chunks, 1 thr: world size",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 4.288168271382649,
+        "samples": [
+          4.28817081451416,
+          4.288165092468262,
+          4.288168907165527
+        ],
+        "stddev": 2.913523162177938e-06,
+        "min": 4.288165092468262,
+        "max": 4.28817081451416,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_1000_t8_chunks_per_s",
+      "label": "Pregen 1089 chunks, 8 thread(s)",
+      "unit": "chunks/s",
+      "better": "higher",
+      "group": "generation-server",
+      "note": "mcrs `mcrs:pregen/start` radius 16 = 1089 chunks, `--threads 8`; terrain only, saved to disk. Vanilla has no pre-generation command (see explore_* for an end-to-end comparison).",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 292.01627133324337,
+        "samples": [
+          260.74389378115507,
+          289.73908652307557,
+          325.5658336954994
+        ],
+        "stddev": 32.47091239185406,
+        "min": 260.74389378115507,
+        "max": 325.5658336954994,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_1000_t8_cpu_s",
+      "label": "Pregen 1089 chunks, 8 thr: CPU time",
+      "unit": "cpu-s",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 17.7,
+        "samples": [
+          18.23,
+          17.63,
+          17.24
+        ],
+        "stddev": 0.49869830559166833,
+        "min": 17.24,
+        "max": 18.23,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_1000_t8_peak_rss_mb",
+      "label": "Pregen 1089 chunks, 8 thr: peak RSS",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 102.828125,
+        "samples": [
+          102.23046875,
+          103.04296875,
+          103.2109375
+        ],
+        "stddev": 0.5243549562244907,
+        "min": 102.23046875,
+        "max": 103.2109375,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_1000_t8_disk_write_mb",
+      "label": "Pregen 1089 chunks, 8 thr: bytes written",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 12.885416666666666,
+        "samples": [
+          12.91015625,
+          12.9140625,
+          12.83203125
+        ],
+        "stddev": 0.04627436365603349,
+        "min": 12.83203125,
+        "max": 12.9140625,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_1000_t8_world_mb",
+      "label": "Pregen 1089 chunks, 8 thr: world size",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 4.288169225056966,
+        "samples": [
+          4.28817081451416,
+          4.288169860839844,
+          4.2881669998168945
+        ],
+        "stddev": 1.9852313990269976e-06,
+        "min": 4.2881669998168945,
+        "max": 4.28817081451416,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_10000_t1_chunks_per_s",
+      "label": "Pregen 10201 chunks, 1 thread(s)",
+      "unit": "chunks/s",
+      "better": "higher",
+      "group": "generation-server",
+      "note": "mcrs `mcrs:pregen/start` radius 50 = 10201 chunks, `--threads 1`; terrain only, saved to disk. Vanilla has no pre-generation command (see explore_* for an end-to-end comparison).",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 58.98833553400063,
+        "samples": [
+          81.86572683688506,
+          47.844724296779376,
+          47.25455546833747
+        ],
+        "stddev": 19.814599401211346,
+        "min": 47.25455546833747,
+        "max": 81.86572683688506,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_10000_t1_cpu_s",
+      "label": "Pregen 10201 chunks, 1 thr: CPU time",
+      "unit": "cpu-s",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 123.47666666666667,
+        "samples": [
+          110.65,
+          125.03,
+          134.75
+        ],
+        "stddev": 12.124856012890763,
+        "min": 110.65,
+        "max": 134.75,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_10000_t1_peak_rss_mb",
+      "label": "Pregen 10201 chunks, 1 thr: peak RSS",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 84.37369791666667,
+        "samples": [
+          84.2734375,
+          84.59375,
+          84.25390625
+        ],
+        "stddev": 0.19082074563879536,
+        "min": 84.25390625,
+        "max": 84.59375,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_10000_t1_disk_write_mb",
+      "label": "Pregen 10201 chunks, 1 thr: bytes written",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 119.66145833333333,
+        "samples": [
+          119.6953125,
+          119.6953125,
+          119.59375
+        ],
+        "stddev": 0.05863713671457137,
+        "min": 119.59375,
+        "max": 119.6953125,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_10000_t1_world_mb",
+      "label": "Pregen 10201 chunks, 1 thr: world size",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 39.975668589274086,
+        "samples": [
+          39.97567176818848,
+          39.97566795349121,
+          39.97566604614258
+        ],
+        "stddev": 2.913523162177938e-06,
+        "min": 39.97566604614258,
+        "max": 39.97567176818848,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_10000_t8_chunks_per_s",
+      "label": "Pregen 10201 chunks, 8 thread(s)",
+      "unit": "chunks/s",
+      "better": "higher",
+      "group": "generation-server",
+      "note": "mcrs `mcrs:pregen/start` radius 50 = 10201 chunks, `--threads 8`; terrain only, saved to disk. Vanilla has no pre-generation command (see explore_* for an end-to-end comparison).",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 215.3445373811068,
+        "samples": [
+          177.35085894620684,
+          185.01962049597975,
+          283.6631327011338
+        ],
+        "stddev": 59.28975734309452,
+        "min": 177.35085894620684,
+        "max": 283.6631327011338,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_10000_t8_cpu_s",
+      "label": "Pregen 10201 chunks, 8 thr: CPU time",
+      "unit": "cpu-s",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 191.19333333333336,
+        "samples": [
+          196.62,
+          199.55,
+          177.41
+        ],
+        "stddev": 12.026280943555804,
+        "min": 177.41,
+        "max": 199.55,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_10000_t8_peak_rss_mb",
+      "label": "Pregen 10201 chunks, 8 thr: peak RSS",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 152.41927083333334,
+        "samples": [
+          152.046875,
+          142.546875,
+          162.6640625
+        ],
+        "stddev": 10.06376257768694,
+        "min": 142.546875,
+        "max": 162.6640625,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_10000_t8_disk_write_mb",
+      "label": "Pregen 10201 chunks, 8 thr: bytes written",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 119.41015625,
+        "samples": [
+          119.625,
+          119.55859375,
+          119.046875
+        ],
+        "stddev": 0.3163580210156485,
+        "min": 119.046875,
+        "max": 119.625,
+        "n": 3
+      }
+    },
+    {
+      "name": "pregen_10000_t8_world_mb",
+      "label": "Pregen 10201 chunks, 8 thr: world size",
+      "unit": "MiB",
+      "better": "lower",
+      "group": "generation-server",
+      "java": {
+        "value": null,
+        "stddev": null,
+        "na": "vanilla 26.3 has no pre-generation command; see explore_* (end-to-end) and kernel_* (stage-equivalent)"
+      },
+      "rust": {
+        "value": 39.975669860839844,
+        "samples": [
+          39.975669860839844,
+          39.97567176818848,
+          39.97566795349121
+        ],
+        "stddev": 1.9073486328125e-06,
+        "min": 39.97566795349121,
+        "max": 39.97567176818848,
+        "n": 3
+      }
+    }
+  ],
+  "notes": "mcrs implements only part of the game: no carvers, features, structures, mobs/entities, redstone, fluids ticking or full lighting (sky light is vertical-only). The official server does all of that work in the same runs. Rows marked as stage-equivalent (generation kernel, correctness) compare identical work; every other row compares a complete server against a partial one. MSPT percentiles are computed differently per side (Java `tick query` 100-tick windows vs mcrs:metrics 1200-tick window). The machine was shared with other agents' builds and tests while measuring."
+}

@@ -275,9 +275,8 @@ teleported with console `tp` through waypoints around chunk explore.origin; chun
         "command_lines": ctx.commands,
         "raw_dir": format!("bench-results/raw/{run_id}"),
     });
-    let caveats = "mcrs implements only part of the game: no carvers, features, structures, mobs/entities, redstone, \
-fluids ticking or full lighting (sky light is vertical-only). The official server does all of that work in the same runs. \
-Rows marked as stage-equivalent (generation kernel, correctness) compare identical work; every other row compares a complete \
+    let caveats = "mcrs may implement only part of the game at the measured source (see conditions.mcrs_source and \
+docs/STATUS.md for that commit); the official server always does all of its work in the same runs. Rows marked as stage-equivalent (generation kernel, correctness) compare identical work; every other row compares a complete \
 server against a partial one. MSPT percentiles are computed differently per side (Java `tick query` 100-tick windows vs \
 mcrs:metrics 1200-tick window). The machine was shared with other agents' builds and tests while measuring.";
     let suites: &[(&str, &str, &[&str])] = &[

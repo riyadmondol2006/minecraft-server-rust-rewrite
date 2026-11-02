@@ -1,0 +1,48 @@
+# Full suite — run on a quiet, dedicated machine (see docs/benchmarks.md). Expect several hours.
+name = "full"
+label = "full suite"
+seed = "12345"
+repeats = 5
+server_cpus = "0-7"
+bench_cpus = "8-11"
+memory_max = "12G"
+java_args = ["-Xmx8G"]
+view_distance = 10
+simulation_distance = 10
+port = 25680
+mgmt_port = 25681
+
+[kernel]
+chunks = [1000, 10000, 100000]
+threads = [1, 2, 4, 8]
+warmups = 1
+
+[lifecycle]
+settle_s = 15
+idle_window_s = 120
+
+[join]
+view_distances = [8, 16, 24, 32, 48, 64]
+timeout_s = 1800
+settle_s = 10
+
+[players]
+counts = [1, 10, 25, 50, 100, 150, 200]
+window_s = 120
+warmup_s = 20
+view_distance = 8
+speed = 0.5
+stagger_ms = 100
+
+[explore]
+targets = [1000, 10000, 100000]
+view_distance = 8
+waypoint_timeout_s = 600
+
+[pregen]
+targets = [1000, 10000, 100000]
+threads = [1, 2, 4, 8]
+timeout_s = 7200
+
+[correctness]
+radius = 16

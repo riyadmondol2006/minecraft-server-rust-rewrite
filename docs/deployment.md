@@ -47,17 +47,31 @@ thread**, so single-core speed decides how many players one instance can hold.
 
 ### Measured on this development machine
 
-16-core desktop CPU, release build, `level-type=minecraft:normal` (noise generator: terrain, biomes, no
-features/structures yet), a single protocol-level bot joining a fresh world, `simulation-distance=8`.
-These are **not** player-capacity numbers (mcrs has no mobs or most gameplay yet, so a real world will
-cost more). They show what view distance does to memory and generation work.
+16-core desktop CPU, NVMe, release build, `level-type=minecraft:normal` (noise generator: terrain, biomes; no
+features/structures yet), fresh world, seed 12345, one instance started with `mcrs:pregen/start` over the
+Management Protocol around spawn. A radius of *R* chunks generates `(2R+1)²` chunks, the same square a player with
+`view-distance=R` needs. Idle RSS before the run: 60 MiB. The machine was shared with other builds, so wall times
+are noisy; CPU seconds are more stable.
 
-| view-distance | chunks sent | process RSS after join | RSS idle (no chunks) | CPU time to generate+send |
+| view-distance / pregen radius | chunks | wall | CPU seconds | peak RSS |
 |---|---|---|---|---|
-{{VD_TABLE}}
+| 8 | 289 | 1.0 s | 5.0 | 127 MiB |
+| 16 | 1 089 | 2.0 s | 18.9 | 140 MiB |
+| 32 | 4 225 | 9.0 s | 77.8 | 193 MiB |
+| 64 | 16 641 | 203.7 s (disk and CPU were contended) | 349.8 | 327 MiB |
 
-Idle RSS of the panel: see below. Reproduce with `cargo run --release -p mc-protocol --example probe` against
-a server started with `view-distance=N` and `limits.view-distance-cap = 64` in `mcrs.toml`.
+Take-aways: generation costs roughly **17–21 ms of CPU per chunk** (including saving), i.e. ~50 chunks/s per core;
+memory grows slowly because finished chunks are flushed to disk and dropped (`loaded_chunks` was 0 afterwards).
+After the 64-radius run, a clean shutdown took **87 s** to flush pending region writes: stop pre-generation (or let it
+finish) before stopping the server, and give the stop timeout room (`TimeoutStopSec=120` in `mcrs.service`; the
+panel's `stop_timeout_secs` defaults to 60 s, then SIGTERM, then SIGKILL after `term_timeout_secs`).
+
+**Not measured:** the memory a *connected player* keeps resident for their view window (the available protocol
+probe does not acknowledge chunk batches, so it only received the first ~330 chunks), per-player tick cost, and
+anything with mobs or redstone (not implemented yet). Treat the guidance below as estimates until those exist.
+Reproduce the table with `mcrs:pregen/start` (panel → Pre-generation) on a server with `limits.view-distance-cap = 64`.
+
+Container run (podman, rootless; image 129 MB): panel + one idle mcrs instance together used 215 MB RSS.
 
 ### Guidance (estimates, not measurements)
 
@@ -69,16 +83,16 @@ a server started with `view-distance=N` and `limits.view-distance-cap = 64` in `
 
 Rules of thumb:
 
-- **Memory**: allow ~150 MiB base + the chunk working set (the table above gives RSS per view distance for
-  one player; players in different areas add their own windows) + `chunk-cache-size` (default 4096 chunks kept
+- **Memory**: ~60 MiB idle per instance plus the loaded-chunk working set (not yet measured per player; the
+  pre-generation numbers above bound generation scratch memory) plus `chunk-cache-size` (default 4096 chunks kept
   after players leave; lower it on small hosts). Cap the service with `MemoryMax=` so one runaway instance
   cannot take the host down.
-- **CPU**: one fast core for the tick thread per instance, plus burst capacity for generation. Plan for
-  ~100 chunks/s per core of generation (measured, STATUS.md: 98 chunks/s on 1 thread, 555 on 8).
-- **Disk**: SSD/NVMe strongly preferred; region files are fsynced on save. Budget ~0.3–1 MiB per generated
-  chunk-column-set of world data plus backups (zstd-compressed, usually 30–60 % of the world).
-- **Network**: chunk streaming dominates at join. Compressed chunk data is tens of KiB per chunk; a join at
-  view-distance 16 sends several hundred chunks. Plan ≥ 100 Mbit/s for ~20 players.
+- **CPU**: one fast core for the tick thread per instance, plus burst capacity for generation (~50 chunks/s per
+  core end to end, measured above; the pure generator does ~98 chunks/s per thread, STATUS.md).
+- **Disk**: SSD/NVMe strongly preferred (region files are fsynced on save); measure your world's size
+  (panel → Worlds) and keep several backups' worth of free space (panel backups are zstd-compressed tar archives).
+- **Network**: chunk streaming dominates at join and grows with the square of the view distance. Measure with
+  your own clients before promising numbers.
 
 ### View distance up to 64
 
@@ -156,7 +170,7 @@ The panel applies *per-instance* `MemoryMax`/`CPUQuota` with `systemd-run --user
   `memory.max=1073741824`, `cpu.max=200000 100000`, `memory.swap.max=0`. Enable with:
   ```sh
   sudo loginctl enable-linger mcrs
-  sudo systemctl --user -M mcrs@ enable --now mcrs-panel     # requires systemd-container (machinectl)
+  sudo systemctl --user -M mcrs@ enable --now mcrs-panel     # may need the systemd-container package
   ```
   Do not run both panel units at once. The `memory` and `cpu` controllers must be delegated to user managers
   (default on current systemd/Fedora/Debian/Ubuntu with cgroup v2; the panel logs a warning otherwise).
@@ -237,8 +251,8 @@ with `--build-arg SOURCE_DATE_EPOCH=<commit time>`.
 - [ ] Owner account has 2FA; "require 2FA" enabled for admins; unique long passwords; API tokens read-only where possible.
 - [ ] Ports 25900–25999 (management protocol) closed; `management-server-*` left to the panel.
 - [ ] `server.jar` and `/var/lib/mcrs/vanilla` owned by root, group-readable only (the installer does this).
-- [ ] `online-mode=true` for public servers (offline mode lets anyone join as anyone). Behind a proxy such as
-      Velocity/BungeeCord use their forwarding secrets; mcrs does not implement legacy IP forwarding.
+- [ ] `online-mode=true` for public servers (offline mode lets anyone join as anyone). STATUS.md lists no
+      Velocity/BungeeCord forwarding support, so do not put mcrs behind a proxy that requires it.
 - [ ] `white-list=true` or ops/bans configured (vanilla 26.3 defaults to `white-list=true`).
 - [ ] Containers: non-root (UID 10001), `read_only`, `cap_drop: ALL`, `no-new-privileges`, resource limits (compose does this).
 - [ ] Automatic security updates for the OS; subscribe to the project's releases and run `cargo deny` advisories (CI does).

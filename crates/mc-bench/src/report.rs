@@ -247,7 +247,7 @@ pub fn generate(dir: &Path, prefix: &str) -> Result<PathBuf> {
     let _ = writeln!(md, "- **Improvement**: higher-is-better metrics `(rust − java) / java`; lower-is-better metrics `(java − rust) / java`. Positive = mcrs better, **negative = regression**.");
     let _ = writeln!(md, "- Cells: **mean** unit ± sample standard deviation [min–max, n = repetitions]. Java and mcrs runs alternate (J,R / R,J …) and never overlap.");
     let _ = writeln!(md, "- **N/A¹**: that side cannot perform the workload (reason given) or every attempt failed.");
-    let _ = writeln!(md, "- mcrs is incomplete: at the measured source (see *mcrs source* below) it generates biomes, noise terrain and surface rules only — **no carvers, structures, features, mobs/entities, redstone or full lighting**. Only the *stage-equivalent kernel* rows compare identical work (the correctness rows compare against vanilla's full `terrain` status). Server-level generation, tick, memory and network numbers compare a complete vanilla server against a partial one and must not be read as like-for-like speedups.\n");
+    let _ = writeln!(md, "- mcrs may not implement the whole game at the measured source (see *mcrs source* below, the Caveats section and docs/STATUS.md for that commit). Only the *stage-equivalent kernel* rows compare identical work (the correctness rows compare against vanilla's full `terrain` status). Server-level generation, tick, memory and network numbers compare a complete vanilla server against a partial one and must not be read as like-for-like speedups.\n");
     if let Some(noisy) = cond["noisy_workloads"].as_array().filter(|a| !a.is_empty()) {
         let _ = writeln!(
             md,

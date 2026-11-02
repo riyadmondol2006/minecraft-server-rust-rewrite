@@ -1,0 +1,1037 @@
+{
+  "schema": "mcrs-bench/1",
+  "suite": "join",
+  "title": "Chunk loading latency for joining players — preliminary — shared, loaded machine",
+  "description": "mcrs-bench scenario `preliminary`, run preliminary-20261102-022940",
+  "timestamp": "2026-11-02T04:32:51.957929641+06:00",
+  "conditions": {
+    "bench_cpus": "12-15",
+    "bot_behaviour": "offline-mode login, ClientInformation with the workload's view distance, answers keep-alive/ping/teleport, chunk_batch_received with desired_chunks_per_tick = 64; client_tick_end every tick; walking bots start after their initial view arrived and send move_player_pos every move_interval_ticks ticks (default 10 = 2 Hz, 5 blocks per packet = 10 blocks/s) at y = fly_y in creative flight; the walking bots are first teleported (console `tp`) to (0.5, fly_y, 0.5) so both servers see identical paths; the explorer is teleported with console `tp` through waypoints around chunk explore.origin; chunk packets are not decoded beyond their coordinates",
+    "command_lines": [
+      "[kernel-1000-t1-java-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /usr/bin/java -Xmx4G -cp '<genbench classpath>' GenBench bench minecraft:overworld 12345 1 1000 3 1",
+      "[kernel-1000-t1-rust-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 1 --chunks 1000 --reps 3 --warmups 1 --stages noise-surface",
+      "[kernel-1000-t1-rust-terrain] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 1 --chunks 1000 --reps 3 --warmups 1 --stages terrain",
+      "[kernel-1000-t4-java-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /usr/bin/java -Xmx4G -cp '<genbench classpath>' GenBench bench minecraft:overworld 12345 4 1000 3 1",
+      "[kernel-1000-t4-rust-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 4 --chunks 1000 --reps 3 --warmups 1 --stages noise-surface",
+      "[kernel-1000-t4-rust-terrain] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 4 --chunks 1000 --reps 3 --warmups 1 --stages terrain",
+      "[kernel-1000-t8-java-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /usr/bin/java -Xmx4G -cp '<genbench classpath>' GenBench bench minecraft:overworld 12345 8 1000 3 1",
+      "[kernel-1000-t8-rust-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 8 --chunks 1000 --reps 3 --warmups 1 --stages noise-surface",
+      "[kernel-1000-t8-rust-terrain] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 8 --chunks 1000 --reps 3 --warmups 1 --stages terrain",
+      "[kernel-10000-t4-java-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /usr/bin/java -Xmx4G -cp '<genbench classpath>' GenBench bench minecraft:overworld 12345 4 10000 3 1",
+      "[kernel-10000-t4-rust-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 4 --chunks 10000 --reps 3 --warmups 1 --stages noise-surface",
+      "[kernel-10000-t4-rust-terrain] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 4 --chunks 10000 --reps 3 --warmups 1 --stages terrain",
+      "[kernel-10000-t8-java-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /usr/bin/java -Xmx4G -cp '<genbench classpath>' GenBench bench minecraft:overworld 12345 8 10000 3 1",
+      "[kernel-10000-t8-rust-noise-surface] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 8 --chunks 10000 --reps 3 --warmups 1 --stages noise-surface",
+      "[kernel-10000-t8-rust-terrain] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/genbench/work :: taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs-bench gen-kernel --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --seed 12345 --threads 8 --chunks 10000 --reps 3 --warmups 1 --stages terrain",
+      "[001-lifecycle-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/001-lifecycle-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-0 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[001-lifecycle-java-restart] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/001-lifecycle-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-1 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[002-lifecycle-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/002-lifecycle-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-2 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/002-lifecycle-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[002-lifecycle-rust-restart] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/002-lifecycle-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-3 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/002-lifecycle-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[003-lifecycle-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/003-lifecycle-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-4 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/003-lifecycle-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[003-lifecycle-rust-restart] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/003-lifecycle-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-5 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/003-lifecycle-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[004-lifecycle-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/004-lifecycle-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-6 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[004-lifecycle-java-restart] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/004-lifecycle-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-7 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[005-lifecycle-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/005-lifecycle-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-8 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[005-lifecycle-java-restart] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/005-lifecycle-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-9 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[006-lifecycle-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/006-lifecycle-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-10 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/006-lifecycle-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[006-lifecycle-rust-restart] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/006-lifecycle-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-11 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/006-lifecycle-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[007-join-v8-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/007-join-v8-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-12 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[008-join-v8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/008-join-v8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-13 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/008-join-v8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[009-join-v8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/009-join-v8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-14 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/009-join-v8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[010-join-v8-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/010-join-v8-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-15 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[011-join-v8-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/011-join-v8-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-16 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[012-join-v8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/012-join-v8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-17 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/012-join-v8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[013-join-v16-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/013-join-v16-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-18 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[014-join-v16-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/014-join-v16-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-19 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/014-join-v16-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[015-join-v16-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/015-join-v16-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-20 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/015-join-v16-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[016-join-v16-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/016-join-v16-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-21 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[017-join-v16-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/017-join-v16-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-22 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[018-join-v16-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/018-join-v16-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-23 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/018-join-v16-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[019-join-v32-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/019-join-v32-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-24 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[020-join-v32-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/020-join-v32-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-25 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/020-join-v32-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[021-join-v32-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/021-join-v32-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-26 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/021-join-v32-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[022-join-v32-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/022-join-v32-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-27 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[023-join-v32-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/023-join-v32-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-28 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[024-join-v32-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/024-join-v32-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-29 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/024-join-v32-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[025-players-1-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/025-players-1-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-30 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[026-players-1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/026-players-1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-31 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/026-players-1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[027-players-1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/027-players-1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-32 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/027-players-1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[028-players-1-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/028-players-1-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-33 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[029-players-1-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/029-players-1-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-34 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[030-players-1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/030-players-1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-35 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/030-players-1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[031-players-10-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/031-players-10-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-36 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[032-players-10-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/032-players-10-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-37 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/032-players-10-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[033-players-10-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/033-players-10-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-38 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/033-players-10-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[034-players-10-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/034-players-10-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-39 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[035-players-10-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/035-players-10-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-40 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[036-players-10-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/036-players-10-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-41 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/036-players-10-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[037-players-25-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/037-players-25-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-42 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[038-players-25-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/038-players-25-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-43 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/038-players-25-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[039-players-25-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/039-players-25-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-44 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/039-players-25-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[040-players-25-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/040-players-25-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-45 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[041-players-25-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/041-players-25-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-46 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[042-players-25-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/042-players-25-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-47 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/042-players-25-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[043-explore-1000-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/043-explore-1000-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-48 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[044-explore-1000-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/044-explore-1000-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-49 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/044-explore-1000-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[045-explore-1000-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/045-explore-1000-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-50 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/045-explore-1000-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[046-explore-1000-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/046-explore-1000-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-51 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[047-explore-1000-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/047-explore-1000-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-52 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[048-explore-1000-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/048-explore-1000-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-53 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/048-explore-1000-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[049-explore-10000-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/049-explore-10000-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-54 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[050-explore-10000-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/050-explore-10000-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-55 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/050-explore-10000-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[051-explore-10000-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/051-explore-10000-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-56 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/051-explore-10000-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[052-explore-10000-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/052-explore-10000-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-57 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[053-explore-10000-java] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/053-explore-10000-java :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-58 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /usr/bin/java -Xmx4G -jar '/home/riyadm/Downloads/Minecraft server Rust/server.jar' nogui",
+      "[054-explore-10000-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/054-explore-10000-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-59 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/054-explore-10000-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'",
+      "[055-pregen-1000-t1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/055-pregen-1000-t1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-60 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/055-pregen-1000-t1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 1",
+      "[056-pregen-1000-t1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/056-pregen-1000-t1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-61 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/056-pregen-1000-t1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 1",
+      "[057-pregen-1000-t1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/057-pregen-1000-t1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-62 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/057-pregen-1000-t1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 1",
+      "[058-pregen-1000-t8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/058-pregen-1000-t8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-63 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/058-pregen-1000-t8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 8",
+      "[059-pregen-1000-t8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/059-pregen-1000-t8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-64 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/059-pregen-1000-t8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 8",
+      "[060-pregen-1000-t8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/060-pregen-1000-t8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-65 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/060-pregen-1000-t8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 8",
+      "[061-pregen-10000-t1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/061-pregen-10000-t1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-66 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/061-pregen-10000-t1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 1",
+      "[062-pregen-10000-t1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/062-pregen-10000-t1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-67 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/062-pregen-10000-t1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 1",
+      "[063-pregen-10000-t1-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/063-pregen-10000-t1-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-68 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/063-pregen-10000-t1-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 1",
+      "[064-pregen-10000-t8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/064-pregen-10000-t8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-69 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/064-pregen-10000-t8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 8",
+      "[065-pregen-10000-t8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/065-pregen-10000-t8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-70 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/065-pregen-10000-t8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 8",
+      "[066-pregen-10000-t8-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/066-pregen-10000-t8-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-71 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/066-pregen-10000-t8-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar' --threads 8",
+      "[067-correctness-rust] cwd=/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/067-correctness-rust :: systemd-run --user --scope -q --collect --unit=mcrs-bench-930245-72 -p MemoryMax=6G -p MemorySwapMax=0 -- taskset -c 0-7 /home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs --nogui --universe '/home/riyadm/Downloads/Minecraft server Rust/run/bench/servers/067-correctness-rust' --vanilla '/home/riyadm/Downloads/Minecraft server Rust/server.jar'"
+    ],
+    "duration_s": 7390.988,
+    "finished": "2026-11-02T04:32:51.957929641+06:00",
+    "hardware": {
+      "block_devices": "NAME    ROTA   SIZE MODEL\nloop0      0  63.8M \nloop1      0   142M \nloop2      0     4K \nloop3      0  55.5M \nloop4      0  44.7M \nloop5      0 164.8M \nloop7      0  91.7M \nzram0      0     8G \nnvme0n1    0 238.5G UMIS RPJTJ256MEE1OWX\nnvme1n1    0 953.9G Acer FA100 1TB NVMe PCIe",
+      "cores_per_socket": "8",
+      "cpu": "AMD Ryzen 7 5800H with Radeon Graphics",
+      "cpu_max_mhz": "4465.2612",
+      "cpus_online": 16,
+      "disk_df": "Filesystem     Type  Size  Used Avail Use% Mounted on\n/dev/nvme1n1p4 ext4  731G  675G   23G  97% /",
+      "git": {
+        "commit": "ee80a4c3352b335ed51dc3652d25589e62c890e4",
+        "uncommitted_paths": 93
+      },
+      "java_runtime": "openjdk version \"25.0.4.1\" 2026-08-18\nOpenJDK Runtime Environment (Red_Hat-25.0.4.1.1-1) (build 25.0.4.1+1)\nOpenJDK 64-Bit Server VM (Red_Hat-25.0.4.1.1-1) (build 25.0.4.1+1, mixed mode, sharing)",
+      "java_version": "openjdk version \"25.0.4.1\" 2026-08-18",
+      "kernel": "Linux 7.2.11-300.fc45.x86_64 #1 SMP PREEMPT_DYNAMIC Thu Oct 15 17:29:26 UTC 2026 x86_64",
+      "os": "Fedora Linux 45 (Workstation Edition)",
+      "ram_gib": 29.2,
+      "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+      "threads_per_core": "2"
+    },
+    "java_args": [
+      "-Xmx4G"
+    ],
+    "label": "preliminary — shared, loaded machine",
+    "load_summary": "host busy cores sampled before each run (3 s, includes other agents): 0.4–13.0; 1-min loadavg 2.7–15.6 on 16 CPUs; noisy (>2 background cores) during: run, kernel, lifecycle, join, players, explore, pregen",
+    "mcrs_binary": "/home/riyadm/.cache/mcrs-target/bench-ws/release/mcrs (release profile, built 2026-11-02T02:13:10.464968605+06:00, sha256 80681991fc0753f69105b540d366042790e4ad24d169c8075e81ced9b0c27c26, --threads default = available CPUs) — built from the shared working tree, which other agents were editing; see hardware.git",
+    "mcrs_source": "git HEAD ee80a4c3352b335ed51dc3652d25589e62c890e4 (committed tree via git archive; uncommitted work in the shared checkout excluded)",
+    "mcrs_toml": "[limits]\nview-distance-cap = 64\n\n[skins]\nenabled = false\n",
+    "memory_limit": "systemd user scope MemoryMax=6G, MemorySwapMax=0 (both servers); Java heap -Xmx4G",
+    "noisy_threshold_cores": 2.0,
+    "noisy_workloads": [
+      "run",
+      "kernel",
+      "lifecycle",
+      "join",
+      "players",
+      "explore",
+      "pregen"
+    ],
+    "raw_dir": "bench-results/raw/preliminary-20261102-022940",
+    "repeats": 3,
+    "run_id": "preliminary-20261102-022940",
+    "scenario": "preliminary",
+    "seed": "12345",
+    "server_cpus": "0-7",
+    "server_jar": "/home/riyadm/Downloads/Minecraft server Rust/server.jar (sha256 d052f14d7a173734fba553711e5b570162e2f2a313267ee31a21b975a679be64)",
+    "server_properties": {
+      "allow-flight": "true",
+      "enable-status": "true",
+      "enforce-whitelist": "false",
+      "gamemode": "creative",
+      "level-name": "world",
+      "level-seed": "12345",
+      "level-type": "minecraft:normal",
+      "management-server-enabled": "true",
+      "management-server-host": "127.0.0.1",
+      "management-server-port": "25681",
+      "management-server-secret": "<random 40-char secret>",
+      "management-server-tls-enabled": "false",
+      "max-players": "1000",
+      "online-mode": "false",
+      "pause-when-empty-seconds": "0",
+      "player-idle-timeout": "0",
+      "server-ip": "127.0.0.1",
+      "server-port": "25680",
+      "simulation-distance": "10",
+      "spawn-protection": "0",
+      "view-distance": "<per workload>",
+      "white-list": "false"
+    },
+    "started": "2026-11-02T02:29:40.969423050+06:00"
+  },
+  "metrics": [
+    {
+      "name": "join_v8_login_ms",
+      "label": "View 8: connect → play Login (cold)",
+      "unit": "ms",
+      "better": "lower",
+      "group": "join",
+      "note": "All join timings start when the bot opens the TCP connection: vanilla 26.3 already loads spawn chunks during the configuration phase (PrepareSpawnTask), so timing from the play Login packet would hide part of Java's work.",
+      "java": {
+        "value": 3438.2978129999997,
+        "samples": [
+          3211.352399,
+          3587.3419129999997,
+          3516.1991270000003
+        ],
+        "stddev": 199.73354676088846,
+        "min": 3211.352399,
+        "max": 3587.3419129999997,
+        "n": 3
+      },
+      "rust": {
+        "value": 4.006183666666666,
+        "samples": [
+          2.970919,
+          3.02978,
+          6.0178519999999995
+        ],
+        "stddev": 1.742404449842898,
+        "min": 2.970919,
+        "max": 6.0178519999999995,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v8_first_chunk_ms",
+      "label": "View 8: connect → first chunk (cold)",
+      "unit": "ms",
+      "better": "lower",
+      "group": "join",
+      "note": "All join timings start when the bot opens the TCP connection: vanilla 26.3 already loads spawn chunks during the configuration phase (PrepareSpawnTask), so timing from the play Login packet would hide part of Java's work.",
+      "java": {
+        "value": 3540.547749,
+        "samples": [
+          3302.741627,
+          3702.172837,
+          3616.728783
+        ],
+        "stddev": 210.3306571484479,
+        "min": 3302.741627,
+        "max": 3702.172837,
+        "n": 3
+      },
+      "rust": {
+        "value": 926.174124,
+        "samples": [
+          916.895799,
+          861.250314,
+          1000.376259
+        ],
+        "stddev": 70.0255141297797,
+        "min": 861.250314,
+        "max": 1000.376259,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v8_half_view_s",
+      "label": "View 8: connect → 50 % of tracked view (cold)",
+      "unit": "s",
+      "better": "lower",
+      "group": "join",
+      "note": "All join timings start when the bot opens the TCP connection: vanilla 26.3 already loads spawn chunks during the configuration phase (PrepareSpawnTask), so timing from the play Login packet would hide part of Java's work.",
+      "java": {
+        "value": 9.405641301,
+        "samples": [
+          8.417746556,
+          9.311346354,
+          10.487830993
+        ],
+        "stddev": 1.03825866085947,
+        "min": 8.417746556,
+        "max": 10.487830993,
+        "n": 3
+      },
+      "rust": {
+        "value": 1.2204874126666667,
+        "samples": [
+          1.216068595,
+          1.108083419,
+          1.3373102239999999
+        ],
+        "stddev": 0.1146772710470799,
+        "min": 1.108083419,
+        "max": 1.3373102239999999,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v8_inner_view_s",
+      "label": "View 8: connect → inner view (cold)",
+      "unit": "s",
+      "better": "lower",
+      "group": "join",
+      "note": "Inner view = vanilla isInViewDistance circle; full view = every chunk the server tracks for the player (ChunkTrackingView.forEach, one ring larger)",
+      "java": {
+        "value": 12.634194129333332,
+        "samples": [
+          11.495715733,
+          12.015049618,
+          14.391817037
+        ],
+        "stddev": 1.544135886246177,
+        "min": 11.495715733,
+        "max": 14.391817037,
+        "n": 3
+      },
+      "rust": {
+        "value": 1.2269992856666665,
+        "samples": [
+          1.219393684,
+          1.121129483,
+          1.34047469
+        ],
+        "stddev": 0.10987021362044495,
+        "min": 1.121129483,
+        "max": 1.34047469,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v8_full_view_s",
+      "label": "View 8: connect → full view (cold, new world)",
+      "unit": "s",
+      "better": "lower",
+      "group": "join",
+      "note": "Chunks generated on demand. Java: full pipeline (structures, carvers, features, light); mcrs: terrain only. ",
+      "java": {
+        "value": 14.686846289666667,
+        "samples": [
+          13.758731879,
+          13.311613297,
+          16.990193693
+        ],
+        "stddev": 2.0072458000763698,
+        "min": 13.311613297,
+        "max": 16.990193693,
+        "n": 3
+      },
+      "rust": {
+        "value": 1.228445074,
+        "samples": [
+          1.220894293,
+          1.122501739,
+          1.34193919
+        ],
+        "stddev": 0.10991341795079802,
+        "min": 1.122501739,
+        "max": 1.34193919,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v8_full_view_warm_s",
+      "label": "View 8: connect → full view (warm rejoin)",
+      "unit": "s",
+      "better": "lower",
+      "group": "join",
+      "note": "All join timings start when the bot opens the TCP connection: vanilla 26.3 already loads spawn chunks during the configuration phase (PrepareSpawnTask), so timing from the play Login packet would hide part of Java's work.",
+      "java": {
+        "value": 1.7756579740000002,
+        "samples": [
+          1.847043562,
+          0.93442407,
+          2.54550629
+        ],
+        "stddev": 0.8079099000077987,
+        "min": 0.93442407,
+        "max": 2.54550629,
+        "n": 3
+      },
+      "rust": {
+        "value": 0.30310746866666666,
+        "samples": [
+          0.311680223,
+          0.290082464,
+          0.307559719
+        ],
+        "stddev": 0.011466590523277632,
+        "min": 0.290082464,
+        "max": 0.311680223,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v8_chunks",
+      "label": "View 8: chunks in the initial tracked view",
+      "unit": "chunks",
+      "better": "higher",
+      "group": "join",
+      "note": "Vanilla ChunkTrackingView geometry at the effective radius; the view is complete when all of them arrived",
+      "java": {
+        "value": 329.0,
+        "samples": [
+          329.0,
+          329.0,
+          329.0
+        ],
+        "stddev": 0.0,
+        "min": 329.0,
+        "max": 329.0,
+        "n": 3
+      },
+      "rust": {
+        "value": 329.0,
+        "samples": [
+          329.0,
+          329.0,
+          329.0
+        ],
+        "stddev": 0.0,
+        "min": 329.0,
+        "max": 329.0,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v8_effective_radius",
+      "label": "View 8: effective chunk radius sent",
+      "unit": "chunks",
+      "better": "higher",
+      "group": "join",
+      "note": "clamp(client view distance, 2, server view distance); Java max 32",
+      "java": {
+        "value": 8.0,
+        "samples": [
+          8.0,
+          8.0,
+          8.0
+        ],
+        "stddev": 0.0,
+        "min": 8.0,
+        "max": 8.0,
+        "n": 3
+      },
+      "rust": {
+        "value": 8.0,
+        "samples": [
+          8.0,
+          8.0,
+          8.0
+        ],
+        "stddev": 0.0,
+        "min": 8.0,
+        "max": 8.0,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v8_cold_cpu_s",
+      "label": "View 8: server CPU time during the cold join",
+      "unit": "cpu-s",
+      "better": "lower",
+      "group": "join",
+      "java": {
+        "value": 73.43333333333334,
+        "samples": [
+          70.23,
+          68.74,
+          81.33
+        ],
+        "stddev": 6.8791738845106485,
+        "min": 68.74,
+        "max": 81.33,
+        "n": 3
+      },
+      "rust": {
+        "value": 7.203333333333333,
+        "samples": [
+          7.29,
+          7.13,
+          7.19
+        ],
+        "stddev": 0.08082903768654764,
+        "min": 7.13,
+        "max": 7.29,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v16_login_ms",
+      "label": "View 16: connect → play Login (cold)",
+      "unit": "ms",
+      "better": "lower",
+      "group": "join",
+      "note": "All join timings start when the bot opens the TCP connection: vanilla 26.3 already loads spawn chunks during the configuration phase (PrepareSpawnTask), so timing from the play Login packet would hide part of Java's work.",
+      "java": {
+        "value": 4972.913499333333,
+        "samples": [
+          6348.4930300000005,
+          4115.442128,
+          4454.80534
+        ],
+        "stddev": 1203.3104883223555,
+        "min": 4115.442128,
+        "max": 6348.4930300000005,
+        "n": 3
+      },
+      "rust": {
+        "value": 3.076154666666667,
+        "samples": [
+          3.458641,
+          2.4865030000000004,
+          3.2833200000000002
+        ],
+        "stddev": 0.5181227453628466,
+        "min": 2.4865030000000004,
+        "max": 3.458641,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v16_first_chunk_ms",
+      "label": "View 16: connect → first chunk (cold)",
+      "unit": "ms",
+      "better": "lower",
+      "group": "join",
+      "note": "All join timings start when the bot opens the TCP connection: vanilla 26.3 already loads spawn chunks during the configuration phase (PrepareSpawnTask), so timing from the play Login packet would hide part of Java's work.",
+      "java": {
+        "value": 5128.8140453333335,
+        "samples": [
+          6607.371777,
+          4204.98295,
+          4574.087409
+        ],
+        "stddev": 1293.699829874334,
+        "min": 4204.98295,
+        "max": 6607.371777,
+        "n": 3
+      },
+      "rust": {
+        "value": 863.1225726666667,
+        "samples": [
+          857.6751019999999,
+          841.8881339999999,
+          889.804482
+        ],
+        "stddev": 24.41823711721269,
+        "min": 841.8881339999999,
+        "max": 889.804482,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v16_half_view_s",
+      "label": "View 16: connect → 50 % of tracked view (cold)",
+      "unit": "s",
+      "better": "lower",
+      "group": "join",
+      "note": "All join timings start when the bot opens the TCP connection: vanilla 26.3 already loads spawn chunks during the configuration phase (PrepareSpawnTask), so timing from the play Login packet would hide part of Java's work.",
+      "java": {
+        "value": 26.473643948666666,
+        "samples": [
+          33.879123762,
+          21.706646611,
+          23.835161473
+        ],
+        "stddev": 6.501037788592244,
+        "min": 21.706646611,
+        "max": 33.879123762,
+        "n": 3
+      },
+      "rust": {
+        "value": 3.2754753193333332,
+        "samples": [
+          3.360325888,
+          3.124201888,
+          3.341898182
+        ],
+        "stddev": 0.13133024540305316,
+        "min": 3.124201888,
+        "max": 3.360325888,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v16_inner_view_s",
+      "label": "View 16: connect → inner view (cold)",
+      "unit": "s",
+      "better": "lower",
+      "group": "join",
+      "note": "Inner view = vanilla isInViewDistance circle; full view = every chunk the server tracks for the player (ChunkTrackingView.forEach, one ring larger)",
+      "java": {
+        "value": 42.900648284666666,
+        "samples": [
+          50.710105021,
+          40.920246848,
+          37.071592985
+        ],
+        "stddev": 7.031624636369089,
+        "min": 37.071592985,
+        "max": 50.710105021,
+        "n": 3
+      },
+      "rust": {
+        "value": 3.3090441793333336,
+        "samples": [
+          3.394065121,
+          3.155347826,
+          3.377719591
+        ],
+        "stddev": 0.1333556180245845,
+        "min": 3.155347826,
+        "max": 3.394065121,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v16_full_view_s",
+      "label": "View 16: connect → full view (cold, new world)",
+      "unit": "s",
+      "better": "lower",
+      "group": "join",
+      "note": "Chunks generated on demand. Java: full pipeline (structures, carvers, features, light); mcrs: terrain only. ",
+      "java": {
+        "value": 45.735486403,
+        "samples": [
+          53.532781553,
+          43.865166712,
+          39.808510944
+        ],
+        "stddev": 7.050707251557965,
+        "min": 39.808510944,
+        "max": 53.532781553,
+        "n": 3
+      },
+      "rust": {
+        "value": 3.3110095029999997,
+        "samples": [
+          3.396127962,
+          3.157201362,
+          3.3796991849999998
+        ],
+        "stddev": 0.1334548026742981,
+        "min": 3.157201362,
+        "max": 3.396127962,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v16_full_view_warm_s",
+      "label": "View 16: connect → full view (warm rejoin)",
+      "unit": "s",
+      "better": "lower",
+      "group": "join",
+      "note": "All join timings start when the bot opens the TCP connection: vanilla 26.3 already loads spawn chunks during the configuration phase (PrepareSpawnTask), so timing from the play Login packet would hide part of Java's work.",
+      "java": {
+        "value": 5.037855876666667,
+        "samples": [
+          6.089976127,
+          5.948487771,
+          3.075103732
+        ],
+        "stddev": 1.7012647427035261,
+        "min": 3.075103732,
+        "max": 6.089976127,
+        "n": 3
+      },
+      "rust": {
+        "value": 0.8757692126666666,
+        "samples": [
+          0.872005988,
+          0.881659095,
+          0.873642555
+        ],
+        "stddev": 0.005166006514877447,
+        "min": 0.872005988,
+        "max": 0.881659095,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v16_chunks",
+      "label": "View 16: chunks in the initial tracked view",
+      "unit": "chunks",
+      "better": "higher",
+      "group": "join",
+      "note": "Vanilla ChunkTrackingView geometry at the effective radius; the view is complete when all of them arrived",
+      "java": {
+        "value": 1057.0,
+        "samples": [
+          1057.0,
+          1057.0,
+          1057.0
+        ],
+        "stddev": 0.0,
+        "min": 1057.0,
+        "max": 1057.0,
+        "n": 3
+      },
+      "rust": {
+        "value": 1057.0,
+        "samples": [
+          1057.0,
+          1057.0,
+          1057.0
+        ],
+        "stddev": 0.0,
+        "min": 1057.0,
+        "max": 1057.0,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v16_effective_radius",
+      "label": "View 16: effective chunk radius sent",
+      "unit": "chunks",
+      "better": "higher",
+      "group": "join",
+      "note": "clamp(client view distance, 2, server view distance); Java max 32",
+      "java": {
+        "value": 16.0,
+        "samples": [
+          16.0,
+          16.0,
+          16.0
+        ],
+        "stddev": 0.0,
+        "min": 16.0,
+        "max": 16.0,
+        "n": 3
+      },
+      "rust": {
+        "value": 16.0,
+        "samples": [
+          16.0,
+          16.0,
+          16.0
+        ],
+        "stddev": 0.0,
+        "min": 16.0,
+        "max": 16.0,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v16_cold_cpu_s",
+      "label": "View 16: server CPU time during the cold join",
+      "unit": "cpu-s",
+      "better": "lower",
+      "group": "join",
+      "java": {
+        "value": 171.87333333333333,
+        "samples": [
+          181.45,
+          163.57,
+          170.6
+        ],
+        "stddev": 9.007754067098707,
+        "min": 163.57,
+        "max": 181.45,
+        "n": 3
+      },
+      "rust": {
+        "value": 21.99666666666667,
+        "samples": [
+          22.52,
+          21.18,
+          22.29
+        ],
+        "stddev": 0.716542624924249,
+        "min": 21.18,
+        "max": 22.52,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v32_login_ms",
+      "label": "View 32: connect → play Login (cold)",
+      "unit": "ms",
+      "better": "lower",
+      "group": "join",
+      "note": "All join timings start when the bot opens the TCP connection: vanilla 26.3 already loads spawn chunks during the configuration phase (PrepareSpawnTask), so timing from the play Login packet would hide part of Java's work.",
+      "java": {
+        "value": 3096.054840333333,
+        "samples": [
+          3528.957148,
+          3108.841901,
+          2650.365472
+        ],
+        "stddev": 439.43539340213823,
+        "min": 2650.365472,
+        "max": 3528.957148,
+        "n": 3
+      },
+      "rust": {
+        "value": 2.332237333333333,
+        "samples": [
+          2.1791810000000003,
+          2.192907,
+          2.624624
+        ],
+        "stddev": 0.25330726973842116,
+        "min": 2.1791810000000003,
+        "max": 2.624624,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v32_first_chunk_ms",
+      "label": "View 32: connect → first chunk (cold)",
+      "unit": "ms",
+      "better": "lower",
+      "group": "join",
+      "note": "All join timings start when the bot opens the TCP connection: vanilla 26.3 already loads spawn chunks during the configuration phase (PrepareSpawnTask), so timing from the play Login packet would hide part of Java's work.",
+      "java": {
+        "value": 3177.907398333333,
+        "samples": [
+          3620.7498349999996,
+          3190.526061,
+          2722.446299
+        ],
+        "stddev": 449.284691129296,
+        "min": 2722.446299,
+        "max": 3620.7498349999996,
+        "n": 3
+      },
+      "rust": {
+        "value": 728.5863496666666,
+        "samples": [
+          678.279714,
+          730.618433,
+          776.860902
+        ],
+        "stddev": 49.32199994807636,
+        "min": 678.279714,
+        "max": 776.860902,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v32_half_view_s",
+      "label": "View 32: connect → 50 % of tracked view (cold)",
+      "unit": "s",
+      "better": "lower",
+      "group": "join",
+      "note": "All join timings start when the bot opens the TCP connection: vanilla 26.3 already loads spawn chunks during the configuration phase (PrepareSpawnTask), so timing from the play Login packet would hide part of Java's work.",
+      "java": {
+        "value": 41.316609813666666,
+        "samples": [
+          47.002873284,
+          40.25412152,
+          36.692834637
+        ],
+        "stddev": 5.23649551286855,
+        "min": 36.692834637,
+        "max": 47.002873284,
+        "n": 3
+      },
+      "rust": {
+        "value": 10.042651136000002,
+        "samples": [
+          9.854681769,
+          9.976799821,
+          10.296471818
+        ],
+        "stddev": 0.22813791577525533,
+        "min": 9.854681769,
+        "max": 10.296471818,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v32_inner_view_s",
+      "label": "View 32: connect → inner view (cold)",
+      "unit": "s",
+      "better": "lower",
+      "group": "join",
+      "note": "Inner view = vanilla isInViewDistance circle; full view = every chunk the server tracks for the player (ChunkTrackingView.forEach, one ring larger)",
+      "java": {
+        "value": 81.98373130633333,
+        "samples": [
+          89.773584515,
+          79.182327358,
+          76.995282046
+        ],
+        "stddev": 6.8342630589271325,
+        "min": 76.995282046,
+        "max": 89.773584515,
+        "n": 3
+      },
+      "rust": {
+        "value": 11.064441507666666,
+        "samples": [
+          10.975420999,
+          11.09401667,
+          11.123886854
+        ],
+        "stddev": 0.07852735316755863,
+        "min": 10.975420999,
+        "max": 11.123886854,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v32_full_view_s",
+      "label": "View 32: connect → full view (cold, new world)",
+      "unit": "s",
+      "better": "lower",
+      "group": "join",
+      "note": "Chunks generated on demand. Java: full pipeline (structures, carvers, features, light); mcrs: terrain only. ",
+      "java": {
+        "value": 85.25714818233334,
+        "samples": [
+          92.871209041,
+          82.605803178,
+          80.294432328
+        ],
+        "stddev": 6.69447913367181,
+        "min": 80.294432328,
+        "max": 92.871209041,
+        "n": 3
+      },
+      "rust": {
+        "value": 11.251071939666668,
+        "samples": [
+          11.163437967,
+          11.280378808,
+          11.309399044
+        ],
+        "stddev": 0.07726790018099641,
+        "min": 11.163437967,
+        "max": 11.309399044,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v32_full_view_warm_s",
+      "label": "View 32: connect → full view (warm rejoin)",
+      "unit": "s",
+      "better": "lower",
+      "group": "join",
+      "note": "All join timings start when the bot opens the TCP connection: vanilla 26.3 already loads spawn chunks during the configuration phase (PrepareSpawnTask), so timing from the play Login packet would hide part of Java's work.",
+      "java": {
+        "value": 11.249201455,
+        "samples": [
+          12.402532103,
+          11.952184137,
+          9.392888125
+        ],
+        "stddev": 1.6233076439701286,
+        "min": 9.392888125,
+        "max": 12.402532103,
+        "n": 3
+      },
+      "rust": {
+        "value": 2.993786326,
+        "samples": [
+          2.995264912,
+          2.989969207,
+          2.996124859
+        ],
+        "stddev": 0.0033335679542830297,
+        "min": 2.989969207,
+        "max": 2.996124859,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v32_chunks",
+      "label": "View 32: chunks in the initial tracked view",
+      "unit": "chunks",
+      "better": "higher",
+      "group": "join",
+      "note": "Vanilla ChunkTrackingView geometry at the effective radius; the view is complete when all of them arrived",
+      "java": {
+        "value": 3725.0,
+        "samples": [
+          3725.0,
+          3725.0,
+          3725.0
+        ],
+        "stddev": 0.0,
+        "min": 3725.0,
+        "max": 3725.0,
+        "n": 3
+      },
+      "rust": {
+        "value": 3725.0,
+        "samples": [
+          3725.0,
+          3725.0,
+          3725.0
+        ],
+        "stddev": 0.0,
+        "min": 3725.0,
+        "max": 3725.0,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v32_effective_radius",
+      "label": "View 32: effective chunk radius sent",
+      "unit": "chunks",
+      "better": "higher",
+      "group": "join",
+      "note": "clamp(client view distance, 2, server view distance); Java max 32",
+      "java": {
+        "value": 32.0,
+        "samples": [
+          32.0,
+          32.0,
+          32.0
+        ],
+        "stddev": 0.0,
+        "min": 32.0,
+        "max": 32.0,
+        "n": 3
+      },
+      "rust": {
+        "value": 32.0,
+        "samples": [
+          32.0,
+          32.0,
+          32.0
+        ],
+        "stddev": 0.0,
+        "min": 32.0,
+        "max": 32.0,
+        "n": 3
+      }
+    },
+    {
+      "name": "join_v32_cold_cpu_s",
+      "label": "View 32: server CPU time during the cold join",
+      "unit": "cpu-s",
+      "better": "lower",
+      "group": "join",
+      "java": {
+        "value": 325.65000000000003,
+        "samples": [
+          345.46,
+          330.43,
+          301.06
+        ],
+        "stddev": 22.582654848356505,
+        "min": 301.06,
+        "max": 345.46,
+        "n": 3
+      },
+      "rust": {
+        "value": 70.13666666666667,
+        "samples": [
+          68.95,
+          69.74,
+          71.72
+        ],
+        "stddev": 1.4269664794007355,
+        "min": 68.95,
+        "max": 71.72,
+        "n": 3
+      }
+    }
+  ],
+  "notes": "mcrs implements only part of the game: no carvers, features, structures, mobs/entities, redstone, fluids ticking or full lighting (sky light is vertical-only). The official server does all of that work in the same runs. Rows marked as stage-equivalent (generation kernel, correctness) compare identical work; every other row compares a complete server against a partial one. MSPT percentiles are computed differently per side (Java `tick query` 100-tick windows vs mcrs:metrics 1200-tick window). The machine was shared with other agents' builds and tests while measuring."
+}
