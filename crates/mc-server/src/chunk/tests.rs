@@ -166,6 +166,16 @@ fn describe_diff(a: &Compound, b: &Compound) -> String {
     for (k, v) in a.iter() {
         if b.get(k) != Some(v) && k != "sections" {
             out.push_str(&format!("; key {k}"));
+            if k == "block_entities" {
+                let list = |r: &Compound| -> Vec<String> {
+                    r.get("block_entities")
+                        .and_then(|t| t.as_list())
+                        .map(|l| l.as_compounds().iter().map(|c| format!("{}@{},{},{}", c.get("id").and_then(|t| t.as_str()).unwrap_or("?"), c.get("x").and_then(|t| t.as_i32()).unwrap_or(0), c.get("y").and_then(|t| t.as_i32()).unwrap_or(0), c.get("z").and_then(|t| t.as_i32()).unwrap_or(0))).collect())
+                        .unwrap_or_default()
+                };
+                let (la, lb) = (list(a), list(b));
+                out.push_str(&format!(" (only a: {:?}; only b: {:?})", la.iter().filter(|x| !lb.contains(x)).collect::<Vec<_>>(), lb.iter().filter(|x| !la.contains(x)).collect::<Vec<_>>()));
+            }
         }
     }
     for k in b.keys() {
@@ -203,9 +213,39 @@ fn describe_diff(a: &Compound, b: &Compound) -> String {
     out
 }
 
-fn compare_runs(a: &BTreeMap<(i32, i32), Compound>, b: &BTreeMap<(i32, i32), Compound>) -> (usize, usize, Vec<(i32, i32)>) {
+/// A record without the SkyLight layers whose values equal what their absence means: all 15,
+/// with the next layer above in the record having a bottom row of 15 (or no layer above) — a
+/// missing sky layer reads the bottom row of the next layer up (vanilla
+/// `SkyLightSectionStorage.getLightValue`). Such layers exist while a neighbouring section is
+/// registered, so whether a border chunk saved one depends on when its unlit neighbour was
+/// unloaded from the light engine (vanilla has the same order dependence); the light is equal.
+fn without_implied_sky_layers(r: &Compound) -> Compound {
+    let mut r = r.clone();
+    if let Some(Tag::List(mc_nbt::List::Compound(list))) = r.get_mut("sections") {
+        let mut idx: Vec<usize> = (0..list.len()).collect();
+        idx.sort_by_key(|&i| list[i].get("Y").and_then(|t| t.as_i32()).unwrap_or(0));
+        let mut absent_is_15 = true;
+        for &i in idx.iter().rev() {
+            let Some(Tag::ByteArray(b)) = list[i].get("SkyLight") else { continue };
+            if b.len() != 2048 {
+                continue;
+            }
+            if absent_is_15 && b.iter().all(|&v| v as u8 == 0xFF) {
+                list[i].shift_remove("SkyLight");
+            } else {
+                // bottom row (y = 0): the first 256 nibbles
+                absent_is_15 = b[..128].iter().all(|&v| v as u8 == 0xFF);
+            }
+        }
+    }
+    r
+}
+
+/// (byte-identical, differ only in not-yet-lit light, differ only in implied all-15 sky layers,
+/// differ otherwise).
+fn compare_runs(a: &BTreeMap<(i32, i32), Compound>, b: &BTreeMap<(i32, i32), Compound>) -> (usize, usize, usize, Vec<(i32, i32)>) {
     assert_eq!(a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>(), "same chunks saved");
-    let (mut exact, mut unlit_light_only) = (0, 0);
+    let (mut exact, mut unlit_light_only, mut implied_sky) = (0, 0, 0);
     let mut diff = Vec::new();
     for (k, ra) in a {
         let rb = &b[k];
@@ -213,11 +253,45 @@ fn compare_runs(a: &BTreeMap<(i32, i32), Compound>, b: &BTreeMap<(i32, i32), Com
             exact += 1;
         } else if without_unlit_light(ra) == without_unlit_light(rb) {
             unlit_light_only += 1;
+        } else if without_implied_sky_layers(&without_unlit_light(ra)) == without_implied_sky_layers(&without_unlit_light(rb)) {
+            implied_sky += 1;
         } else {
             diff.push(*k);
         }
     }
-    (exact, unlit_light_only, diff)
+    (exact, unlit_light_only, implied_sky, diff)
+}
+
+#[test]
+fn implied_sky_layers_are_only_the_redundant_ones() {
+    let section = |y: i32, sky: Option<Vec<i8>>| {
+        let mut c = Compound::new();
+        c.insert("Y".into(), Tag::Byte(y as i8));
+        if let Some(s) = sky {
+            c.insert("SkyLight".into(), Tag::ByteArray(s));
+        }
+        c
+    };
+    let full = vec![-1i8; 2048];
+    let mut dark_bottom = vec![-1i8; 2048];
+    dark_bottom[0] = 0; // (0,0,0) = 0 light, so the section below it is not implied 15
+    let rec = |secs: Vec<Compound>| {
+        let mut r = Compound::new();
+        r.insert("sections".into(), Tag::List(mc_nbt::List::Compound(secs)));
+        r
+    };
+    // an all-15 layer under nothing (or under an all-15 one) is redundant
+    let a = rec(vec![section(5, None), section(6, Some(full.clone())), section(7, None)]);
+    let b = rec(vec![section(5, None), section(6, None), section(7, None)]);
+    assert_eq!(without_implied_sky_layers(&a), without_implied_sky_layers(&b));
+    // ... but not under a layer whose bottom row is not all 15
+    let c = rec(vec![section(6, Some(full.clone())), section(7, Some(dark_bottom.clone()))]);
+    let d = rec(vec![section(6, None), section(7, Some(dark_bottom))]);
+    assert_ne!(without_implied_sky_layers(&c), without_implied_sky_layers(&d));
+    // and a layer with any value below 15 is always kept
+    let mut dim = full.clone();
+    dim[100] = 0x7F;
+    assert_ne!(without_implied_sky_layers(&rec(vec![section(6, Some(dim))])), without_implied_sky_layers(&rec(vec![section(6, None)])));
 }
 
 #[test]
@@ -252,9 +326,9 @@ fn determinism_1_vs_8_threads() {
             eprintln!("phase {phase}, {threads} thread(s): {} chunks in {:.1}s, {} records", (2 * r + 1).pow(2), t.as_secs_f64(), recs.len());
             runs.push(recs);
         }
-        let (exact, unlit, diff) = compare_runs(&runs[0], &runs[1]);
+        let (exact, unlit, implied_sky, diff) = compare_runs(&runs[0], &runs[1]);
         eprintln!(
-            "phase {phase}: {exact} of {} records byte-identical, {unlit} differ only in the partial light of not-yet-lit ring chunks, {} differ otherwise",
+            "phase {phase}: {exact} of {} records byte-identical, {unlit} differ only in the partial light of not-yet-lit ring chunks, {implied_sky} only in implied all-15 sky layers, {} differ otherwise",
             runs[0].len(),
             diff.len()
         );
@@ -263,10 +337,11 @@ fn determinism_1_vs_8_threads() {
         }
         assert!(diff.is_empty(), "records differ: {:?}", &diff[..diff.len().min(10)]);
         if phase == 2 {
-            // phase 1's ring (now full and lit): identical including light
+            // phase 1's ring (now full and lit): identical including light values
             for x in center.x - radius - 2..=center.x + radius + 2 {
                 for z in center.z - radius - 2..=center.z + radius + 2 {
-                    assert_eq!(runs[0].get(&(x, z)), runs[1].get(&(x, z)), "chunk {x},{z} after it was lit");
+                    let (a, b) = (runs[0].get(&(x, z)), runs[1].get(&(x, z)));
+                    assert_eq!(a.map(without_implied_sky_layers), b.map(without_implied_sky_layers), "chunk {x},{z} after it was lit");
                 }
             }
         }

@@ -138,7 +138,28 @@ fn dispense(ctx: &mut Ctx, pos: BlockPos, state: BlockState, stack: ItemStack) -
         return Some(dispense_tnt(ctx, pos, state, stack));
     }
     if class("ArrowItem") && !class("SpectralArrowItem") && !class("TippedArrowItem") {
-        return Some(dispense_arrow(ctx, pos, state, stack));
+        return Some(dispense_projectile(ctx, pos, state, stack, Proj::Arrow));
+    }
+    {
+        use crate::entity::types::thrown::ThrownKind;
+        let thrown = [
+            ("SnowballItem", ThrownKind::Snowball),
+            ("EggItem", ThrownKind::Egg),
+            ("SplashPotionItem", ThrownKind::SplashPotion),
+            ("LingeringPotionItem", ThrownKind::LingeringPotion),
+            ("ExperienceBottleItem", ThrownKind::ExperienceBottle),
+        ];
+        for (c, k) in thrown {
+            if class(c) {
+                return Some(dispense_projectile(ctx, pos, state, stack, Proj::Thrown(k)));
+            }
+        }
+    }
+    if class("FireworkRocketItem") {
+        return Some(dispense_projectile(ctx, pos, state, stack, Proj::Firework));
+    }
+    if class("TridentItem") {
+        return Some(dispense_projectile(ctx, pos, state, stack, Proj::Trident));
     }
     if name == "minecraft:honeycomb" {
         return Some(optional(ctx, pos, state, stack, honeycomb));
@@ -150,11 +171,6 @@ fn dispense(ctx: &mut Ctx, pos: BlockPos, state: BlockState, stack: ItemStack) -
         return Some(optional(ctx, pos, state, stack, glowstone));
     }
     for (c, what) in [
-        ("SnowballItem", "snowballs"),
-        ("EggItem", "eggs"),
-        ("ThrowablePotionItem", "splash / lingering potions"),
-        ("ExperienceBottleItem", "experience bottles"),
-        ("FireworkRocketItem", "firework rockets"),
         ("FireChargeItem", "fire charges"),
         ("WindChargeItem", "wind charges"),
         ("SpectralArrowItem", "spectral arrows"),
@@ -392,25 +408,85 @@ fn dispense_tnt(ctx: &mut Ctx, pos: BlockPos, state: BlockState, mut stack: Item
     stack
 }
 
-/// vanilla `ProjectileDispenseBehavior` for arrows (power 1.1, uncertainty 6, event 1002)
-fn dispense_arrow(ctx: &mut Ctx, pos: BlockPos, state: BlockState, mut stack: ItemStack) -> ItemStack {
+/// The projectile of a `ProjectileItem` dispense behaviour.
+#[derive(Clone, Copy)]
+enum Proj {
+    Arrow,
+    Trident,
+    Thrown(crate::entity::types::thrown::ThrownKind),
+    Firework,
+}
+
+/// vanilla `ProjectileDispenseBehavior.execute` (`asProjectile` at the config's position,
+/// `spawnProjectileUsingShoot` along the facing with the config's power / uncertainty) and its
+/// sound (1002, fireworks 1004).
+fn dispense_projectile(ctx: &mut Ctx, pos: BlockPos, state: BlockState, mut stack: ItemStack, kind: Proj) -> ItemStack {
+    use crate::entity::types::thrown::ThrownKind;
     let dir = facing(state);
-    let at = dispense_position(pos, dir);
-    let mut logic = crate::entity::types::arrow::ArrowEntity::new(rand::random());
-    logic.pickup_item = stack.copy_with_count(1);
-    logic.pickup = crate::entity::types::arrow::Pickup::Allowed;
-    let id = ctx.ids.allocate();
-    let mut e = crate::entity::Entity::new(crate::entity::types::kind("minecraft:arrow"), id, at, Box::new(logic));
-    {
-        let crate::entity::Entity { base, logic } = &mut e;
-        if let Some(a) = logic.as_any_mut().downcast_mut::<crate::entity::types::arrow::ArrowEntity>() {
-            let (sx, sy, sz) = dir.offset();
-            a.shoot(base, sx as f64, sy as f64, sz as f64, 1.1, 6.0);
+    let (sx, sy, sz) = dir.offset();
+    let center = Vec3::new(pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5);
+    // DispenseConfig: position function, power, uncertainty, sound
+    let (at, power, uncertainty, event) = match kind {
+        Proj::Firework => {
+            let k = 0.5000099999997474;
+            (Vec3::new(center.x + sx as f64 * k, center.y + sy as f64 * k, center.z + sz as f64 * k), 0.5f32, 1.0f32, 1004)
         }
-    }
+        _ => {
+            // DispenserBlock.getDispensePosition(source, 0.7, (0, 0.1, 0))
+            let at = Vec3::new(center.x + 0.7 * sx as f64, center.y + 0.7 * sy as f64 + 0.1, center.z + 0.7 * sz as f64);
+            let (p, u) = match kind {
+                Proj::Thrown(ThrownKind::SplashPotion | ThrownKind::LingeringPotion | ThrownKind::ExperienceBottle) => (1.1f32 * 1.25, 6.0f32 * 0.5),
+                _ => (1.1, 6.0),
+            };
+            (at, p, u, 1002)
+        }
+    };
+    let one = stack.copy_with_count(1);
+    let (xd, yd, zd) = (sx as f64, sy as f64, sz as f64);
+    let e = match kind {
+        Proj::Arrow => {
+            let mut logic = crate::entity::types::arrow::ArrowEntity::new(rand::random());
+            logic.pickup_item = one;
+            logic.pickup = crate::entity::types::arrow::Pickup::Allowed;
+            let id = ctx.ids.allocate();
+            let mut e = crate::entity::Entity::new(crate::entity::types::kind("minecraft:arrow"), id, at, Box::new(logic));
+            let crate::entity::Entity { base, logic } = &mut e;
+            if let Some(a) = logic.as_any_mut().downcast_mut::<crate::entity::types::arrow::ArrowEntity>() {
+                a.shoot(base, xd, yd, zd, power, uncertainty);
+            }
+            e
+        }
+        Proj::Trident => {
+            // TridentItem.asProjectile: a ThrownTrident with pickup ALLOWED
+            let mut logic = crate::entity::types::arrow::ArrowEntity::new_trident(rand::random());
+            logic.pickup = crate::entity::types::arrow::Pickup::Allowed;
+            let id = ctx.ids.allocate();
+            let mut e = crate::entity::Entity::new(crate::entity::types::kind("minecraft:trident"), id, at, Box::new(crate::entity::types::arrow::ArrowEntity::new_trident(0)));
+            logic.set_trident_item(&mut e.base, &one);
+            logic.shoot(&mut e.base, xd, yd, zd, power, uncertainty);
+            e.logic = Box::new(logic);
+            e
+        }
+        Proj::Thrown(k) => {
+            let mut e = crate::entity::types::thrown::new_at(ctx, k, at, &one);
+            let crate::entity::Entity { base, logic } = &mut e;
+            if let Some(t) = logic.as_any_mut().downcast_mut::<crate::entity::types::thrown::Thrown>() {
+                t.core.shoot(base, xd, yd, zd, power, uncertainty);
+            }
+            e
+        }
+        Proj::Firework => {
+            let mut e = crate::entity::types::firework::new_rocket(ctx, at, &one, None, true);
+            let crate::entity::Entity { base, logic } = &mut e;
+            if let Some(f) = logic.as_any_mut().downcast_mut::<crate::entity::types::firework::FireworkRocket>() {
+                f.core.shoot(base, xd, yd, zd, power, uncertainty);
+            }
+            e
+        }
+    };
     ctx.add_fresh_entity(e);
     stack.shrink(1);
-    ctx.level_event(None, 1002, pos, 0);
+    ctx.level_event(None, event, pos, 0);
     ctx.level_event(None, 2000, pos, dir_id(dir));
     stack
 }

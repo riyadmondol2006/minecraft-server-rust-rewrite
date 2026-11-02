@@ -124,6 +124,12 @@ async fn one_run(ctx: &mut Ctx, r: &Realistic, imp: Impl, view: u32, count: usiz
     }
     let (t1, g1) = qa::gametime(&mut s).await?;
     let w1 = Instant::now();
+    // mcrs reports its loaded full chunks; vanilla exposes no such count
+    let server_chunks: Option<f64> = if imp == Impl::Rust {
+        s.rpc("mcrs:metrics", None).await.ok().and_then(|m| m["loaded_chunks"].as_object().map(|o| o.values().filter_map(|v| v.as_f64()).sum()))
+    } else {
+        None
+    };
     let after = fleet.snapshot();
     for b in &fleet.bots {
         b.stats.lock().unwrap_or_else(|e| e.into_inner()).measure = false;
@@ -175,6 +181,27 @@ async fn one_run(ctx: &mut Ctx, r: &Realistic, imp: Impl, view: u32, count: usiz
         ctx.rec.add(&n("rss_avg_mb"), imp, u.rss_avg_mb);
         ctx.rec.add(&n("rss_peak_mb"), imp, u.rss_max_mb);
         ctx.rec.add(&n("rss_per_player_mb"), imp, u.rss_avg_mb / count as f64);
+        // growth over the window: least-squares slope of RSS (MiB per minute)
+        let pts: Vec<(f64, f64)> = samples.iter().filter(|x| x.t >= rel(w0) && x.t <= rel(w1) && x.proc.rss_kb > 0).map(|x| (x.t / 60.0, x.proc.rss_kb as f64 / 1024.0)).collect();
+        if pts.len() >= 10 {
+            let m = pts.len() as f64;
+            let (mx, my) = (pts.iter().map(|p| p.0).sum::<f64>() / m, pts.iter().map(|p| p.1).sum::<f64>() / m);
+            let sxx: f64 = pts.iter().map(|p| (p.0 - mx).powi(2)).sum();
+            if sxx > 0.0 {
+                ctx.rec.add(&n("rss_growth_mb_per_min"), imp, pts.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum::<f64>() / sxx);
+            }
+        }
+        match server_chunks {
+            Some(c) if c > 0.0 => {
+                ctx.rec.add(&n("server_loaded_chunks"), imp, c);
+                ctx.rec.add(&n("rss_per_loaded_chunk_kb"), imp, u.rss_avg_mb * 1024.0 / c);
+            }
+            _ if imp == Impl::Java => {
+                ctx.rec.na(&n("server_loaded_chunks"), imp, "vanilla exposes no loaded-chunk count (no command, metric or management method)");
+                ctx.rec.na(&n("rss_per_loaded_chunk_kb"), imp, "vanilla exposes no loaded-chunk count; compare RSS per player-view chunk");
+            }
+            _ => {}
+        }
         if !union.is_empty() {
             ctx.rec.add(&n("rss_per_view_chunk_kb"), imp, u.rss_avg_mb * 1024.0 / union.len() as f64);
         }
@@ -258,6 +285,9 @@ fn define(ctx: &mut Ctx, view: u32, count: usize) {
     d(ctx, "rss_peak_mb", "RSS peak", "MiB", false, None);
     d(ctx, "rss_per_player_mb", "RSS per player", "MiB", false, None);
     d(ctx, "rss_per_view_chunk_kb", "RSS per player-view chunk", "KiB", false, Some("RSS avg / size of the union of all bots' tracked views (vanilla ChunkTrackingView geometry) at the end of the window; the server keeps more chunks loaded than that union"));
+    d(ctx, "rss_growth_mb_per_min", "RSS growth during the window", "MiB/min", false, Some("least-squares slope of RSS over the measurement window (/proc every 0.5 s); the JVM grows its heap in steps and rarely returns it"));
+    d(ctx, "server_loaded_chunks", "chunks loaded by the server", "chunks", false, Some("mcrs:metrics loaded_chunks at the end of the window (all dimensions)"));
+    d(ctx, "rss_per_loaded_chunk_kb", "RSS per server-loaded chunk", "KiB", false, None);
     d(ctx, "chunk_latency_p50_ms", "chunk delivery latency P50", "ms", false, Some("per chunk: time from entering a bot's tracked view (set_chunk_cache_center/radius) to its level_chunk_with_light, during the window"));
     d(ctx, "chunk_latency_p95_ms", "chunk delivery latency P95", "ms", false, None);
     d(ctx, "kib_s_per_player", "downstream per player", "KiB/s", false, Some("wire bytes (compressed) received per bot during the window"));
@@ -341,6 +371,31 @@ pub async fn run(ctx: &mut Ctx, r: &Realistic) -> Result<()> {
             ctx.rec.add(&name, imp, v as f64);
         }
     }
+    for x in &r.extra_runs {
+        let (view, count) = (x.view_distance, x.count);
+        let lg = "realistic-lifecycle";
+        ctx.rec.def(&format!("real_v{view}_startup_s"), &format!("View {view}: startup, fresh world (spawn → management `started`)"), "s", false, lg, None);
+        ctx.rec.def(&format!("real_v{view}_save_s"), &format!("View {view}: `save-all flush` after the window"), "s", false, lg, None);
+        ctx.rec.def(&format!("real_v{view}_stop_s"), &format!("View {view}: `stop` → exit after the window"), "s", false, lg, None);
+        ctx.rec.def(&format!("real_v{view}_world_mb"), &format!("View {view}: world size on disk after the run"), "MiB", false, lg, None);
+        define(ctx, view, count);
+        for rep in 0..x.repeats {
+            for imp in ctx.order(rep) {
+                ctx.load_check("realistic", "before");
+                match one_run(ctx, r, imp, view, count, rep).await {
+                    Ok(o) => {
+                        if let Some(m) = o.mspt_avg {
+                            mspt_pts.entry((view, imp)).or_default().push((count as f64, m));
+                        }
+                    }
+                    Err(e) => {
+                        ctx.log(&format!("realistic v{view} p{count} {}: {e:#}", imp.name()));
+                        ctx.rec.fail(&format!("real_v{view}_p{count}_tps"), imp, &format!("{e:#}"));
+                    }
+                }
+            }
+        }
+    }
     for ((view, imp), pts) in mspt_pts {
         let name = format!("mspt_vs_players_v{view}");
         let i = ctx.series.iter().position(|s| s.name == name).unwrap_or_else(|| {
@@ -354,4 +409,63 @@ pub async fn run(ctx: &mut Ctx, r: &Realistic) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Metrics derived after a run from the raw per-run bot reports (`<run>-bots.json`): bytes per
+/// delivered chunk and chunks per player-minute (whole session of each run). Added to the
+/// realistic suite file so the report shows them next to bandwidth per player.
+pub fn derive(raw_dir: &std::path::Path, suite_file: &std::path::Path) -> Result<usize> {
+    use crate::results::{Metric, ResultFile, Side};
+    let re = regex::Regex::new(r"^\d+-real-v(\d+)-p(\d+)-r(\d+)-(java|rust)-bots\.json$").expect("static regex");
+    // (view, players, side) → (KiB per chunk samples, chunks per player-minute samples)
+    type Acc = BTreeMap<(u32, usize, &'static str), (Vec<f64>, Vec<f64>)>;
+    let mut acc: Acc = BTreeMap::new();
+    for e in std::fs::read_dir(raw_dir)?.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(k) = re.captures(&name) else { continue };
+        let view: u32 = k[1].parse()?;
+        let count: usize = k[2].parse()?;
+        let side: &'static str = if &k[4] == "java" { "java" } else { "rust" };
+        let bots: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(e.path())?)?;
+        let wire: f64 = bots.iter().filter_map(|b| b["wire_in"].as_f64()).sum();
+        let chunks: f64 = bots.iter().filter_map(|b| b["chunks"].as_f64()).sum();
+        let play_min: f64 = bots.iter().filter_map(|b| b["play_seconds"].as_f64()).sum::<f64>() / 60.0;
+        let entry = acc.entry((view, count, side)).or_default();
+        if chunks > 0.0 {
+            entry.0.push(wire / chunks / 1024.0);
+        }
+        if play_min > 0.0 {
+            entry.1.push(chunks / play_min);
+        }
+    }
+    let mut f: ResultFile = serde_json::from_str(&std::fs::read_to_string(suite_file)?)?;
+    let side_of = |v: &[f64]| -> Option<Side> {
+        let s = crate::stats::summarize(v)?;
+        Some(Side { value: Some(s.mean), samples: v.to_vec(), stddev: s.stddev, min: Some(s.min), max: Some(s.max), n: Some(v.len()), na: None })
+    };
+    let mut added = 0;
+    let keys: std::collections::BTreeSet<(u32, usize)> = acc.keys().map(|k| (k.0, k.1)).collect();
+    for (view, count) in keys {
+        let get = |side: &str, i: usize| acc.get(&(view, count, if side == "java" { "java" } else { "rust" })).map(|x| if i == 0 { x.0.clone() } else { x.1.clone() }).unwrap_or_default();
+        for (i, key, label, unit, better) in [
+            (0usize, "kib_per_chunk", "bytes per delivered chunk (whole session)", "KiB/chunk", "lower"),
+            (1, "chunks_per_player_min", "chunks delivered per player-minute (whole session)", "chunks/min", "higher"),
+        ] {
+            let name = format!("real_v{view}_p{count}_{key}");
+            f.metrics.retain(|m| m.name != name);
+            f.metrics.push(Metric {
+                name,
+                label: Some(format!("{count} players: {label}")),
+                unit: Some(unit.into()),
+                better: better.into(),
+                group: Some(format!("realistic-v{view}")),
+                note: Some("derived from the raw per-run bot reports (wire bytes and chunk packets received over each bot's whole session); bandwidth per player depends on how many chunks the bots were sent, e.g. an explorer that is not held back by missing chunks travels farther".into()),
+                java: side_of(&get("java", i)),
+                rust: side_of(&get("rust", i)),
+            });
+            added += 1;
+        }
+    }
+    std::fs::write(suite_file, serde_json::to_string_pretty(&f)?)?;
+    Ok(added)
 }

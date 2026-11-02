@@ -135,6 +135,9 @@ pub struct PStats {
     /// Server teleports we did not cause (moved wrongly / too quickly / into a block ...).
     pub corrections: u64,
     pub correction_examples: Vec<String>,
+    /// Server teleports within 3 s of a (re)spawn (vanilla 26.3 flags a fast teleport accept as
+    /// "moved too quickly" before the connection's first tick; kept apart from `corrections`).
+    pub login_corrections: u64,
     pub expected_teleports: u64,
     pub commands_sent: u64,
     pub command_errors: Counted,
@@ -1047,6 +1050,8 @@ impl Bot {
                 } else if self.expected_tp > 0 && self.tick <= self.expected_tp_until {
                     self.expected_tp -= 1;
                     self.st().expected_teleports += 1;
+                } else if self.tick.saturating_sub(self.spawn_tick) < 60 {
+                    self.st().login_corrections += 1;
                 } else {
                     let d = ((was[0] - nx).powi(2) + (was[1] - ny).powi(2) + (was[2] - nz).powi(2)).sqrt();
                     let mut st = self.st();

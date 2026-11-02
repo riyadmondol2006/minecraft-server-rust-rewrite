@@ -87,6 +87,22 @@ pub struct ArrowEntity {
     /// vanilla wasTouchingWater (updated at the end of the flying tick, like baseTick)
     was_touching_water: bool,
     random: LegacyRandom,
+    /// `Some` for vanilla `ThrownTrident` (an `AbstractArrow` subclass)
+    pub trident: Option<TridentState>,
+}
+
+/// vanilla `ThrownTrident` fields
+#[derive(Clone, Debug, Default)]
+pub struct TridentState {
+    pub dealt_damage: bool,
+    /// vanilla clientSideReturnTridentTickCount (the return sound plays once)
+    pub return_ticks: i32,
+}
+
+/// ThrownTrident synched data (after AbstractArrow's)
+pub mod trident_data {
+    pub const LOYALTY: u8 = super::FIRST_SUBCLASS + 3;
+    pub const FOIL: u8 = super::FIRST_SUBCLASS + 4;
 }
 
 /// Who the owner is right now.
@@ -97,6 +113,10 @@ struct OwnerInfo {
     bb: Aabb,
     player: Option<usize>,
     living: bool,
+    living_alive: bool,
+    spectator: bool,
+    eye: Vec3,
+    width: f32,
 }
 
 /// vanilla Mth.ceil(double)
@@ -161,6 +181,154 @@ impl ArrowEntity {
             last_deflected_by: None,
             was_touching_water: false,
             random: LegacyRandom::new(seed),
+            trident: None,
+        }
+    }
+
+    /// vanilla `new ThrownTrident(type, level)`: trident pickup item, `TRIDENT_HIT_GROUND`
+    pub fn new_trident(seed: i64) -> ArrowEntity {
+        let mut a = ArrowEntity::new(seed);
+        a.trident = Some(TridentState::default());
+        a.pickup_item = ItemStack::of("minecraft:trident", 1).unwrap_or(ItemStack::EMPTY);
+        a.sound_event = "minecraft:item.trident.hit_ground".into();
+        a
+    }
+
+    /// ThrownTrident.ID_LOYALTY
+    pub fn loyalty(e: &EntityBase) -> i32 {
+        e.data.byte(trident_data::LOYALTY) as i32
+    }
+
+    /// vanilla `ThrownTrident.getLoyaltyFromItem` (`trident_return_acceleration`, 0..127)
+    pub fn loyalty_from_item(item: &ItemStack) -> i8 {
+        let mut r = LegacyRandom::new(0);
+        let v = crate::enchant::effects::modify(item, "minecraft:trident_return_acceleration", 0.0, &mut r, crate::enchant::effects::Requirements::Unchecked);
+        (v as i32).clamp(0, 127) as i8
+    }
+
+    /// Set the trident item (loyalty + foil data like the vanilla constructor).
+    pub fn set_trident_item(&mut self, e: &mut EntityBase, item: &ItemStack) {
+        self.pickup_item = item.copy_with_count(1);
+        e.data.set(trident_data::LOYALTY, DataValue::Byte(Self::loyalty_from_item(item)));
+        e.data.set(trident_data::FOIL, DataValue::Bool(item.is_enchanted() || item.component("minecraft:enchantment_glint_override").and_then(|t| t.as_bool()).unwrap_or(false)));
+    }
+
+    fn owned_by(&self, uuid: &Uuid) -> bool {
+        self.owner.as_ref() == Some(uuid)
+    }
+
+    /// vanilla `ThrownTrident.tick` before `super.tick()`: loyalty return to a living owner
+    fn trident_pre_tick(&mut self, e: &mut EntityBase, ctx: &mut Ctx) -> bool {
+        let Some(t) = self.trident.as_mut() else { return true };
+        if self.in_ground_time > 4 {
+            t.dealt_damage = true;
+        }
+        let loyalty = Self::loyalty(e);
+        let dealt = t.dealt_damage;
+        if loyalty <= 0 || !(dealt || self.no_physics) {
+            return true;
+        }
+        let Some(owner) = self.owner_info(ctx) else { return true };
+        // isAcceptibleReturnOwner: alive, not a spectating player
+        let acceptable = owner.living_alive && !owner.spectator;
+        if !acceptable {
+            if self.pickup == Pickup::Allowed {
+                let stack = self.pickup_item.clone();
+                spawn_at_location(ctx, e, stack, 0.1);
+            }
+            e.discard();
+            return false;
+        }
+        let eye = owner.eye;
+        if owner.player.is_none() && vec::length_sqr(vec::sub(e.pos, eye)).sqrt() < owner.width as f64 + 1.0 {
+            e.discard();
+            return false;
+        }
+        self.set_no_physics(e, true);
+        let v = vec::sub(eye, e.pos);
+        e.pos = Vec3::new(e.pos.x, e.pos.y + v.y * 0.015 * loyalty as f64, e.pos.z);
+        let accel = 0.05 * loyalty as f64;
+        e.delta = vec::add(vec::scale(e.delta, 0.95), vec::scale(vec::normalize(v), accel));
+        if let Some(t) = self.trident.as_mut() {
+            if t.return_ticks == 0 {
+                crate::entity::living::tick::play_entity_sound(e, ctx, "minecraft:item.trident.return", 10.0, 1.0);
+            }
+            t.return_ticks += 1;
+        }
+        true
+    }
+
+    /// vanilla `AbstractArrow.findHitEntity` for tridents: the nearest entity on the segment
+    /// (`ProjectileUtil.getEntityHitResult` with `computeMargin`), none once it dealt damage.
+    fn find_hit_entity(&mut self, e: &EntityBase, ctx: &Ctx, from: Vec3, to: Vec3) -> Vec<(Target, i32, Vec3, Vec3)> {
+        if self.trident.as_ref().is_some_and(|t| t.dealt_damage) {
+            return Vec::new();
+        }
+        let area = e.bb().expand_towards(e.delta).inflate(1.0, 1.0, 1.0);
+        let margin = crate::entity::types::projectile::compute_margin(e.tick_count) as f64;
+        let owner = self.owner_info(ctx);
+        let mut best: Option<(Target, i32, Vec3, Vec3)> = None;
+        let mut nearest = f64::MAX;
+        let mut cands: Vec<(Target, i32, Aabb, Vec3, Option<usize>)> = Vec::new();
+        ctx.level.entities.query(&area, |h, o| {
+            let b = &o.base;
+            if b.id != e.id && b.removed.is_none() && b.is_alive_living() && o.logic.is_pickable(b) && b.bb().intersects(&area) {
+                cands.push((Target::Entity(h), b.id, b.bb(), b.pos, None));
+            }
+            cands.len() < 1024
+        });
+        for i in ctx.level_players() {
+            let p = &ctx.players[i];
+            if !p.is_spectator() && p.health > 0.0 && p.bounding_box().intersects(&area) {
+                cands.push((Target::Player(i), p.entity_id, p.bounding_box(), p.pos, Some(i)));
+            }
+        }
+        for (t, id, bb, pos, player) in cands {
+            if !self.can_hit(ctx, id, player, owner.as_ref()) {
+                continue;
+            }
+            let b = bb.inflate(margin, margin, margin);
+            if let Some(loc) = clip_box(b.min, b.max, from, to) {
+                let d = vec::length_sqr(vec::sub(loc, from));
+                if d < nearest {
+                    nearest = d;
+                    best = Some((t, id, loc, pos));
+                }
+            }
+        }
+        best.into_iter().collect()
+    }
+
+    /// vanilla `ThrownTrident.onHitEntity`
+    fn trident_hit_entity(&mut self, e: &mut EntityBase, ctx: &mut Ctx, target: Target, _id: i32) {
+        let owner = self.owner_info(ctx);
+        let me = {
+            let mut a = crate::combat::actor_of_entity(e);
+            a.projectile = Some(ProjectileInfo { delta: e.delta, pierce_level: 0, is_arrow: true });
+            a
+        };
+        // trident(this, owner == null ? this : owner)
+        let causing = owner.as_ref().map(|o| o.actor.clone()).unwrap_or_else(|| me.clone());
+        let src = DamageSource::indirect("minecraft:trident", me, Some(causing));
+        let weapon = self.pickup_item.clone();
+        let dmg = crate::combat::enchant::modify_damage(&weapon, 8.0);
+        if let Some(t) = self.trident.as_mut() {
+            t.dealt_damage = true;
+        }
+        let was_hurt = crate::combat::hurt(ctx, target, &src, dmg);
+        if was_hurt {
+            crate::combat::enchant::post_attack_effects(&weapon);
+            let _ = crate::combat::enchant::modify_knockback(&weapon, 0.0);
+        }
+        // projectileReceivesSideEffectsOnHit: endermen only when hurt
+        let enderman = matches!(target, Target::Entity(h) if ctx.level.entities.get(h).is_some_and(|o| o.base.kind == super::kind("minecraft:enderman")));
+        if !enderman || was_hurt {
+            crate::entity::living::tick::play_entity_sound(e, ctx, "minecraft:item.trident.hit", 1.0, 1.0);
+            // deflect(REVERSE, entity, owner, false, (0.02, 0.2, 0.02))
+            let rotation = 170.0 + self.random.next_float() * 20.0;
+            e.delta = Vec3::new(e.delta.x * (-0.02 * 0.5), e.delta.y * (-0.2 * 0.5), e.delta.z * (-0.02 * 0.5));
+            e.y_rot += rotation;
+            e.needs_sync = true;
         }
     }
 
@@ -183,7 +351,7 @@ impl ArrowEntity {
     pub fn pierce_level(e: &EntityBase) -> u8 {
         e.data.byte(data::PIERCE_LEVEL) as u8
     }
-    fn set_pierce_level(e: &mut EntityBase, v: u8) {
+    pub fn set_pierce_level(e: &mut EntityBase, v: u8) {
         e.data.set(data::PIERCE_LEVEL, DataValue::Byte(v as i8));
     }
     /// vanilla setNoPhysics (flag 2 for the client)
@@ -231,7 +399,17 @@ impl ArrowEntity {
         if let Some(i) = ctx.level_players().find(|&i| ctx.players[i].profile.id == u) {
             let p = &ctx.players[i];
             self.owner_id = Some(p.entity_id);
-            return Some(OwnerInfo { target: Target::Player(i), actor: crate::combat::actor_of_player(p), bb: p.bounding_box(), player: Some(i), living: true });
+            return Some(OwnerInfo {
+                target: Target::Player(i),
+                actor: crate::combat::actor_of_player(p),
+                bb: p.bounding_box(),
+                player: Some(i),
+                living: true,
+                living_alive: p.health > 0.0 && !p.removed,
+                spectator: p.is_spectator(),
+                eye: p.eye_pos(),
+                width: 0.6,
+            });
         }
         let h = ctx.level.entities.handle_of_uuid(&u)?;
         let o = ctx.level.entities.get(h)?;
@@ -239,7 +417,17 @@ impl ArrowEntity {
             return None;
         }
         self.owner_id = Some(o.base.id);
-        Some(OwnerInfo { target: Target::Entity(h), actor: crate::combat::actor_of_entity(&o.base), bb: o.base.bb(), player: None, living: o.base.living.is_some() })
+        Some(OwnerInfo {
+            target: Target::Entity(h),
+            actor: crate::combat::actor_of_entity(&o.base),
+            bb: o.base.bb(),
+            player: None,
+            living: o.base.living.is_some(),
+            living_alive: o.base.is_alive_living(),
+            spectator: false,
+            eye: o.base.eye_pos(),
+            width: o.base.dims()[0],
+        })
     }
 
     /// vanilla Projectile.checkLeftOwner / isOutsideOwnerCollisionRange
@@ -344,6 +532,10 @@ impl ArrowEntity {
 
     /// vanilla AbstractArrow.onHitEntity
     fn on_hit_entity(&mut self, e: &mut EntityBase, ctx: &mut Ctx, target: Target, id: i32) {
+        if self.trident.is_some() {
+            self.trident_hit_entity(e, ctx, target, id);
+            return;
+        }
         let pow = vec::length_sqr(e.delta).sqrt() as f32;
         let owner = self.owner_info(ctx);
         let me = self.arrow_actor(e);
@@ -514,7 +706,7 @@ impl ArrowEntity {
         while e.removed.is_none() && guard < 64 {
             guard += 1;
             let initial = e.pos;
-            let mut hits = self.find_hit_entities(e, ctx, initial, block_hit.location);
+            let mut hits = if self.trident.is_some() { self.find_hit_entity(e, ctx, initial, block_hit.location) } else { self.find_hit_entities(e, ctx, initial, block_hit.location) };
             // stable sort by the distance to the entities' positions
             hits.sort_by(|a, b| {
                 let da = vec::length_sqr(vec::sub(a.3, initial));
@@ -584,6 +776,20 @@ impl ArrowEntity {
 
     /// The arrow's item when it is picked up.
     fn try_pickup(&self, ctx: &mut Ctx, player: usize) -> bool {
+        let base = self.try_pickup_base(ctx, player);
+        if base || self.trident.is_none() {
+            return base;
+        }
+        // ThrownTrident.tryPickup: a returning trident goes to its owner's inventory
+        let uuid = ctx.players[player].profile.id;
+        if self.no_physics && self.owned_by(&uuid) {
+            let mut s = self.pickup_item.clone();
+            return crate::menu::inventory::add(&mut ctx.players[player], &mut s);
+        }
+        false
+    }
+
+    fn try_pickup_base(&self, ctx: &mut Ctx, player: usize) -> bool {
         match self.pickup {
             Pickup::Disallowed => false,
             Pickup::Allowed => {
@@ -623,7 +829,12 @@ impl EntityLogic for ArrowEntity {
         d.define(data::FLAGS, DataValue::Byte(0));
         d.define(data::PIERCE_LEVEL, DataValue::Byte(0));
         d.define(data::IN_GROUND, DataValue::Bool(false));
-        d.define(data::EFFECT_COLOR, DataValue::Int(-1));
+        if self.trident.is_some() {
+            d.define(trident_data::LOYALTY, DataValue::Byte(0));
+            d.define(trident_data::FOIL, DataValue::Bool(false));
+        } else {
+            d.define(data::EFFECT_COLOR, DataValue::Int(-1));
+        }
     }
     fn default_gravity(&self) -> f64 {
         0.05
@@ -648,6 +859,10 @@ impl EntityLogic for ArrowEntity {
         false
     }
     fn player_touch(&mut self, e: &mut EntityBase, ctx: &mut Ctx, player: usize) {
+        // ThrownTrident.playerTouch: only its owner (or anyone when ownerless)
+        if self.trident.is_some() && !(self.owner.is_none() || self.owned_by(&ctx.players[player].profile.id)) {
+            return;
+        }
         if (Self::is_in_ground(e) || self.no_physics) && self.shake_time <= 0 && self.try_pickup(ctx, player) {
             let pid = ctx.players[player].entity_id;
             e.tracked.broadcast(&mc_protocol::packets::play::TakeItemEntity { item_id: e.id, player_id: pid, amount: 1 });
@@ -656,6 +871,9 @@ impl EntityLogic for ArrowEntity {
     }
     /// vanilla AbstractArrow.tick (+ Projectile.tick + Entity.tick)
     fn tick(&mut self, e: &mut EntityBase, ctx: &mut Ctx) {
+        if !self.trident_pre_tick(e, ctx) {
+            return;
+        }
         let physics = !self.no_physics;
         let movement = e.delta;
         let bp = e.block_position();
@@ -679,10 +897,12 @@ impl EntityLogic for ArrowEntity {
             if self.last_state != Some(bs) && Self::should_fall(e, ctx) {
                 self.start_falling(e);
             } else {
-                // tickDespawn
-                self.life += 1;
-                if self.life >= 1200 {
-                    e.discard();
+                // tickDespawn (ThrownTrident: never for a pickable loyal trident)
+                if !(self.trident.is_some() && self.pickup == Pickup::Allowed && Self::loyalty(e) > 0) {
+                    self.life += 1;
+                    if self.life >= 1200 {
+                        e.discard();
+                    }
                 }
             }
             self.in_ground_time += 1;
@@ -697,7 +917,9 @@ impl EntityLogic for ArrowEntity {
         self.in_ground_time = 0;
         let original = e.pos;
         if self.was_touching_water {
-            e.delta = vec::scale(e.delta, 0.6000000238418579);
+            // getWaterInertia: 0.6 (ThrownTrident 0.99)
+            let inertia = if self.trident.is_some() { 0.99f32 } else { 0.6f32 };
+            e.delta = vec::scale(e.delta, inertia as f64);
         }
         let y_rot = (crate::physics::mth_atan2(movement.x, movement.z) * 57.2957763671875) as f32;
         let y_rot = if physics { y_rot } else { (crate::physics::mth_atan2(-movement.x, -movement.z) * 57.2957763671875) as f32 };
@@ -753,6 +975,9 @@ impl EntityLogic for ArrowEntity {
         if let Some(w) = self.weapon.as_ref().and_then(|w| w.to_nbt()) {
             out.insert("weapon".into(), Tag::Compound(w));
         }
+        if let Some(t) = &self.trident {
+            out.insert("DealtDamage".into(), Tag::Byte(t.dealt_damage as i8));
+        }
     }
     fn load(&mut self, e: &mut EntityBase, nbt: &Compound) {
         self.owner = nbt.get("Owner").and_then(crate::entity::persist::uuid_from_tag);
@@ -778,8 +1003,16 @@ impl EntityLogic for ArrowEntity {
             self.pickup_item = item;
         }
         self.weapon = nbt.get("weapon").and_then(|v| v.as_compound()).and_then(ItemStack::from_nbt);
+        if let Some(t) = self.trident.as_mut() {
+            t.dealt_damage = nbt.get("DealtDamage").and_then(|v| v.as_bool()).unwrap_or(false);
+            let item = self.pickup_item.clone();
+            e.data.set(trident_data::LOYALTY, DataValue::Byte(Self::loyalty_from_item(&item)));
+        }
     }
     fn owned_keys(&self) -> &'static [&'static str] {
+        if self.trident.is_some() {
+            return &["Owner", "LeftOwner", "HasBeenShot", "life", "inBlockState", "shake", "inGround", "pickup", "damage", "crit", "PierceLevel", "SoundEvent", "item", "weapon", "DealtDamage"];
+        }
         &["Owner", "LeftOwner", "HasBeenShot", "life", "inBlockState", "shake", "inGround", "pickup", "damage", "crit", "PierceLevel", "SoundEvent", "item", "weapon"]
     }
     fn as_any(&self) -> &dyn Any {

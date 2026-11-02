@@ -1,0 +1,38 @@
+# Preliminary realistic run (~2 h) on the shared development machine; the full grid
+# (bench/realistic.toml: 1–100 players, view 10 and 32) runs on a quiet machine at the end.
+name = "realistic"
+label = "preliminary — shared machine"
+seed = "12345"
+repeats = 3
+server_cpus = "0-7"
+bench_cpus = "10-15"
+memory_max = "6G"
+java_args = ["-Xmx4G"]
+port = 25724
+mgmt_port = 25725
+noisy_background_cores = 3.0
+
+[realistic]
+counts = [1, 10, 25, 50]
+view_distances = [10]
+warmup_s = 45
+window_s = 90
+stagger_ms = 250
+sample_every_s = 5
+degrade_tps = 15.0
+exclude = []
+
+[[realistic.extra_runs]]
+view_distance = 32
+count = 25
+repeats = 1
+
+[realistic.weights]
+explorer = 3
+miner = 2
+builder = 2
+fighter = 2
+redstoner = 1
+chatter = 2
+afk = 2
+churn = 1

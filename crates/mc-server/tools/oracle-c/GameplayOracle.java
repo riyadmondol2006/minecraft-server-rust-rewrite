@@ -9,6 +9,8 @@
 //   GameplayOracle tree <out.json>   (the live dispatcher tree in Brigadier child order)
 //   GameplayOracle menus <spec.json> <out.json>   (anvil / enchanting table / grindstone results)
 //   GameplayOracle decode-recipes <payload.bin> <out.json>   (decode mcrs's UpdateRecipes, compare)
+//   GameplayOracle decode-recipe-book <payload.bin> <out.json>   (decode mcrs's RecipeBookAdd with
+//       every recipe display, compare each entry with the server's RecipeManager display by id)
 import java.nio.file.*;
 import java.util.*;
 import java.net.Proxy;
@@ -102,6 +104,7 @@ public final class GameplayOracle {
       case "menus" -> menus(server, Path.of(args[1]), Path.of(args[2]));
       case "decode-recipes" -> decodeRecipes(server, Path.of(args[1]), Path.of(args[2]));
       case "decode-advancements" -> decodeAdvancements(server, Path.of(args[1]), Path.of(args[2]));
+      case "decode-recipe-book" -> decodeRecipeBook(server, Path.of(args[1]), Path.of(args[2]));
       case "tree" -> Files.writeString(Path.of(args[1]), GSON.toJson(net.minecraft.commands.synchronization.ArgumentUtils.serializeNodeToJson(server.getCommands().getDispatcher(), server.getCommands().getDispatcher().getRoot())));
       default -> throw new IllegalArgumentException("unknown command " + args[0]);
     }
@@ -384,6 +387,83 @@ public final class GameplayOracle {
       if (eq) scEqual++;
     }
     o.addProperty("stonecutter_equal", scEqual);
+    Files.writeString(out, GSON.toJson(o));
+  }
+
+  /** Items of a resolved slot display, as sorted "item count components" strings (the smithing
+   *  trim demo resolves with an identity-hash-seeded random: compared structurally). */
+  static List<String> slotItems(net.minecraft.world.item.crafting.display.SlotDisplay d, net.minecraft.util.context.ContextMap ctx) {
+    var out = new ArrayList<String>();
+    if (d instanceof net.minecraft.world.item.crafting.display.SlotDisplay.SmithingTrimDemoSlotDisplay t) {
+      out.add("trim demo base=" + slotItems(t.base(), ctx) + " material=" + slotItems(t.material(), ctx) + " pattern=" + t.pattern().unwrapKey().map(k -> k.identifier().toString()).orElse("direct"));
+      return out;
+    }
+    for (var st : d.resolveForStacks(ctx)) out.add(BuiltInRegistries.ITEM.getKey(st.getItem()) + " " + st.getCount() + " " + st.getComponentsPatch());
+    Collections.sort(out);
+    return out;
+  }
+
+  /** Every slot of a recipe display (type-specific order) resolved to item lists. */
+  static List<List<String>> displaySlots(net.minecraft.world.item.crafting.display.RecipeDisplay d, net.minecraft.util.context.ContextMap ctx) {
+    var slots = new ArrayList<net.minecraft.world.item.crafting.display.SlotDisplay>();
+    if (d instanceof net.minecraft.world.item.crafting.display.ShapedCraftingRecipeDisplay s) { slots.addAll(s.ingredients()); }
+    else if (d instanceof net.minecraft.world.item.crafting.display.ShapelessCraftingRecipeDisplay s) { slots.addAll(s.ingredients()); }
+    else if (d instanceof net.minecraft.world.item.crafting.display.FurnaceRecipeDisplay s) { slots.add(s.ingredient()); slots.add(s.fuel()); }
+    else if (d instanceof net.minecraft.world.item.crafting.display.StonecutterRecipeDisplay s) { slots.add(s.input()); }
+    else if (d instanceof net.minecraft.world.item.crafting.display.SmithingRecipeDisplay s) { slots.add(s.template()); slots.add(s.base()); slots.add(s.addition()); }
+    slots.add(d.result());
+    slots.add(d.craftingStation());
+    var out = new ArrayList<List<String>>();
+    for (var s : slots) out.add(slotItems(s, ctx));
+    return out;
+  }
+
+  static String describe(net.minecraft.world.item.crafting.display.RecipeDisplay d) {
+    String extra = "";
+    if (d instanceof net.minecraft.world.item.crafting.display.ShapedCraftingRecipeDisplay s) extra = s.width() + "x" + s.height();
+    if (d instanceof net.minecraft.world.item.crafting.display.FurnaceRecipeDisplay s) extra = s.duration() + "/" + s.experience();
+    return d.type().toString() + " " + extra;
+  }
+
+  /** Decode an mcrs ClientboundRecipeBookAddPacket body (all displays) and compare every entry
+   *  with the server's own display of the same id: recipe display type, group, category,
+   *  crafting requirements (items) and every slot resolved to its stacks. */
+  static void decodeRecipeBook(MinecraftServer server, Path in, Path out) throws Exception {
+    byte[] bytes = Files.readAllBytes(in);
+    var buf = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.wrappedBuffer(bytes), server.registryAccess());
+    var pkt = net.minecraft.network.protocol.game.ClientboundRecipeBookAddPacket.STREAM_CODEC.decode(buf);
+    var o = new JsonObject();
+    o.addProperty("trailing_bytes", buf.readableBytes());
+    var rm = server.getRecipeManager();
+    var ctx = net.minecraft.world.item.crafting.display.SlotDisplayContext.fromLevel(server.overworld());
+    int equal = 0, count = 0, wantTotal = 0;
+    while (rm.getRecipeFromDisplay(new net.minecraft.world.item.crafting.display.RecipeDisplayId(wantTotal)) != null) wantTotal++;
+    var diffs = new JsonArray();
+    for (var e : pkt.entries()) {
+      count++;
+      var got = e.contents();
+      var want = rm.getRecipeFromDisplay(got.id());
+      String why = null;
+      if (want == null) why = "no vanilla display " + got.id().index();
+      else {
+        var w = want.display();
+        if (!describe(w.display()).equals(describe(got.display()))) why = "display " + describe(w.display()) + " vs " + describe(got.display());
+        else if (!w.group().equals(got.group())) why = "group " + w.group() + " vs " + got.group();
+        else if (!w.category().equals(got.category())) why = "category";
+        else if (!displaySlots(w.display(), ctx).equals(displaySlots(got.display(), ctx))) why = "slots " + displaySlots(w.display(), ctx) + " vs " + displaySlots(got.display(), ctx);
+        else {
+          var wr = w.craftingRequirements().map(l -> l.stream().map(i -> i.items().map(h -> BuiltInRegistries.ITEM.getKey(h.value()).toString()).sorted().toList()).toList());
+          var gr = got.craftingRequirements().map(l -> l.stream().map(i -> i.items().map(h -> BuiltInRegistries.ITEM.getKey(h.value()).toString()).sorted().toList()).toList());
+          if (!wr.equals(gr)) why = "requirements";
+        }
+        if (why != null) why = want.parent().id().identifier() + ": " + why;
+      }
+      if (why == null) equal++; else if (diffs.size() < 20) diffs.add(why);
+    }
+    o.addProperty("entries", count);
+    o.addProperty("vanilla_displays", wantTotal);
+    o.addProperty("equal", equal);
+    o.add("diffs", diffs);
     Files.writeString(out, GSON.toJson(o));
   }
 

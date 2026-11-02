@@ -153,6 +153,8 @@ pub struct TickSample {
     pub p95: Option<f64>,
     pub p99: Option<f64>,
     pub players: Option<u32>,
+    /// Server-side entity counts by type (`execute if entity @e[type=…]`), when sampled.
+    pub entities: BTreeMap<String, u32>,
 }
 
 fn num(s: &str) -> Option<f64> {
@@ -178,6 +180,17 @@ pub async fn tick_query(s: &mut Server) -> Result<(Option<f64>, Option<f64>, Opt
     let avg = lines.iter().find_map(|l| avg_re.captures(l).and_then(|c| num(&c[1])));
     let c = pct.captures(&line);
     Ok((avg, c.as_ref().and_then(|c| num(&c[1])), c.as_ref().and_then(|c| num(&c[2])), c.as_ref().and_then(|c| num(&c[3]))))
+}
+
+/// Entity types whose server-side count the soak samples (natural spawning comparison).
+pub const COUNTED: &[&str] = &["zombie", "husk", "skeleton", "creeper", "spider", "enderman", "drowned", "witch", "slime", "item"];
+
+/// vanilla `execute if entity <selector>` → "Test passed, count: N" (0 when the test fails).
+pub async fn entity_count(s: &mut Server, selector: &str) -> Option<u32> {
+    let r = Regex::new(r"Test (passed, count: (\d+)|failed)").expect("static regex");
+    let (_, line) = s.command(&format!("execute if entity {selector}"), &r, Duration::from_secs(5)).await.ok()?;
+    let c = r.captures(&line)?;
+    Some(c.get(2).and_then(|m| m.as_str().parse().ok()).unwrap_or(0))
 }
 
 pub async fn players_online(s: &mut Server) -> Option<u32> {
@@ -295,6 +308,7 @@ pub fn aggregate(stats: &[PStats]) -> Value {
                 "expected_disconnects": sum(&|s| s.expected_disconnects as f64),
                 "voluntary_quits": sum(&|s| s.voluntary_quits as f64),
                 "corrections": sum(&|s| s.corrections as f64),
+                "login_corrections": sum(&|s| s.login_corrections as f64),
                 "corrections_per_play_hour": sum(&|s| s.corrections as f64) / (sum(&|s| s.play_seconds) / 3600.0).max(1e-9),
                 "correction_examples": v.iter().flat_map(|s| s.correction_examples.iter().take(2).map(move |e| format!("{}: {e}", s.name))).take(12).collect::<Vec<_>>(),
                 "expected_teleports": sum(&|s| s.expected_teleports as f64),
@@ -382,6 +396,8 @@ pub struct SoakOpts {
     pub sample_s: u64,
     pub keep_world: bool,
     pub label: String,
+    /// Sample server-side entity counts by type with every tick sample.
+    pub count_entities: bool,
 }
 
 fn seed_u64(s: &str) -> u64 {
@@ -549,6 +565,16 @@ pub async fn soak(o: SoakOpts) -> Result<PathBuf> {
                 ts.p99 = p99;
             }
             ts.players = players_online(&mut srv).await;
+            if o.count_entities {
+                for t in COUNTED {
+                    if let Some(n) = entity_count(&mut srv, &format!("@e[type=minecraft:{t}]")).await {
+                        ts.entities.insert((*t).into(), n);
+                    }
+                }
+                if let Some(n) = entity_count(&mut srv, "@e").await {
+                    ts.entities.insert("all".into(), n);
+                }
+            }
             if ticks.len().is_multiple_of(8) {
                 logp(&format!(
                     "t={:.0}s tps={:?} mspt={:?} p99={:?} players={:?}",
@@ -666,7 +692,7 @@ pub fn compare(java: &Path, rust: &Path) -> Result<String> {
     };
     let _ = writeln!(s, "## Outcomes (all bots)\n\n| Outcome | Java | mcrs |\n|---|---|---|");
     let keys = [
-        "sessions", "play_hours", "kicks", "connection_lost", "connect_failures", "expected_disconnects", "corrections", "corrections_per_play_hour",
+        "sessions", "play_hours", "kicks", "connection_lost", "connect_failures", "expected_disconnects", "corrections", "corrections_per_play_hour", "login_corrections",
         "commands_sent", "command_errors", "command_no_reply", "chat_sent", "chat_echoed", "digs_started", "digs_confirmed", "digs_rejected", "places",
         "places_confirmed", "places_rejected", "items_picked", "inventory_resyncs", "attacks", "hits_landed", "damage_taken", "deaths", "respawns",
         "container_opens", "container_open_failures", "crafts_ok", "crafts_failed", "smelts_ok", "smelts_failed", "toggles", "toggles_confirmed",

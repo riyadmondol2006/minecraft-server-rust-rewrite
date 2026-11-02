@@ -78,6 +78,12 @@ pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
                 // vanilla setSprinting (agent A: sprint speed modifier)
                 1 => crate::combat::player::set_sprinting(p, true),
                 2 => crate::combat::player::set_sprinting(p, false),
+                // vanilla START_FALL_FLYING: tryToStartFallFlying, else stopFallFlying
+                6 => {
+                    if !crate::combat::player::try_start_fall_flying(p) {
+                        p.combat.fall_flying = false;
+                    }
+                }
                 _ => {}
             }
             p.entity_data_dirty = true;

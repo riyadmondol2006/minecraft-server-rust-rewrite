@@ -228,6 +228,9 @@ pub trait MobLike: EntityLogic + HurtHooks + Sized + 'static {
     /// Entity-random draws of the vanilla constructor that happen before LivingEntity's yaw
     /// draw (`defineSynchedData` defaults such as ZombieVillager's random profession)
     fn construct_random(&mut self, e: &mut EntityBase, r: &mut mc_worldgen::random::LegacyRandom) {}
+    /// Entity-random draws of the vanilla constructor after LivingEntity's yaw draw (the
+    /// chicken's `eggTime`)
+    fn after_construct(&mut self, e: &mut EntityBase) {}
     /// Selectors of `NearestAttackableTargetGoal`s that need the mob (`with_mob_filter(id)`)
     fn target_filter(&self, e: &EntityBase, ctx: &Ctx, filter: u8, t: &sensing::TargetInfo) -> bool {
         true

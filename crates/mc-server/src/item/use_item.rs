@@ -136,8 +136,8 @@ pub fn use_duration(s: &ItemStack) -> i32 {
         return instrument(s).map(|(_, d, _)| d).unwrap_or(0);
     }
     if class(s, "CrossbowItem") {
-        // vanilla CrossbowItem.getUseDuration = getChargeDuration + 3
-        return crossbow_charge_duration(s) + 3;
+        // vanilla 26.3 CrossbowItem.getUseDuration
+        return INFINITE_USE;
     }
     if let Some(c) = consumable(s) {
         return consume_ticks(&c);
@@ -146,11 +146,6 @@ pub fn use_duration(s: &ItemStack) -> i32 {
         return INFINITE_USE;
     }
     0
-}
-
-/// vanilla `CrossbowItem.getChargeDuration` (quick charge enchantment effect: 1.25 s base)
-fn crossbow_charge_duration(_s: &ItemStack) -> i32 {
-    crate::loot::java_d2i((1.25f32 * 20.0f32) as f64)
 }
 
 /// The `instrument` component's (sound event, use duration ticks, range) for goat horns.
@@ -246,8 +241,14 @@ fn use_on_release(s: &ItemStack) -> bool {
     class(s, "CrossbowItem")
 }
 
-/// vanilla `Item.onUseTick` for consumables (`Consumable.shouldEmitParticlesAndSounds`)
+/// vanilla `Item.onUseTick` for consumables (`Consumable.shouldEmitParticlesAndSounds`) and
+/// crossbows
 fn on_use_tick(ctx: &mut Ctx, player: usize, s: &ItemStack, remaining: i32) {
+    if class(s, "CrossbowItem") {
+        let main = using(&ctx.players[player].profile.id).map(|u| u.main_hand).unwrap_or(true);
+        crate::entity::projectiles::crossbow_use_tick(ctx, player, main, remaining);
+        return;
+    }
     let Some(c) = consumable(s) else { return };
     let ticks = consume_ticks(&c);
     let used = ticks - remaining;
@@ -314,8 +315,10 @@ fn release(ctx: &mut Ctx, player: usize, main_hand: bool, s: &ItemStack, remaini
     if class(s, "BowItem") {
         // agent A2: BowItem.releaseUsing
         crate::entity::projectiles::bow_release(ctx, player, main_hand, s, remaining);
-    } else if class(s, "TridentItem") || class(s, "CrossbowItem") {
-        once("projectile release (arrows / tridents need projectile entities)");
+    } else if class(s, "CrossbowItem") {
+        // vanilla CrossbowItem.releaseUsing only reports whether it is charged
+    } else if class(s, "TridentItem") {
+        crate::entity::projectiles::trident_release(ctx, player, main_hand, remaining);
     } else if class(s, "SpyglassItem") {
         let at = ctx.players[player].pos;
         ctx.play_sound(Some(player), at, "minecraft:item.spyglass.stop_using", sound_source::PLAYERS, 1.0, 1.0);
@@ -666,12 +669,27 @@ fn item_use(ctx: &mut Ctx, player: usize, main_hand: bool, stack: &ItemStack) ->
             }
         }
     }
+    if class(stack, "FireworkRocketItem") {
+        // vanilla FireworkRocketItem.use: a rocket attached to the gliding player (the client
+        // simulates the boost), consume one, ITEM_USED; leads are not dropped (no leads yet)
+        if !ctx.players[player].combat.fall_flying {
+            return (InteractionResult::Pass, None);
+        }
+        let rocket = crate::entity::types::firework::new_attached_to_player(ctx, player, stack);
+        ctx.add_fresh_entity(rocket);
+        consume_held(ctx, player, main_hand, 1);
+        crate::advancement::stats::award(ctx, player, "minecraft:used", stack.item_name(), 1);
+        return (InteractionResult::Success, None);
+    }
+    if class(stack, "CrossbowItem") {
+        return (crate::entity::projectiles::crossbow_use(ctx, player, main_hand, stack), None);
+    }
+    if class(stack, "TridentItem") {
+        return (crate::entity::projectiles::trident_use(ctx, player, main_hand, stack), None);
+    }
     // projectile items whose entities are not implemented yet
     for (c, what) in [
-        ("CrossbowItem", "crossbows (arrow entities)"),
-        ("TridentItem", "tridents (thrown trident entities)"),
         ("EnderEyeItem", "eyes of ender (entity + structure locate)"),
-        ("FireworkRocketItem", "fireworks (rocket entities)"),
         ("WindChargeItem", "wind charges (projectile entities)"),
         ("FishingRodItem", "fishing rods (bobber entities)"),
         ("BoatItem", "boats (vehicle entities)"),

@@ -246,7 +246,8 @@ impl Recipe {
             _ => RecipeType::Crafting,
         }
     }
-    /// vanilla `isSpecial()` (no recipe book entry): CustomRecipe subclasses
+    /// vanilla `isSpecial()` (no recipe book entry): CustomRecipe subclasses and brewing (26.3
+    /// `DyeRecipe` / `ImbueRecipe` are `NormalCraftingRecipe`s with displays)
     pub fn is_special(&self) -> bool {
         matches!(
             self.kind,
@@ -259,8 +260,6 @@ impl Recipe {
                 | RecipeKind::FireworkStarFade { .. }
                 | RecipeKind::MapExtending { .. }
                 | RecipeKind::DecoratedPot { .. }
-                | RecipeKind::Imbue { .. }
-                | RecipeKind::Dye { .. }
                 | RecipeKind::Brewing { .. }
         )
     }

@@ -75,6 +75,18 @@ pub struct Realistic {
     /// Features removed from both sides for comparability (e.g. a persona mcrs cannot play).
     #[serde(default)]
     pub exclude: Vec<String>,
+    /// Extra single configurations run after the grid (e.g. one view-32 run).
+    #[serde(default)]
+    pub extra_runs: Vec<ExtraRun>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExtraRun {
+    pub view_distance: u32,
+    pub count: usize,
+    #[serde(default = "d_one")]
+    pub repeats: usize,
 }
 
 /// Startup (fresh + existing world), idle tick metrics, save-all flush and stop timing.

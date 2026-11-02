@@ -8,6 +8,7 @@
 
 pub mod progress;
 pub mod recipe_book;
+pub mod recipe_display;
 pub mod tree;
 pub mod triggers;
 pub mod stats;

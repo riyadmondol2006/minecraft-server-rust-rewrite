@@ -80,6 +80,8 @@ pub struct Game {
     pub hashed_seed: i64,
     /// Player loading tickets: entity id → (level, chunk, decoration-key sequence).
     pub player_tickets: std::collections::HashMap<i32, (usize, ChunkPos, u64)>,
+    /// Player data written in the background (see `world::PlayerSaves`).
+    pub player_saves: world::PlayerSaves,
     /// vanilla `LevelStorageAccess` lock (held while the server runs; checked before saves).
     pub session: Option<mc_anvil::SessionLock>,
     /// New world with `bonus_chest`: placed once the spawn chunk is ready.
@@ -305,6 +307,7 @@ impl Game {
             simulation_distance: props.simulation_distance.clamp(2, cap),
             hashed_seed,
             player_tickets: std::collections::HashMap::new(),
+            player_saves: world::PlayerSaves::new(io_pool.clone()),
             session: Some(session),
             bonus_chest_pending,
         };
@@ -693,7 +696,12 @@ impl Game {
             removed: false,
             combat: crate::combat::PlayerCombat::new(),
         };
-        match world::load_player(&self.world_dir, &id) {
+        let saved = match self.player_saves.pending(&id) {
+            // written by this server moments ago and not on disk yet (quick rejoin)
+            Some(snap) => Ok(Some((*snap).clone())),
+            None => world::load_player(&self.world_dir, &id),
+        };
+        match saved {
             Ok(Some(saved)) => {
                 inventory::apply_saved(&mut p, &saved);
                 // vanilla: the saved Dimension (unknown/unloaded dimensions fall back to the
@@ -853,12 +861,13 @@ impl Game {
         // vanilla PlayerList.remove: save first, then Player.remove (inventoryMenu.removed +
         // doCloseContainer: carried/crafting-grid items of a removed player are dropped)
         let sync = self.shared.props.read().sync_chunk_writes;
+        let t0 = Instant::now();
         {
             let p = &self.players[i];
-            if let Err(e) = world::save_player(&self.world_dir, &p.profile.id, &inventory::player_nbt(p, &self.levels[p.level].name), sync) {
-                error!("Failed to save player data for {}: {e}", p.profile.name);
-            }
+            let nbt = inventory::player_nbt(p, &self.levels[p.level].name);
+            self.player_saves.save(&self.world_dir, p.profile.id, nbt, sync);
         }
+        let t_save = t0.elapsed();
         self.players[i].removed = true;
         {
             let li = self.players[i].level;
@@ -911,6 +920,9 @@ impl Game {
             self.empty_since = Some(Instant::now());
         }
         self.refresh_online();
+        if t0.elapsed() > Duration::from_millis(20) {
+            tracing::debug!("remove_player {}: {:?} (player data save {t_save:?})", p.profile.name, t0.elapsed());
+        }
     }
 
     /// Forget everything the client of player `i` was shown (call after sending it a Respawn
@@ -1206,9 +1218,10 @@ impl Game {
         for i in 0..self.players.len() {
             let p = &self.players[i];
             let nbt = inventory::player_nbt(p, &self.levels[p.level].name);
-            if let Err(e) = world::save_player(&self.world_dir, &p.profile.id, &nbt, sync) {
-                error!("Failed to save player data for {}: {e}", p.profile.name);
-            }
+            self.player_saves.save(&self.world_dir, p.profile.id, nbt, sync);
+        }
+        if flush {
+            self.player_saves.wait();
         }
         let online: Vec<uuid::Uuid> = self.players.iter().map(|p| p.profile.id).collect();
         crate::item::resources::save_all(sync, &online); // agent C hook
@@ -1308,8 +1321,17 @@ pub fn entity_data(t: &Player) -> Vec<(u8, play::EntityDataValue)> {
     if t.sprinting {
         flags |= 0x08;
     }
-    // vanilla Pose ordinals: STANDING 0, CROUCHING 5
-    let pose = if t.sneaking { 5 } else { 0 };
+    if t.combat.fall_flying {
+        flags |= 0x80u8 as i8;
+    }
+    // vanilla Pose ordinals: STANDING 0, FALL_FLYING 1, CROUCHING 5 (updatePlayerPose)
+    let pose = if t.combat.fall_flying {
+        1
+    } else if t.sneaking {
+        5
+    } else {
+        0
+    };
     vec![
         (0, play::EntityDataValue::Byte(flags)),
         (6, play::EntityDataValue::Pose(pose)),

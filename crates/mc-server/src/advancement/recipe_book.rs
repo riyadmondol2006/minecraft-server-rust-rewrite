@@ -125,15 +125,45 @@ pub fn award_used_recipe(ctx: &mut Ctx, player: usize, recipe: &str, _ingredient
     }
 }
 
-/// vanilla `ServerPlayer.awardRecipes(recipes)` (recipe book add; the `RecipeBookAdd` packet and
-/// `recipe_unlocked` trigger are sent by the recipe book sync)
-pub fn award_recipes(ctx: &mut Ctx, player: usize, recipes: &[String]) -> Vec<String> {
+/// vanilla `ServerPlayer.awardRecipes(recipes)` → `ServerRecipeBook.addRecipes`: unknown,
+/// non-special recipes are added and highlighted, `recipe_unlocked` fires for each, and one
+/// `RecipeBookAdd` (notification flag = the recipe's `show_notification`, so the client shows its
+/// "New Recipe(s) Unlocked" toast) carries their displays. Returns the number of displays sent.
+pub fn award_recipes(ctx: &mut Ctx, player: usize, recipes: &[String]) -> usize {
     let uuid = ctx.players[player].profile.id;
-    let added = add_recipes(&uuid, recipes);
-    for r in &added {
+    let res = crate::item::resources::get();
+    let d = super::recipe_display::displays();
+    let mut entries: Vec<(usize, bool, bool)> = Vec::new();
+    for r in recipes {
+        let Some(rec) = res.recipes.by_id(r) else { continue };
+        if rec.is_special() || knows(&uuid, r) {
+            continue;
+        }
+        with(&uuid, |b| {
+            b.known.insert(r.clone());
+            b.highlight.insert(r.clone());
+        });
+        for &i in d.by_recipe.get(r).map(|v| v.as_slice()).unwrap_or(&[]) {
+            entries.push((i, rec.show_notification, true));
+        }
         super::triggers::recipe_unlocked(ctx, player, r);
     }
-    added
+    if !entries.is_empty() {
+        ctx.players[player].out.send_payload(super::recipe_display::add_packet(&entries, false));
+    }
+    entries.len()
+}
+
+/// vanilla `ServerPlayer.resetRecipes` → `ServerRecipeBook.removeRecipes` (+ `RecipeBookRemove`
+/// with the display ids). Returns the number of displays removed.
+pub fn take_recipes(p: &crate::game::player::Player, recipes: &[String]) -> usize {
+    let d = super::recipe_display::displays();
+    let removed = remove_recipes(&p.profile.id, recipes);
+    let ids: Vec<i32> = removed.iter().flat_map(|r| d.by_recipe.get(r).cloned().unwrap_or_default()).map(|i| d.entries[i].id).collect();
+    if !ids.is_empty() {
+        p.out.send_payload(super::recipe_display::remove_packet(&ids));
+    }
+    ids.len()
 }
 
 // ---- packets -------------------------------------------------------------------------------------
@@ -211,17 +241,25 @@ pub fn settings_payload(id: &Uuid) -> Vec<u8> {
 }
 
 /// vanilla `PlayerList.placeNewPlayer` recipe part: `ClientboundUpdateRecipesPacket` and
-/// `ServerRecipeBook.sendInitialRecipeBook` (settings; the `RecipeBookAdd` entries need recipe
-/// displays, which are not implemented: an empty replacing list is sent).
+/// `ServerRecipeBook.sendInitialRecipeBook` (settings, then every known recipe's displays,
+/// highlighted when not yet seen, replacing the client's book).
 pub fn send_on_join(p: &crate::game::player::Player) {
-    use mc_protocol::WriteExt;
     p.out.send_payload(update_recipes_payload());
     p.out.send_payload(settings_payload(&p.profile.id));
-    let mut w = Vec::new();
-    w.put_varint(mc_data::packets::play::clientbound::RECIPE_BOOK_ADD);
-    w.put_varint(0);
-    w.put_bool(true);
-    p.out.send_payload(w);
+    let d = super::recipe_display::displays();
+    let entries: Vec<(usize, bool, bool)> = with(&p.profile.id, |b| {
+        b.known.iter().flat_map(|r| d.by_recipe.get(r).cloned().unwrap_or_default().into_iter().map(|i| (i, false, b.highlight.contains(r)))).collect()
+    });
+    p.out.send_payload(super::recipe_display::add_packet(&entries, true));
+}
+
+/// vanilla `ServerRecipeBook.removeHighlight` (`RecipeBookSeenRecipe` with a display id)
+pub fn seen_display(id: &Uuid, display: i32) {
+    if let Some(r) = super::recipe_display::recipe_of_display(display) {
+        with(id, |b| {
+            b.highlight.remove(&r);
+        });
+    }
 }
 
 #[cfg(test)]

@@ -99,6 +99,8 @@ pub enum Codec {
     CustomModelData,
     /// `PotionContents`
     PotionContents,
+    /// `SuspiciousStewEffects` (list of {mob effect holder, duration})
+    StewEffects,
     /// Network-only (transient) component with a VarInt value
     TransientVarInt,
     /// Network-only (transient) unit component
@@ -137,6 +139,7 @@ pub fn codec_of(name: &str) -> Option<Codec> {
         "tooltip_display" => TooltipDisplay,
         "custom_model_data" => CustomModelData,
         "potion_contents" => PotionContents,
+        "suspicious_stew_effects" => StewEffects,
         "additional_trade_cost" => TransientVarInt,
         "creative_slot_lock" => TransientUnit,
         _ => return None,
@@ -239,6 +242,18 @@ fn encode(codec: Codec, v: &Tag, reg: &dyn Registries, w: &mut Vec<u8>) -> Resul
             let n = as_str(v)?;
             let i = names.iter().position(|x| *x == n).ok_or_else(|| invalid(format!("unknown value {n}")))?;
             w.put_varint(i as i32);
+        }
+        Codec::StewEffects => {
+            // SuspiciousStewEffects.Entry: MobEffect holder (static registry id), VarInt duration
+            let l = v.as_list().ok_or_else(|| invalid("expected a list"))?;
+            let entries = l.as_compounds();
+            w.put_varint(entries.len() as i32);
+            for e in entries {
+                let id = e.get("id").and_then(|t| t.as_str()).ok_or_else(|| invalid("missing id"))?;
+                let eid = mc_data::registries::MOB_EFFECT.id_of(&mc_registry::qualified(id)).ok_or_else(|| invalid(format!("unknown mob effect {id}")))?;
+                w.put_varint(eid as i32);
+                w.put_varint(e.get("duration").map(as_int).transpose()?.unwrap_or(160));
+            }
         }
         Codec::Enchantments => {
             let c = v.as_compound().ok_or_else(|| invalid("expected a compound"))?;
@@ -513,6 +528,23 @@ fn decode(codec: Codec, r: &mut Reader<'_>, reg: &dyn Registries) -> Result<Tag,
             // ByIdMap: unknown ids map to the first value
             let i = r.varint().map_err(pe)?;
             Tag::String(names.get(i as usize).copied().unwrap_or(names[0]).into())
+        }
+        Codec::StewEffects => {
+            let n = r.count("stew effects", 1024, 2).map_err(pe)?;
+            let mut l = Vec::new();
+            for _ in 0..n {
+                let id = r.varint().map_err(pe)?;
+                let name = u32::try_from(id).ok().and_then(|i| mc_data::registries::MOB_EFFECT.name_of(i)).ok_or_else(|| invalid(format!("unknown mob effect id {id}")))?;
+                let duration = r.varint().map_err(pe)?;
+                let mut c = Compound::new();
+                c.insert("id".into(), Tag::String(name.to_owned()));
+                // lenientOptionalFieldOf("duration", 160): the default is not written
+                if duration != 160 {
+                    c.insert("duration".into(), Tag::Int(duration));
+                }
+                l.push(Tag::Compound(c));
+            }
+            Tag::List(mc_nbt::List::from_tags(l))
         }
         Codec::Enchantments => {
             let n = r.count("enchantments", 1024, 2).map_err(pe)?;

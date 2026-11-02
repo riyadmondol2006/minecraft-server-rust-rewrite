@@ -90,7 +90,11 @@ pub fn handle(g: &mut Game, i: usize, packet: Sb) {
                 b.settings.insert(keys.1.into(), mc_nbt::Tag::Byte(s.is_filtering as i8));
             });
         }
-        Sb::RecipeBookSeenRecipe(_) => tracing::debug!("unimplemented: recipe book display ids (seen recipe ignored)"),
+        Sb::RecipeBookSeenRecipe(r) => {
+            // vanilla handleRecipeBookSeenRecipePacket: removeHighlight of the display's recipe
+            let id = g.players[i].profile.id;
+            crate::advancement::recipe_book::seen_display(&id, r.recipe);
+        }
         Sb::PlaceRecipe(_) => tracing::debug!("unimplemented: recipe book placement (place recipe ignored)"),
         Sb::SelectTrade(t) => with_open_menu(g, i, |m, ctx, i| {
             if matches!(m.kind, super::MenuKind::Merchant { .. }) {

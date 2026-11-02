@@ -6,6 +6,7 @@ pub mod area_effect_cloud;
 pub mod arrow;
 pub mod experience_orb;
 pub mod falling_block;
+pub mod firework;
 pub mod item;
 pub mod minecart;
 pub mod primed_tnt;
@@ -29,6 +30,8 @@ pub fn create(kind: EntityKind, seed: i64) -> Option<Box<dyn EntityLogic>> {
         "minecraft:falling_block" => Box::new(falling_block::FallingBlockEntity::default()),
         "minecraft:minecart" => Box::new(minecart::Minecart::default()),
         "minecraft:area_effect_cloud" => Box::new(area_effect_cloud::AreaEffectCloud::default()),
+        "minecraft:firework_rocket" => Box::new(firework::FireworkRocket::new(seed)),
+        "minecraft:trident" => Box::new(arrow::ArrowEntity::new_trident(seed)),
         other => {
             if let Some(k) = thrown::ThrownKind::from_entity(other) {
                 return Some(Box::new(thrown::Thrown::new(k, seed)));

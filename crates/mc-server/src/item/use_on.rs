@@ -145,6 +145,9 @@ fn item_use_on(ctx: &mut Ctx, player: usize, main_hand: bool, hit: &BlockHit, st
     if is(stack, "FireChargeItem") {
         return fire_charge(ctx, player, main_hand, hit);
     }
+    if is(stack, "FireworkRocketItem") {
+        return firework_rocket(ctx, player, main_hand, hit, stack);
+    }
     if is(stack, "HoneycombItem") {
         return honeycomb(ctx, player, main_hand, hit);
     }
@@ -560,6 +563,21 @@ fn flint_and_steel(ctx: &mut Ctx, player: usize, main_hand: bool, hit: &BlockHit
         return InteractionResult::Success;
     }
     InteractionResult::Fail
+}
+
+/// vanilla `FireworkRocketItem.useOn`: a rocket launched from the clicked face (not while
+/// gliding: then `use` boosts instead)
+fn firework_rocket(ctx: &mut Ctx, player: usize, main_hand: bool, hit: &BlockHit, stack: &ItemStack) -> InteractionResult {
+    if ctx.players[player].combat.fall_flying {
+        return InteractionResult::Pass;
+    }
+    let (dx, dy, dz) = hit.face.offset();
+    let at = mc_protocol::types::Vec3::new(hit.location.x + dx as f64 * 0.15, hit.location.y + dy as f64 * 0.15, hit.location.z + dz as f64 * 0.15);
+    let owner = (ctx.players[player].profile.id, ctx.players[player].entity_id);
+    let rocket = crate::entity::types::firework::new_rocket(ctx, at, stack, Some(owner), false);
+    ctx.add_fresh_entity(rocket);
+    shrink_held(ctx, player, main_hand, 1);
+    InteractionResult::Success
 }
 
 /// vanilla `FireChargeItem.useOn`

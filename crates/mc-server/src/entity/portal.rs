@@ -746,32 +746,36 @@ pub fn travel_entity(g: &mut Game, uuid: uuid::Uuid, from: usize, kind: PortalKi
     let bb = e.base.bb();
     let t = Traveller { pos: e.base.pos, width: (bb.max[0] - bb.min[0]) as f32, height: (bb.max[1] - bb.min[1]) as f32, is_player: false, spectator: false };
     let Some(tr) = destination(g, from, kind, entry, t) else { return };
-    // save the entity, remove it from the old level, load the copy in the new one
-    let nbt = {
-        let Some(e) = g.levels[from].entities.get(h) else { return };
-        let Some(n) = crate::entity::persist::save(e) else { return };
-        n
+    let (yaw, pitch) = match g.levels[from].entities.get(h) {
+        Some(e) => (e.base.y_rot, e.base.x_rot),
+        None => return,
     };
+    let yaw = tr.yaw.unwrap_or(yaw + tr.yaw_add);
+    move_entity_to_level(g, from, h, tr.level, tr.pos, yaw, pitch);
+    g.levels[tr.level].unforce_area(PORTAL_FORCE_ID);
+}
+
+/// vanilla `Entity.teleport(TeleportTransition)` to another level for a non-player entity
+/// (`teleportCrossDimension`): the entity is saved, removed from `from` (`CHANGED_DIMENSION`)
+/// and a copy is loaded at `pos` / rotation in `to` with a new network id. Entities with
+/// passengers or a vehicle are not moved (logged). Returns the new handle.
+pub fn move_entity_to_level(g: &mut Game, from: usize, h: crate::entity::Handle, to: usize, pos: Vec3, yaw: f32, pitch: f32) -> Option<crate::entity::Handle> {
+    let e = g.levels[from].entities.get(h)?;
+    if !e.base.passengers.is_empty() || e.base.vehicle.is_some() {
+        once("cross-dimension travel of entities with passengers / vehicles");
+        return None;
+    }
+    let mut nbt = crate::entity::persist::save(e)?;
     {
         let mut ctx = g.ctx(from);
         ctx.remove_entity(h);
     }
-    let mut nbt = nbt;
-    nbt.insert("Pos".into(), mc_nbt::Tag::List(mc_nbt::List::Double(vec![tr.pos.x, tr.pos.y, tr.pos.z])));
-    let (yaw, pitch) = match nbt.get("Rotation") {
-        Some(mc_nbt::Tag::List(mc_nbt::List::Float(r))) if r.len() == 2 => (r[0], r[1]),
-        _ => (0.0, 0.0),
-    };
-    let yaw = tr.yaw.unwrap_or(yaw + tr.yaw_add);
+    nbt.insert("Pos".into(), mc_nbt::Tag::List(mc_nbt::List::Double(vec![pos.x, pos.y, pos.z])));
     nbt.insert("Rotation".into(), mc_nbt::Tag::List(mc_nbt::List::Float(vec![yaw, pitch])));
-    {
-        let mut ctx = g.ctx(tr.level);
-        let id = ctx.ids.allocate();
-        if let Some(e) = crate::entity::persist::load(&nbt, id, rand::random()) {
-            ctx.add_fresh_entity(e);
-        }
-    }
-    g.levels[tr.level].unforce_area(PORTAL_FORCE_ID);
+    let mut ctx = g.ctx(to);
+    let id = ctx.ids.allocate();
+    let e = crate::entity::persist::load(&nbt, id, rand::random())?;
+    ctx.add_fresh_entity(e)
 }
 
 #[cfg(test)]

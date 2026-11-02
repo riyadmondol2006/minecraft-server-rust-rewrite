@@ -874,6 +874,7 @@ impl Level {
     // ---- eviction --------------------------------------------------------------------------
 
     fn evict_entries(&mut self, tick: u64, game_time: i64) {
+        if std::env::var_os("MCRS_TMP_NO_EVICT").is_some() { return; } // TEMP experiment
         // every tick, at most EVICT_PER_TICK (oldest first): a burst of hundreds of snapshots and
         // light unloads (whose queued updates the next light step processes) cost 190 ms ticks
         let mut victims: Vec<(u64, ChunkPos)> = self
@@ -914,6 +915,7 @@ impl Level {
 
     /// Forget structure starts no ticket and no loaded chunk needs (bounded memory).
     fn prune_starts(&mut self) {
+        if std::env::var_os("MCRS_TMP_NO_PRUNE").is_some() { return; } // TEMP experiment
         let Some(m) = self.wg.structures.clone() else { return };
         let pending = self.pending_saves.lock();
         let stale: Vec<ChunkPos> = self

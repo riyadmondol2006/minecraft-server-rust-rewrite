@@ -90,6 +90,11 @@ pub struct PlayerCombat {
     /// vanilla Entity.portalProcess / portalCooldown (`entity::portal`)
     pub portal: Option<crate::entity::portal::PortalProcess>,
     pub portal_cooldown: i32,
+    /// vanilla shared flag 7 (`isFallFlying`, elytra) and `fallFlyTicks`
+    pub fall_flying: bool,
+    pub fall_fly_ticks: i32,
+    /// vanilla autoSpinAttackTicks (riptide; living flag 4 while > 0)
+    pub auto_spin_attack_ticks: i32,
 }
 
 /// vanilla ServerPlayer.RespawnConfig
@@ -140,6 +145,9 @@ impl PlayerCombat {
             boarding_cooldown: 0,
             portal: None,
             portal_cooldown: 0,
+            fall_flying: false,
+            fall_fly_ticks: 0,
+            auto_spin_attack_ticks: 0,
         }
     }
 }

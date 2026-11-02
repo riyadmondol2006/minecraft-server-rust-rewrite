@@ -592,6 +592,17 @@ pub fn living_tick(ctx: &mut Ctx, i: usize) {
     crate::entity::portal::handle_player_portal(ctx, i);
     update_fluids(ctx, i);
     update_swimming(ctx, i);
+    // vanilla aiStep → updateFallFlying (+ fallFlyTicks in LivingEntity.tick)
+    update_fall_flying(ctx, i);
+    // vanilla aiStep: autoSpinAttackTicks countdown (riptide)
+    if ctx.players[i].combat.auto_spin_attack_ticks > 0 {
+        let p = &mut ctx.players[i];
+        p.combat.auto_spin_attack_ticks -= 1;
+        if p.combat.auto_spin_attack_ticks == 0 || p.on_ground {
+            p.combat.auto_spin_attack_ticks = 0;
+            p.entity_data_dirty = true;
+        }
+    }
     {
         let fire_immune = false;
         let in_lava = player_in_lava(&ctx.players[i]);
@@ -805,6 +816,73 @@ pub fn sync_attributes(ctx: &mut Ctx, i: usize) {
     }
     let pkt = packets::attributes_packet(p.entity_id, p.combat.living.attributes.take_to_sync().into_iter());
     broadcast_and_send(ctx, i, &pkt);
+}
+
+/// vanilla `LivingEntity.canGlideUsing(stack, slot)`: a `glider` item worn in its equippable
+/// slot that will not break with the next damage.
+fn can_glide_using(s: &crate::item::ItemStack, slot: &str) -> bool {
+    if s.is_empty() || !s.has_component("minecraft:glider") {
+        return false;
+    }
+    let eq_slot = s.component("minecraft:equippable").and_then(|t| t.as_compound().and_then(|c| c.get("slot")).and_then(|v| v.as_str().map(str::to_owned)));
+    // ItemStack.nextDamageWillBreak: damageable and damage >= max - 1
+    let breaks = s.is_damageable_item() && s.damage_value() >= s.max_damage() - 1;
+    eq_slot.as_deref() == Some(slot) && !breaks
+}
+
+/// The equipment slots (name, storage index) of a player, vanilla `EquipmentSlot.VALUES` order.
+fn player_slots(p: &Player) -> [(&'static str, usize); 6] {
+    [("mainhand", p.selected_storage_slot()), ("offhand", crate::game::player::OFFHAND_SLOT), ("feet", 8), ("legs", 7), ("chest", 6), ("head", 5)]
+}
+
+/// vanilla `Player.canGlide` (not flying) → `LivingEntity.canGlide`
+pub fn player_can_glide(p: &Player) -> bool {
+    if p.abilities.flying || p.on_ground || p.combat.vehicle.is_some() || p.combat.living.effects.has(crate::entity::effects::id::LEVITATION) {
+        return false;
+    }
+    player_slots(p).iter().any(|(slot, idx)| can_glide_using(&p.inventory[*idx], slot))
+}
+
+/// vanilla `Player.tryToStartFallFlying` (`ServerboundPlayerCommandPacket.START_FALL_FLYING`;
+/// the client is told to stop when it fails: `stopFallFlying`).
+pub fn try_start_fall_flying(p: &mut Player) -> bool {
+    let in_liquid = p.combat.living.was_touching_water || player_in_lava(p);
+    if !p.combat.fall_flying && player_can_glide(p) && !in_liquid {
+        p.combat.fall_flying = true;
+        p.entity_data_dirty = true;
+        return true;
+    }
+    false
+}
+
+/// vanilla `LivingEntity.updateFallFlying` (+ `fallFlyTicks`): stop when the player cannot
+/// glide any more, damage a glider every 20 ticks of flight.
+pub fn update_fall_flying(ctx: &mut Ctx, i: usize) {
+    let p = &mut ctx.players[i];
+    if !p.combat.fall_flying {
+        p.combat.fall_fly_ticks = 0;
+        return;
+    }
+    if !player_can_glide(p) {
+        p.combat.fall_flying = false;
+        p.combat.fall_fly_ticks = 0;
+        p.entity_data_dirty = true;
+        return;
+    }
+    let check = p.combat.fall_fly_ticks + 1;
+    if check % 10 == 0 && (check / 10) % 2 == 0 {
+        let slots: Vec<(&'static str, usize)> = player_slots(p).into_iter().filter(|(s, idx)| can_glide_using(&p.inventory[*idx], s)).collect();
+        if !slots.is_empty() {
+            let pick = slots[p.combat.living.random.next_int_bound(slots.len() as i32) as usize];
+            let main = pick.1 == p.selected_storage_slot();
+            if pick.0 == "mainhand" || pick.0 == "offhand" {
+                super::items::hurt_held_item(ctx, i, main, 1);
+            } else {
+                super::items::hurt_player_slot(ctx, i, pick.1, 1);
+            }
+        }
+    }
+    ctx.players[i].combat.fall_fly_ticks += 1;
 }
 
 /// vanilla isInLava for a player
@@ -1312,6 +1390,10 @@ pub fn extra_entity_data(p: &Player) -> Vec<(u8, play::EntityDataValue)> {
         if p.combat.using_item.is_some_and(|(m, _)| !m) {
             flags |= 2;
         }
+    }
+    // LivingEntity.LIVING_ENTITY_FLAG_SPIN_ATTACK
+    if p.combat.auto_spin_attack_ticks > 0 {
+        flags |= 4;
     }
     v.push((8, play::EntityDataValue::Byte(flags)));
     if !st.effects.is_empty() {

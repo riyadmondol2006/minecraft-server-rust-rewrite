@@ -42,8 +42,9 @@ mcrs-bench — Java-vs-Rust benchmark harness for mcrs (docs/benchmarks.md)
   mcrs-bench sysinfo
   mcrs-bench soak --impl java|rust [--minutes M] [--mix explorer=4,miner=4,...] [--storm-every S] [--storm-size N]
                   [--restart-at F] [--kill-at F] [--view V] [--sim S] [--seed SEED] [--port P] [--mgmt-port P]
-                  [--cpus LIST] [--memory-max 6G] [--java-args ARGS] [--sample-every S] [--out DIR] [--keep-world]
+                  [--cpus LIST] [--memory-max 6G] [--java-args ARGS] [--sample-every S] [--out DIR] [--keep-world] [--count-entities]
   mcrs-bench qa-compare JAVA_SUMMARY.json RUST_SUMMARY.json
+  mcrs-bench realistic-derive RAW_RUN_DIR bench-results/realistic-realistic.json
 ";
 
 struct Args(Vec<String>);
@@ -136,6 +137,14 @@ fn main() -> Result<()> {
             Ok(())
         }
         "soak" => tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(soak(a)),
+        "realistic-derive" => {
+            if a.0.len() < 2 {
+                bail!("usage: realistic-derive RAW_RUN_DIR SUITE_JSON");
+            }
+            let n = realistic::derive(Path::new(&a.0[0]), Path::new(&a.0[1]))?;
+            println!("added {n} derived metrics");
+            Ok(())
+        }
         "qa-compare" => {
             if a.0.len() < 2 {
                 bail!("usage: qa-compare JAVA_SUMMARY.json RUST_SUMMARY.json");
@@ -224,6 +233,7 @@ async fn soak(mut a: Args) -> Result<()> {
         sample_s: a.num("--sample-every", 15)?,
         keep_world: a.flag("--keep-world"),
         label: a.opt("--label").unwrap_or_else(|| "qa soak — shared machine".into()),
+        count_entities: a.flag("--count-entities"),
     };
     std::fs::create_dir_all(&opts.work)?;
     let p = qa::soak(opts).await?;

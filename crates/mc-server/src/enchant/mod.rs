@@ -9,6 +9,8 @@
 //!
 //! OWNERSHIP: agent C.
 
+pub mod effects;
+
 use mc_nbt::{Compound, Tag};
 use mc_worldgen::random::Rng;
 use serde_json::Value;

@@ -165,6 +165,9 @@ struct BuildState {
     furnace_loaded_at: u64,
     slot_memo: usize,
     count_before: i32,
+    /// The hut area was levelled with /fill (real builders terraform; sites near the spawn
+    /// are often on slopes).
+    leveled: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -365,6 +368,7 @@ impl Persona {
                         furnace_loaded_at: 0,
                         slot_memo: 0,
                         count_before: 0,
+                        leveled: false,
                     })),
                     Kind::Fighter => Plan::Fight { next_summon: b.tick + b.rng.range(100, 300) },
                     Kind::Redstoner => Plan::Red { built: false, base: s, next_action: b.tick + 60, lever_next: true, check: None },
@@ -383,7 +387,8 @@ impl Persona {
                 return false;
             }
             // the redstoner levels its own platform with /fill; the builder needs level ground
-            let flat_needed = self.kind == Kind::Builder;
+            // builders and redstoners level their own area with /fill
+            let flat_needed = false;
             let mut found = None;
             let rings = if self.kind == Kind::Redstoner { 5 } else { 16 };
             'search: for r in 0..rings {
@@ -602,6 +607,13 @@ impl Persona {
             return inp;
         }
         match s.step {
+            BStep::GotoCenter if !s.leveled => {
+                // dirt floor under the hut and its station row, air above (identical on both servers)
+                b.command(&format!("fill {} {} {} {} {} {} minecraft:dirt", cx - 3, y0 - 1, cz - 3, cx + 5, y0 - 1, cz + 3));
+                b.command(&format!("fill {} {} {} {} {} {} minecraft:air", cx - 3, y0, cz - 3, cx + 5, y0 + 4, cz + 3));
+                s.leveled = true;
+                s.wait = b.tick + 20;
+            }
             BStep::GotoCenter => {
                 let p = b.pos();
                 if ((p[0] - center[0]).powi(2) + (p[2] - center[2]).powi(2)).sqrt() < 0.35 && b.body.on_ground {
@@ -796,7 +808,7 @@ impl Persona {
                         if !self.site_free(b, nx + dx * 2, nz + dz * 2) {
                             continue;
                         }
-                        if let Some(y) = good_ground(&b.world, nx + dx * 2, nz + dz * 2, true) {
+                        if let Some(y) = good_ground(&b.world, nx + dx * 2, nz + dz * 2, false) {
                             found = Some((nx + dx * 2, y, nz + dz * 2));
                             break;
                         }
@@ -808,7 +820,7 @@ impl Persona {
                 match found {
                     Some(c) => {
                         self.site = Some(c);
-                        s = BuildState { c, step: BStep::GotoCenter, queue: vec![], placed: vec![], wait: 0, furnace_loaded_at: 0, slot_memo: 0, count_before: 0 };
+                        s = BuildState { c, step: BStep::GotoCenter, queue: vec![], placed: vec![], wait: 0, furnace_loaded_at: 0, slot_memo: 0, count_before: 0, leveled: false };
                     }
                     None => {
                         self.plan = Plan::Setup;

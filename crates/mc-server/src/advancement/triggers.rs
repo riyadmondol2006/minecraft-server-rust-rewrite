@@ -49,6 +49,11 @@ pub fn inventory_changed(ctx: &mut Ctx, player: usize, changed: &ItemStack) {
     });
 }
 
+/// vanilla `ShotCrossbowTrigger.trigger(player, crossbow)`
+pub fn shot_crossbow(ctx: &mut Ctx, player: usize, crossbow: &ItemStack) {
+    trigger(ctx, player, "minecraft:shot_crossbow", |_, c| matches!(&c.spec, Spec::Item(p) if p.as_ref().is_none_or(|p| p.test(crossbow))));
+}
+
 /// vanilla `RecipeUnlockedTrigger.trigger(player, recipe)`
 pub fn recipe_unlocked(ctx: &mut Ctx, player: usize, recipe: &str) {
     trigger(ctx, player, "minecraft:recipe_unlocked", |_, c| matches!(&c.spec, Spec::RecipeUnlocked(r) if r.iter().any(|x| x == recipe)));

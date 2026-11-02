@@ -662,6 +662,56 @@ pub fn load_player(world: &Path, id: &uuid::Uuid) -> anyhow::Result<Option<Compo
     }
 }
 
+/// Player data written off the tick thread (a synced write took 80–220 ms on a busy disk when a
+/// player left). The newest snapshot of a player wins; [`PlayerSaves::pending`] serves it to a
+/// login before it reached the disk; [`PlayerSaves::wait`] blocks until every write finished
+/// (`save-all flush`, shutdown).
+#[derive(Clone)]
+pub struct PlayerSaves {
+    pending: std::sync::Arc<parking_lot::Mutex<std::collections::HashMap<uuid::Uuid, std::sync::Arc<Compound>>>>,
+    write_lock: std::sync::Arc<parking_lot::Mutex<()>>,
+    pool: std::sync::Arc<rayon::ThreadPool>,
+}
+
+impl PlayerSaves {
+    pub fn new(pool: std::sync::Arc<rayon::ThreadPool>) -> Self {
+        PlayerSaves { pending: Default::default(), write_lock: Default::default(), pool }
+    }
+
+    /// Queue `nbt` as the player's data (written in the background).
+    pub fn save(&self, world: &Path, id: uuid::Uuid, nbt: Compound, sync: bool) {
+        let snap = std::sync::Arc::new(nbt);
+        self.pending.lock().insert(id, snap.clone());
+        let (pending, lock, world) = (self.pending.clone(), self.write_lock.clone(), world.to_path_buf());
+        self.pool.spawn(move || {
+            let _g = lock.lock();
+            let latest = |p: &std::collections::HashMap<uuid::Uuid, std::sync::Arc<Compound>>| p.get(&id).is_some_and(|s| std::sync::Arc::ptr_eq(s, &snap));
+            if !latest(&pending.lock()) {
+                return; // a newer snapshot is queued
+            }
+            if let Err(e) = save_player(&world, &id, &snap, sync) {
+                tracing::error!("Failed to save player data for {id}: {e}");
+            }
+            let mut p = pending.lock();
+            if latest(&p) {
+                p.remove(&id);
+            }
+        });
+    }
+
+    /// The not yet written data of a player.
+    pub fn pending(&self, id: &uuid::Uuid) -> Option<std::sync::Arc<Compound>> {
+        self.pending.lock().get(id).cloned()
+    }
+
+    /// Block until every queued write finished.
+    pub fn wait(&self) {
+        while !self.pending.lock().is_empty() {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+}
+
 pub fn save_player(world: &Path, id: &uuid::Uuid, nbt: &Compound, sync: bool) -> anyhow::Result<()> {
     let p = player_file(world, id);
     if let Some(parent) = p.parent() {
@@ -673,6 +723,27 @@ pub fn save_player(world: &Path, id: &uuid::Uuid, nbt: &Compound, sync: bool) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn player_saves_newest_wins_and_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap());
+        let saves = PlayerSaves::new(pool);
+        let id = uuid::Uuid::from_u128(5);
+        for n in 0..20 {
+            let mut c = Compound::new();
+            c.insert("DataVersion".into(), Tag::Int(mc_data::WORLD_VERSION));
+            c.insert("n".into(), Tag::Int(n));
+            saves.save(dir.path(), id, c, false);
+            // a login meanwhile sees the newest queued data
+            if let Some(p) = saves.pending(&id) {
+                assert!(p.get("n").and_then(|t| t.as_i32()).unwrap() <= n);
+            }
+        }
+        saves.wait();
+        assert!(saves.pending(&id).is_none());
+        assert_eq!(load_player(dir.path(), &id).unwrap().unwrap().get("n").and_then(|t| t.as_i32()), Some(19));
+    }
 
     #[test]
     fn seeds() {

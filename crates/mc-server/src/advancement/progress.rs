@@ -339,6 +339,16 @@ pub fn queue_inventory_change(id: &Uuid, stack: crate::item::ItemStack) {
     }
 }
 
+/// Run the queued `inventory_changed` triggers now (vanilla fires them from the slot listener
+/// while the inventory changes, e.g. inside `/give`, so advancement chat lines come first).
+pub fn run_inventory_triggers(ctx: &mut Ctx, player: usize) {
+    let uuid = ctx.players[player].profile.id;
+    let pending = with(&uuid, |pa| std::mem::take(&mut pa.pending_inventory));
+    for s in pending {
+        super::triggers::inventory_changed(ctx, player, &s);
+    }
+}
+
 /// vanilla `AdvancementVisibilityEvaluator.evaluateVisibility` for one root.
 fn evaluate_visibility(m: &Manager, root: usize, done: &dyn Fn(usize) -> bool, out: &mut Vec<(usize, bool)>) {
     #[derive(Clone, Copy, PartialEq)]

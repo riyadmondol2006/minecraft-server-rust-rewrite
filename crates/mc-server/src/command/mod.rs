@@ -11,6 +11,7 @@ pub mod cmds_data;
 pub mod cmds_loot;
 pub mod cmds_misc;
 pub mod cmds_score;
+pub mod cmds_tp;
 pub mod exec;
 pub mod functions;
 pub mod item_predicate;

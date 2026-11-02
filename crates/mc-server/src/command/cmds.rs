@@ -25,7 +25,7 @@ use crate::item::ItemStack;
 
 /// Root commands routed to the string-based implementations in `game/commands.rs`.
 const LEGACY: &[&str] = &[
-    "stop", "teleport", "tp", "time", "list", "op", "deop", "kick", "ban", "ban-ip", "pardon", "pardon-ip", "whitelist", "save-all", "save-on", "save-off",
+    "stop", "time", "list", "op", "deop", "kick", "ban", "ban-ip", "pardon", "pardon-ip", "whitelist", "save-all", "save-on", "save-off",
     "difficulty", "gamerule", "setblock", "fill", "tick",
 ];
 
@@ -33,7 +33,7 @@ const LEGACY: &[&str] = &[
 pub fn dispatch(g: &mut Game, c: &ParsedContext, path: &[&'static str], s: &CmdSource, line: &str) -> Res {
     let Some(&root) = path.first() else { return Err(tr("command.unknown.command", vec![])) };
     if LEGACY.contains(&root) {
-        let mut raw: String = line.chars().skip(c.start).collect();
+        let raw: String = line.chars().skip(c.start).collect();
         let src = match s.entity {
             Some(Target::Player(i)) => Source::Player(i),
             _ if s.output != Source::Console => s.output,
@@ -41,20 +41,13 @@ pub fn dispatch(g: &mut Game, c: &ParsedContext, path: &[&'static str], s: &CmdS
         };
         // vanilla TeleportCommand teleports into the source's level; the string form only knows
         // the target's, so a level changed by `execute in` goes through the dimension hook
-        let natural = match s.entity {
-            Some(Target::Player(i)) => g.players[i].level,
-            _ => 0,
-        };
-        if matches!(root, "teleport" | "tp") && s.level != natural && s.level < g.levels.len() {
-            let args = raw.split_once(' ').map(|(_, a)| a).unwrap_or("");
-            raw = format!("execute in {} run teleport {args}", g.levels[s.level].name);
-        }
         return match crate::game::commands::legacy(g, src, &raw) {
             Ok(()) => Ok(1),
             Err(e) => Err(CmdError::new(e)),
         };
     }
     match root {
+        "teleport" | "tp" => super::cmds_tp::teleport(g, c, s),
         "say" => say(g, c, s),
         "me" => me(g, c, s),
         "msg" | "tell" | "w" => msg(g, c, s),
@@ -287,12 +280,36 @@ fn defaultgamemode(g: &mut Game, c: &ParsedContext, s: &CmdSource) -> Res {
 
 /// Item display name (vanilla `ItemStack.getDisplayName`: the hover name in brackets).
 pub fn item_display(stack: &ItemStack) -> Component {
-    let name = mc_data::registries::ITEM.name_of(stack.item as u32).unwrap_or("minecraft:air");
-    let base = match stack.component("minecraft:custom_name") {
-        Some(n) => t(super::text::tag_plain(&n)),
-        None => Component::translatable(format!("item.{}", name.replace(':', ".")), vec![]),
+    // vanilla ItemStack.getDisplayName: empty().append(getHoverName()) (italic when custom
+    // named), wrapped in square brackets, coloured by rarity (+ show_item hover: not in
+    // mc-protocol's text model yet). getHoverName = custom_name, else item_name (the block's
+    // `block.minecraft.*` key for block items).
+    let mut hover = t("").append(crate::menu::combiner::hover_name(stack));
+    if stack.has_component("minecraft:custom_name") {
+        hover = hover.italic(true);
+    }
+    let out = Component::translatable("chat.square_brackets", vec![hover]);
+    if stack.is_empty() { out } else { out.color(rarity_color(stack)) }
+}
+
+/// vanilla `ItemStack.getRarity().color()` (enchanted items move up one rarity, up to rare / epic)
+pub fn rarity_color(stack: &ItemStack) -> &'static str {
+    let r = stack.component("minecraft:rarity").and_then(|t| t.as_str().map(str::to_owned)).unwrap_or_else(|| "common".into());
+    let r = if stack.is_enchanted() {
+        match r.as_str() {
+            "common" | "uncommon" => "rare".to_owned(),
+            "rare" => "epic".to_owned(),
+            _ => r,
+        }
+    } else {
+        r
     };
-    Component::translatable("chat.square_brackets", vec![base])
+    match r.as_str() {
+        "uncommon" => "yellow",
+        "rare" => "aqua",
+        "epic" => "light_purple",
+        _ => "white",
+    }
 }
 
 /// vanilla `GiveCommand.giveItem`
@@ -319,6 +336,11 @@ fn give(g: &mut Game, c: &ParsedContext, s: &CmdSource) -> Res {
             }
         }
         crate::game::inventory::send_slot(&mut g.players[i], 0);
+        // vanilla: containerMenu.broadcastChanges() inside giveItem fires INVENTORY_CHANGED (and
+        // the advancement chat line) before the command feedback
+        let li = g.players[i].level;
+        let mut ctx = g.ctx(li);
+        crate::advancement::progress::run_inventory_triggers(&mut ctx, i);
     }
     let msg = if targets.len() == 1 {
         let name = t(g.players[targets[0]].profile.name.clone());
@@ -655,7 +677,7 @@ fn enchant(g: &mut Game, c: &ParsedContext, s: &CmdSource) -> Res {
     Ok(n)
 }
 
-/// vanilla `RecipeCommand` (recipe book state; the recipe book packets are not sent yet)
+/// vanilla `RecipeCommand` (`awardRecipes` / `resetRecipes`: counts are display entries)
 fn recipe(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> Res {
     let give = path.get(1) == Some(&"give");
     let targets = players(g, c, s, "targets")?;
@@ -672,8 +694,13 @@ fn recipe(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> Res 
     };
     let mut total = 0usize;
     for &i in &targets {
-        let id = g.players[i].profile.id;
-        total += if give { crate::advancement::recipe_book::add_recipes(&id, &recipes).len() } else { crate::advancement::recipe_book::remove_recipes(&id, &recipes).len() };
+        total += if give {
+            let li = g.players[i].level;
+            let mut ctx = g.ctx(li);
+            crate::advancement::recipe_book::award_recipes(&mut ctx, i, &recipes)
+        } else {
+            crate::advancement::recipe_book::take_recipes(&g.players[i], &recipes)
+        };
     }
     let op = if give { "give" } else { "take" };
     if total == 0 {

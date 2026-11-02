@@ -405,6 +405,31 @@ pub fn hurt_held_item(ctx: &mut crate::game::ctx::Ctx, i: usize, main_hand: bool
     }
 }
 
+/// vanilla `ItemStack.hurtAndBreak(amount, player, armor slot)` for an armor slot (storage index
+/// 5 head … 8 feet): break event 49–52 and the `broken` stat.
+pub fn hurt_player_slot(ctx: &mut crate::game::ctx::Ctx, i: usize, slot: usize, amount: i32) {
+    if ctx.players[i].has_infinite_materials() || !(5..=8).contains(&slot) {
+        return;
+    }
+    let mut stack = std::mem::take(&mut ctx.players[i].inventory[slot]);
+    if !stack.is_damageable_item() {
+        ctx.players[i].inventory[slot] = stack;
+        return;
+    }
+    let item_name = stack.item_name();
+    let broke = crate::combat::equipment::hurt_and_break(&mut stack, amount, false, &mut ctx.level.random);
+    let p = &mut ctx.players[i];
+    p.inventory[slot] = if broke || stack.is_empty() { ItemStack::EMPTY } else { stack };
+    crate::game::inventory::send_slot(p, slot);
+    if broke {
+        // LivingEntity.entityEventForEquipmentBreak: HEAD 49, CHEST 50, LEGS 51, FEET 52
+        let ev = 49 + (slot as i8 - 5);
+        let eid = ctx.players[i].entity_id;
+        crate::combat::player::broadcast_and_send(ctx, i, &mc_protocol::packets::play::EntityEvent { entity_id: eid, event: ev });
+        crate::advancement::stats::award(ctx, i, "minecraft:broken", item_name, 1);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

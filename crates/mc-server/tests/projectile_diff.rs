@@ -41,6 +41,8 @@ const SETUP: &[&str] = &[
     "summon minecraft:cow 50.5 -60.0 30.5 {NoAI:1b,Tags:[\"cow1\"]}",
     "summon minecraft:cow 56.5 -60.0 30.5 {NoAI:1b,Tags:[\"cow2\"]}",
     "summon minecraft:cow 62.5 -60.0 36.5 {NoAI:1b,Tags:[\"cow3\"]}",
+    // the owner of the returning trident
+    "summon minecraft:zombie 80.5 -60.0 44.5 {NoAI:1b,Tags:[\"z2\"],UUID:[I;11,22,33,44]}",
 ];
 
 const PROJECTILES: &[&str] = &[
@@ -51,7 +53,8 @@ const PROJECTILES: &[&str] = &[
     // an ownerless ender pearl (discarded on impact)
     "summon minecraft:ender_pearl 30.5 -55.0 36.5 {Tags:[\"c\"],Motion:[0.2d,0.5d,-0.1d]}",
     // an egg
-    "summon minecraft:egg 36.5 -55.0 30.5 {Tags:[\"d\"],Motion:[0.1d,0.2d,0.3d]}",
+    // (far from the other paths: a hatched chicken would be a target)
+    "summon minecraft:egg 36.5 -55.0 70.5 {Tags:[\"d\"],Motion:[0.1d,0.2d,0.3d]}",
     // an experience bottle (gravity 0.07)
     "summon minecraft:experience_bottle 36.5 -55.0 36.5 {Tags:[\"e\"],Motion:[0.0d,0.3d,0.0d]}",
     // a snowball hitting the NoAI zombie from the side (knockback from a 0-damage hit)
@@ -60,15 +63,26 @@ const PROJECTILES: &[&str] = &[
     "summon minecraft:splash_potion 52.8 -57.0 30.5 {Tags:[\"g\"],Motion:[0.0d,-0.1d,0.0d],Item:{id:\"minecraft:splash_potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:slowness\"}}}}",
     // splash harming landing 1.6 blocks from cow2
     "summon minecraft:splash_potion 58.1 -57.0 30.5 {Tags:[\"h\"],Motion:[0.0d,-0.1d,0.0d],Item:{id:\"minecraft:splash_potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:harming\"}}}}",
+    // a thrown trident (water inertia 0.99 unused here) sticking in the ground
+    "summon minecraft:trident 30.5 -55.0 42.5 {Tags:[\"j\"],Motion:[0.5d,0.3d,0.0d],pickup:1b}",
+    // a loyalty III trident that already dealt damage returning to its zombie owner
+    "summon minecraft:trident 86.5 -58.0 44.5 {Tags:[\"k\"],DealtDamage:1b,Owner:[I;11,22,33,44],item:{id:\"minecraft:trident\",count:1,components:{\"minecraft:enchantments\":{\"minecraft:loyalty\":3}}}}",
     // lingering poison next to cow3
     "summon minecraft:lingering_potion 63.7 -57.0 36.5 {Tags:[\"i\"],Motion:[0.0d,-0.1d,0.0d],Item:{id:\"minecraft:lingering_potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:poison\"}}}}",
 ];
 
-const TRACKED: &[&str] = &["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+const TRACKED: &[&str] = &["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"];
 
 fn scenario(s: &mut Server) -> Vec<(String, Vec<f64>)> {
-    s.script(SETUP);
+    s.script(&SETUP[..4]);
+    // let the watcher's new area load before the fill (it fails on unloaded chunks)
+    std::thread::sleep(Duration::from_millis(2500));
+    s.script(&SETUP[4..]);
     std::thread::sleep(Duration::from_millis(400));
+    s.drain();
+    s.console("execute if block 43 -61 31 minecraft:water");
+    let pool = s.wait_for("Test ", Duration::from_secs(10));
+    assert!(pool.contains("passed"), "{}: the water pool was not placed: {pool}", s.name);
     s.script(PROJECTILES);
     std::thread::sleep(Duration::from_millis(400));
     let mut out = Vec::new();
@@ -246,7 +260,8 @@ fn throws(t: &mut Thrower) -> Vec<(String, f64)> {
     t.use_item(0.0, 90.0);
     let (h, y, n) = t.state();
     out.push(("pearl health".into(), h));
-    out.push(("pearl y (rounded)".into(), y.round()));
+    // the landing tick (and so the old position) depends on the random throw spread
+    out.push(("pearl y within 2 blocks".into(), ((y + 59.0).abs() <= 2.0) as i32 as f64));
     out.push(("pearls left".into(), n as f64));
     t.console(&["clear Thrower", "give Thrower minecraft:splash_potion[minecraft:potion_contents={potion:\"minecraft:healing\"}] 1"]);
     t.use_item(0.0, 90.0);
@@ -258,6 +273,39 @@ fn throws(t: &mut Thrower) -> Vec<(String, f64)> {
     let (h, _, n) = t.state();
     out.push(("snowball health".into(), h));
     out.push(("snowballs left".into(), n as f64));
+    // crossbow with multishot: charge (1.25 s), release, fire three arrows for one
+    t.console(&["kill @e[type=minecraft:arrow]", "clear Thrower", "give Thrower minecraft:crossbow[minecraft:enchantments={\"minecraft:multishot\":1}] 1", "give Thrower minecraft:arrow 2"]);
+    let _ = t.c.send(&play::SetCarriedItem { slot: 0 });
+    t.pump(200);
+    t.use_item(0.0, -30.0);
+    // RELEASE_USE_ITEM (26.3 action ids: … DROP_ITEM 5, RELEASE_USE_ITEM 6, SWAP 7)
+    let _ = t.c.send(&play::PlayerAction { action: 6, pos: mc_protocol::types::BlockPos::new(0, 0, 0), direction: 0, sequence: 0 });
+    t.pump(300);
+    let charged = t.srv.query("data get entity Thrower SelectedItem.components.\"minecraft:charged_projectiles\"");
+    out.push(("charged projectiles".into(), charged.matches("minecraft:arrow").count() as f64));
+    out.push(("charged templates without count".into(), if charged.contains("count: 1") { 0.0 } else { 1.0 }));
+    let arrows_left = numbers(&t.srv.query("data get entity Thrower Inventory[{id:\"minecraft:arrow\"}].count")).first().copied().unwrap_or(0.0);
+    out.push(("arrows left after loading".into(), arrows_left));
+    t.use_item(0.0, -30.0);
+    let dmg = numbers(&t.srv.query("data get entity Thrower SelectedItem.components.\"minecraft:damage\"")).first().copied().unwrap_or(0.0);
+    out.push(("crossbow damage after multishot".into(), dmg));
+    // crossbow with a firework rocket in the offhand: loads the rocket, durability 3 per rocket
+    t.console(&["clear Thrower", "give Thrower minecraft:firework_rocket 4"]);
+    let _ = t.c.send(&play::SetCarriedItem { slot: 0 });
+    t.pump(200);
+    // SWAP_ITEM_WITH_OFFHAND
+    let _ = t.c.send(&play::PlayerAction { action: 7, pos: mc_protocol::types::BlockPos::new(0, 0, 0), direction: 0, sequence: 0 });
+    t.pump(200);
+    t.console(&["give Thrower minecraft:crossbow 1"]);
+    t.pump(200);
+    t.use_item(0.0, -30.0);
+    let _ = t.c.send(&play::PlayerAction { action: 6, pos: mc_protocol::types::BlockPos::new(0, 0, 0), direction: 0, sequence: 0 });
+    t.pump(300);
+    let charged = t.srv.query("data get entity Thrower SelectedItem.components.\"minecraft:charged_projectiles\"");
+    out.push(("charged rockets".into(), charged.matches("minecraft:firework_rocket").count() as f64));
+    t.use_item(0.0, -30.0);
+    let dmg = numbers(&t.srv.query("data get entity Thrower SelectedItem.components.\"minecraft:damage\"")).first().copied().unwrap_or(0.0);
+    out.push(("crossbow damage after rocket".into(), dmg));
     out
 }
 
@@ -284,4 +332,80 @@ fn player_throws_match_vanilla() {
     // 20 − 5 (ender pearl) + natural regeneration during the wait
     assert!(vr[0].1 < 20.0, "vanilla: the pearl hurts");
     assert_eq!(vr, mr);
+}
+
+// ---- dispensers -------------------------------------------------------------------------------
+
+/// `execute if entity <selector>` → the matching count (0 when the test fails).
+fn count(s: &mut Server, selector: &str) -> f64 {
+    s.drain();
+    s.console(&format!("execute if entity {selector}"));
+    let l = s.wait_for("Test ", Duration::from_secs(10));
+    if std::env::var_os("PROJ_DUMP").is_some() {
+        eprintln!("[{}] {selector} → {l}", s.name);
+    }
+    // 26.3: "Test passed. Count: N" / "Test failed"
+    let low = l.to_lowercase();
+    low.rsplit("count: ").next().filter(|_| low.contains("count: ")).and_then(|c| c.trim().trim_end_matches(['.', ']']).parse::<f64>().ok()).unwrap_or(0.0)
+}
+
+/// Six upward dispensers (arrow, snowball, egg, splash potion, experience bottle, firework rocket)
+/// fired by redstone blocks: one item leaves each, its projectile entity exists right after.
+fn dispense(s: &mut Server) -> Vec<(String, f64)> {
+    s.script(&["gamerule spawn_mobs false", "time set 6000", "weather clear", "tp Watcher 60 -50 60"]);
+    let items = [
+        ("minecraft:arrow", "minecraft:arrow"),
+        ("minecraft:snowball", "minecraft:snowball"),
+        ("minecraft:egg", "minecraft:egg"),
+        ("minecraft:splash_potion", "minecraft:splash_potion"),
+        ("minecraft:experience_bottle", "minecraft:experience_bottle"),
+        ("minecraft:firework_rocket", "minecraft:firework_rocket"),
+    ];
+    for (k, (item, _)) in items.iter().enumerate() {
+        let x = 50 + 4 * k as i32;
+        s.console(&format!("setblock {x} -60 50 minecraft:dispenser[facing=up]{{Items:[{{Slot:0b,id:\"{item}\",count:2}}]}}"));
+    }
+    std::thread::sleep(Duration::from_millis(400));
+    for k in 0..items.len() {
+        let x = 50 + 4 * k as i32;
+        s.console(&format!("setblock {} -60 50 minecraft:redstone_block", x + 1));
+    }
+    // the 4-tick dispense delay, then a few ticks of flight
+    std::thread::sleep(Duration::from_millis(600));
+    let mut out = Vec::new();
+    for (k, (item, entity)) in items.iter().enumerate() {
+        let x = 50 + 4 * k as i32;
+        let left = numbers(&s.query(&format!("data get block {x} -60 50 Items[0].count"))).first().copied().unwrap_or(0.0);
+        out.push((format!("{item} left"), left));
+        let n = count(s, &format!("@e[type={entity},x={x},y=-60,z=50,distance=..40]"));
+        out.push((format!("{entity} spawned"), (n >= 1.0) as i32 as f64));
+    }
+    out
+}
+
+#[test]
+#[ignore = "launches the official server (Java); run with --ignored"]
+fn dispensers_match_vanilla() {
+    let base = run_dir();
+    let vdir = tempfile::tempdir_in(&base).unwrap();
+    let mdir = tempfile::tempdir_in(&base).unwrap();
+    let Some(mut vanilla) = Server::vanilla(vdir.path(), 25927) else {
+        eprintln!("skipping: put the official server.jar at the repository root");
+        return;
+    };
+    let mut mcrs = Server::mcrs(mdir.path(), 25928).unwrap();
+    let _wv = Watcher::join(25927);
+    let _wm = Watcher::join(25928);
+    std::thread::sleep(Duration::from_secs(2));
+    let v = dispense(&mut vanilla);
+    let m = dispense(&mut mcrs);
+    for (a, b) in v.iter().zip(m.iter()) {
+        eprintln!("{:<32} vanilla {:>4}  mcrs {:>4}", a.0, a.1, b.1);
+    }
+    let problems = mcrs.problems();
+    vanilla.stop();
+    mcrs.stop();
+    assert!(problems.is_empty(), "mcrs errors: {problems:?}");
+    assert!(v.iter().filter(|(l, _)| l.ends_with("spawned")).all(|(_, n)| *n == 1.0), "vanilla spawned every projectile");
+    assert_eq!(v, m);
 }

@@ -114,6 +114,16 @@ Status legend: ✅ fixed + regression test · 📨 filed as cross-team request �
   requests): the writer keeps only the `queued`/`closed` counters and drops the sender.
 - **Regression test**: `qa5_sockets_released_after_clients_leave` (18 sessions; socket fds must
   return to the baseline).
+- **Re-check after the fix** (same 15-minute join/leave soak on both servers, seed 12345, 20 churn
+  + 5 AFK bots, 20-bot login storm every 2 min; raw `bench-results/raw/qa-*-20261102-182812`):
+
+  | | mcrs before (17:40) | mcrs after | Java (same run) |
+  |---|---|---|---|
+  | sessions | 459 | 469 | 462 |
+  | RSS 1 min → 15 min | 334 → 718 MiB (linear) | 345 → 385 MiB (flat after ~6 min) | 1056 → 1682 MiB |
+  | RSS slope after 10 min | +1413 MiB/h | −94 MiB/h | +1153 MiB/h (JVM heap growth) |
+  | kicks / lost connections | 0 / 0 | 0 / 0 | 0 / 0 |
+  | login latency P50 / P95 | – | 2.9 / 27.4 ms | 98.0 / 632.3 ms |
 
 ## Not server bugs (kept for the record)
 
@@ -128,6 +138,13 @@ Status legend: ✅ fixed + regression test · 📨 filed as cross-team request �
   the same server tick it joined; vanilla's `firstGoodX/Y/Z` were still 0 and it rubber-banded
   every such bot. mcrs is more lenient. The bot now keeps its loading screen up ≥ 10 ticks like a
   real client.
+- ℹ️ **Java rubber-bands most logins ("moved too quickly" ~20 ms after joining)**: in 26.3
+  `handleAcceptTeleportPacket` calls `handlePlayerPositionChange` with the echoed position directly,
+  skipping both the `tickCount == 0` reset of `firstGoodX/Y/Z` and the client-loaded check; a client
+  that accepts the login teleport before its connection's first tick is measured against (0, 0, 0)
+  and teleported to where it already is (338 such warnings in the 60-minute soak). Vanilla quirk
+  hitting low-latency clients; mcrs does not reproduce it (it would only add a warning and a
+  redundant teleport). The bots count these as `login_corrections`, separate from rubber-banding.
 - ℹ️ Inventory content resends: mcrs sends `container_set_content` after using an item and on
   respawn like vanilla `ServerPlayerGameMode.useItem` / `PlayerList.respawn`; on death it sends
   one full content packet where vanilla sends per-slot updates (`broadcastChanges`): same end

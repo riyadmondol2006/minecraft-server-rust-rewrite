@@ -459,6 +459,13 @@ impl MobLike for Animal {
     fn ai(&self) -> &Mob {
         &self.mob
     }
+    /// vanilla Chicken constructor: `eggTime = random.nextInt(6000) + 6000` (after the
+    /// LivingEntity yaw draw)
+    fn after_construct(&mut self, e: &mut EntityBase) {
+        if self.species == Species::Chicken {
+            self.egg_time = e.liv().random.next_int_bound(6000) + 6000;
+        }
+    }
     fn ai_mut(&mut self) -> &mut Mob {
         &mut self.mob
     }

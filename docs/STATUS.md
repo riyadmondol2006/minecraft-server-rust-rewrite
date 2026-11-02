@@ -870,14 +870,99 @@ compared after every tick. **[world]** = in-process `TestWorld` unit tests. Runs
   lava / fire steps (once 1.3 blocks above lava; not reproduced by mcrs, not deterministic between
   runs). `interactions_match_vanilla` therefore runs the lava step in creative and gives the
   tester fire resistance; fire damage to players is checked by the world test instead.
-- ❌ Not done from this brief (P4–P7): crossbows, tridents, snowballs, eggs, ender pearls,
-  splash / lingering potions and area-effect clouds, XP bottles, fireworks, fishing; boats,
-  horses / donkeys / mules / camels / llamas, pigs / striders, jockeys; drowned, wolves, cats,
-  foxes, bees, piglins / hoglins, witches, phantoms, pillagers / raids, guardians, blazes /
-  ghasts, Ender Dragon fight; lightning, sculk, daylight detector, recipe book contents, the
-  statistics packet, scoreboard / team display packets, `/item` `/particle` `/bossbar`
-  `/worldborder` `/schedule` `/forceload` `/return`, the remaining unfired advancement triggers,
-  cross-dimension `mcrs:players/teleport`, ender chest in `mcrs:players/details`.
+- Remaining items of this brief moved to **Gameplay leftovers 2** below (what is done there,
+  what is still open).
+
+### Gameplay leftovers 2 — projectiles, crossbows, fireworks, elytra, recipe book, teleport (gameplay leftovers 2)
+Verification: **[diff-proj]** = `tests/projectile_diff.rs` (`cargo test -p mc-server --test
+projectile_diff -- --ignored --nocapture --test-threads=1`, ports 25920–25923, worlds in
+`run/gameplay-l2/`): `thrown_projectiles_match_vanilla` (frozen ticks, NBT summons with fixed
+motion, `Pos`/`Motion` after every `tick step 1`, then effects / health / cloud state) and
+`player_throws_match_vanilla` (protocol client: item use, charge / release, inventories and
+durability); **[diff-fixes]** = `tests/client_fixes_diff.rs` (ports 25925–25926);
+**[oracle]** = `tools/oracle-c/run.sh decode-recipe-book` (vanilla's own codec + `RecipeManager`).
+Runs of 2026-11-02.
+- ✅ **Thrown items** (`entity/types/thrown.rs` on the new `entity/types/projectile.rs` core:
+  owner by UUID, leaving the owner, `shoot` / `shootFromRotation`, move-vector hit scan with
+  `computeMargin`, `#deflects_projectiles` deflection, non-living `baseTick` with fluid currents
+  and splash draws): snowballs (3 damage to blazes), eggs (1/8 chicken, 1/32 four, item
+  `chicken/variant`, baby + `findFreePosition`-exact `fudgePositionAfterSizeChange`), ender
+  pearls (teleport to the start-of-tick position, 5 `ender_pearl` damage, endermite roll,
+  portal cooldown, owners in another dimension → dimension change, `ender_pearls_vanish_on_death`),
+  experience bottles (3–11 xp, `awardWithDirection` + `unstuckIfPossible`), splash potions
+  (distance-scaled durations / instant effects with the potion-relative knockback, water:
+  hurts water-sensitive mobs, extinguishes, douses fire / candles / campfires) and lingering
+  potions → **area effect clouds** (`entity/types/area_effect_cloud.rs`: radius / waiting data,
+  colour particle, per-victim reapplication, radius on use / per tick, NBT), `item/potion.rs`
+  (`PotionContents`, colours, potion tags). Item use with vanilla sounds / stats / consumption;
+  instantly used items now get `applyAfterUseComponentSideEffects` (ender pearl cooldown)
+  **[diff-proj: 500/500 tick values equal — snowballs in air / water / into a NoAI zombie
+  (knockback 0.4, HurtTime), pearl, egg, xp bottle, splash slowness (duration 1123 at 2.3
+  blocks), splash harming (cow 10 → 5), poison cloud radius 3.0 → 1.865 over 45 ticks incl.
+  −0.5 on use, cow3 poison + health] [diff-proj player: pearl 5 damage, healing at the feet,
+  items consumed]**.
+- ✅ **Crossbows** (`entity/projectiles.rs`): 26.3 use duration 72000, `onUseTick` charging
+  (float `tickPercent`, quick-charge `crossbow_charge_time`, charging sounds via
+  `pickHighestLevel`, the vanilla quirk of the shared `startSoundPlayed` flags), loading
+  (`draw`: multishot `projectile_count`, intangible copies, infinity / `ammo_use` with
+  `match_tool` requirements), `charged_projectiles` in the `ItemStackTemplate` form, firing
+  (`projectile_spread` angles, JOML quaternion rotation about the up vector, critical
+  `item.crossbow.hit` arrows with `projectile_piercing`, firework ammo shot at an angle,
+  durability 1 / 3, shot pitches, `shot_crossbow` trigger, `used` stat) **[diff-proj player:
+  multishot loads 3 (2 intangible) for 1 arrow, durability 3 after firing, rocket from the
+  offhand, durability 3]**. `enchant/effects.rs`: `EnchantmentValueEffect` (`add`, `multiply`,
+  `set`, `remove_binomial`, `all_of`), conditional effects with loot-condition requirements,
+  `pickHighestLevel` **[unit: multishot / quick charge from the data pack]**.
+- ✅ **Firework rockets** (`entity/types/firework.rs`): launch (lifetime from
+  `flight_duration` + level-independent random), ×1.15 / +0.04 acceleration, shot-at-angle
+  flight, block / entity hits, explosion (entity event 17, 5 + 2·n damage to the attached
+  entity and to visible living entities within 5 blocks, rocket-relative knockback), NBT;
+  `FireworkRocketItem.useOn` (launch from the clicked face) and `use` while gliding (attached to
+  the player; the boost is simulated by the gliding client) — ported, unit-tested NBT.
+- ✅ **Elytra state**: `START_FALL_FLYING` → `tryToStartFallFlying` (`canGlide`: not flying,
+  not on ground / riding / levitating, a `glider` item in its equippable slot that will not break),
+  shared flag 7 + `FALL_FLYING` pose, `updateFallFlying` (stop, glider damage every 20 ticks) —
+  ported. Elytra *movement* stays client-side (the server does not re-simulate glide physics).
+- ✅ **Recipe book** (`advancement/recipe_display.rs`): every 26.3 `Recipe.display()` (shaped,
+  shapeless, transmute per material count, dye, imbue, furnace family, stonecutter, smithing
+  transform / trim), `SlotDisplay` / `RecipeDisplay` stream codecs, `RecipeDisplayEntry` with
+  group ids, categories and `placementInfo` requirements, `unpackRecipeInfo` ids;
+  `RecipeBookAdd` on join (known + highlight) and on unlock (notification flag → the client's
+  "New Recipe(s) Unlocked" toast), `RecipeBookRemove` for `/recipe take`, `RecipeBookSeenRecipe`
+  clears highlights; `/recipe` counts displays like vanilla. Fixed: dye / imbue recipes were
+  treated as special (26.3: `NormalCraftingRecipe`s with displays); `suspicious_stew_effects`
+  had no network codec (stew results lost their effects on the wire) **[oracle: all 1746
+  displays decoded by vanilla's `ClientboundRecipeBookAddPacket` codec equal the official
+  server's own displays — ids, display types, groups, categories, every resolved slot,
+  requirements] [diff-fixes: unlocking oak planks sends the same display ids 171 / 1012 / 1019
+  with notification + highlight as vanilla]**. ❌ `PlaceRecipe` (ghost recipes) is still logged
+  and ignored.
+- ✅ **`/teleport` / `/tp`** (`command/cmds_tp.rs`, vanilla `TeleportCommand` on the parsed
+  tree, replaces the string implementation): every form incl. `<rotation>`, `facing <pos>` /
+  `facing entity <e> [anchor]` (+ `ClientboundPlayerLookAt`), relative coordinates / rotation as
+  `Relative` flags in the position packet, the source level (`execute in … run tp` moves players
+  and entities across dimensions; `entity::portal::move_entity_to_level`), `%f` feedback
+  (Java `Formatter` HALF_UP on the shortest repr) **[diff-fixes: feedback text, nether
+  teleport with yaw 90 / pitch 45 → same rotation and dimension]**.
+- ✅ Real-client fixes (docs/client-compatibility.md): new chickens get `eggTime =
+  nextInt(6000) + 6000` after the yaw draw (`EntityLogic::after_construct`, also for NBT
+  loads without `EggLayTime`); item names in command feedback use the `item_name` component
+  (`block.minecraft.*` for blocks) with rarity colour / italic custom names; `/give` fires
+  `inventory_changed` before its feedback (advancement lines first, like vanilla)
+  **[diff-fixes: `Gave 16 [Cobblestone] to Tester`, "Diamonds!" before `Gave 1 [Diamond]`,
+  `Teleported Tester to 0.500000, 151.000000, 0.500000`, `EggLayTime` in 6000..12000]**.
+- ❌ Still open from the brief: tridents, fishing, dispenser behaviours (projectiles, boats,
+  minecarts, armor, spawn eggs, shulker boxes), boats / horses / pigs / striders / leads /
+  jockeys, the mob list (drowned, wolves, cats, foxes, bees, witches, phantoms, pillagers /
+  raids, guardians, blazes, ghasts, wither skeletons' AI extras, piglins, hoglins, …), endermites,
+  spectral arrows (bows / crossbows still fire plain arrows for spectral ammo), the Ender Dragon
+  fight, lightning, sculk, daylight detector, ghost recipes, the statistics packet, scoreboard /
+  team display packets, `/item` `/particle` `/bossbar` `/worldborder` `/schedule` `/forceload`
+  `/return`, the remaining unfired advancement triggers, cross-dimension
+  `mcrs:players/teleport`, ender chest in `mcrs:players/details`, enchantment effects in
+  melee combat (sharpness, protection, …: `combat/enchant.rs` still neutral).
+- Known: the thrown-projectile block clip ignores the world border (`clipIncludingBorder`);
+  ender pearls get no chunk tickets and are not saved with their owner on logout.
 
 ## World pipeline (gameplay agent D: generation, lighting, storage, chunk sending)
 Code: `crates/mc-server/src/chunk/` (rules and determinism argument in `chunk/mod.rs`),
@@ -1076,6 +1161,15 @@ Code: `crates/mc-server/src/chunk/` (rules and determinism argument in `chunk/mo
     natural spawning 18–36 ms + random ticks 5–24 ms (~2,000 entity-ticking chunks; cross-team notes below).
     1 walking bot at view 32: before avg 16.1 / p95 51.5 / p99 71.1 / max 225 ms, after **avg 8.3 / p95 15.4 / p99
     19.3 / max 33 ms**, full view (3,725 chunks) in 38.8 s (was 45.6 s).
+  - **View-32 "Can't keep up" spikes (client-compat report)** reproduced with `run/perf/scripts/v32mix.sh` (fresh
+    world, server view 32, one client at view 32 + 10 walking bots, 90 s): baseline binary of this session
+    "Running 2015ms or 40 ticks behind", MSPT avg 40.6 / p95 83 / p99 118 / max 239 ms (sustained slow ticks:
+    send-phase encoding behind generation jobs, light overshoot, eviction bursts). After the fixes above plus
+    **asynchronous player-data saves** (`world::PlayerSaves`: a synced player file write on disconnect took 80–220
+    ms on the tick thread; newest snapshot wins, a login reads a not-yet-written snapshot, `save-all flush` and stop
+    wait for them): no "Can't keep up", avg 21.3–25.3 / p95 40.6–50.1 / p99 59–73 / max 86–87 ms (3 runs), the
+    view-32 client's 3,725 chunks in 37–48 s, walkers 850–1,004 chunks each. Worldgen deadlock regression test
+    `structure_beardifier_shared_chunk` green; `e2e_join_play_persist` green with the async player saves.
   - Verified after these changes: `vanilla_pipeline_diff` 591/591 + 566/566, `determinism_1_vs_8_threads` (block
     content identical; the border sky-layer flake above appeared in 1 of 3 runs), chunk unit tests, 226 mc-server lib
     tests, `world_pipeline`, `skins_admin`.
@@ -1598,6 +1692,36 @@ bench-results/preliminary-REPORT.md, bench-results/charts/; raw logs in bench-re
   the whole bench machine is shared (bots count as background load), `mc-bench` currently compiles only
   against git HEAD + itself because the shared working tree's mc-worldgen is mid-edit.
 
+## Real-user QA (persona soak)
+🟡 Tooling done and used; one 60-minute soak + short probes so far on the shared machine.
+Findings, reproducers, root causes and regression tests: **docs/qa-findings.md**. How to run:
+docs/benchmarks.md ("Real-user QA soak", "Realistic personas").
+- ✅ Persona bots (`crates/mc-bench`: `pbot.rs` engine, `persona.rs` behaviours, `physics.rs`
+  vanilla client movement, `world.rs` client world model): explorer, miner, builder, fighter,
+  redstoner, chatter, afk, churn, login storms; 20 Hz with `client_tick_end`, one position per
+  tick, `player_loaded` after every loading screen, survival dig timing from the tool component +
+  server block tags, predicted container clicks (hashed stacks), deterministic per-bot RNG.
+  Unit-tested: section decoding, surface summary, collision/step-up/jump, walking speed
+  4.317 m/s, RNG determinism, item codec (20 tests, clippy clean).
+- ✅ `mcrs-bench soak` (fleet + clean restart + kill -9 + login storms, /proc sampling, TPS/MSPT via
+  `tick query` on both servers, console log scan, persistence ledger/inventory/position checks
+  after every rejoin) and `mcrs-bench qa-compare` (Markdown Java-vs-mcrs outcome table).
+- 🔬 60-minute soak, 30 personas + 20-bot storms every 10 min, view/simulation 10, both servers
+  side by side (`bench-results/raw/qa-*-20261102-162430`): no kicks or lost connections on either
+  side; persistence after the clean restart exact on both; after kill -9 mcrs lost fewer block
+  changes than Java (0 vs 7 mismatches, after QA-1). mcrs TPS min 17.7 vs Java 1.1 (storms),
+  MSPT P99 mean 24.9 vs 104.9 ms, RSS 0.4–0.6 GiB vs 1.3–2.0 GiB, CPU 0.36–0.40 vs 0.95–1.24 cores.
+- ✅ Fixed (mcrs worse than vanilla, each with a regression test in `tests/qa_regressions.rs`):
+  QA-1 no eager chunk saving (crash lost up to 5 min of building), QA-2 no 60-tick client-load
+  timeout (movement/attacks ignored after respawn), QA-3 no `PlayerSpawnFinder` (everyone spawned
+  and respawned on one block), QA-4 delayed destroy did not follow vanilla 26.3's start-tick quirk
+  (verified against server.jar), QA-5 play writer task kept its own channel open (one socket,
+  task and buffers leaked per quiet disconnect; RSS +0.84 MiB/session → flat after the fix).
+- ❌ Open / not yet verified: containers, crafting and smelting were barely exercised (builders
+  found no flat site on the mountainous spawn until the bot learned to level its site, after the
+  measured runs); mcrs announced ~2× more hostile mobs near the bots and bots died more often in
+  some runs — a controlled natural-spawning differential is pending; the full quiet-machine run.
+
 ## Lighting
 Crate `mc-light` (new; API, integration guide, numbers and reproduction in `crates/mc-light/README.md`).
 - 🔬 Port of 26.3 `LevelLightEngine` (block + sky engines, `LayerLightSectionStorage` /
@@ -1945,6 +2069,7 @@ server.jar, no reference data, no oracle dumps, no vanilla worlds) and pass with
 - [perf → gameplay-A2] Natural spawning costs 18–36 ms per tick with 25 walking players (~1,800–2,100 entity-ticking chunks; `entity::spawn::tick_chunks` before the first random tick); stack samples: `spawn_category_for_position` → `Level::get_block`/`block_state` (~17 % of the tick thread), `zoom_biome`/`biome_at`, `heightmap_height`, two `entity_ticking_chunks()` Vec allocations per tick. It is now the largest per-tick cost (p95/p99 with 25 players).
 - [perf → gameplay-B] Random ticks: 5–24 ms per tick over ~2,000 entity-ticking chunks with 25 players (`ticks::tick_chunk`).
 - [perf → coordinator (mc-world)] `PalettedContainer::get_index` → `get_packed` divides by a runtime `per = 64 / bits` (div + mod) on every block read: ~10 % self time of the tick thread in spawn-heavy ticks. Vanilla's `SimpleBitStorage` uses precomputed magic multiply constants per bit width; a per-`bits` table (or storing `per`/magic in the container) would make every `block_state` read cheaper.
+- [perf → client-compat] The two ~2 s "Can't keep up" spikes at view 32 are reproduced and fixed (World pipeline section, "View-32 'Can't keep up' spikes"); the worldgen deadlock regression test stays green.
 - [perf → bench] (1) The walking-bot workload at HEAD measured players that never received new chunks (movement bug above, fixed in the working tree): HEAD's 10/25-player tick numbers understate the real load. (2) mcrs now accepts `[skins] enabled = "auto"` (default; inactive with online-mode=true, active offline) — the bench's `enabled = false` stays valid.
 
 ## Known issues

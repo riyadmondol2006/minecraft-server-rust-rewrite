@@ -285,6 +285,9 @@ impl EntityBase {
 pub trait EntityLogic: Send + 'static {
     /// vanilla defineSynchedData for this type (indices ≥ 8).
     fn define_data(&self, data: &mut SynchedData) {}
+    /// Random draws of the vanilla constructor after `LivingEntity`'s yaw draw (e.g. the
+    /// chicken's egg timer); runs for fresh mobs and for mobs created to load NBT.
+    fn after_construct(&mut self, e: &mut EntityBase) {}
     /// vanilla `tick()`. Implementations call [`base_tick`] where vanilla calls `super.tick()`.
     fn tick(&mut self, e: &mut EntityBase, ctx: &mut Ctx) {
         base_tick(e, ctx);

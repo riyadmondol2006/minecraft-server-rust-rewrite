@@ -47,7 +47,8 @@ pub enum Spec {
     RecipeUnlocked(Vec<String>),
     /// `recipe_crafted` / `crafter_recipe_crafted`
     RecipeCrafted { recipes: Vec<String>, ingredients: Vec<ItemPredicate> },
-    /// `consume_item`, `filled_bucket`, `used_totem`, `using_item`, `item_durability_changed` (item only)
+    /// `consume_item`, `filled_bucket`, `used_totem`, `using_item`, `shot_crossbow`,
+    /// `item_durability_changed` (item only)
     Item(Option<ItemPredicate>),
     /// `enchanted_item`
     EnchantedItem { item: Option<ItemPredicate>, levels: Ints },
@@ -133,7 +134,7 @@ fn parse_spec(trigger: &str, c: &serde_json::Map<String, Value>, tags: &Tags) ->
             };
             Spec::RecipeCrafted { recipes: recipe_list(c.get("recipes"))?, ingredients }
         }
-        "consume_item" | "filled_bucket" | "used_totem" | "using_item" => Spec::Item(opt_item(c, "item", tags)?),
+        "consume_item" | "filled_bucket" | "used_totem" | "using_item" | "shot_crossbow" => Spec::Item(opt_item(c, "item", tags)?),
         "enchanted_item" => Spec::EnchantedItem { item: opt_item(c, "item", tags)?, levels: Ints::parse_opt(c.get("levels"))? },
         "brewed_potion" => Spec::BrewedPotion(c.get("potion").and_then(|p| p.as_str()).map(mc_registry::qualified)),
         "construct_beacon" => Spec::ConstructBeacon(Ints::parse_opt(c.get("level"))?),

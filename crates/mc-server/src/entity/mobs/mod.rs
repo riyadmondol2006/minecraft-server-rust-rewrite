@@ -166,8 +166,15 @@ macro_rules! impl_mob_logic {
                 $crate::entity::ai::save_mob_common(<$t as $crate::entity::ai::MobLike>::ai(self), e, out);
                 <$t as $crate::entity::ai::MobLike>::save_mob(self, e, out);
             }
+            fn after_construct(&mut self, e: &mut $crate::entity::EntityBase) {
+                <$t as $crate::entity::ai::MobLike>::after_construct(self, e);
+            }
             fn load(&mut self, e: &mut $crate::entity::EntityBase, nbt: &mc_nbt::Compound) {
+                let fresh = e.living.is_none();
                 $crate::entity::ai::ensure_living_for_load_with(e, &mut |b, r| <$t as $crate::entity::ai::MobLike>::construct_random(self, b, r));
+                if fresh {
+                    <$t as $crate::entity::ai::MobLike>::after_construct(self, e);
+                }
                 $crate::entity::ai::load_mob_common(<$t as $crate::entity::ai::MobLike>::ai_mut(self), e, nbt);
                 <$t as $crate::entity::ai::MobLike>::load_mob(self, e, nbt);
             }
@@ -334,6 +341,7 @@ pub fn new_mob(ctx: &mut Ctx, kind: EntityKind, pos: Vec3) -> Option<Entity> {
     let mut e = Entity::new(kind, id, pos, logic);
     let Entity { base, logic } = &mut e;
     crate::entity::ai::init_living_with(base, seed, &mut |b, r| logic.construct_random(b, r));
+    logic.after_construct(base);
     Some(e)
 }
 
