@@ -10,6 +10,8 @@
 //!
 //! OWNERSHIP: agent A (entities / mob AI / physics / combat).
 
+pub mod util;
+
 use std::collections::HashMap;
 use std::sync::OnceLock;
 

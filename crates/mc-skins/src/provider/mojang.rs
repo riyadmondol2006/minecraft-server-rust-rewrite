@@ -5,7 +5,9 @@
 //! * profile: `GET sessionserver.mojang.com/session/minecraft/profile/{undashed}?unsigned=false`.
 //!
 //! The session server allows roughly one profile request per UUID per minute, which is why
-//! results are cached (60 s by default) and concurrent identical loads are collapsed.
+//! results are cached (60 s by default) and concurrent identical loads are collapsed. mcrs also
+//! caches "no such profile" answers and stops calling an endpoint while it is rate limited
+//! (HTTP 429, see [`Backoff`]), so neither makes a login wait for the network.
 
 use std::time::Duration;
 
@@ -15,7 +17,7 @@ use uuid::Uuid;
 
 use super::profile::{MAX_PROFILE_BYTES, NameAndId, ProfileWithProperties};
 use super::{ParameterType, SkinProvider, is_valid_player_name};
-use crate::cache::{MAX_CACHE_SIZE, TtlCache};
+use crate::cache::{Backoff, Found, MAX_CACHE_SIZE, TtlCache};
 use crate::config::{CacheConfig, names};
 use crate::error::SkinError;
 use crate::http::{read_limited, retry_after, status_error};
@@ -43,8 +45,9 @@ impl Default for MojangEndpoints {
 pub struct MojangProvider {
     client: Client,
     endpoints: MojangEndpoints,
-    uuids: TtlCache<String, Uuid>,
-    skins: TtlCache<Uuid, Option<Property>>,
+    uuids: TtlCache<String, Found<Uuid>>,
+    skins: TtlCache<Uuid, Found<Option<Property>>>,
+    backoff: Backoff,
 }
 
 impl MojangProvider {
@@ -59,43 +62,49 @@ impl MojangProvider {
             endpoints,
             uuids: TtlCache::new(ttl, MAX_CACHE_SIZE),
             skins: TtlCache::new(ttl, MAX_CACHE_SIZE),
+            backoff: Backoff::default(),
         }
     }
 
-    async fn get_json<T: serde::de::DeserializeOwned>(&self, url: &str) -> Result<Option<T>, SkinError> {
-        let resp = self.client.get(url).send().await.map_err(SkinError::from_reqwest)?;
+    /// GET `base` + `path`; `Ok(None)` for 204/404. Fails at once while `base` is rate limited.
+    async fn get_json<T: serde::de::DeserializeOwned>(&self, base: &str, path: &str) -> Result<Option<T>, SkinError> {
+        self.backoff.check(base)?;
+        let url = format!("{base}{path}");
+        let resp = self.client.get(&url).send().await.map_err(SkinError::from_reqwest)?;
         let status = resp.status();
         if status == StatusCode::NO_CONTENT || status == StatusCode::NOT_FOUND {
             return Ok(None);
         }
         if !status.is_success() {
-            return Err(status_error(status, retry_after(resp.headers())));
+            let e = status_error(status, retry_after(resp.headers()));
+            self.backoff.note(base, &e);
+            return Err(e);
         }
         let body = read_limited(resp, MAX_PROFILE_BYTES).await?;
         serde_json::from_slice(&body).map(Some).map_err(|e| SkinError::Http(format!("unparsable response: {e}")))
     }
 
-    async fn lookup_uuid(&self, name: &str) -> Result<Uuid, SkinError> {
+    async fn lookup_uuid(&self, name: &str) -> Result<Found<Uuid>, SkinError> {
         let encoded = urlencode(name);
-        let primary = format!("{}/minecraft/profile/lookup/name/{encoded}", self.endpoints.services);
-        match self.get_json::<NameAndId>(&primary).await {
-            Ok(Some(p)) => return p.uuid(),
+        let primary = format!("/minecraft/profile/lookup/name/{encoded}");
+        match self.get_json::<NameAndId>(&self.endpoints.services, &primary).await {
+            Ok(Some(p)) => return p.uuid().map(Found::Yes),
             // A clean "no such player" is final.
-            Ok(None) => return Err(SkinError::NotFound(format!("no profile with name {name}"))),
+            Ok(None) => return Ok(Found::Missing),
             Err(e) => tracing::debug!("profile lookup for {name} failed ({e}); trying the legacy endpoint"),
         }
-        let legacy = format!("{}/users/profiles/minecraft/{encoded}", self.endpoints.legacy);
-        match self.get_json::<NameAndId>(&legacy).await? {
-            Some(p) => p.uuid(),
-            None => Err(SkinError::NotFound(format!("no profile with name {name}"))),
+        let legacy = format!("/users/profiles/minecraft/{encoded}");
+        match self.get_json::<NameAndId>(&self.endpoints.legacy, &legacy).await? {
+            Some(p) => p.uuid().map(Found::Yes),
+            None => Ok(Found::Missing),
         }
     }
 
-    async fn fetch_profile(&self, id: Uuid) -> Result<Option<Property>, SkinError> {
-        let url = format!("{}/session/minecraft/profile/{}?unsigned=false", self.endpoints.session, id.simple());
-        match self.get_json::<ProfileWithProperties>(&url).await? {
-            Some(p) => Ok(p.textures()),
-            None => Err(SkinError::NotFound(format!("no profile with uuid {id}"))),
+    async fn fetch_profile(&self, id: Uuid) -> Result<Found<Option<Property>>, SkinError> {
+        let path = format!("/session/minecraft/profile/{}?unsigned=false", id.simple());
+        match self.get_json::<ProfileWithProperties>(&self.endpoints.session, &path).await? {
+            Some(p) => Ok(Found::Yes(p.textures())),
+            None => Ok(Found::Missing),
         }
     }
 }
@@ -133,8 +142,13 @@ impl SkinProvider for MojangProvider {
             return Err(SkinError::InvalidArgument("invalid username".into()));
         }
         let key = argument.to_ascii_lowercase();
-        let id = self.uuids.get_or_load(key, || self.lookup_uuid(argument)).await?;
-        self.skins.get_or_load(id, || self.fetch_profile(id)).await
+        let Found::Yes(id) = self.uuids.get_or_load(key, || self.lookup_uuid(argument)).await? else {
+            return Err(SkinError::NotFound(format!("no profile with name {argument}")));
+        };
+        match self.skins.get_or_load(id, || self.fetch_profile(id)).await? {
+            Found::Yes(textures) => Ok(textures),
+            Found::Missing => Err(SkinError::NotFound(format!("no profile with uuid {id}"))),
+        }
     }
 }
 
@@ -209,8 +223,10 @@ pub(crate) mod tests {
         assert_eq!(provider.fetch("NOTCH", None).await.unwrap().unwrap(), got);
         assert_eq!(lookups.load(Ordering::SeqCst), 1);
         assert_eq!(profiles.load(Ordering::SeqCst), 1);
-        // unknown player: not found, and not cached
+        // unknown player: not found, and the 404 is cached too (no second request)
         assert!(matches!(provider.fetch("nobody", None).await, Err(SkinError::NotFound(_))));
+        assert!(matches!(provider.fetch("Nobody", None).await, Err(SkinError::NotFound(_))));
+        assert_eq!(lookups.load(Ordering::SeqCst), 2);
     }
 
     #[tokio::test]
@@ -227,15 +243,28 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn rate_limit_and_errors_surface() {
+        let sessions = Arc::new(AtomicUsize::new(0));
+        let s2 = sessions.clone();
         let app = Router::new()
             .route("/minecraft/profile/lookup/name/{name}", get(|| async { format!(r#"{{"id":"{NOTCH_ID}","name":"Notch"}}"#) }))
-            .route("/session/minecraft/profile/{id}", get(|| async { (S::TOO_MANY_REQUESTS, [("retry-after", "30")], "") }));
+            .route(
+                "/session/minecraft/profile/{id}",
+                get(move || {
+                    s2.fetch_add(1, Ordering::SeqCst);
+                    async { (S::TOO_MANY_REQUESTS, [("retry-after", "30")], "") }
+                }),
+            );
         let base = serve(app).await;
         let provider = MojangProvider::with_endpoints(client(), CacheConfig::new(true, 60), eps(&base));
         match provider.fetch("Notch", None).await {
             Err(SkinError::RateLimited { retry_after: Some(d) }) => assert_eq!(d, Duration::from_secs(30)),
             other => panic!("unexpected {other:?}"),
         }
+        // backing off: fails at once without another request
+        let t = std::time::Instant::now();
+        assert!(matches!(provider.fetch("Notch", None).await, Err(SkinError::RateLimited { retry_after: Some(_) })));
+        assert!(t.elapsed() < Duration::from_millis(100));
+        assert_eq!(sessions.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]

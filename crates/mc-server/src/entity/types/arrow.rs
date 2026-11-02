@@ -738,7 +738,7 @@ impl EntityLogic for ArrowEntity {
         out.insert("HasBeenShot".into(), Tag::Byte(self.has_been_shot as i8));
         out.insert("life".into(), Tag::Short(self.life as i16));
         if let Some(s) = self.last_state {
-            out.insert("inBlockState".into(), Tag::Compound(crate::block_entity::state_to_nbt(s)));
+            out.insert("inBlockState".into(), crate::entity::persist::block_state_tag(s));
         }
         out.insert("shake".into(), Tag::Byte(self.shake_time as i8));
         out.insert("inGround".into(), Tag::Byte(Self::is_in_ground(e) as i8));
@@ -759,7 +759,7 @@ impl EntityLogic for ArrowEntity {
         self.left_owner = nbt.get("LeftOwner").and_then(|v| v.as_bool()).unwrap_or(false);
         self.has_been_shot = nbt.get("HasBeenShot").and_then(|v| v.as_bool()).unwrap_or(false);
         self.life = nbt.get("life").and_then(|v| v.as_i32()).unwrap_or(0) as i16 as i32;
-        self.last_state = nbt.get("inBlockState").and_then(|v| v.as_compound()).and_then(crate::block_entity::state_from_nbt);
+        self.last_state = nbt.get("inBlockState").and_then(crate::entity::persist::block_state_from_tag);
         self.shake_time = nbt.get("shake").and_then(|v| v.as_i32()).unwrap_or(0) & 255;
         Self::set_in_ground(e, nbt.get("inGround").and_then(|v| v.as_bool()).unwrap_or(false));
         self.base_damage = match nbt.get("damage") {

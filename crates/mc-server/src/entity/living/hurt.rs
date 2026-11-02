@@ -53,7 +53,11 @@ pub fn type_sound(kind: mc_data::EntityKind, suffix: &str, fallback: Option<&'st
 
 /// vanilla getVoicePitch
 pub fn voice_pitch(st: &mut LivingState, baby: bool) -> f32 {
-    let base = if baby { 1.5 } else { 1.0 };
+    voice_pitch_base(st, if baby { 1.5 } else { 1.0 })
+}
+
+/// vanilla getVoicePitch with an explicit base (ZombieVillager babies: 2.0)
+pub fn voice_pitch_base(st: &mut LivingState, base: f32) -> f32 {
     (st.random.next_float() - st.random.next_float()) * 0.2 + base
 }
 
@@ -84,6 +88,10 @@ pub trait HurtHooks {
     }
     fn is_baby(&self, e: &EntityBase) -> bool {
         false
+    }
+    /// vanilla getVoicePitch base for babies (1.5; ZombieVillager 2.0)
+    fn baby_voice_base(&self) -> f32 {
+        1.5
     }
     /// vanilla getBaseExperienceReward
     fn experience_reward(&mut self, e: &mut EntityBase, ctx: &mut Ctx) -> i32 {
@@ -179,8 +187,8 @@ pub fn hurt_server<L: EntityLogic + HurtHooks + ?Sized>(ctx: &mut Ctx, e: &mut E
         if !crate::combat::totem::check_totem_mob(ctx, e, src) {
             if took_full && let Some(s) = logic.death_sound(e) {
                 let vol = logic.sound_volume(e);
-                let baby = logic.is_baby(e);
-                let pitch = voice_pitch(liv(e), baby);
+                let base = if logic.is_baby(e) { logic.baby_voice_base() } else { 1.0 };
+                let pitch = voice_pitch_base(liv(e), base);
                 super::tick::play_entity_sound(e, ctx, &s, vol, pitch);
             }
             die(ctx, e, logic, src);
@@ -189,8 +197,8 @@ pub fn hurt_server<L: EntityLogic + HurtHooks + ?Sized>(ctx: &mut Ctx, e: &mut E
         && let Some(s) = logic.hurt_sound(e, src)
     {
         let vol = logic.sound_volume(e);
-        let baby = logic.is_baby(e);
-        let pitch = voice_pitch(liv(e), baby);
+        let base = if logic.is_baby(e) { logic.baby_voice_base() } else { 1.0 };
+        let pitch = voice_pitch_base(liv(e), base);
         super::tick::play_entity_sound(e, ctx, &s, vol, pitch);
     }
     let gt = ctx.game_time();
@@ -273,8 +281,18 @@ pub fn die<L: EntityLogic + HurtHooks + ?Sized>(ctx: &mut Ctx, e: &mut EntityBas
     }
     liv(e).dead = true;
     logic.on_death(e, ctx, src);
-    drop_all_death_loot(ctx, e, logic, src);
-    crate::combat::packets::broadcast_entity_event(e, 3);
+    // vanilla: sourceEntity == null || sourceEntity.killedEntity(level, this, source)
+    let drops = match src.causing.as_ref().map(|c| c.id) {
+        Some(killer) => crate::entity::mobs::killed::killed_entity(ctx, killer, e, logic.as_any_mut()),
+        None => true,
+    };
+    if drops {
+        drop_all_death_loot(ctx, e, logic, src);
+    }
+    // (a converted victim is already discarded: vanilla's event reaches no tracker)
+    if e.removed.is_none() {
+        crate::combat::packets::broadcast_entity_event(e, 3);
+    }
     // vanilla setPose(DYING)
     e.data.set(crate::entity::data::base::POSE, crate::entity::DataValue::Pose(7));
 }

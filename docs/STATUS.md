@@ -523,7 +523,10 @@ tests in the modules.
   inert.
 - Known issues: the opt-in differential tests are timing based (`tick step` + sleeps); on a
   heavily loaded machine a run can show transient mismatches — rerun with
-  `--test-threads=1`.
+  `--test-threads=1`. In `enderman_teleports_match_vanilla` the official server's arrow-dodging
+  NoAI enderman sometimes ends at 39/40 health (≈1 run in 4; mcrs always 40): one point of
+  damage of unknown source after its teleport, not investigated yet (the test only checks that
+  the arrow did no damage).
 
 ### Gameplay C — items, inventories, crafting, recipes, loot, commands, advancements (agent C)
 Modules: `item/` (+`json_nbt`, `resources`), `menu/` (+`crafting`), `loot/`, `recipe/`, `predicate/`,
@@ -1493,7 +1496,12 @@ checkout changes underneath; snapshot 1 = tree at ~00:45, snapshot 2 = tree at c
   `--build-id=none`, `--remap-path-prefix` for workspace/cargo/rustup): ~5 min on 16 cores; `mcrs` 15 MB, `mcrs-panel`
   17 MB. `mcrs --help` and a start with the repo's `server.jar` (flat world, port 25740): `Done (0.8s)`, TCP accepts,
   SIGTERM saves and exits.
-- 🔬 **Reproducible**: SNAPSHOT2_REPRO
+- 🔬 **Reproducible (this machine, this toolchain)**: building the same sources twice from *different source
+  directories* (`/tmp/…/a2`, `/tmp/…/b2`) into *different target directories* with the release flags above gave
+  bit-identical binaries, on both snapshots. Snapshot 2 (7 min each, two builds in parallel):
+  `mcrs` 26 066 944 B sha256 `8cec9d18…2aee`, `mcrs-panel` 19 957 720 B sha256 `8e235f94…27e8`, identical in both.
+  Embedded `web/dist` was identical too (a fresh `npm ci && npm run build` reproduced the committed-by-name asset
+  hashes). Not tested: a different machine, different glibc/linker, the CI container, aarch64.
 - ✅ `deploy/install.sh`: run with `--prefix` (staged, non-root) into a directory *with spaces*: idempotent
   (second run: `unchanged`/`kept`; changed units: `updated`), `--dry-run`, `--uninstall` (keeps state), `--uninstall
   --purge --yes`, argument validation (spaces in `--state-dir`, `--user root`, `--purge` alone, non-root without
@@ -1531,13 +1539,17 @@ checkout changes underneath; snapshot 1 = tree at ~00:45, snapshot 2 = tree at c
   ignores** (RUSTSEC-2023-0071 `rsa` Marvin, no upstream fix; RUSTSEC-2026-0367/0368/0369 `zip` 2.6.1 in
   mc-registry/mc-server — they only call `by_index`, never `extract`; see cross-team request).
 - 🟡 **What CI's test job really covers**: `cargo test --workspace --locked` in a tree *without* `reference/` and
-  `server.jar` (snapshot 1): **327 passed, 0 failed, 19 ignored**. Besides the 19 `#[ignore]`d tests (need Java /
+  `server.jar` (snapshot 1): **327 passed, 0 failed, 19 ignored** on snapshot 1; on snapshot 2 (newer tree) **636 passed, 5 failed, 61 ignored** — the 5 failures are
+  `mc-light/tests/vanilla.rs`, which panics instead of skipping when `run/light/…` is absent (cross-team request below). Besides the 19 `#[ignore]`d tests (need Java /
   server.jar / network), **tests in mc-server (e2e), mc-registry, mc-worldgen and mc-anvil print `skipping:`/`skipped:` (12 messages in this run: no
 server.jar, no reference data, no oracle dumps, no vanilla worlds) and pass without checking anything**. So the protocol e2e suite and every differential test against the official server are **not**
   exercised by CI; the job summary lists them so a green check is not read as "verified against vanilla". Run them
   locally with `server.jar` + `tools/extract-data.sh`.
-- ❌ Current red CI checks (found by running them on the snapshot, not fixed — other areas' crates): see the three
-  cross-team requests below (`rustfmt`, `clippy`, zip/rsa advisories).
+- ❌ **CI would be red today** (found by running each check on snapshot 2; not fixed because they are other areas'
+  files): `rustfmt` (≈2 160 hunks), `clippy -D warnings` (mc-nbt `chunks_exact_to_as_chunks` ×2 breaks 11 of 14
+  crates; with that lint allowed only mc-server fails: `entity/projectiles.rs:110` `question_mark`), `cargo test`
+  (5 mc-light tests panic without reference data). Green: web typecheck+build, cargo-deny (with the 4 documented
+  ignores), `actionlint`, `hadolint`, `shellcheck`. Details in the cross-team requests below.
 - Measured sizing/pre-generation numbers (release build, 16 cores): docs/deployment.md "Measured". 289 → 16 641 chunks:
   5.0 → 349.8 CPU-seconds, peak RSS 127 → 327 MiB; a clean shutdown after a 16 641-chunk pregen took 87 s.
 - Side effect to know about: adding `rust-toolchain.toml` made rustup install a second copy of rustc 1.99.1
@@ -1690,6 +1702,12 @@ server.jar, no reference data, no oracle dumps, no vanilla worlds) and pass with
 - [worldgen → server] Decoration scheduling with structures: chunks placing a common structure piece must also be decorated in z-then-x order, never concurrently (pieces keep state such as adjusted heights). `decorate_area` / `decoration_waves` handle it; on-demand schedulers can use `StructureHooks::referenced_starts(chunk)` as the extra conflict key. A chunk must be decorated only once per structure manager (starts are mutated by placement).
 - [worldgen → server block framework] `mc_worldgen::feature::shape::update_shape(region, state, pos, dir, neighbour_pos, neighbour_state)` covers 60+ vanilla `updateShape` classes (verified on 32,512 trials vs vanilla's `ServerLevel`); reuse it for FULL-status `postProcessGeneration`. Not ported (gameplay): `NoteBlock`, `RepeaterBlock` lock, `NetherPortalBlock`, chorus plant/flower, `PitcherCropBlock`, `ConcretePowderBlock`, `CopperChestBlock` re-blocking.
 - [worldgen] Resolved: [worldgen-features → structure] template placement for `fossil`/`template` features (done in `feature::f_template`, verified); [extractor review → worldgen] FlatGenerator heightmaps (vanilla predicates per type, verified on all 9 presets); [server → worldgen] carvers/features/structures/spawn search (all available, see World generation).
+- [deploy → coordinator] `cargo fmt --all --check` fails on the whole tree (≈2 160 hunks with the new root `rustfmt.toml`, which is the closest config to the existing style: 10 977 hunks with rustfmt defaults; mc-server ≈1 000, mc-worldgen ≈375, mc-panel ≈230). The CI `rustfmt` job is red until someone runs `cargo fmt --all` once in a quiet moment (it touches every crate, so not done from the deploy area).
+- [deploy → nbt] `crates/mc-nbt/src/read.rs:152,161`: clippy 1.99 `chunks_exact_to_as_chunks` (`b.chunks_exact(4)` / `(8)` → `as_chunks::<N>()`). clippy lints path dependencies too, so this one lint makes `cargo clippy -p <any crate depending on mc-nbt> -- -D warnings` fail for 11 of 14 crates. (With that lint allowed, all other crates pass clippy on snapshot 2 except one error in mc-server: `src/entity/projectiles.rs:110` `let Some(a) = … else { return None };` → `?` (clippy::question_mark).)
+- [deploy → light] `crates/mc-light/tests/vanilla.rs`: 5 tests (`incremental_updates_match_vanilla`, `parallel_relight_matches_vanilla`, `light_properties_match_vanilla_oracle`, `relight_matches_vanilla_relit_worlds`, `slab_over_empty_section_matches_both_vanilla_paths`) *panic* with "reference data missing" when `run/light/...` does not exist, so `cargo test --workspace` fails in CI/clean checkouts. Please skip with `eprintln!("skipping: …")` + return (like mc-worldgen/mc-anvil) or `#[ignore = "needs run/light data"]`. Other areas already skip with messages that CI's job summary lists.
+- [deploy → registry, server] `zip` 2.6.1 in mc-registry and mc-server has RUSTSEC-2026-0367/0368/0369 (fixed in zip ≥ 9; mc-panel already uses 9.2.1). They only call `by_index`/`ZipArchive::new` (no `extract`), so `deny.toml` ignores them with a reason; please bump to `zip = "9"` and delete the three ignores. `rsa` 0.9.10 RUSTSEC-2023-0071 (Marvin timing attack, mc-protocol) has no upstream fix and stays ignored in `deny.toml` (ephemeral per-start key; protocol mandates RSA PKCS#1 v1.5).
+- [deploy → panel] **HTTP/2 breaks every state-changing request** on the panel's TLS listener: `same_origin()` (crates/mc-panel/src/api/mod.rs:138) compares `Origin` with the `Host` header, but HTTP/2 requests carry `:authority` and no `Host`, so they get `403 csrf "cross-origin request rejected"`. Reproduced with `curl --http2` (403) vs `--http1.1` (passes) against the release binary and the container. Browsers negotiate h2 via ALPN, so direct browser access over TLS is affected (Playwright checks were probably done with `--tls off`). Fix: fall back to `uri().authority()` when `Host` is absent, or only advertise `http/1.1` in ALPN. Until then docs/deployment.md tells users to put an HTTP/1.1-upstream proxy in front.
+- [deploy → coordinator] Workspace crates are not `publish = false`, so `cargo deny` reports their path dependencies as wildcards (`wildcards = "warn"` in `deny.toml`). Add `publish = false` (workspace package) and switch `deny.toml` to `wildcards = "deny"` if you want unpinned external versions to fail CI.
 
 ## Known issues
 - ~~[review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`~~ **Resolved** (storage fix): `players/data/<uuid>.dat`, see storage-review.md C1.

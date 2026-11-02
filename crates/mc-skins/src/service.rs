@@ -175,10 +175,16 @@ impl SkinService {
             return None;
         }
         let env = LoginEnv { config: &st.config, store: &st.store, providers: &st.providers };
-        let _permit = self.permits.acquire().await.ok()?;
-        match tokio::time::timeout(st.config.request.timeout_duration(), on_login(&env, uuid, name, current)).await {
-            Ok(Ok(v)) => v,
-            Ok(Err(e)) => {
+        // Waiting for a fetch permit counts towards `request.timeout` (a burst of logins must not
+        // queue for several timeouts in a row).
+        let work = async {
+            let _permit = self.permits.acquire().await.ok()?;
+            Some(on_login(&env, uuid, name, current).await)
+        };
+        match tokio::time::timeout(st.config.request.timeout_duration(), work).await {
+            Ok(None) => None,
+            Ok(Some(Ok(v))) => v,
+            Ok(Some(Err(e))) => {
                 tracing::warn!("skin login step failed for {name}: {e}");
                 None
             }

@@ -528,6 +528,8 @@ impl TargetState {
 pub enum TargetKind {
     Player,
     Kinds(Vec<EntityKind>),
+    /// vanilla `Mob.class` (every mob; players and armor stands excluded)
+    Mobs,
 }
 
 /// Extra target filter (vanilla TargetingConditions.Selector).
@@ -538,6 +540,8 @@ pub struct NearestAttackableTargetGoal {
     pub kind: TargetKind,
     pub random_interval: i32,
     pub selector: Option<Selector>,
+    /// a selector that needs the mob (`MobLike::target_filter(.., id, ..)`, e.g. `isAngryAt`)
+    pub mob_filter: Option<u8>,
     pub base: TargetState,
     target: Option<i32>,
 }
@@ -547,7 +551,12 @@ impl NearestAttackableTargetGoal {
         Self::full(kind, 10, must_see, false, None)
     }
     pub fn full(kind: TargetKind, random_interval: i32, must_see: bool, must_reach: bool, selector: Option<Selector>) -> Box<Self> {
-        Box::new(NearestAttackableTargetGoal { kind, random_interval: reduced_tick_delay(random_interval), selector, base: TargetState::new(must_see, must_reach), target: None })
+        Box::new(NearestAttackableTargetGoal { kind, random_interval: reduced_tick_delay(random_interval), selector, mob_filter: None, base: TargetState::new(must_see, must_reach), target: None })
+    }
+    /// A selector answered by [`MobLike::target_filter`] with `id`.
+    pub fn with_mob_filter(mut self: Box<Self>, id: u8) -> Box<Self> {
+        self.mob_filter = Some(id);
+        self
     }
     pub fn players(must_see: bool) -> Box<Self> {
         Self::new(TargetKind::Player, must_see)
@@ -566,10 +575,13 @@ impl<M: MobLike> Goal<M> for NearestAttackableTargetGoal {
         let cond = TargetingConditions::for_combat().range(fr);
         let pos = Vec3::new(e.pos.x, e.eye_y(), e.pos.z);
         let sel = self.selector;
-        let ctx_ref: &Ctx = ctx;
-        let selector_fn = sel.map(|f| move |t: &TargetInfo| f(t, ctx_ref));
-        let selector: Option<&dyn Fn(&TargetInfo) -> bool> = selector_fn.as_ref().map(|f| f as &dyn Fn(&TargetInfo) -> bool);
+        let mob_filter = self.mob_filter;
         let mut s = std::mem::take(&mut m.ai_mut().sensing);
+        let ctx_ref: &Ctx = ctx;
+        let m_ref: &M = m;
+        let e_ref: &EntityBase = e;
+        let selector_fn = move |t: &TargetInfo| sel.is_none_or(|f| f(t, ctx_ref)) && mob_filter.is_none_or(|id| m_ref.target_filter(e_ref, ctx_ref, id, t));
+        let selector: Option<&dyn Fn(&TargetInfo) -> bool> = if sel.is_some() || mob_filter.is_some() { Some(&selector_fn) } else { None };
         let found = match &self.kind {
             TargetKind::Player => {
                 let list: Vec<TargetInfo> = ctx_ref.level_players().map(|i| sensing::info_player(ctx_ref, i)).collect();
@@ -578,6 +590,12 @@ impl<M: MobLike> Goal<M> for NearestAttackableTargetGoal {
             TargetKind::Kinds(kinds) => {
                 let area = e.bb().inflate(fr, fr, fr);
                 let list: Vec<TargetInfo> = sensing::living_in(ctx_ref, &area, e.id).into_iter().filter(|t| kinds.contains(&t.kind)).collect();
+                sensing::nearest_of(ctx_ref, e, &mut s, &list, &cond, pos, selector)
+            }
+            TargetKind::Mobs => {
+                let area = e.bb().inflate(fr, fr, fr);
+                let stand = crate::entity::types::kind("minecraft:armor_stand");
+                let list: Vec<TargetInfo> = sensing::living_in(ctx_ref, &area, e.id).into_iter().filter(|t| !t.is_player() && t.kind != stand).collect();
                 sensing::nearest_of(ctx_ref, e, &mut s, &list, &cond, pos, selector)
             }
         };
@@ -1070,6 +1088,10 @@ impl<M: MobLike> Goal<M> for AvoidEntityGoal {
         let list: Vec<TargetInfo> = match &self.kind {
             TargetKind::Player => ctx.level_players().map(|i| sensing::info_player(ctx, i)).filter(|t| t.bb.intersects(&area)).collect(),
             TargetKind::Kinds(kinds) => sensing::living_in(ctx, &area, e.id).into_iter().filter(|t| kinds.contains(&t.kind)).collect(),
+            TargetKind::Mobs => {
+                let stand = crate::entity::types::kind("minecraft:armor_stand");
+                sensing::living_in(ctx, &area, e.id).into_iter().filter(|t| !t.is_player() && t.kind != stand).collect()
+            }
         };
         let cond = TargetingConditions::for_combat().range(md);
         let sel = self.selector;

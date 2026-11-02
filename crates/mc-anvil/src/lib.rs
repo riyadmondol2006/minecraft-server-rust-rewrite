@@ -186,8 +186,14 @@ pub fn decode_nbt(bytes: &[u8]) -> Result<Compound> {
     decode_nbt_with(bytes, &Limits::default(), false)
 }
 pub fn encode_nbt(c: &Compound) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    mc_nbt::write_named(&mut bytes, "", &Tag::Compound(c.clone()));
+    // = write_named("", Tag::Compound(c)) without cloning the compound: root header, then each
+    // entry as a named tag, then TAG_End
+    let mut bytes = Vec::with_capacity(16 * 1024);
+    bytes.extend_from_slice(&[10, 0, 0]);
+    for (k, v) in c {
+        mc_nbt::write_named(&mut bytes, k, v);
+    }
+    bytes.push(0);
     bytes
 }
 
@@ -202,6 +208,19 @@ mod tests {
             c = o;
         }
         c
+    }
+    #[test]
+    fn encode_nbt_matches_write_named() {
+        let mut c = nested(4);
+        c.insert("a".into(), Tag::Int(7));
+        c.insert("ü".into(), Tag::String("x".into()));
+        c.insert("l".into(), Tag::LongArray(vec![1, -2, 3]));
+        let mut want = Vec::new();
+        mc_nbt::write_named(&mut want, "", &Tag::Compound(c.clone()));
+        assert_eq!(encode_nbt(&c), want);
+        let mut e = Vec::new();
+        mc_nbt::write_named(&mut e, "", &Tag::Compound(Compound::new()));
+        assert_eq!(encode_nbt(&Compound::new()), e);
     }
     /// Review m4: vanilla's depth limit is 512; deeper data is a distinct `TooLarge` error.
     #[test]

@@ -84,6 +84,8 @@ pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
         }
         Sb::PlayerInput(inp) => {
             let p = &mut g.players[i];
+            // agent A2: vanilla setLastClientInput (vehicle steering / minecart pushes)
+            p.combat.last_input = inp.flags;
             let shift = inp.flags & 32 != 0;
             if p.client_loaded {
                 p.last_action = Instant::now();

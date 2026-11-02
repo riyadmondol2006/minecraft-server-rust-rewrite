@@ -284,10 +284,17 @@ pub fn ai_step_jump(e: &mut EntityBase, ctx: &Ctx, logic: &dyn EntityLogic, spri
         let in_water_h = e.in_water() && h > 0.0;
         let thr = fluid_jump_threshold(e);
         // jumpInLiquid(WATER) / jumpInLiquid(LAVA): the same +0.04 impulse
-        if (in_water_h && (!e.on_ground || h > thr)) || (lava && (!e.on_ground || livr(e).fluid.height(Fluid::Lava) > thr)) {
+        if in_water_h && (!e.on_ground || h > thr) {
             e.delta = vec::add(e.delta, Vec3::new(0.0, 0.03999999910593033, 0.0));
+        } else if lava && (!e.on_ground || livr(e).fluid.height(Fluid::Lava) > thr) {
+            // jumpInLiquid(LAVA) (MagmaCube overrides it)
+            if !logic.custom_jump_in_lava(e) {
+                e.delta = vec::add(e.delta, Vec3::new(0.0, 0.03999999910593033, 0.0));
+            }
         } else if (e.on_ground || (in_water_h && h <= thr)) && livr(e).no_jump_delay == 0 {
-            jump_from_ground(e, ctx, sprinting);
+            if !logic.custom_jump_from_ground(e, ctx) {
+                jump_from_ground(e, ctx, sprinting);
+            }
             liv(e).no_jump_delay = 10;
         }
     } else {
@@ -348,6 +355,10 @@ pub fn ai_step_post(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx: &mut C
         logic.hurt(e, ctx, &crate::entity::damage::DamageSource::of("minecraft:freeze"), 1.0);
     }
     push_entities(e, logic, ctx);
+    // vanilla: isSensitiveToWater() && isInWaterOrRain() → drown damage
+    if logic.is_sensitive_to_water() && (e.in_water() || is_in_rain(e, ctx)) {
+        logic.hurt(e, ctx, &crate::entity::damage::DamageSource::of("minecraft:drown"), 1.0);
+    }
 }
 
 /// vanilla getTicksRequiredToFreeze (140)
@@ -525,8 +536,13 @@ pub fn push_entities(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx: &mut 
         }
     }
     for h in list {
+        // vanilla doPush(entity): subclass part (IronGolem targeting) then entity.push(this)
+        let Some((oid, okind)) = ctx.level.entities.get(h).map(|o| (o.base.id, o.base.kind)) else { continue };
+        logic.on_push(e, ctx, oid, okind);
         let Some(mut o) = ctx.level.entities.take(h) else { continue };
         push_pair(e, &mut o.base);
+        // vanilla entity.push(this) subclass part (cube mobs hurt a pushing iron golem)
+        o.logic.pushed_by(&mut o.base, ctx, e, logic);
         ctx.level.entities.put_back(h, o);
     }
     for i in players {

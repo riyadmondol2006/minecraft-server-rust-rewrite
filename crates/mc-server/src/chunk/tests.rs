@@ -159,6 +159,50 @@ fn without_unlit_light(r: &Compound) -> Compound {
     r
 }
 
+/// Which parts of two records differ (status, top-level keys, section fields by Y).
+fn describe_diff(a: &Compound, b: &Compound) -> String {
+    let st = |r: &Compound| r.get("Status").and_then(|t| t.as_str()).unwrap_or("?").to_string();
+    let mut out = format!("status {} / {}", st(a), st(b));
+    for (k, v) in a.iter() {
+        if b.get(k) != Some(v) && k != "sections" {
+            out.push_str(&format!("; key {k}"));
+        }
+    }
+    for k in b.keys() {
+        if a.get(k).is_none() {
+            out.push_str(&format!("; only-b {k}"));
+        }
+    }
+    if let (Some(Tag::List(mc_nbt::List::Compound(sa))), Some(Tag::List(mc_nbt::List::Compound(sb)))) = (a.get("sections"), b.get("sections")) {
+        if sa.len() != sb.len() {
+            out.push_str(&format!("; {} / {} sections", sa.len(), sb.len()));
+        }
+        for (x, y) in sa.iter().zip(sb.iter()) {
+            for (k, v) in x.iter() {
+                if y.get(k) != Some(v) {
+                    out.push_str(&format!("; section Y={:?} {k}", x.get("Y").and_then(|t| t.as_i32())));
+                }
+            }
+            for (k, v) in y.iter() {
+                if x.get(k).is_none() {
+                    let range = match v {
+                        Tag::ByteArray(b) => {
+                            let nib = b.iter().flat_map(|&v| [v as u8 & 15, (v as u8) >> 4]);
+                            let (lo, hi) = nib.fold((15u8, 0u8), |(lo, hi), n| (lo.min(n), hi.max(n)));
+                            format!(" (nibbles {lo}..={hi})")
+                        }
+                        _ => String::new(),
+                    };
+                    out.push_str(&format!("; section Y={:?} only-b {k}{range}", x.get("Y").and_then(|t| t.as_i32())));
+                }
+            }
+        }
+    } else if a.get("sections") != b.get("sections") {
+        out.push_str("; sections (other list type)");
+    }
+    out
+}
+
 fn compare_runs(a: &BTreeMap<(i32, i32), Compound>, b: &BTreeMap<(i32, i32), Compound>) -> (usize, usize, Vec<(i32, i32)>) {
     assert_eq!(a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>(), "same chunks saved");
     let (mut exact, mut unlit_light_only) = (0, 0);
@@ -180,12 +224,18 @@ fn compare_runs(a: &BTreeMap<(i32, i32), Compound>, b: &BTreeMap<(i32, i32), Com
 #[ignore]
 fn determinism_1_vs_8_threads() {
     let radius: i32 = std::env::var("MCRS_DET_RADIUS").ok().and_then(|v| v.parse().ok()).unwrap_or(6);
-    let center = ChunkPos::new(-30, 40);
+    // `MCRS_DET_CENTER=x,z` / `MCRS_DET_SEED` pick another area (e.g. a structure region)
+    let center = std::env::var("MCRS_DET_CENTER")
+        .ok()
+        .and_then(|v| v.split_once(',').and_then(|(x, z)| Some(ChunkPos::new(x.trim().parse().ok()?, z.trim().parse().ok()?))))
+        .unwrap_or(ChunkPos::new(-30, 40));
+    let seed = std::env::var("MCRS_DET_SEED").unwrap_or_else(|_| "12345".into());
+    eprintln!("determinism: seed {seed}, centre {center}, radius {radius}");
     let mut games = Vec::new();
     let mut dirs = Vec::new();
     for threads in [1usize, 8] {
         let dir = tempfile::tempdir().unwrap();
-        let Some(g) = test_game(dir.path(), "level-seed=12345\n", threads) else {
+        let Some(g) = test_game(dir.path(), &format!("level-seed={seed}\n"), threads) else {
             eprintln!("skipping: put the official server.jar at the repository root");
             return;
         };
@@ -208,6 +258,9 @@ fn determinism_1_vs_8_threads() {
             runs[0].len(),
             diff.len()
         );
+        for k in diff.iter().take(10) {
+            eprintln!("  differs: chunk {k:?}: {}", describe_diff(&runs[0][k], &runs[1][k]));
+        }
         assert!(diff.is_empty(), "records differ: {:?}", &diff[..diff.len().min(10)]);
         if phase == 2 {
             // phase 1's ring (now full and lit): identical including light

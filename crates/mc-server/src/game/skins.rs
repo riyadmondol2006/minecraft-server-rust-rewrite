@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use mc_protocol::packets::play::{self, info_action};
 use mc_protocol::types::Vec3;
@@ -98,26 +98,41 @@ pub fn set_textures(profile: &mut GameProfile, skin: Option<mc_skins::Property>)
 
 // ---- login / join / disconnect -------------------------------------------------------------------
 
+/// How long a login waits for the skin step when nothing is saved for the player yet. mcrs
+/// deviation: SkinRestorer holds the login until the fetch is done (up to `request.timeout`),
+/// i.e. a full round trip to Mojang (1-10 s measured) on every join. Here a step that is still
+/// running after this budget (or at once, when a saved skin exists) finishes in the background
+/// and is applied live with the refresh sequence if the player is online by then; cache, store
+/// and local-provider hits complete well within it.
+const LOGIN_WAIT: Duration = Duration::from_millis(250);
+
 /// Login hook (after authentication, before `canPlayerLogin`): fetch/refresh the saved skin.
-/// The login task waits (bounded by `request.timeout` and the login deadline); the tick thread
-/// is never blocked. A connection that closes while waiting drops the cached entry.
-pub async fn login(shared: &Shared, conn: &mut Conn, profile: &GameProfile, deadline: Instant) -> Result<(), ProtoError> {
-    let Some(sk) = skins(shared) else { return Ok(()) };
+/// The login task waits at most [`LOGIN_WAIT`] (nothing at all for players with a saved skin,
+/// which join with it); the tick thread is never blocked. A connection that closes while waiting
+/// cancels the step and drops the cached entry.
+pub async fn login(shared: &Arc<Shared>, conn: &mut Conn, profile: &GameProfile, deadline: Instant) -> Result<(), ProtoError> {
+    let Some(sk) = skins(shared).cloned() else { return Ok(()) };
     if !sk.svc.is_enabled() {
         return Ok(());
     }
-    let current = current_textures(profile);
-    let fut = sk.svc.on_login(profile.id, &profile.name, current.as_ref());
-    tokio::pin!(fut);
-    let left = deadline.saturating_duration_since(Instant::now());
+    let id = profile.id;
+    let wait = if sk.svc.store().has_saved(id) { Duration::ZERO } else { LOGIN_WAIT };
+    let mut task = {
+        let (sk, name, current) = (sk.clone(), profile.name.clone(), current_textures(profile));
+        tokio::spawn(async move {
+            sk.svc.on_login(id, &name, current.as_ref()).await;
+        })
+    };
+    let left = deadline.saturating_duration_since(Instant::now()).min(wait);
     let mut watch_close = true;
     let sleep = tokio::time::sleep(left);
     tokio::pin!(sleep);
     loop {
         tokio::select! {
-            _ = &mut fut => return Ok(()),
+            biased;
+            _ = &mut task => return Ok(()),
             _ = &mut sleep => {
-                warn!("skin fetch for {} did not finish before the login deadline", profile.name);
+                finish_in_background(shared.clone(), sk, task, id);
                 return Ok(());
             }
             r = conn.r.stream.readable(), if watch_close => {
@@ -129,13 +144,34 @@ pub async fn login(shared: &Shared, conn: &mut Conn, profile: &GameProfile, dead
                     Err(_) => true,
                 };
                 if closed {
-                    sk.svc.on_disconnect(profile.id);
+                    task.abort();
+                    sk.svc.on_disconnect(id);
                     return Err(ProtoError::Other("connection closed while fetching the skin".into()));
                 }
                 watch_close = false;
             }
         }
     }
+}
+
+/// The login went on without the skin step: when it finishes, give an online player the saved
+/// skin (`on_join` + refresh sequence; nothing is sent if it did not change). A player who has
+/// not joined yet gets it from the join hook, a pending `join.apply_delay` apply reads it itself.
+fn finish_in_background(shared: Arc<Shared>, sk: Arc<Skins>, task: tokio::task::JoinHandle<()>, id: Uuid) {
+    tokio::spawn(async move {
+        if task.await.is_err() {
+            return;
+        }
+        super::admin::post(&shared, move |g| {
+            let Some(i) = g.players.iter().position(|p| p.profile.id == id) else { return };
+            if !sk.svc.is_enabled() || sk.pending.lock().iter().any(|(_, u)| *u == id) {
+                return;
+            }
+            if let Some(plan) = sk.svc.on_join(id, current_textures(&g.players[i].profile).as_ref()) {
+                apply_plan(g, i, plan);
+            }
+        });
+    });
 }
 
 /// Join hook (`PlayerList.placeNewPlayer` head, before the player info is broadcast).

@@ -48,7 +48,7 @@ impl ItemEntity {
         e.data.set_forced(DATA_ITEM, DataValue::Item(self.item.clone()));
     }
     /// In-place change of the stack (vanilla `getItem().shrink(..)`): clients are not told.
-    fn sync_silently(&self, e: &mut EntityBase) {
+    pub fn sync_silently(&self, e: &mut EntityBase) {
         e.data.set_silently(DATA_ITEM, DataValue::Item(self.item.clone()));
     }
     fn is_mergable(&self, e: &EntityBase) -> bool {

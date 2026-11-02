@@ -69,7 +69,8 @@ impl Ctx<'_> {
                 self.update_neighbour_shapes(state, pos, nflags, limit - 1);
                 behaviour(state.block()).update_indirect_neighbour_shapes(state, self, pos, nflags, limit - 1);
             }
-            // vanilla updatePOIOnBlockStateChange: POI storage is not maintained by mcrs yet.
+            // vanilla updatePOIOnBlockStateChange (agent A2 hook)
+            crate::entity::poi::on_block_state_change(self.level, pos, old, new);
         }
         true
     }

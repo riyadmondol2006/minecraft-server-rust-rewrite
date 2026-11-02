@@ -49,6 +49,11 @@ fn decompress(id: u8, bytes: &[u8], limit: usize) -> Result<Vec<u8>> {
         _ => Err(invalid(format!("unknown compression {id}"))),
     }
 }
+/// Compress an NBT-encoded record body as [`RegionFile::write`] does (`level`: deflate level for
+/// gzip/zlib, `None` = 6). For [`RegionFile::write_batch`] / [`RegionStorage::write_batch`].
+pub fn compress_record(c: Compression, level: Option<u32>, bytes: &[u8]) -> Result<Vec<u8>> {
+    compress(c, level, bytes)
+}
 fn compress(c: Compression, level: Option<u32>, bytes: &[u8]) -> Result<Vec<u8>> {
     if bytes.len() > crate::MAX_NBT_BYTES {
         return Err(Error::TooLarge("chunk exceeds byte limit".into()));
@@ -475,6 +480,159 @@ impl RegionFile {
         }
         Ok(())
     }
+    /// Write and clear several chunks of this region with **one data fsync and one header
+    /// fsync** (with `sync`) instead of two per chunk. Crash safety is that of [`Self::write`]:
+    /// records go to fresh sectors (copy-on-write), the data is synced before the header publishes
+    /// the batch, and replaced sectors are released only after the header is durable (never reused
+    /// inside the batch), so a crash at any point leaves every chunk at its old or its new record.
+    /// `ops[i]` = `(x, z, Some(body))` with a body from [`compress_record`] (written as
+    /// `compression`), or `(x, z, None)` to clear. One result per op; a failed header update fails
+    /// every op of the batch (their sectors stay reserved, like a failed single write).
+    pub fn write_batch(&mut self, ops: &[(i32, i32, Option<&[u8]>)], compression: Compression) -> Vec<Result<()>> {
+        let mut results: Vec<Result<()>> = Vec::with_capacity(ops.len());
+        if self.ensure_writable().is_err() {
+            return ops.iter().map(|_| Err(invalid("region file opened read-only"))).collect();
+        }
+        // per slot: (op, new location, index into ops of the external-file decision)
+        let mut staged: BTreeMap<usize, (usize, u32, bool)> = BTreeMap::new();
+        // sectors of records superseded inside the batch (same slot twice): released at the end
+        let mut superseded: Vec<u32> = Vec::new();
+        let mut staged_ops: Vec<usize> = Vec::new();
+        for (i, (x, z, body)) in ops.iter().enumerate() {
+            let r = (|| -> Result<Option<(usize, u32, bool)>> {
+                self.check_coords(*x, *z)?;
+                let index = Self::index(*x, *z);
+                let Some(payload) = body else {
+                    let known = self.locations[index] != 0 || self.dropped.contains_key(&index) || staged.contains_key(&index);
+                    return Ok(known.then_some((index, 0, false)));
+                };
+                let sectors = (payload.len() + 5).div_ceil(4096);
+                let external = sectors >= 256;
+                let count = if external { 1 } else { sectors };
+                let start = self.allocate(count);
+                if start + count > MAX_SECTORS {
+                    return Err(invalid("region sector offset overflow"));
+                }
+                if external {
+                    crate::atomic_write(&self.external(*x, *z), payload, self.sync, false)?;
+                }
+                let mut record = vec![0; count * 4096];
+                let n = if external { 1 } else { payload.len() + 1 };
+                record[..4].copy_from_slice(&(n as u32).to_be_bytes());
+                record[4] = compression as u8 | if external { 128 } else { 0 };
+                if !external {
+                    record[5..5 + payload.len()].copy_from_slice(payload);
+                }
+                // reserved for the lifetime of this handle in every outcome (see `write`)
+                self.reserve(start, count);
+                self.write_at(start as u64 * 4096, &record)?;
+                Ok(Some((index, ((start as u32) << 8) | count as u32, external)))
+            })();
+            match r {
+                Ok(Some((index, loc, external))) => {
+                    staged_ops.push(i);
+                    if let Some((_, prev, _)) = staged.insert(index, (i, loc, external))
+                        && prev != 0
+                    {
+                        superseded.push(prev);
+                    }
+                    results.push(Ok(()));
+                }
+                Ok(None) => results.push(Ok(())),
+                Err(e) => results.push(Err(e)),
+            }
+        }
+        if staged.is_empty() {
+            return results;
+        }
+        let fail_all = |results: &mut Vec<Result<()>>, staged_ops: &[usize], e: Error| {
+            let msg = e.to_string();
+            let mut first = Some(e);
+            for &op in staged_ops {
+                results[op] = Err(first.take().unwrap_or_else(|| invalid(msg.clone())));
+            }
+        };
+        if self.sync
+            && let Err(e) = self.file.sync_data()
+        {
+            fail_all(&mut results, &staged_ops, e.into());
+            return results;
+        }
+        let old: Vec<(usize, u32)> = staged.keys().map(|&i| (i, self.locations[i])).collect();
+        for (&index, &(_, loc, _)) in &staged {
+            self.locations[index] = loc;
+        }
+        let indices: Vec<usize> = staged.keys().copied().collect();
+        if let Err(e) = self.write_header_slots(&indices) {
+            for &(i, l) in &old {
+                self.locations[i] = l;
+            }
+            self.header_dirty = true;
+            fail_all(&mut results, &staged_ops, e);
+            return results;
+        }
+        if self.sync {
+            if let Err(e) = self.file.sync_all() {
+                fail_all(&mut results, &staged_ops, e.into());
+                return results;
+            }
+        } else {
+            self.unsynced = true;
+        }
+        for &(i, l) in &old {
+            self.dropped.remove(&i);
+            if l != 0 {
+                self.release(l);
+            }
+        }
+        for l in superseded {
+            self.release(l);
+        }
+        for (op, _, external) in staged.values() {
+            if !*external {
+                // vanilla commitOp / clear: Files.deleteIfExists(external path)
+                let (x, z, _) = ops[*op];
+                match std::fs::remove_file(self.external(x, z)) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => results[*op] = Err(e.into()),
+                }
+            }
+        }
+        results
+    }
+    /// Publish several slots (location + timestamp) with one header write.
+    fn write_header_slots(&mut self, indices: &[usize]) -> Result<()> {
+        match indices {
+            [] => Ok(()),
+            [one] => self.write_header(*one),
+            _ => {
+                let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as u32;
+                let mut header = vec![0u8; 8192];
+                if self.file_len > 0 {
+                    self.file.seek(SeekFrom::Start(0))?;
+                    let mut got = 0;
+                    while got < 8192 {
+                        match self.file.read(&mut header[got..]) {
+                            Ok(0) => break,
+                            Ok(n) => got += n,
+                            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                            Err(e) => return Err(e.into()),
+                        }
+                    }
+                }
+                for (i, loc) in self.locations.iter().enumerate() {
+                    header[i * 4..i * 4 + 4].copy_from_slice(&loc.to_be_bytes());
+                }
+                for &index in indices {
+                    header[4096 + index * 4..4096 + index * 4 + 4].copy_from_slice(&timestamp.to_be_bytes());
+                }
+                self.write_at(0, &header)?;
+                self.header_dirty = false;
+                Ok(())
+            }
+        }
+    }
     /// vanilla: `RegionFile.clear`: remove a chunk (header entry, timestamp, `.mcc`).
     pub fn clear(&mut self, x: i32, z: i32) -> Result<()> {
         self.ensure_writable()?;
@@ -561,6 +719,16 @@ impl Default for RegionStorageOptions {
     fn default() -> Self {
         Self { sync: true, compression: Compression::Zlib, compression_level: None, cache_size: 256, limits: Limits::default() }
     }
+}
+/// One operation of [`RegionStorage::write_batch`].
+#[derive(Clone, Debug)]
+pub struct BatchOp {
+    pub x: i32,
+    pub z: i32,
+    /// Compressed record from [`RegionStorage::prepare`]; `None` clears the chunk.
+    pub body: Option<Vec<u8>>,
+    /// Write even if the chunk is write-protected (like [`RegionStorage::write_replacing`]).
+    pub replacing: bool,
 }
 struct Cache {
     files: BTreeMap<(i32, i32), (u64, RegionFile)>,
@@ -676,6 +844,62 @@ impl RegionStorage {
         cache.protected.remove(&(x, z));
         Ok(())
     }
+    /// NBT-encode and compress a chunk record with this storage's settings. Needs no lock: run it
+    /// on any thread and hand the result to [`Self::write_batch`].
+    pub fn prepare(&self, c: &mc_nbt::Compound) -> Result<Vec<u8>> {
+        compress(self.options.compression, self.options.compression_level, &encode_nbt(c))
+    }
+    /// Write / clear many chunks: grouped per region file and written with
+    /// [`RegionFile::write_batch`] (one data and one header fsync per region with `sync`). Same
+    /// rules per op as [`Self::write`] / [`Self::write_replacing`] / [`Self::clear`] (write
+    /// protection included). One result per op.
+    pub fn write_batch(&self, ops: &[BatchOp]) -> Vec<Result<()>> {
+        let mut results: Vec<Result<()>> = ops.iter().map(|_| Ok(())).collect();
+        let mut cache = match self.lock() {
+            Ok(c) => c,
+            Err(_) => return ops.iter().map(|_| Err(invalid("region cache mutex poisoned"))).collect(),
+        };
+        let mut groups: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
+        for (i, op) in ops.iter().enumerate() {
+            if op.body.is_some() && !op.replacing && cache.protected.contains(&(op.x, op.z)) {
+                results[i] = Err(Error::Protected(format!(
+                    "chunk ({},{}) in {}: the stored record could not be read or has another DataVersion",
+                    op.x,
+                    op.z,
+                    self.directory.display()
+                )));
+                continue;
+            }
+            if op.body.is_none() && !self.region_path(op.x, op.z).exists() && !cache.files.contains_key(&(op.x >> 5, op.z >> 5)) {
+                cache.protected.remove(&(op.x, op.z));
+                continue;
+            }
+            groups.entry((op.x >> 5, op.z >> 5)).or_default().push(i);
+        }
+        let compression = self.options.compression;
+        for idx in groups.values() {
+            let (x, z) = (ops[idx[0]].x, ops[idx[0]].z);
+            let batch: Vec<(i32, i32, Option<&[u8]>)> = idx.iter().map(|&i| (ops[i].x, ops[i].z, ops[i].body.as_deref())).collect();
+            match self.with(&mut cache, x, z, |r| Ok(r.write_batch(&batch, compression))) {
+                Ok(rs) => {
+                    for (&i, r) in idx.iter().zip(rs) {
+                        if r.is_ok() && (ops[i].replacing || ops[i].body.is_none()) {
+                            cache.protected.remove(&(ops[i].x, ops[i].z));
+                        }
+                        results[i] = r;
+                    }
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    let mut first = Some(e);
+                    for &i in idx {
+                        results[i] = Err(first.take().unwrap_or_else(|| invalid(msg.clone())));
+                    }
+                }
+            }
+        }
+        results
+    }
     /// Chunks currently write-protected.
     pub fn protected_chunks(&self) -> Vec<(i32, i32)> {
         self.lock().map(|c| c.protected.iter().copied().collect()).unwrap_or_default()
@@ -711,6 +935,75 @@ mod tests {
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).unwrap();
         p
+    }
+    #[test]
+    fn batch_writes_equal_single_writes() {
+        use mc_nbt::{Compound, Tag};
+        let chunk = |x: i32, z: i32, n: usize| {
+            let mut c = Compound::new();
+            c.insert("DataVersion".into(), Tag::Int(crate::DATA_VERSION));
+            c.insert("xPos".into(), Tag::Int(x));
+            c.insert("zPos".into(), Tag::Int(z));
+            c.insert("pad".into(), Tag::ByteArray((0..n).map(|i| (i * 31 % 251) as i8).collect()));
+            c
+        };
+        for sync in [true, false] {
+            let d = tmp(&format!("batch-{sync}"));
+            let storage = RegionStorage::new(&d, sync);
+            // old records (some get replaced by larger ones), one external, then a batch
+            for (x, z) in [(0, 0), (1, 0), (2, 0), (40, 3)] {
+                storage.write(x, z, &chunk(x, z, 100)).unwrap();
+            }
+            let big = 1_200_000; // > 255 sectors compressed? random-ish bytes compress poorly
+            let mut ops = Vec::new();
+            for (x, z, n) in [(0, 0, 20_000), (1, 0, 50), (3, 0, 9000), (40, 3, 10), (33, 1, big)] {
+                ops.push(BatchOp { x, z, body: Some(storage.prepare(&chunk(x, z, n)).unwrap()), replacing: false });
+            }
+            ops.push(BatchOp { x: 2, z: 0, body: None, replacing: false });
+            ops.push(BatchOp { x: 5, z: 5, body: None, replacing: false }); // nothing stored
+            ops.push(BatchOp { x: 0, z: 0, body: Some(storage.prepare(&chunk(0, 0, 7)).unwrap()), replacing: false }); // twice
+            for r in storage.write_batch(&ops) {
+                r.unwrap();
+            }
+            for (x, z, n) in [(0, 0, 7), (1, 0, 50), (3, 0, 9000), (40, 3, 10), (33, 1, big)] {
+                assert_eq!(storage.read(x, z).unwrap(), Some(chunk(x, z, n)), "({x},{z})");
+            }
+            assert_eq!(storage.read(2, 0).unwrap(), None);
+            storage.close_all().unwrap();
+            // reopened from disk: same answers, no overlapping or dangling entries
+            let storage = RegionStorage::new(&d, sync);
+            for (x, z, n) in [(0, 0, 7), (1, 0, 50), (3, 0, 9000), (40, 3, 10), (33, 1, big)] {
+                assert_eq!(storage.read(x, z).unwrap(), Some(chunk(x, z, n)), "reopened ({x},{z})");
+            }
+            let r = RegionFile::open_read_only(d.join("r.0.0.mca")).unwrap();
+            assert!(r.warnings().is_empty(), "{:?}", r.warnings());
+            assert_eq!(r.occupied_slots().len(), 3); // (0,0) (1,0) (3,0); (2,0) cleared
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+    #[test]
+    fn batch_respects_write_protection() {
+        use mc_nbt::{Compound, Tag};
+        let d = tmp("batch-protect");
+        let storage = RegionStorage::new(&d, false);
+        let mut old = Compound::new();
+        old.insert("DataVersion".into(), Tag::Int(4000));
+        storage.write_replacing(0, 0, &old).unwrap();
+        assert!(storage.read(0, 0).unwrap().is_some()); // marks it protected (older version)
+        let mut c = Compound::new();
+        c.insert("DataVersion".into(), Tag::Int(crate::DATA_VERSION));
+        let body = storage.prepare(&c).unwrap();
+        let rs = storage.write_batch(&[
+            BatchOp { x: 0, z: 0, body: Some(body.clone()), replacing: false },
+            BatchOp { x: 1, z: 0, body: Some(body.clone()), replacing: false },
+        ]);
+        assert!(matches!(rs[0], Err(Error::Protected(_))));
+        assert!(rs[1].is_ok());
+        let rs = storage.write_batch(&[BatchOp { x: 0, z: 0, body: Some(body), replacing: true }]);
+        assert!(rs[0].is_ok());
+        assert!(storage.protected_chunks().is_empty());
+        assert_eq!(storage.read(0, 0).unwrap(), Some(c));
+        let _ = std::fs::remove_dir_all(&d);
     }
     #[test]
     fn codecs() {

@@ -81,6 +81,12 @@ pub struct PlayerCombat {
     pub swimming: bool,
     /// vanilla LivingEntity DATA_ARROW_COUNT_ID (arrows stuck in the player, slot 12)
     pub arrow_count: i32,
+    /// vanilla Entity.vehicle (network id) — riding (agent A2, `entity::riding`)
+    pub vehicle: Option<i32>,
+    /// vanilla ServerPlayer.lastClientInput (ServerboundPlayerInputPacket flags)
+    pub last_input: u8,
+    /// vanilla Entity.boardingCooldown
+    pub boarding_cooldown: i32,
 }
 
 /// vanilla ServerPlayer.RespawnConfig
@@ -126,6 +132,9 @@ impl PlayerCombat {
             on_ground_no_blocks: false,
             swimming: false,
             arrow_count: 0,
+            vehicle: None,
+            last_input: 0,
+            boarding_cooldown: 0,
         }
     }
 }

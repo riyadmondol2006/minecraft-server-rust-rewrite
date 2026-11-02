@@ -9,6 +9,7 @@
 //!
 //! OWNERSHIP: agent A (entities / mob AI / physics / combat).
 
+pub mod brain;
 pub mod control;
 pub mod goal;
 pub mod goals;
@@ -190,12 +191,102 @@ pub trait MobLike: EntityLogic + HurtHooks + Sized + 'static {
     }
     /// subclass part of causeFallDamage after `super.causeFallDamage` (Creeper swell)
     fn after_fall_damage(&mut self, e: &mut EntityBase, fall_distance: f64) {}
+    /// vanilla Mob.wantsToPickUp(level, stack) (default: equipment rules; see
+    /// `crate::entity::mobs::pickup`)
+    fn wants_to_pick_up(&self, e: &EntityBase, ctx: &Ctx, stack: &crate::item::ItemStack) -> bool {
+        let _ = ctx;
+        crate::entity::mobs::pickup::wants_to_pick_up_default(self, e, stack)
+    }
+    /// vanilla Mob.pickUpItem(level, itemEntity) (default: equip the item)
+    fn pick_up_item(&mut self, e: &mut EntityBase, ctx: &mut Ctx, item: crate::entity::Handle) {
+        crate::entity::mobs::pickup::pick_up_item_default(self, e, ctx, item);
+    }
+    /// vanilla Mob.canHoldItem
+    fn can_hold_item(&self, e: &EntityBase, stack: &crate::item::ItemStack) -> bool {
+        true
+    }
+    /// vanilla Mob.getPreferredWeaponType (an item tag)
+    fn preferred_weapon_tag(&self) -> Option<&'static str> {
+        None
+    }
+    /// vanilla LivingEntity.canUseSlot
+    fn can_use_slot(&self, slot: crate::combat::items::Slot) -> bool {
+        true
+    }
+    /// vanilla Mob.canReplaceCurrentItem
+    fn can_replace_current_item(&self, e: &EntityBase, new: &crate::item::ItemStack, current: &crate::item::ItemStack, slot: crate::combat::items::Slot) -> bool {
+        crate::entity::mobs::pickup::can_replace_current_item_default(self, e, new, current, slot)
+    }
+    /// vanilla Mob.getPickupReach()
+    fn pickup_reach(&self) -> (f64, f64, f64) {
+        (1.0, 0.0, 1.0)
+    }
+    /// The serial in the brain's PATH memory (brain mobs)
+    fn path_memory_serial(&self) -> Option<u32> {
+        None
+    }
+    /// Entity-random draws of the vanilla constructor that happen before LivingEntity's yaw
+    /// draw (`defineSynchedData` defaults such as ZombieVillager's random profession)
+    fn construct_random(&mut self, e: &mut EntityBase, r: &mut mc_worldgen::random::LegacyRandom) {}
+    /// Selectors of `NearestAttackableTargetGoal`s that need the mob (`with_mob_filter(id)`)
+    fn target_filter(&self, e: &EntityBase, ctx: &Ctx, filter: u8, t: &sensing::TargetInfo) -> bool {
+        true
+    }
+    /// vanilla MoveControl.tick (types with their own control override this). Returns whether
+    /// the jump control should jump.
+    fn tick_move_control(&mut self, e: &mut EntityBase, ctx: &mut Ctx) -> bool {
+        let mut mc = std::mem::take(&mut self.ai_mut().move_control);
+        let jump = mc.tick(e, ctx, |e, dx, dz| control::is_walkable(e, ctx, dx, dz));
+        self.ai_mut().move_control = mc;
+        jump
+    }
+    /// vanilla jumpFromGround overrides (cube mobs); `true` = handled
+    fn custom_jump_from_ground(&self, e: &mut EntityBase, ctx: &Ctx) -> bool {
+        false
+    }
+    /// vanilla jumpInLiquid(LAVA) overrides (magma cubes); `true` = handled
+    fn custom_jump_in_lava(&self, e: &mut EntityBase) -> bool {
+        false
+    }
+    /// vanilla Entity.playerTouch
+    fn player_touch(&mut self, e: &mut EntityBase, ctx: &mut Ctx, player: usize) {}
+    /// vanilla Entity.push(pusher) subclass part: `pusher` pushed this mob (cube mobs hurt
+    /// iron golems)
+    fn pushed_by(&mut self, e: &mut EntityBase, ctx: &mut Ctx, pusher: &mut EntityBase, pusher_logic: &mut dyn crate::entity::EntityLogic) {}
+    /// vanilla isSensitiveToWater (endermen: drowning damage in water or rain)
+    fn is_sensitive_to_water(&self) -> bool {
+        false
+    }
+    /// vanilla setTarget overrides run on every call (Enderman: speed modifier, creepy flag,
+    /// targetChangeTime)
+    fn after_set_target(&mut self, e: &mut EntityBase, ctx: &mut Ctx, target: Option<i32>) {}
+    /// the type's aiStep part before `super.aiStep()` (Enderman: persistent anger)
+    fn before_ai_step(&mut self, e: &mut EntityBase, ctx: &mut Ctx) {}
+    /// vanilla hurtServer overrides; `Some(result)` replaces the default flow (call
+    /// `living::hurt::hurt_server` for `super.hurtServer`)
+    fn hurt_override(&mut self, e: &mut EntityBase, ctx: &mut Ctx, src: &crate::entity::damage::DamageSource, amount: f32) -> Option<bool> {
+        None
+    }
+    /// vanilla remove(KILLED) subclass part after the death animation (cube mobs split)
+    fn on_death_removal(&mut self, e: &mut EntityBase, ctx: &mut Ctx) {}
+    /// vanilla Mob.checkSpawnObstruction
+    fn spawn_obstruction(&self, e: &EntityBase, ctx: &Ctx, bb: &crate::physics::Aabb) -> bool {
+        !crate::entity::living::fluid::contains_any_liquid(&*ctx.level, bb) && crate::entity::spawn::is_unobstructed(ctx, bb, e.id)
+    }
+    /// vanilla LivingEntity.doPush(entity) extras before the push (IronGolem targets enemies)
+    fn on_push(&mut self, e: &mut EntityBase, ctx: &mut Ctx, other: i32, other_kind: mc_data::EntityKind) {}
 }
 
 /// Create the living state for a fresh mob of `kind` (vanilla LivingEntity constructor:
 /// `setHealth(getMaxHealth())`, yRot = random * 2π degrees… vanilla uses radians-like scale).
 pub fn init_living(e: &mut EntityBase, seed: i64) {
+    init_living_with(e, seed, &mut |_, _| {});
+}
+
+/// [`init_living`] with the constructor's earlier random draws (`construct_random`).
+pub fn init_living_with(e: &mut EntityBase, seed: i64, pre: &mut dyn FnMut(&mut EntityBase, &mut mc_worldgen::random::LegacyRandom)) {
     let mut st = LivingState::new(e.kind, seed);
+    pre(e, &mut st.random);
     // vanilla LivingEntity constructor: setYRot(random.nextFloat() * 6.2831855f); yHeadRot = yRot
     let r = st.random.next_float() * 6.2831855;
     e.y_rot = r;
@@ -209,11 +300,16 @@ pub fn init_living(e: &mut EntityBase, seed: i64) {
 /// The living state of a mob being loaded from NBT: created like the vanilla constructor (the
 /// constructor's random yaw draw happens, then the saved rotation is kept).
 pub fn ensure_living_for_load(e: &mut EntityBase) {
+    ensure_living_for_load_with(e, &mut |_, _| {});
+}
+
+/// [`ensure_living_for_load`] with the constructor's earlier random draws.
+pub fn ensure_living_for_load_with(e: &mut EntityBase, pre: &mut dyn FnMut(&mut EntityBase, &mut mc_worldgen::random::LegacyRandom)) {
     if e.living.is_some() {
         return;
     }
     let (y, x, h) = (e.y_rot, e.x_rot, e.y_head_rot);
-    init_living(e, rand::random());
+    init_living_with(e, rand::random(), pre);
     e.y_rot = y;
     e.x_rot = x;
     e.y_head_rot = h;
@@ -261,6 +357,7 @@ pub fn set_target<M: MobLike>(m: &mut M, e: &mut EntityBase, ctx: &mut Ctx, targ
         m.ai_mut().nav.has_target = t.is_some();
         m.on_target_changed(e, ctx, t);
     }
+    m.after_set_target(e, ctx, t);
 }
 
 /// vanilla Mob.getTarget (re-validated each call)
@@ -278,6 +375,9 @@ pub fn mob_tick<M: MobLike>(m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) {
     // ---- LivingEntity.baseTick (+ Mob.baseTick: ambient sounds)
     living::tick::living_base_tick(e, m, ctx);
     if e.removed.is_some() {
+        if e.removed == Some(crate::entity::RemovalReason::Killed) && e.is_dead_or_dying() {
+            m.on_death_removal(e, ctx);
+        }
         return;
     }
     if e.is_alive_living() {
@@ -289,8 +389,8 @@ pub fn mob_tick<M: MobLike>(m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) {
             mob.ambient_sound_time = -mob.ambient_sound_interval;
             if let Some(s) = m.ambient_sound(e) {
                 let vol = m.sound_volume(e);
-                let baby = m.is_baby(e);
-                let pitch = living::hurt::voice_pitch(e.liv(), baby);
+                let base = if m.is_baby(e) { m.baby_voice_base() } else { 1.0 };
+                let pitch = living::hurt::voice_pitch_base(e.liv(), base);
                 living::tick::play_entity_sound(e, ctx, &s, vol, pitch);
             }
         }
@@ -368,6 +468,7 @@ fn update_control_flags<M: MobLike>(m: &mut M, e: &EntityBase) {
 
 /// vanilla Mob.aiStep → LivingEntity.aiStep (+ Mob additions).
 fn ai_step<M: MobLike>(m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) {
+    m.before_ai_step(e, ctx);
     if m.is_monster() {
         // vanilla Monster.updateNoActionTime
         let br = sensing::light_level_dependent_magic_value(ctx, e);
@@ -390,10 +491,29 @@ fn ai_step<M: MobLike>(m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) {
     if crate::entity::living::entity_has_tag(e.kind, "minecraft:burn_in_daylight") {
         burn_undead(m, e, ctx);
     }
-    // vanilla Mob.aiStep looting: canPickUpLoot && alive && mob_griefing
-    if m.ai().can_pick_up_loot && e.is_alive_living() && ctx.rule_bool("minecraft:mob_griefing") {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| tracing::warn!("unimplemented: mob item pickup (Mob.pickUpItem / equipment swap rules)"));
+    // vanilla Mob.aiStep looting: canPickUpLoot && alive && !dead && mob_griefing
+    if m.ai().can_pick_up_loot && e.is_alive_living() && !e.liv().dead && ctx.rule_bool("minecraft:mob_griefing") {
+        let (rx, ry, rz) = m.pickup_reach();
+        let area = e.bb().inflate(rx, ry, rz);
+        let item_kind = crate::entity::types::kind("minecraft:item");
+        let mut found: Vec<(crate::entity::Handle, crate::item::ItemStack)> = Vec::new();
+        ctx.level.entities.query(&area, |h, x| {
+            if x.base.kind == item_kind && x.base.removed.is_none() && x.base.bb().intersects(&area)
+                && let Some(it) = x.logic_as::<crate::entity::types::item::ItemEntity>()
+                && !it.item.is_empty()
+                && it.pickup_delay <= 0
+            {
+                found.push((h, it.item.clone()));
+            }
+            true
+        });
+        for (h, stack) in found {
+            // vanilla re-checks isRemoved / isEmpty / pickup delay per entity in list order
+            let still = ctx.level.entities.get(h).is_some_and(|x| x.base.removed.is_none());
+            if still && m.wants_to_pick_up(e, ctx, &stack) {
+                m.pick_up_item(e, ctx, h);
+            }
+        }
     }
     m.after_ai_step(e, ctx);
 }
@@ -441,9 +561,7 @@ fn server_ai_step<M: MobLike>(m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) {
     }
     m.custom_server_ai_step(e, ctx);
     // controls: move, look, jump
-    let mut mc = std::mem::take(&mut m.ai_mut().move_control);
-    let jump = mc.tick(e, ctx, |e, dx, dz| control::is_walkable(e, ctx, dx, dz));
-    m.ai_mut().move_control = mc;
+    let jump = m.tick_move_control(e, ctx);
     if jump {
         m.ai_mut().jump = true;
     }

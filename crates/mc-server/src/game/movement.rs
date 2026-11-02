@@ -138,6 +138,13 @@ pub fn handle_move_player(g: &mut Game, i: usize, pos: Option<(f64, f64, f64)>, 
         return;
     }
     g.players[i].awaiting_teleport_tick = tick;
+    // vanilla: a passenger only turns (its position follows the vehicle; agent A2 riding)
+    if g.players[i].combat.vehicle.is_some() {
+        let p = &mut g.players[i];
+        p.y_rot = wrap_degrees(yr);
+        p.x_rot = wrap_degrees(xr);
+        return;
+    }
     position_change(g, i, x, y, z, yr, xr, flags & 1 != 0, flags & 2 != 0);
 }
 

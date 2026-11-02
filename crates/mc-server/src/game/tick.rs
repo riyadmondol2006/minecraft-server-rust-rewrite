@@ -240,6 +240,10 @@ fn tick_entities(ctx: &mut Ctx) {
         if e.base.removed.is_some() || !e.logic.ticks() {
             continue;
         }
+        // agent A2: passengers tick with their vehicle (vanilla tickPassenger)
+        if crate::entity::riding::ticks_as_passenger(ctx, &e.base) {
+            continue;
+        }
         // vanilla TickRateManager.isEntityFrozen (/tick freeze; player passengers are not
         // modelled yet) — agent B hook
         if ctx.world.tick_rate.is_entity_frozen() {
@@ -259,7 +263,12 @@ fn tick_entities(ctx: &mut Ctx) {
         }
         e.tick(ctx);
         let removed = e.base.removed.is_some();
+        let vehicle = !e.base.passengers.is_empty();
         ctx.level.entities.put_back(h, e);
+        // agent A2: vanilla tickNonPassenger → tickPassenger for each passenger
+        if vehicle {
+            crate::entity::riding::tick_passengers(ctx, h);
+        }
         if removed {
             ctx.remove_entity(h);
         }

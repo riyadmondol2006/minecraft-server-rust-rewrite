@@ -257,8 +257,14 @@ impl TargetingConditions {
 }
 
 /// vanilla Mob.canAttack (no ghasts) → LivingEntity.canAttack
-pub fn can_attack(ctx: &Ctx, _e: &EntityBase, t: &TargetInfo) -> bool {
+pub fn can_attack(ctx: &Ctx, e: &EntityBase, t: &TargetInfo) -> bool {
     if t.kind == crate::entity::types::kind("minecraft:ghast") {
+        return false;
+    }
+    // vanilla IronGolem.canAttack: never creepers, never players when player-built
+    if e.kind == crate::entity::types::kind("minecraft:iron_golem")
+        && (t.kind == crate::entity::types::kind("minecraft:creeper") || (t.is_player() && crate::entity::mobs::golem::is_player_created(e)))
+    {
         return false;
     }
     if t.is_player() && ctx.world.difficulty as i32 == 0 {

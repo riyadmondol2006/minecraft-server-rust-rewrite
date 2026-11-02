@@ -156,6 +156,8 @@ pub struct Level {
     pub o_rain_level: f32,
     pub thunder_level: f32,
     pub o_thunder_level: f32,
+    /// vanilla `ServerLevel.getPoiManager()` (agent A2: `crate::entity::poi`)
+    pub poi: crate::entity::poi::PoiManager,
 }
 
 impl Level {
@@ -215,6 +217,7 @@ impl Level {
             o_rain_level: 0.0,
             thunder_level: 0.0,
             o_thunder_level: 0.0,
+            poi: Default::default(),
             sub_tick_count: 0,
             neighbors: NeighborUpdater::new(max_chained_neighbor_updates),
             changed_chunks: Vec::new(),
@@ -947,6 +950,7 @@ impl Level {
     /// (vanilla chunk unload + `PersistentEntitySectionManager` unload + light
     /// `updateChunkStatus`).
     pub(crate) fn evict(&mut self, victims: &[ChunkPos], game_time: i64) {
+        crate::entity::poi::on_chunks_unloaded(self, victims); // agent A2 hook
         let mut dirty = Vec::new();
         let mut entity_jobs = Vec::new();
         let (mut t_ent, mut t_snap, mut t_light) = (std::time::Duration::ZERO, std::time::Duration::ZERO, std::time::Duration::ZERO);

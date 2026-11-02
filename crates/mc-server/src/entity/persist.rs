@@ -180,6 +180,48 @@ pub fn chunk_entities(record: &Compound) -> Vec<Compound> {
     }
 }
 
+/// vanilla 26.3 `BlockState.CODEC`: the block id for a default state, else
+/// `{id, properties}` (`FULL_CODEC`). Reading also accepts the pre-26.3 `{Name, Properties}`.
+pub fn block_state_tag(s: mc_data::BlockState) -> Tag {
+    let name = s.block().name().to_owned();
+    if s == s.block().default_state() {
+        return Tag::String(name);
+    }
+    let mut c = Compound::new();
+    c.insert("id".into(), Tag::String(name));
+    let props: Compound = s.properties().map(|(k, v)| (k.to_owned(), Tag::String(v.to_owned()))).collect();
+    if !props.is_empty() {
+        c.insert("properties".into(), Tag::Compound(props));
+    }
+    Tag::Compound(c)
+}
+
+/// Inverse of [`block_state_tag`] (unknown properties are ignored like a lenient decode).
+pub fn block_state_from_tag(t: &Tag) -> Option<mc_data::BlockState> {
+    let (name, props) = match t {
+        Tag::String(n) => (n.as_str(), None),
+        Tag::Compound(c) => {
+            let n = c.get("id").or_else(|| c.get("Name"))?.as_str()?;
+            let p = match c.get("properties").or_else(|| c.get("Properties")) {
+                Some(Tag::Compound(p)) => Some(p),
+                _ => None,
+            };
+            (n, p)
+        }
+        _ => return None,
+    };
+    let block = mc_data::Block::from_name(&mc_registry::qualified(name))?;
+    let mut s = block.default_state();
+    if let Some(p) = props {
+        for (k, v) in p {
+            if let Some(v) = v.as_str() {
+                s = s.with(k, v).unwrap_or(s);
+            }
+        }
+    }
+    Some(s)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,3 +288,4 @@ mod tests {
         assert_eq!(s.get("SomethingNew"), Some(&Tag::Int(1)), "unknown keys survive");
     }
 }
+

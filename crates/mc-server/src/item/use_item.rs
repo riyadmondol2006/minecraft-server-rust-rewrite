@@ -302,15 +302,18 @@ pub fn release_using(ctx: &mut Ctx, player: usize) {
     if let Some(st) = using(&id) {
         let held = hand_item(ctx, player, st.main_hand);
         if !st.stack.is_empty() && crate::item::same_item(&held, &st.stack) {
-            release(ctx, player, &held, st.remaining);
+            release(ctx, player, st.main_hand, &held, st.remaining);
         }
     }
     stop_using(ctx, player);
 }
 
 /// vanilla `Item.releaseUsing` of the subclasses
-fn release(ctx: &mut Ctx, player: usize, s: &ItemStack, _remaining: i32) {
-    if class(s, "BowItem") || class(s, "TridentItem") || class(s, "CrossbowItem") {
+fn release(ctx: &mut Ctx, player: usize, main_hand: bool, s: &ItemStack, remaining: i32) {
+    if class(s, "BowItem") {
+        // agent A2: BowItem.releaseUsing
+        crate::entity::projectiles::bow_release(ctx, player, main_hand, s, remaining);
+    } else if class(s, "TridentItem") || class(s, "CrossbowItem") {
         once("projectile release (arrows / tridents need projectile entities)");
     } else if class(s, "SpyglassItem") {
         let at = ctx.players[player].pos;
@@ -617,9 +620,12 @@ pub fn use_item(ctx: &mut Ctx, player: usize, main_hand: bool) -> InteractionRes
 /// vanilla `Item.use` and the `use` overrides of the item classes mcrs models. Returns the
 /// result and `heldItemTransformedTo`.
 fn item_use(ctx: &mut Ctx, player: usize, main_hand: bool, stack: &ItemStack) -> (InteractionResult, Option<ItemStack>) {
+    // agent A2: bows (entity::projectiles)
+    if class(stack, "BowItem") {
+        return (crate::entity::projectiles::bow_use(ctx, player, main_hand), None);
+    }
     // projectile items: their entities are not implemented yet
     for (c, what) in [
-        ("BowItem", "bows (arrow entities)"),
         ("CrossbowItem", "crossbows (arrow entities)"),
         ("TridentItem", "tridents (thrown trident entities)"),
         ("SnowballItem", "snowballs (projectile entities)"),

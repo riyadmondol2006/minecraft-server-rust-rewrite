@@ -954,6 +954,7 @@ impl Game {
         // chunk's entities (vanilla PersistentEntitySectionManager loading)
         let game_time = self.world.game_time;
         self.levels[li].activate_chunk(pos, game_time);
+        crate::entity::poi::on_chunk_loaded(&mut self.levels[li], pos); // agent A2 hook
         let already = self.levels[li].chunks.get(&pos).is_some_and(|c| c.entities_loaded);
         if !already {
             let seed = self.world.seed;
@@ -1183,6 +1184,7 @@ impl Game {
         let mut n = 0;
         for l in &mut self.levels {
             n += l.save_chunks(false, flush, self.world.game_time);
+            crate::entity::poi::save_all(l, flush); // agent A2 hook
         }
         if let Err(e) = self.world.save(&self.world_dir, sync) {
             error!("Failed to save level data: {e}");

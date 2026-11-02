@@ -18,12 +18,16 @@ pub mod attributes;
 pub mod damage;
 pub mod data;
 pub mod difficulty;
+pub mod dismount;
 pub mod effects;
 pub mod generated;
 pub mod living;
 pub mod mobs;
 pub mod motion;
 pub mod persist;
+pub mod poi;
+pub mod projectiles;
+pub mod riding;
 pub mod spawn;
 pub mod store;
 pub mod types;
@@ -371,6 +375,43 @@ pub trait EntityLogic: Send + 'static {
     }
     fn mob_mut(&mut self) -> Option<&mut crate::entity::ai::Mob> {
         None
+    }
+    /// The navigation-path serial in a brain mob's PATH memory (vanilla reads other mobs'
+    /// `getBrain().getMemory(PATH)`, e.g. `InteractWithDoor.isMobComingThroughDoor`).
+    fn brain_path_serial(&self) -> Option<u32> {
+        None
+    }
+    /// vanilla Mob.playAmbientSound parameters: (sound, volume, voice pitch); draws the pitch
+    /// from the entity random.
+    fn ambient_sound_params(&self, e: &mut EntityBase) -> Option<(String, f32, f32)> {
+        let _ = e;
+        None
+    }
+    /// Constructor random draws before LivingEntity's yaw draw (see `MobLike::construct_random`)
+    fn construct_random(&mut self, e: &mut EntityBase, r: &mut mc_worldgen::random::LegacyRandom) {
+        let _ = (e, r);
+    }
+    /// vanilla jumpFromGround overrides; `true` = handled
+    fn custom_jump_from_ground(&self, e: &mut EntityBase, ctx: &Ctx) -> bool {
+        let _ = (e, ctx);
+        false
+    }
+    /// vanilla jumpInLiquid(LAVA) overrides; `true` = handled
+    fn custom_jump_in_lava(&self, e: &mut EntityBase) -> bool {
+        let _ = e;
+        false
+    }
+    /// vanilla LivingEntity.isSensitiveToWater
+    fn is_sensitive_to_water(&self) -> bool {
+        false
+    }
+    /// vanilla Entity.push(pusher) subclass part (this entity was pushed by `pusher`)
+    fn pushed_by(&mut self, e: &mut EntityBase, ctx: &mut Ctx, pusher: &mut EntityBase, pusher_logic: &mut dyn EntityLogic) {
+        let _ = (e, ctx, pusher, pusher_logic);
+    }
+    /// vanilla LivingEntity.doPush(entity) subclass part, before the entities push apart
+    fn on_push(&mut self, e: &mut EntityBase, ctx: &mut Ctx, other: i32, other_kind: EntityKind) {
+        let _ = (e, ctx, other, other_kind);
     }
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;

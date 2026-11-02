@@ -357,6 +357,10 @@ pub fn pairing_packets(e: &Entity, reg: &dyn crate::item::components::Registries
             v.push(mc_protocol::encode_packet(&play::SetEquipment { id: b.id, slots }));
         }
     }
+    // vanilla sendPairingData: the passengers of a vehicle (agent A2 riding)
+    if !b.passengers.is_empty() {
+        v.push(mc_protocol::encode_packet(&play::SetPassengers { vehicle: b.id, passengers: b.passengers.clone() }));
+    }
     v.push(mc_protocol::encode_packet(&play::BundleDelimiter {}));
     v
 }

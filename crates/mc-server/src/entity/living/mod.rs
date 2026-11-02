@@ -10,6 +10,7 @@
 
 pub mod fluid;
 pub mod hurt;
+pub mod sleep;
 pub mod tick;
 pub mod travel;
 

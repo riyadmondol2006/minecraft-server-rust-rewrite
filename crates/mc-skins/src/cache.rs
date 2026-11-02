@@ -9,8 +9,55 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 
+use crate::error::SkinError;
+
 /// Mod constant `AbstractSkinProvider.MAX_CACHE_SIZE`.
 pub const MAX_CACHE_SIZE: usize = 1000;
+
+/// A cached lookup answer: `Missing` = the service said "no such profile" (404/204). mcrs caches
+/// it like a hit (the mod caches successes only), so repeated unknown names cost no request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Found<T> {
+    Yes(T),
+    Missing,
+}
+
+/// Backoff after HTTP 429 without a `Retry-After` hint.
+pub const DEFAULT_RATE_LIMIT_BACKOFF: Duration = Duration::from_secs(60);
+/// Upper bound for a `Retry-After` hint.
+pub const MAX_RATE_LIMIT_BACKOFF: Duration = Duration::from_secs(600);
+
+/// Per-endpoint backoff after HTTP 429: while it lasts, requests to that endpoint fail at once
+/// with [`SkinError::RateLimited`] instead of waiting on the network (mcrs addition; the mod
+/// keeps sending). Keys are the fixed API base URLs, so the map stays tiny.
+#[derive(Default)]
+pub struct Backoff {
+    until: Mutex<HashMap<String, Instant>>,
+}
+
+impl Backoff {
+    /// `Err(RateLimited)` while `endpoint` is backing off.
+    pub fn check(&self, endpoint: &str) -> Result<(), SkinError> {
+        let mut map = self.until.lock();
+        if let Some(&t) = map.get(endpoint) {
+            let now = Instant::now();
+            if t > now {
+                return Err(SkinError::RateLimited { retry_after: Some(t - now) });
+            }
+            map.remove(endpoint);
+        }
+        Ok(())
+    }
+
+    /// Start backing off `endpoint` when `err` is a rate limit.
+    pub fn note(&self, endpoint: &str, err: &SkinError) {
+        if let SkinError::RateLimited { retry_after } = err {
+            let d = retry_after.unwrap_or(DEFAULT_RATE_LIMIT_BACKOFF).min(MAX_RATE_LIMIT_BACKOFF);
+            tracing::warn!("skin provider endpoint {endpoint} is rate limited; no requests for {}s", d.as_secs().max(1));
+            self.until.lock().insert(endpoint.to_owned(), Instant::now() + d);
+        }
+    }
+}
 
 pub struct TtlCache<K, V> {
     ttl: Duration,
@@ -160,6 +207,27 @@ mod tests {
         assert_eq!(cache.len(), 3);
         assert_eq!(cache.get(&5), Some(5));
         assert_eq!(cache.get(&0), None);
+    }
+
+    #[test]
+    fn backoff_only_on_rate_limits_and_expires() {
+        let b = Backoff::default();
+        b.note("a", &SkinError::Timeout);
+        b.note("a", &SkinError::NotFound("x".into()));
+        assert!(b.check("a").is_ok());
+        b.note("a", &SkinError::RateLimited { retry_after: Some(Duration::from_millis(40)) });
+        match b.check("a") {
+            Err(SkinError::RateLimited { retry_after: Some(d) }) => assert!(d <= Duration::from_millis(40)),
+            other => panic!("{other:?}"),
+        }
+        assert!(b.check("b").is_ok(), "other endpoints are not affected");
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(b.check("a").is_ok());
+        // no hint: default backoff; huge hints are capped
+        b.note("c", &SkinError::RateLimited { retry_after: None });
+        assert!(matches!(b.check("c"), Err(SkinError::RateLimited { retry_after: Some(d) }) if d > Duration::from_secs(50)));
+        b.note("d", &SkinError::RateLimited { retry_after: Some(Duration::from_secs(99_999)) });
+        assert!(matches!(b.check("d"), Err(SkinError::RateLimited { retry_after: Some(d) }) if d <= MAX_RATE_LIMIT_BACKOFF));
     }
 
     #[tokio::test]

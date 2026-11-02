@@ -6,7 +6,7 @@ use mc_nbt::Compound;
 use mc_world::{ChunkPos, ChunkStatus};
 
 use super::jobs::{self, JobResult, Loaded};
-use super::{Busy, Entry, Key, PosSet, Status, Ticket, cheb, level};
+use super::{Busy, Entry, Key, PieceKey, PosSet, Status, Ticket, cheb, level};
 use crate::game::level::{ChunkLight, Level};
 use crate::light::LightView;
 
@@ -382,8 +382,29 @@ impl Level {
         ready
     }
 
+    /// The structure pieces chunk `x`'s decoration places (empty without structures). Only
+    /// valid once its starts window is known ([`Self::starts_window_ready`]); memoized.
+    fn decoration_pieces(&mut self, x: ChunkPos) -> Box<[PieceKey]> {
+        let Some(m) = self.wg.structures.clone() else { return Box::default() };
+        if let Some(p) = self.pipeline.entries.get(&x).and_then(|e| e.pieces.clone()) {
+            return p;
+        }
+        let mut v = {
+            let _g = self.wg.structure_lock.lock();
+            mc_worldgen::hooks::StructureHooks::referenced_starts(&*m, x)
+        };
+        v.sort_unstable();
+        v.dedup();
+        let v: Box<[PieceKey]> = v.into_boxed_slice();
+        if let Some(e) = self.pipeline.entries.get_mut(&x) {
+            e.pieces = Some(v.clone());
+        }
+        v
+    }
+
     /// Decoration walk in key order: terrain for the 3x3 of planned chunks, then decorations
-    /// whose neighbourhood is ready and that no earlier planned chunk within 2 blocks.
+    /// whose neighbourhood is ready and that no earlier planned chunk blocks (within distance
+    /// 2, or sharing a structure piece — see the module docs).
     fn schedule_generation(&mut self) {
         let mut planned: Vec<(Key, ChunkPos)> = self
             .pipeline
@@ -406,11 +427,29 @@ impl Level {
         let mut decorations: Vec<ChunkPos> = Vec::new();
         let mut terrain: Vec<ChunkPos> = Vec::new();
         let starts_cap = self.io_budget() * STARTS_BATCH;
+        // structure pieces: claimed by earlier planned chunks / placed by running decorations;
+        // `unknown_pieces` = earlier planned chunks whose pieces are not known yet
+        let structures = !direct && self.wg.structures.is_some() && std::env::var_os("MCRS_TMP_NO_PIECE_RULE").is_none(); // TEMP control experiment
+        let mut claimed: std::collections::HashSet<PieceKey> = Default::default();
+        let mut unknown_pieces = PosSet::default();
+        let running: std::collections::HashSet<PieceKey> = if structures {
+            self.pipeline
+                .entries
+                .values()
+                .filter(|e| e.busy == Busy::Decorate)
+                .flat_map(|e| e.pieces.iter().flat_map(|p| p.iter().copied()))
+                .collect()
+        } else {
+            Default::default()
+        };
         for (_, x) in planned {
             let blocked = !direct && ring(x, 2).any(|y| y != x && blockers.contains(&y));
             blockers.insert(x);
             let Some(st) = self.pipeline.entries.get(&x).map(|e| e.status) else { continue };
             if st == Status::Unknown {
+                if structures {
+                    unknown_pieces.insert(x);
+                }
                 continue;
             }
             if direct {
@@ -420,6 +459,9 @@ impl Level {
                 continue;
             }
             if !self.starts_window_ready(x, &mut want_starts, starts_cap) {
+                if structures {
+                    unknown_pieces.insert(x);
+                }
                 continue;
             }
             let mut ready = true;
@@ -461,7 +503,19 @@ impl Level {
                 blockers.remove(&x);
                 continue;
             }
-            if !ready || blocked {
+            let mut piece_blocked = false;
+            if structures {
+                let pieces = self.decoration_pieces(x);
+                piece_blocked = pieces.iter().any(|k| claimed.contains(k) || running.contains(k))
+                    || (!unknown_pieces.is_empty()
+                        && pieces.iter().enumerate().any(|(i, k)| {
+                            // each start once; an unknown chunk can share it only within 8 of it
+                            (i == 0 || (pieces[i - 1].1, pieces[i - 1].2) != (k.1, k.2))
+                                && ring(ChunkPos::new(k.1, k.2), 8).any(|y| unknown_pieces.contains(&y))
+                        }));
+                claimed.extend(pieces.iter().copied());
+            }
+            if !ready || blocked || piece_blocked {
                 continue;
             }
             if full_neighbour {

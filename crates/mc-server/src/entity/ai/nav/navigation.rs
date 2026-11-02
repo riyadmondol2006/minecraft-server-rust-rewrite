@@ -57,6 +57,11 @@ pub struct Navigation {
     pub has_target: bool,
     /// vanilla getMaxFallDistance override (Creeper); `None` = the Mob rule.
     pub max_fall_rule: Option<fn(&EntityBase, &Ctx, bool) -> i32>,
+    /// Identity of the current `path` object (vanilla compares Path references: brains keep
+    /// the object in their PATH memory). Bumped whenever a different path object is installed.
+    pub path_serial: u32,
+    /// The path object replaced last (its final state), for PATH memories still naming it.
+    pub prev_path: Option<(u32, Path)>,
 }
 
 /// vanilla Mob.getMaxFallDistance: `getComfortableFallDistance(0)` without a target, else the
@@ -105,7 +110,32 @@ impl Navigation {
             climb_target: None,
             has_target: false,
             max_fall_rule: None,
+            path_serial: 0,
+            prev_path: None,
         }
+    }
+    /// Install a different path object (vanilla `this.path = …`).
+    fn set_path(&mut self, p: Option<Path>) {
+        if let Some(old) = self.path.take() {
+            self.prev_path = Some((self.path_serial, old));
+        }
+        self.path_serial = self.path_serial.wrapping_add(1);
+        self.path = p;
+    }
+    /// The path object a PATH memory names (`serial`), current or the last replaced one.
+    pub fn path_by_serial(&self, serial: u32) -> Option<&Path> {
+        if serial == self.path_serial {
+            return self.path.as_ref();
+        }
+        match &self.prev_path {
+            Some((s, p)) if *s == serial => Some(p),
+            _ => None,
+        }
+    }
+    /// vanilla createPath(Set<BlockPos>, reachRange) (no surface adjustment)
+    pub fn create_path_to_any(&mut self, e: &EntityBase, ctx: &Ctx, malus: &super::Malus, targets: &[BlockPos], reach_range: i32) -> Option<Path> {
+        let max = self.max_path_length(e);
+        self.create_path_raw(e, ctx, malus, targets, reach_range, max)
     }
     pub fn is_done(&self) -> bool {
         self.path.as_ref().is_none_or(|p| p.is_done())
@@ -117,7 +147,9 @@ impl Navigation {
         self.is_stuck
     }
     pub fn stop(&mut self) {
-        self.path = None;
+        if self.path.is_some() {
+            self.set_path(None);
+        }
     }
     pub fn target_pos(&self) -> Option<BlockPos> {
         self.target_pos
@@ -229,11 +261,13 @@ impl Navigation {
     /// vanilla moveTo(Path, speed)
     pub fn move_to_path(&mut self, e: &EntityBase, ctx: &Ctx, path: Option<Path>, speed: f64) -> bool {
         let Some(np) = path else {
-            self.path = None;
+            if self.path.is_some() {
+                self.set_path(None);
+            }
             return false;
         };
         if !np.same_as(self.path.as_ref()) {
-            self.path = Some(np);
+            self.set_path(Some(np));
         }
         if self.is_done() {
             return false;
@@ -252,10 +286,13 @@ impl Navigation {
     pub fn recompute_path(&mut self, e: &EntityBase, ctx: &Ctx, malus: &super::Malus) {
         if ctx.game_time() - self.time_last_recompute > 20 && self.can_update_path(e) {
             if let Some(t) = self.target_pos {
-                self.path = None;
+                if self.path.is_some() {
+                    self.set_path(None);
+                }
                 let max = self.max_path_length(e);
                 let rr = self.reach_range;
-                self.path = self.create_path_raw(e, ctx, malus, &[t], rr, max);
+                let p = self.create_path_raw(e, ctx, malus, &[t], rr, max);
+                self.set_path(p);
                 self.time_last_recompute = ctx.game_time();
                 self.has_delayed_recomputation = false;
             }

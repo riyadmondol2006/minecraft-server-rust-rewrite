@@ -288,3 +288,63 @@ fn sunrise_burn_probe() {
         std::thread::sleep(Duration::from_secs(3));
     }
 }
+
+/// Diagnostic for the frozen-tick sun-burn question (agent A2): daytime zombies under
+/// `/tick freeze` + `/tick step`, then unfrozen; prints `Fire` of every zombie on both servers.
+#[test]
+#[ignore = "diagnostic; launches the official server"]
+fn frozen_sun_burn_probe() {
+    let Some(jar) = vanilla_jar() else { return };
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../run/gameplay-a");
+    std::fs::create_dir_all(&base).unwrap();
+    for (name, port) in [("vanilla", 25816u16), ("mcrs", 25817)] {
+        let dir = tempfile::tempdir_in(&base).unwrap();
+        let cmd = if name == "vanilla" {
+            let mut c = Command::new("java");
+            c.arg("-Xmx1G").arg("-jar").arg(&jar).arg("nogui");
+            c
+        } else {
+            let mut c = Command::new(env!("CARGO_BIN_EXE_mcrs"));
+            c.arg("--vanilla").arg(&jar).arg("--threads").arg("2");
+            c
+        };
+        let mut s = Server::start(if name == "vanilla" { "vanilla" } else { "mcrs" }, cmd, dir.path(), port);
+        let _w = Watcher::join(port);
+        std::thread::sleep(Duration::from_secs(2));
+        for c in ["gamerule spawn_mobs false", "gamemode creative Watcher", "time set 1000", "weather clear", "tick freeze"] {
+            s.console(c);
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        for i in 0..6 {
+            s.console(&format!("summon minecraft:zombie {}.5 -60.0 40.5 {{NoAI:1b,Tags:[\"n{i}\"]}}", 20 + i * 2));
+            s.console(&format!("summon minecraft:zombie {}.5 -60.0 44.5 {{Tags:[\"m{i}\"],attributes:[{{id:\"minecraft:movement_speed\",base:0.0d}}]}}", 20 + i * 2));
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        let mut report = |s: &mut Server, phase: &str| {
+            let mut burning = 0;
+            for i in 0..6 {
+                for t in ["n", "m"] {
+                    let r = s.query(&format!("data get entity @e[tag={t}{i},limit=1] Fire"));
+                    if numbers(&r).first().is_some_and(|f| *f > 0.0) {
+                        burning += 1;
+                    }
+                }
+            }
+            eprintln!("PROBE {name} {phase}: {burning}/12 zombies burning");
+        };
+        // 60 single steps
+        for _ in 0..60 {
+            s.console("tick step 1");
+            std::thread::sleep(Duration::from_millis(120));
+        }
+        report(&mut s, "after 60 x `tick step 1`");
+        s.console("tick step 100");
+        std::thread::sleep(Duration::from_secs(7));
+        report(&mut s, "after `tick step 100`");
+        s.console("tick unfreeze");
+        std::thread::sleep(Duration::from_secs(6));
+        report(&mut s, "after 6 s unfrozen");
+        s.console("stop");
+        std::thread::sleep(Duration::from_secs(3));
+    }
+}

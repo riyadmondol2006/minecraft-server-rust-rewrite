@@ -542,7 +542,9 @@ fn skins_login_fetches_real_mojang_skin() {
     let (port, mgmt) = (25786, 25787);
     let srv = Server::start(dir.path(), port, mgmt, &jar, "[skins]\nenabled = true\n");
     let (mut c, mut log) = join(port, "Notch");
-    tick(&mut c, &mut log, 1000);
+    // The login waits only briefly for Mojang; a slower answer arrives as a live refresh
+    // (PlayerInfoUpdate with ADD_PLAYER again).
+    until(&mut [(&mut c, &mut log)], 25, "Notch's textures", |l| textures_seen(l[0], "Notch").is_some_and(|t| t.is_some()));
     let (value, sig) = textures_seen(&log, "Notch").expect("ADD_PLAYER for Notch").expect("textures property");
     let sig = sig.expect("signed");
     assert!(base64::engine::general_purpose::STANDARD.decode(&sig).unwrap().len() == 512, "Yggdrasil RSA-4096 signature");

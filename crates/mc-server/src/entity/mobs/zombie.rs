@@ -1,8 +1,9 @@
 //! vanilla `Zombie` and `Husk` (`net.minecraft.world.entity.monster.zombie`).
 //!
-//! Not simulated here (explicit): drowned (amphibious navigation, tridents), zombie villagers
-//! (villager data, curing) — those types stay inert; the zombie → drowned conversion therefore
-//! stops at "converting" (logged once). Chicken jockeys need riding (not simulated yet: the
+//! Zombie villagers are `Variant::ZombieVillager` (state and conversions:
+//! `crate::entity::mobs::zombie_villager`, agent A2). Not simulated here (explicit): drowned
+//! (amphibious navigation, tridents) — that type stays inert; the zombie → drowned conversion
+//! therefore stops at "converting" (logged once). Chicken jockeys need riding (not simulated yet: the
 //! 5 % rolls are drawn like vanilla, the jockey is skipped and logged).
 //!
 //! OWNERSHIP: agent A (entities / mob AI / physics / combat).
@@ -37,6 +38,7 @@ pub mod data {
 pub enum Variant {
     Zombie,
     Husk,
+    ZombieVillager,
 }
 
 pub struct Zombie {
@@ -48,19 +50,25 @@ pub struct Zombie {
     /// vanilla ConversionTracker (drowning): affliction (InWaterTime) / conversion time
     pub in_water_time: i32,
     pub conversion_time: i32,
+    /// ZombieVillager state (agent A2)
+    pub zv: Option<Box<super::zombie_villager::ZvState>>,
 }
 
 pub const KEYS: &[&str] = &["IsBaby", "CanBreakDoors", "InWaterTime", "DrownedConversionTime"];
+/// [`KEYS`] + the ZombieVillager keys
+pub const ZV_KEYS: &[&str] = &["IsBaby", "CanBreakDoors", "InWaterTime", "DrownedConversionTime", "VillagerData", "VillagerDataFinalized", "Offers", "Gossips", "ConversionTime", "ConversionPlayer", "Xp"];
 
 impl Zombie {
     pub fn new(variant: Variant) -> Zombie {
         let k = match variant {
             Variant::Zombie => kind("minecraft:zombie"),
             Variant::Husk => kind("minecraft:husk"),
+            Variant::ZombieVillager => kind("minecraft:zombie_villager"),
         };
         let mut mob = Mob::new(k, NavKind::Ground);
         mob.xp_reward = 5;
-        Zombie { mob, goals: GoalSelector::default(), targets: GoalSelector::default(), variant, can_break_doors: false, in_water_time: 0, conversion_time: 0 }
+        let zv = (variant == Variant::ZombieVillager).then(Box::default);
+        Zombie { mob, goals: GoalSelector::default(), targets: GoalSelector::default(), variant, can_break_doors: false, in_water_time: 0, conversion_time: 0, zv }
     }
     fn is_baby(e: &EntityBase) -> bool {
         e.data.bool(data::BABY)
@@ -75,9 +83,15 @@ impl Zombie {
             st.attributes.add_transient(attr::MOVEMENT_SPEED, Modifier::new("minecraft:baby", 0.5, Op::AddMultipliedBase));
         }
     }
-    /// vanilla BABY_DIMENSIONS (0.49 × 0.98; eye 0.775 zombie, 0.825 husk)
+    /// vanilla BABY_DIMENSIONS (0.49 × 0.98; eye 0.775 zombie, 0.825 husk, 0.67 zombie villager)
     fn baby_dims(k: mc_data::EntityKind) -> [f32; 3] {
-        let eye = if k == kind("minecraft:husk") { 0.825 } else { 0.775 };
+        let eye = if k == kind("minecraft:husk") {
+            0.825
+        } else if k == kind("minecraft:zombie_villager") {
+            0.67
+        } else {
+            0.775
+        };
         [0.49, 0.98, eye]
     }
     /// vanilla setCanBreakDoors (ground navigation: door opening + the break-door goal)
@@ -170,6 +184,8 @@ impl Zombie {
                 ONCE.call_once(|| tracing::warn!("unimplemented: zombie → drowned conversion (drowned is not simulated); the zombie stays converting"));
                 self.conversion_time = 0;
             }
+            // vanilla ZombieVillager.convertsInWater = false (the tracker never runs)
+            Variant::ZombieVillager => {}
         }
     }
     /// vanilla Zombie.hurtServer reinforcement part (hard difficulty)
@@ -223,6 +239,7 @@ impl HurtHooks for Zombie {
         Some(match self.variant {
             Variant::Zombie => "minecraft:entity.zombie.hurt",
             Variant::Husk => "minecraft:entity.husk.hurt",
+            Variant::ZombieVillager => "minecraft:entity.zombie_villager.hurt",
         }
         .into())
     }
@@ -230,11 +247,16 @@ impl HurtHooks for Zombie {
         Some(match self.variant {
             Variant::Zombie => "minecraft:entity.zombie.death",
             Variant::Husk => "minecraft:entity.husk.death",
+            Variant::ZombieVillager => "minecraft:entity.zombie_villager.death",
         }
         .into())
     }
     fn is_baby(&self, e: &EntityBase) -> bool {
         Self::is_baby(e)
+    }
+    fn baby_voice_base(&self) -> f32 {
+        // vanilla ZombieVillager.getVoicePitch: babies 2.0
+        if self.variant == Variant::ZombieVillager { 2.0 } else { 1.5 }
     }
     fn experience_reward(&mut self, e: &mut EntityBase, _ctx: &mut Ctx) -> i32 {
         // vanilla Zombie.getBaseExperienceReward: babies ×2.5 (xpReward field mutated)
@@ -288,14 +310,54 @@ impl MobLike for Zombie {
         Some(match self.variant {
             Variant::Zombie => "minecraft:entity.zombie.ambient",
             Variant::Husk => "minecraft:entity.husk.ambient",
+            Variant::ZombieVillager => "minecraft:entity.zombie_villager.ambient",
         }
         .into())
     }
-    fn before_tick(&mut self, _e: &mut EntityBase, _ctx: &mut Ctx) {}
+    /// vanilla ZombieVillager.tick before super.tick(): the cure countdown
+    fn before_tick(&mut self, e: &mut EntityBase, ctx: &mut Ctx) {
+        if self.zv.is_some() && e.is_alive_living() && super::zombie_villager::ZvState::is_converting(e) {
+            let amount = super::zombie_villager::conversion_progress(e, ctx);
+            let zv = self.zv.as_deref_mut().expect("zv");
+            zv.conversion_time -= amount;
+            if zv.conversion_time <= 0 {
+                let mut zv = self.zv.take().expect("zv");
+                super::zombie_villager::finish_conversion(&mut zv, &self.mob, e, ctx);
+                self.zv = Some(zv);
+            }
+        }
+    }
     fn after_tick(&mut self, e: &mut EntityBase, ctx: &mut Ctx) {
-        // vanilla Zombie.tick: super.tick(), then the drowning tracker
-        if e.removed.is_none() {
+        // vanilla Zombie.tick: super.tick(), then the drowning tracker (convertsInWater: not
+        // zombie villagers)
+        if e.removed.is_none() && self.variant != Variant::ZombieVillager {
             self.tick_drowning(e, ctx);
+        }
+    }
+    fn construct_random(&mut self, e: &mut EntityBase, r: &mut mc_worldgen::random::LegacyRandom) {
+        if let Some(zv) = self.zv.as_deref_mut() {
+            zv.construct_random(e, r);
+        }
+    }
+    /// vanilla Zombie.wantsToPickUp: never glow ink sacs
+    fn wants_to_pick_up(&self, e: &EntityBase, _ctx: &Ctx, stack: &ItemStack) -> bool {
+        !stack.is("minecraft:glow_ink_sac") && self.can_hold_item(e, stack)
+    }
+    /// vanilla Zombie.canHoldItem: baby passengers do not hold eggs
+    fn can_hold_item(&self, e: &EntityBase, stack: &ItemStack) -> bool {
+        !(crate::combat::items::has_tag(stack, "minecraft:eggs") && Self::is_baby(e) && e.vehicle.is_some())
+    }
+    fn remove_when_far_away(&self, e: &EntityBase, _dist_sqr: f64) -> bool {
+        // vanilla ZombieVillager: not while converting or after trading
+        match self.zv.as_deref() {
+            Some(zv) => !super::zombie_villager::ZvState::is_converting(e) && zv.xp == 0,
+            None => true,
+        }
+    }
+    fn mob_interact(&mut self, e: &mut EntityBase, ctx: &mut Ctx, player: usize, main_hand: bool) -> crate::block::InteractionResult {
+        match self.zv.as_deref_mut() {
+            Some(zv) => super::zombie_villager::mob_interact(zv, e, ctx, player, main_hand),
+            None => crate::block::InteractionResult::Pass,
         }
     }
     fn walk_weight(&self) -> fn(&Ctx, BlockPos) -> f64 {
@@ -308,7 +370,10 @@ impl MobLike for Zombie {
         Self::set_baby(e, baby);
     }
     fn do_hurt_target(&mut self, e: &mut EntityBase, ctx: &mut Ctx, target: crate::combat::Target) -> bool {
+        // the victim's death runs our killedEntity (villager conversion) with our random
+        super::killed::begin(e);
         let hurt = crate::combat::attack::mob_do_hurt_target(ctx, e, target);
+        super::killed::end(e);
         if !hurt {
             return false;
         }
@@ -329,9 +394,12 @@ impl MobLike for Zombie {
         d.define(data::BABY, DataValue::Bool(false));
         d.define(data::SPECIAL_TYPE, DataValue::Int(0));
         d.define(data::DROWNED_CONVERSION, DataValue::Bool(false));
+        if let Some(zv) = self.zv.as_deref() {
+            zv.define(d);
+        }
     }
     fn type_keys(&self) -> &'static [&'static str] {
-        KEYS
+        if self.zv.is_some() { ZV_KEYS } else { KEYS }
     }
     fn save_mob(&self, e: &EntityBase, out: &mut Compound) {
         out.insert("IsBaby".into(), Tag::Byte(Self::is_baby(e) as i8));
@@ -341,6 +409,9 @@ impl MobLike for Zombie {
         out.insert("DrownedConversionTime".into(), Tag::Int(if converting { self.conversion_time } else { -1 }));
         let afflicted = e.living.as_deref().is_some_and(|l| l.is_eye_in_water());
         out.insert("InWaterTime".into(), Tag::Int(if afflicted { self.in_water_time } else { -1 }));
+        if let Some(zv) = self.zv.as_deref() {
+            zv.save(e, out);
+        }
     }
     fn load_mob(&mut self, e: &mut EntityBase, c: &Compound) {
         Self::set_baby(e, c.get("IsBaby").and_then(|v| v.as_bool()).unwrap_or(false));
@@ -353,8 +424,15 @@ impl MobLike for Zombie {
         } else {
             e.data.set(data::DROWNED_CONVERSION, DataValue::Bool(false));
         }
+        if let Some(zv) = self.zv.as_deref_mut() {
+            zv.load(e, None, c);
+        }
     }
     fn finalize(&mut self, e: &mut EntityBase, ctx: &mut Ctx, d: &DifficultyInstance, reason: SpawnReason, group: &mut GroupData) {
+        // vanilla ZombieVillager.finalizeSpawn: finalizeVillagerType, then Zombie's
+        if let Some(zv) = self.zv.as_deref_mut() {
+            zv.finalize_villager_type(e, ctx);
+        }
         super::base_finalize(self, e, ctx);
         let special = d.special_multiplier();
         if reason != SpawnReason::Conversion {
@@ -460,3 +538,17 @@ fn turtle_baby_on_land(t: &crate::entity::ai::sensing::TargetInfo, ctx: &Ctx) ->
 }
 
 crate::impl_mob_logic!(Zombie);
+
+/// vanilla Zombie.killedEntity (every Zombie subclass): on normal (50 %) / hard difficulty a
+/// killed villager becomes a zombie villager and drops nothing.
+pub fn zombie_killed_entity(ctx: &mut Ctx, killer: i32, killer_silent: bool, killer_pos: BlockPos, victim: &mut EntityBase, victim_logic: &mut dyn std::any::Any) -> bool {
+    let diff = ctx.world.difficulty as i32;
+    if diff != 2 && diff != 3 {
+        return true;
+    }
+    let Some(v) = victim_logic.downcast_mut::<super::villager::Villager>() else { return true };
+    if diff != 3 && super::killed::with_killer_random(ctx, killer, |r| r.next_bool()).unwrap_or(false) {
+        return true;
+    }
+    !super::zombie_villager::convert_villager(ctx, v, victim, killer_silent, killer_pos)
+}

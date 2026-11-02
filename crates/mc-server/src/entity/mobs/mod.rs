@@ -7,9 +7,17 @@
 
 pub mod animal;
 pub mod creeper;
+pub mod cube;
+pub mod enderman;
+pub mod golem;
+pub mod killed;
+pub mod neutral;
+pub mod pickup;
 pub mod skeleton;
 pub mod spider;
+pub mod villager;
 pub mod zombie;
+pub mod zombie_villager;
 
 use mc_data::EntityKind;
 use mc_protocol::types::Vec3;
@@ -159,7 +167,7 @@ macro_rules! impl_mob_logic {
                 <$t as $crate::entity::ai::MobLike>::save_mob(self, e, out);
             }
             fn load(&mut self, e: &mut $crate::entity::EntityBase, nbt: &mc_nbt::Compound) {
-                $crate::entity::ai::ensure_living_for_load(e);
+                $crate::entity::ai::ensure_living_for_load_with(e, &mut |b, r| <$t as $crate::entity::ai::MobLike>::construct_random(self, b, r));
                 $crate::entity::ai::load_mob_common(<$t as $crate::entity::ai::MobLike>::ai_mut(self), e, nbt);
                 <$t as $crate::entity::ai::MobLike>::load_mob(self, e, nbt);
             }
@@ -167,7 +175,13 @@ macro_rules! impl_mob_logic {
                 <$t as $crate::entity::ai::MobLike>::type_keys(self)
             }
             fn hurt(&mut self, e: &mut $crate::entity::EntityBase, ctx: &mut $crate::game::ctx::Ctx, source: &$crate::entity::damage::DamageSource, amount: f32) -> bool {
+                if let Some(r) = <$t as $crate::entity::ai::MobLike>::hurt_override(self, e, ctx, source, amount) {
+                    return r;
+                }
                 $crate::entity::living::hurt::hurt_server(ctx, e, self, source, amount)
+            }
+            fn is_sensitive_to_water(&self) -> bool {
+                <$t as $crate::entity::ai::MobLike>::is_sensitive_to_water(self)
             }
             fn is_pickable(&self, e: &$crate::entity::EntityBase) -> bool {
                 // vanilla LivingEntity.isPickable: !isRemoved()
@@ -203,6 +217,38 @@ macro_rules! impl_mob_logic {
             fn set_baby(&mut self, e: &mut $crate::entity::EntityBase, baby: bool) {
                 <$t as $crate::entity::ai::MobLike>::set_baby_flag(self, e, baby);
             }
+            fn check_spawn_obstruction(&self, e: &$crate::entity::EntityBase, ctx: &$crate::game::ctx::Ctx, bb: &$crate::physics::Aabb) -> bool {
+                <$t as $crate::entity::ai::MobLike>::spawn_obstruction(self, e, ctx, bb)
+            }
+            fn custom_jump_from_ground(&self, e: &mut $crate::entity::EntityBase, ctx: &$crate::game::ctx::Ctx) -> bool {
+                <$t as $crate::entity::ai::MobLike>::custom_jump_from_ground(self, e, ctx)
+            }
+            fn custom_jump_in_lava(&self, e: &mut $crate::entity::EntityBase) -> bool {
+                <$t as $crate::entity::ai::MobLike>::custom_jump_in_lava(self, e)
+            }
+            fn player_touch(&mut self, e: &mut $crate::entity::EntityBase, ctx: &mut $crate::game::ctx::Ctx, player: usize) {
+                <$t as $crate::entity::ai::MobLike>::player_touch(self, e, ctx, player);
+            }
+            fn pushed_by(&mut self, e: &mut $crate::entity::EntityBase, ctx: &mut $crate::game::ctx::Ctx, pusher: &mut $crate::entity::EntityBase, pusher_logic: &mut dyn $crate::entity::EntityLogic) {
+                <$t as $crate::entity::ai::MobLike>::pushed_by(self, e, ctx, pusher, pusher_logic);
+            }
+            fn construct_random(&mut self, e: &mut $crate::entity::EntityBase, r: &mut mc_worldgen::random::LegacyRandom) {
+                <$t as $crate::entity::ai::MobLike>::construct_random(self, e, r);
+            }
+            fn on_push(&mut self, e: &mut $crate::entity::EntityBase, ctx: &mut $crate::game::ctx::Ctx, other: i32, other_kind: mc_data::EntityKind) {
+                <$t as $crate::entity::ai::MobLike>::on_push(self, e, ctx, other, other_kind);
+            }
+            fn brain_path_serial(&self) -> Option<u32> {
+                <$t as $crate::entity::ai::MobLike>::path_memory_serial(self)
+            }
+            fn ambient_sound_params(&self, e: &mut $crate::entity::EntityBase) -> Option<(String, f32, f32)> {
+                let s = <$t as $crate::entity::ai::MobLike>::ambient_sound(self, e)?;
+                let vol = <$t as $crate::entity::living::hurt::HurtHooks>::sound_volume(self, e);
+                let baby = <$t as $crate::entity::living::hurt::HurtHooks>::is_baby(self, e);
+                let base = if baby { <$t as $crate::entity::living::hurt::HurtHooks>::baby_voice_base(self) } else { 1.0 };
+                let pitch = $crate::entity::living::hurt::voice_pitch_base(e.liv(), base);
+                Some((s, vol, pitch))
+            }
             fn mob(&self) -> Option<&$crate::entity::ai::Mob> {
                 Some(<$t as $crate::entity::ai::MobLike>::ai(self))
             }
@@ -219,12 +265,31 @@ macro_rules! impl_mob_logic {
     };
 }
 
+/// vanilla `instanceof Enemy`: the monster category minus the non-Enemy classes in it.
+pub fn is_enemy(kind: EntityKind) -> bool {
+    kind.properties().category == "monster"
+        && !["minecraft:camel_husk", "minecraft:zombie_horse", "minecraft:zombie_nautilus", "minecraft:sulfur_cube"].iter().any(|n| crate::entity::types::kind(n) == kind)
+}
+
+/// vanilla `Mob.playAmbientSound()` for the entity behind `h` (SpawnUtil, golem summoning).
+pub fn play_ambient_sound(ctx: &mut Ctx, h: Handle) {
+    let Some(x) = ctx.level.entities.get_mut(h) else { return };
+    let Entity { base, logic } = x;
+    let Some((sound, vol, pitch)) = logic.ambient_sound_params(base) else { return };
+    let (pos, kind, silent) = (base.pos, base.kind, base.data.bool(crate::entity::data::base::SILENT));
+    if !silent {
+        let src = crate::entity::living::hurt::sound_source(kind);
+        ctx.play_sound(None, pos, &sound, src, vol, pitch);
+    }
+}
+
 /// A fresh logic object for an implemented mob type.
 pub fn create(name: &str, seed: i64) -> Option<Box<dyn EntityLogic>> {
     let _ = seed;
     Some(match name {
         "minecraft:zombie" => Box::new(zombie::Zombie::new(zombie::Variant::Zombie)),
         "minecraft:husk" => Box::new(zombie::Zombie::new(zombie::Variant::Husk)),
+        "minecraft:zombie_villager" => Box::new(zombie::Zombie::new(zombie::Variant::ZombieVillager)),
         "minecraft:cow" => Box::new(animal::Animal::new(animal::Species::Cow)),
         "minecraft:pig" => Box::new(animal::Animal::new(animal::Species::Pig)),
         "minecraft:sheep" => Box::new(animal::Animal::new(animal::Species::Sheep)),
@@ -236,6 +301,11 @@ pub fn create(name: &str, seed: i64) -> Option<Box<dyn EntityLogic>> {
         "minecraft:wither_skeleton" => Box::new(skeleton::Skeleton::new(skeleton::Variant::Wither)),
         "minecraft:spider" => Box::new(spider::Spider::new(false)),
         "minecraft:cave_spider" => Box::new(spider::Spider::new(true)),
+        "minecraft:villager" => Box::new(villager::Villager::new()),
+        "minecraft:iron_golem" => Box::new(golem::IronGolem::new()),
+        "minecraft:enderman" => Box::new(enderman::Enderman::new()),
+        "minecraft:slime" => Box::new(cube::CubeMob::new(cube::CubeKind::Slime)),
+        "minecraft:magma_cube" => Box::new(cube::CubeMob::new(cube::CubeKind::MagmaCube)),
         _ => return None,
     })
 }
@@ -249,7 +319,8 @@ pub fn new_mob(ctx: &mut Ctx, kind: EntityKind, pos: Vec3) -> Option<Entity> {
     logic.mob()?;
     let id = ctx.ids.allocate();
     let mut e = Entity::new(kind, id, pos, logic);
-    crate::entity::ai::init_living(&mut e.base, seed);
+    let Entity { base, logic } = &mut e;
+    crate::entity::ai::init_living_with(base, seed, &mut |b, r| logic.construct_random(b, r));
     Some(e)
 }
 

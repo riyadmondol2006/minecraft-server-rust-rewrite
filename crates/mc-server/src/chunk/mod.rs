@@ -21,6 +21,11 @@
 //! sequence of tickets, never on thread count or timing. A pre-generation task uses one sequence
 //! number and advances its ticket row by row inside 32-chunk bands, which yields exactly the
 //! z-then-x order of the worldgen differential oracle for areas up to 32 chunks wide.
+//! With structures, chunks whose decorations place a common structure piece (mc-worldgen
+//! `StructureHooks::referenced_starts`; pieces keep state such as adjusted heights or a placed
+//! spawner) follow the same rule at any distance: a chunk waits for every planned, undecorated
+//! chunk with a smaller key that shares a piece (or whose pieces are not known yet and could:
+//! within 8 chunks of the piece's start) and for every running decoration that shares one.
 //! `initialize_light` / `light` run on the game thread (mc-light), `full` promotes the chunk
 //! into the level (block entities, ticks, entities), ticking chunks get vanilla's
 //! `LevelChunk.postProcessGeneration` before they are sent.
@@ -69,6 +74,10 @@ pub mod level {
 
 /// Decoration order key: `(ticket sequence, band, z, x)`.
 pub type Key = (u64, i32, i32, i32);
+
+/// A structure piece a decoration places: `(structure, start chunk x, start chunk z, piece index
+/// or -1 for the whole start)` (mc-worldgen `StructureHooks::referenced_starts`).
+pub type PieceKey = (usize, i32, i32, i32);
 
 /// What exists of a chunk that is not (yet) a full chunk of the level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -120,6 +129,9 @@ pub struct Entry {
     /// The structure starts within 9 chunks are known (terrain of the 3x3 and decoration may
     /// run).
     pub starts_ready: bool,
+    /// Structure pieces the decoration places (sorted, deduplicated); computed once the starts
+    /// window is known.
+    pub pieces: Option<Box<[PieceKey]>>,
 }
 
 impl Entry {
@@ -137,6 +149,7 @@ impl Entry {
             lighted: false,
             unneeded_since: None,
             starts_ready: false,
+            pieces: None,
         }
     }
 }
@@ -165,6 +178,11 @@ impl mc_worldgen::hooks::StructureHooks for LockedHooks {
     }
     fn step_structure_count(&self, step: usize) -> usize {
         self.inner.step_structure_count(step)
+    }
+    fn referenced_starts(&self, chunk: ChunkPos) -> Vec<PieceKey> {
+        // may compute the chunk's references (multi-lock): serialized like `create_references`
+        let _g = self.lock.lock();
+        self.inner.referenced_starts(chunk)
     }
     fn place_structure(
         &self,

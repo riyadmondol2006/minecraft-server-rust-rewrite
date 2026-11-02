@@ -146,7 +146,7 @@ impl EntityLogic for FallingBlockEntity {
         e.requires_precise_position = e.horizontal_collision || e.vertical_collision;
     }
     fn save(&self, _e: &EntityBase, out: &mut Compound) {
-        out.insert("BlockState".into(), Tag::Compound(crate::block_entity::state_to_nbt(self.block_state)));
+        out.insert("BlockState".into(), crate::entity::persist::block_state_tag(self.block_state));
         out.insert("Time".into(), Tag::Int(self.time));
         out.insert("DropItem".into(), Tag::Byte(self.drop_item as i8));
         out.insert("HurtEntities".into(), Tag::Byte(self.hurt_entities as i8));
@@ -160,7 +160,7 @@ impl EntityLogic for FallingBlockEntity {
         }
     }
     fn load(&mut self, _e: &mut EntityBase, nbt: &Compound) {
-        if let Some(s) = nbt.get("BlockState").and_then(|v| v.as_compound()).and_then(crate::block_entity::state_from_nbt) {
+        if let Some(s) = nbt.get("BlockState").and_then(crate::entity::persist::block_state_from_tag) {
             self.block_state = s;
         }
         self.time = nbt.get("Time").and_then(|v| v.as_i32()).unwrap_or(0);

@@ -10,7 +10,7 @@ use reqwest::Client;
 use super::mojang::urlencode;
 use super::profile::{MAX_PROFILE_BYTES, ProfileWithProperties};
 use super::{ParameterType, SkinProvider, is_valid_player_name};
-use crate::cache::{MAX_CACHE_SIZE, TtlCache};
+use crate::cache::{Backoff, Found, MAX_CACHE_SIZE, TtlCache};
 use crate::config::{CacheConfig, names};
 use crate::error::SkinError;
 use crate::http::{read_limited, retry_after, status_error};
@@ -20,7 +20,8 @@ use crate::value::SkinVariant;
 pub struct ElyByProvider {
     client: Client,
     base: String,
-    cache: TtlCache<String, Option<Property>>,
+    cache: TtlCache<String, Found<Option<Property>>>,
+    backoff: Backoff,
 }
 
 impl ElyByProvider {
@@ -29,23 +30,26 @@ impl ElyByProvider {
     }
 
     pub fn with_base(client: Client, cache: CacheConfig, base: String) -> Self {
-        Self { client, base, cache: TtlCache::new(cache.ttl(), MAX_CACHE_SIZE) }
+        Self { client, base, cache: TtlCache::new(cache.ttl(), MAX_CACHE_SIZE), backoff: Backoff::default() }
     }
 
-    async fn load(&self, name: &str) -> Result<Option<Property>, SkinError> {
+    async fn load(&self, name: &str) -> Result<Found<Option<Property>>, SkinError> {
+        self.backoff.check(&self.base)?;
         let url = format!("{}/textures/signed/{}?unsigned=false", self.base, urlencode(name));
         let resp = self.client.get(&url).send().await.map_err(SkinError::from_reqwest)?;
         let status = resp.status();
         if status == reqwest::StatusCode::NO_CONTENT || status == reqwest::StatusCode::NOT_FOUND {
-            return Err(SkinError::NotFound(format!("no profile with name {name}")));
+            return Ok(Found::Missing);
         }
         if !status.is_success() {
-            return Err(status_error(status, retry_after(resp.headers())));
+            let e = status_error(status, retry_after(resp.headers()));
+            self.backoff.note(&self.base, &e);
+            return Err(e);
         }
         let body = read_limited(resp, MAX_PROFILE_BYTES).await?;
         let profile: ProfileWithProperties =
             serde_json::from_slice(&body).map_err(|e| SkinError::Http(format!("unparsable response: {e}")))?;
-        Ok(profile.textures())
+        Ok(Found::Yes(profile.textures()))
     }
 }
 
@@ -68,7 +72,10 @@ impl SkinProvider for ElyByProvider {
         if !is_valid_player_name(argument) {
             return Err(SkinError::InvalidArgument("invalid username".into()));
         }
-        self.cache.get_or_load(argument.to_ascii_lowercase(), || self.load(argument)).await
+        match self.cache.get_or_load(argument.to_ascii_lowercase(), || self.load(argument)).await? {
+            Found::Yes(textures) => Ok(textures),
+            Found::Missing => Err(SkinError::NotFound(format!("no profile with name {argument}"))),
+        }
     }
 }
 

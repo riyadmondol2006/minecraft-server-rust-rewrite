@@ -6,6 +6,7 @@ pub mod arrow;
 pub mod experience_orb;
 pub mod falling_block;
 pub mod item;
+pub mod minecart;
 pub mod primed_tnt;
 pub mod unknown;
 
@@ -23,6 +24,7 @@ pub fn create(kind: EntityKind, seed: i64) -> Option<Box<dyn EntityLogic>> {
         "minecraft:tnt" => Box::new(primed_tnt::PrimedTnt::default()),
         "minecraft:experience_orb" => Box::new(experience_orb::ExperienceOrb::new(seed)),
         "minecraft:falling_block" => Box::new(falling_block::FallingBlockEntity::default()),
+        "minecraft:minecart" => Box::new(minecart::Minecart::default()),
         other => return crate::entity::mobs::create(other, seed),
     })
 }
