@@ -10,20 +10,38 @@ pub fn java_string_hash(s: &str) -> i32 {
     h
 }
 
-/// Java `Long.parseLong` (radix 10): optional sign, at least one ASCII digit, no overflow.
+/// Code points of the `0` digit of every BMP decimal-digit run that Java 25's
+/// `Character.digit(char, 10)` accepts (37 runs x 10 = 370 chars; enumerated from the JDK).
+const JAVA_DIGIT_ZEROS: [u32; 37] = [
+    0x0030, 0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66,
+    0x0DE6, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90, 0x1B50,
+    0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0xFF10,
+];
+
+/// Java `Character.digit(char, 10)` for a UTF-16 code unit.
+fn java_digit(u: u16) -> Option<i64> {
+    let u = u32::from(u);
+    JAVA_DIGIT_ZEROS.iter().find(|&&z| u >= z && u < z + 10).map(|&z| i64::from(u - z))
+}
+
+/// Java `Long.parseLong` (radix 10): optional `+`/`-`, at least one digit, no overflow. Digits are
+/// any BMP decimal digit Java accepts (Arabic-Indic, Devanagari, full-width, ...), iterated per
+/// UTF-16 unit like Java, so supplementary-plane digits are rejected exactly as vanilla does.
 pub fn java_parse_long(s: &str) -> Option<i64> {
-    let (neg, digits) = match s.as_bytes().first()? {
-        b'-' => (true, &s[1..]),
-        b'+' => (false, &s[1..]),
-        _ => (false, s),
+    let units: Vec<u16> = s.encode_utf16().collect();
+    let (neg, digits) = match units.first()? {
+        0x2D => (true, &units[1..]),
+        0x2B => (false, &units[1..]),
+        _ => (false, &units[..]),
     };
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+    if digits.is_empty() {
         return None;
     }
     // Accumulate negatively like Java so i64::MIN parses.
     let mut v: i64 = 0;
-    for b in digits.bytes() {
-        v = v.checked_mul(10)?.checked_sub(i64::from(b - b'0'))?;
+    for &u in digits {
+        let d = java_digit(u)?;
+        v = v.checked_mul(10)?.checked_sub(d)?;
     }
     if neg { Some(v) } else { v.checked_neg() }
 }
@@ -110,6 +128,20 @@ impl SeedInput {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn parse_seed_matches_java_25() {
+        // Expected values printed by Java 25: Long.parseLong(s.trim()) else s.trim().hashCode().
+        assert_eq!(parse_seed("\u{661}\u{662}\u{663}"), Some(123)); // Arabic-Indic
+        assert_eq!(parse_seed("\u{FF11}\u{FF12}\u{FF13}"), Some(123)); // full-width
+        assert_eq!(parse_seed("+\u{664}\u{662}"), Some(42));
+        assert_eq!(parse_seed("-\u{967}"), Some(-1)); // Devanagari
+        assert_eq!(parse_seed("9223372036854775808"), Some(-1_773_151_197));
+        assert_eq!(parse_seed("hello"), Some(99_162_322));
+        assert_eq!(parse_seed(" 42 "), Some(42));
+        assert_eq!(parse_seed("\u{a0}42"), Some(155_422)); // NBSP is not trimmed by Java
+        assert_eq!(parse_seed("-9223372036854775808"), Some(i64::MIN));
+        assert_eq!(parse_seed("\u{1D7CE}"), Some(i64::from(java_string_hash("\u{1D7CE}")))); // non-BMP digit
+    }
     #[test]
     fn hash_matches_java() {
         assert_eq!(java_string_hash(""), 0);

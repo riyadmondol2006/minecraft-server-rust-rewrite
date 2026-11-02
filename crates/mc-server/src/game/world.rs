@@ -561,16 +561,10 @@ fn write_data(world: &Path, name: &str, data: Compound, sync: bool) -> anyhow::R
     mc_anvil::write_gzip_nbt(data_file(world, name), &wrap_data(data), sync, true).map_err(|e| anyhow::anyhow!("{e}"))
 }
 
-/// vanilla: WorldOptions.parseSeed — empty → random; numeric → long; otherwise String.hashCode.
+/// vanilla: WorldOptions.parseSeed — empty → random; numeric (Java `Long.parseLong`, incl.
+/// non-ASCII digits) → long; otherwise `String.hashCode`. Single shared implementation in mc-anvil.
 pub fn parse_seed(s: &str) -> i64 {
-    let s = s.trim();
-    if s.is_empty() {
-        return rand::random();
-    }
-    match s.parse::<i64>() {
-        Ok(v) => v,
-        Err(_) => java_string_hash(s) as i64,
-    }
+    mc_anvil::parse_seed(s).unwrap_or_else(mc_anvil::seed::random_seed)
 }
 
 /// Java `String.hashCode` (UTF-16 code units).

@@ -12,58 +12,8 @@ pub const DATA_VERSION: i32 = 5023;
 pub const VERSION_NAME: &str = "26.3";
 
 /// Java `String.trim()`: strips chars <= U+0020 from both ends.
-fn java_trim(s: &str) -> &str {
-    s.trim_matches(|c: char| c <= ' ')
-}
-
-/// BMP code points where a Unicode `Nd` run of ten digits starts (Character.digit(c, 10)).
-const ND_ZEROS: &[u32] = &[
-    0x0030, 0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66, 0x0DE6,
-    0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90, 0x1B50, 0x1BB0, 0x1C40,
-    0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0xFF10,
-];
-
-fn java_digit(unit: u16) -> Option<i64> {
-    let u = unit as u32;
-    ND_ZEROS.iter().find(|&&z| u >= z && u < z + 10).map(|&z| (u - z) as i64)
-}
-
-/// `Long.parseLong(s)` (radix 10), operating on UTF-16 code units like Java.
-pub fn java_parse_long(s: &str) -> Option<i64> {
-    let units: Vec<u16> = s.encode_utf16().collect();
-    if units.is_empty() {
-        return None;
-    }
-    let (neg, start) = match units[0] {
-        0x2D => (true, 1),
-        0x2B => (false, 1),
-        _ => (false, 0),
-    };
-    if start == units.len() {
-        return None;
-    }
-    // Accumulate negatively like Java to cover Long.MIN_VALUE.
-    let mut acc: i64 = 0;
-    for &u in &units[start..] {
-        let d = java_digit(u)?;
-        acc = acc.checked_mul(10)?.checked_sub(d)?;
-    }
-    if neg { Some(acc) } else { acc.checked_neg() }
-}
-
-/// `String.hashCode()` over UTF-16 code units.
-pub fn java_string_hash(s: &str) -> i32 {
-    s.encode_utf16().fold(0i32, |h, u| h.wrapping_mul(31).wrapping_add(u as i32))
-}
-
-/// vanilla: WorldOptions.parseSeed — empty → None (random), number → itself, text → hashCode.
-pub fn parse_seed(s: &str) -> Option<i64> {
-    let t = java_trim(s);
-    if t.is_empty() {
-        return None;
-    }
-    Some(java_parse_long(t).unwrap_or_else(|| java_string_hash(t) as i64))
-}
+// Seed parsing has exactly one implementation (vanilla `WorldOptions.parseSeed`), in mc-anvil.
+pub use mc_anvil::seed::{java_parse_long, java_string_hash, parse_seed};
 
 pub fn read_nbt_file(p: &Path, max: u64) -> anyhow::Result<Compound> {
     let raw = std::fs::read(p)?;
