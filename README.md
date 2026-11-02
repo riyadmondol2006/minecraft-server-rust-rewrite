@@ -1,78 +1,117 @@
-# mcrs
+# mcrs — Minecraft Java server, rewritten in Rust
 
 A from-scratch **Rust implementation of the Minecraft Java Edition 26.3 dedicated server**
-(protocol 777, world format version 5023), plus **mcrs-panel**, a web dashboard that supervises
-mcrs (or the official Java server) instances. Production needs no Java.
+(protocol 777, world format version 5023), plus **mcrs-panel**, a web dashboard that runs and
+supervises mcrs (or the official Java server). Production needs no Java.
 
-> **Status:** protocol, world storage and upgrades, vanilla-exact world generation and lighting, the admin
-> panel, logging and a large part of gameplay work and are checked against the official server. Real vanilla
-> and Fabric (incl. a 65-mod pack) clients have been played on it. Gameplay is not yet complete — see
+- **Same seed, same world.** Terrain, caves, biomes, features, structures and lighting are checked
+  bit for bit against the official `server.jar`.
+- **Plays with normal clients.** Unmodified vanilla 26.3, Fabric, and a 65-mod Fabric pack have been
+  played on it.
+- **Much lighter.** About **¼ of the RAM** and **½ of the CPU** of `server.jar` in the same scenario
+  (numbers below).
+- **Batteries included.** Web admin panel, built-in skin restorer, pre-generation, backups, a performance
+  advisor and vanilla-format logs.
+
+> **Status:** protocol, world storage and upgrades, world generation, lighting, the admin panel, logging
+> and a large part of gameplay work and are verified against the official server. Gameplay is **not yet
+> complete** (no boats, horses, raids or Ender Dragon fight, among others). See
 > [docs/FEATURES.md](docs/FEATURES.md) for the honest checklist and [docs/STATUS.md](docs/STATUS.md) for details.
 
-mcrs is an independent project. It is **not affiliated with Mojang or Microsoft**. It does not
-contain or distribute any Mojang code or data; see [Licensing](#licensing-and-the-minecraft-eula).
+mcrs is an independent project. It is **not affiliated with Mojang or Microsoft**. It contains no
+Mojang code or data; see [Licensing](#licensing-and-the-minecraft-eula).
 
-## Feature status
+![mcrs-panel overview](docs/screenshots/panel-overview.png)
 
-Full checklist with evidence: **[docs/FEATURES.md](docs/FEATURES.md)**. Summary:
+## mcrs vs the official server
+
+One player joins a fresh world (seed 12345) at **view distance 32**, then stands still. Both servers ran
+on the same machine: AMD Ryzen 7 5800H, 16 threads, shared with other work, single runs. The official
+server used `java -Xmx4G -jar server.jar nogui`.
+
+| | Official `server.jar` | mcrs |
+|---|---|---|
+| Startup to "Done" | 2.8 s | 2.0 s |
+| First chunk visible after join | 2.9 s | **1.3 s** |
+| Whole view generated (3,725 chunks) | 60.4 s | **24.2 s** |
+| RAM before anyone joins | 253 MB | **≈ 100 MB** |
+| RAM with the 32-chunk view loaded | 2,935 MB (peak 3.2 GB) | **≈ 720 MB** |
+| CPU while the player stands still | 24.5 % of a core | **≈ 12 %** |
+| CPU for the whole 4-minute session | 413 CPU-s | **≈ 200 CPU-s** |
+| Threads | 74 | 40 |
+
+Both held 20 TPS. Rough sizing for view distance 32: mcrs needs **2 cores / 4 GB for 1–2 players** and
+**4 cores / 8 GB for about 5**, about half of what `server.jar` needs. Pre-generating the world
+(dashboard → Pregen) removes most of the CPU cost of exploring. How these were measured and what was
+changed: [docs/STATUS.md](docs/STATUS.md) ("Memory/CPU pass") and [docs/benchmarks.md](docs/benchmarks.md).
+
+## Features
+
+Full checklist with evidence: **[docs/FEATURES.md](docs/FEATURES.md)**.
 
 | Area | State |
 |---|---|
-| Clients | Real vanilla 26.3 client, Fabric + Fabric API and a 65-mod Fabric pack verified (join, build, inventory, crafting, portals, reconnect). Online mode tested only against a mock session server; signed chat not implemented. |
-| World generation (overworld, nether, end) | Bit-exact with the official server for the same seed: terrain, caves, features, structures (fixed decoration order), lighting. |
-| World storage | 26.3 layout; worlds from 1.18 to 26.2 are upgraded exactly like vanilla; unreadable data is never overwritten. |
-| Gameplay | Blocks, fluids, redstone, pistons, mobs and AI, villagers + trading, combat, hunger, items, crafting, loot, advancements, portals, hoppers/dispensers, ~70 commands. Still missing: boats/horses, several mobs (raids, the Ender Dragon fight…), most thrown items, world border. |
-| Built-in skin restorer | On automatically when `online-mode=false`; restores players' own Mojang skins; Auto/On/Off in the panel. |
-| Admin panel (`mcrs-panel`) | Server control, console, monitoring, players, worlds, pre-generation, backups, settings, game rules, files, scheduler, alerts, users/2FA/RBAC, logs + diagnostic bundle, performance advisor, skins. |
+| Clients | Real vanilla 26.3 client, Fabric + Fabric API, and a 65-mod Fabric pack verified (join, build, inventory, crafting, portals, reconnect). Online mode tested only against a mock session server; signed chat not implemented. |
+| World generation (overworld, nether, end) | Bit-exact with the official server for the same seed: terrain, caves, features, structures (under a fixed decoration order) and lighting. |
+| World storage | 26.3 layout. Worlds from 1.18 to 26.2 are upgraded exactly like vanilla; unreadable data is never overwritten. |
+| Gameplay | Blocks, fluids, redstone, pistons, mobs and AI, villagers and trading, combat, hunger, items, crafting, loot, advancements, portals, hoppers/dispensers, thrown items, crossbows, elytra, about 70 commands. Still missing: boats, horses, several mobs (raids, the Ender Dragon fight…), world border. |
+| Built-in skin restorer | Turns on automatically with `online-mode=false` and restores each player's own Mojang skin; Auto/On/Off in the panel. No mods needed. |
+| Admin panel (`mcrs-panel`) | Start/stop, console, live CPU/RAM/TPS, join addresses (this machine / LAN / internet), players (teleport, heal, game mode, give, kick, ban, whitelist…), worlds, pre-generation, backups, every `server.properties` key, game rules, files, scheduler, alerts, users/2FA/roles, logs with a diagnostic bundle, performance advisor, skins. |
 | Logging | Vanilla-format `logs/latest.log` with rotation, `logs/debug.log`, crash reports, one-click redacted diagnostic zip ([docs/logging.md](docs/logging.md)). |
+| Platforms | Linux x86_64 and aarch64 (ARM64) release builds; they need glibc 2.34+ (Ubuntu 22.04+, Debian 12+, RHEL 9, Raspberry Pi OS 64-bit). Docker image and systemd units. |
 | RCON, Query, JMX | Not implemented. |
+
+<p>
+  <img src="docs/screenshots/compat-vanilla-mcrs-chest-furnace.png" width="49%" alt="Vanilla client on mcrs: chest and furnace">
+  <img src="docs/screenshots/panel-players.png" width="49%" alt="Players page of mcrs-panel">
+</p>
 
 ## Quick start
 
-All routes need **your own copy of the official `server.jar`** (see [Licensing](#licensing-and-the-minecraft-eula)).
-mcrs reads the vanilla data pack from it at runtime, without a JVM.
+Every route needs **your own copy of the official `server.jar`** (see
+[Licensing](#licensing-and-the-minecraft-eula)). mcrs reads the vanilla data pack from it at runtime,
+without a JVM.
 
-### Prebuilt binary
+### Prebuilt binary (x86_64 or aarch64)
 
 ```sh
-sha256sum -c mcrs-<version>-linux-x86_64.tar.gz.sha256          # verify the download (or SHA256SUMS)
-tar xzf mcrs-<version>-linux-x86_64.tar.gz && cd mcrs-<version>-linux-x86_64
+sha256sum -c mcrs-<version>-linux-<arch>.tar.gz.sha256        # verify the download
+tar xzf mcrs-<version>-linux-<arch>.tar.gz && cd mcrs-<version>-linux-<arch>
 
 mkdir my-server && cd my-server
-cp /path/to/your/server.jar .                                    # your own, official jar
-../mcrs --nogui            # first start writes eula.txt; read https://aka.ms/MinecraftEULA, set eula=true
-../mcrs --nogui            # second start runs the server on :25565
+cp /path/to/your/server.jar .                                  # your own, official jar
+../mcrs --nogui      # first start writes eula.txt; read https://aka.ms/MinecraftEULA, set eula=true
+../mcrs --nogui      # second start runs the server on :25565
 ```
 
 `mcrs --help` lists the options (`--port`, `--world`, `--universe DIR`, `--vanilla server.jar|dir`,
 `--threads N`). Console commands are read from stdin; `stop` or SIGTERM saves and exits. Engine tuning
 lives in `mcrs.toml` ([docs/mcrs-toml.md](docs/mcrs-toml.md)).
 
+### systemd with the web panel (Linux server)
+
+```sh
+sudo ./deploy/install.sh        # from the release tarball or a checkout
+sudo install -m 0640 -o root -g mcrs /path/to/your/server.jar /var/lib/mcrs/vanilla/server.jar
+sudo systemctl enable --now mcrs-panel       # dashboard + supervisor on https://127.0.0.1:8601
+sudo journalctl -u mcrs-panel | grep -i "setup token"   # create the owner account with it
+```
+
+The installer creates a `mcrs` system user, installs to `/opt/mcrs` and `/var/lib/mcrs`, installs
+hardened units, is idempotent, and supports `--uninstall`, `--prefix DIR` and `--dry-run`. Sizing,
+firewall, TLS reverse proxy, backups and upgrades: [docs/deployment.md](docs/deployment.md).
+
 ### Docker
 
 ```sh
 mkdir vanilla && cp /path/to/your/server.jar vanilla/server.jar
-docker compose up -d --build                  # builds the image; nothing from Mojang goes into it
+docker compose up -d --build                  # nothing from Mojang goes into the image
 docker compose logs mcrs-panel | grep -i "setup token"
 # open https://localhost:8601, create the owner account with that token, add an "mcrs" instance
 ```
 
 Ports, environment variables, volumes and resource limits are documented at the top of the
 [Dockerfile](Dockerfile) and in [docker-compose.yml](docker-compose.yml).
-
-### systemd (Linux server)
-
-```sh
-sudo ./install.sh               # from the release tarball; from a checkout: sudo deploy/install.sh
-sudo install -m 0640 -o root -g mcrs /path/to/your/server.jar /var/lib/mcrs/vanilla/server.jar
-sudo systemctl enable --now mcrs-panel         # dashboard + supervisor (recommended)
-# or: a single server without the panel (after accepting the EULA in /var/lib/mcrs/server/eula.txt)
-sudo systemctl enable --now mcrs
-```
-
-The installer creates a `mcrs` system user, installs to `/opt/mcrs` and `/var/lib/mcrs`, installs
-hardened units, is idempotent and supports `--uninstall`, `--prefix DIR` and `--dry-run`. Sizing, firewall, TLS
-reverse proxy, backups and upgrades: [docs/deployment.md](docs/deployment.md).
 
 ## Building from source
 
@@ -85,34 +124,50 @@ cargo build --release --locked -p mc-server -p mc-panel      # target/release/{m
 cargo test --workspace --locked                              # tests that need no Mojang data
 ```
 
-If `web/dist` is missing the panel still builds and serves a page explaining how to build the UI.
-Release builds in CI use `SOURCE_DATE_EPOCH`, `--locked`, stripped binaries and `--remap-path-prefix`,
-and were verified to be bit-for-bit reproducible (see docs/deployment.md, *Reproducible builds*).
+If `web/dist` is missing, the panel still builds and serves a page explaining how to build the UI.
+Release builds use `SOURCE_DATE_EPOCH`, `--locked`, stripped binaries and `--remap-path-prefix`, and are
+bit-for-bit reproducible (docs/deployment.md, *Reproducible builds*).
 
-### For developers: reference data and differential tests
+### How exactness is checked
 
-Development uses the official server as the specification. With your `server.jar` in the repository
-root and **Java 25** installed (development only):
+Development treats the official server as the specification. With your `server.jar` in the repository
+root and **Java 25** installed (development only), differential tests run the real server and mcrs side
+by side:
 
 ```sh
-tools/extract-data.sh            # -> reference/ (gitignored): reports, vanilla data pack, tables
-cargo test -p mc-server --test vanilla_diff -- --ignored      # compare against the real server
-cargo test -p mc-panel --test e2e_java -- --ignored
+tools/extract-data.sh                                          # -> reference/ (gitignored)
+cargo test -p mc-server --test vanilla_diff -- --ignored       # protocol, registries, chunks
+cargo test -p mc-server --lib -- --ignored block::difftest     # redstone/fluids, tick by tick
 ```
 
-`tools/extract-data.sh` regenerates the `mc-data` tables and the decompiled sources used as reference.
-Everything under `reference/` and every `*.jar` is gitignored and must never be committed or redistributed.
-Tests that need this data are `#[ignore]`d or skip themselves; CI lists them in its job summary instead of
-pretending they ran. Layout and rules for contributors: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
-[CONTRIBUTING.md](CONTRIBUTING.md).
+Current results: world generation 1,955/1,955 terrain chunks and 1,880/1,880 feature chunks identical;
+server pipeline 1,182/1,182 and 1,132/1,132 chunks (two seeds); light identical; redstone and fluids
+387/387 ticks identical; world upgrades 30,771/30,771 records identical; loot 23,655/23,655 and crafting
+8,227/8,227 identical. Everything under `reference/` and every `*.jar` is gitignored and must never be
+committed or redistributed. Tests that need this data are `#[ignore]`d or skip themselves. Layout and
+rules for contributors: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `crates/mc-server` | the `mcrs` server binary: networking, game loop, gameplay, chunk pipeline |
+| `crates/mc-worldgen`, `mc-light` | vanilla-exact world generation and lighting |
+| `crates/mc-anvil`, `mc-datafix`, `mc-nbt`, `mc-world`, `mc-registry`, `mc-data` | storage, world upgrades, NBT, chunk data, registries, generated tables |
+| `crates/mc-protocol` | the 26.3 protocol (packets, encryption, compression) |
+| `crates/mc-skins` | the built-in skin restorer |
+| `crates/mc-panel`, `web/` | the `mcrs-panel` dashboard (Rust backend + React UI) |
+| `crates/mc-bench` | bot clients, benchmarks and the Java-vs-Rust harness |
+| `deploy/`, `Dockerfile` | systemd units, installer, container image |
 
 ## Documentation
 
 - [docs/deployment.md](docs/deployment.md) – sizing, ports, backups, upgrades, reverse proxy, hardening
 - [docs/panel.md](docs/panel.md), [docs/panel-api.md](docs/panel-api.md) – dashboard and REST API
 - [docs/mcrs-toml.md](docs/mcrs-toml.md) – engine configuration
-- [crates/mc-server/README.md](crates/mc-server/README.md) – the server binary
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/STATUS.md](docs/STATUS.md)
+- [docs/skins.md](docs/skins.md) – the skin restorer
+- [docs/client-compatibility.md](docs/client-compatibility.md) – what was played with which client
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/STATUS.md](docs/STATUS.md) – internals and detailed status
 
 ## Licensing and the Minecraft EULA
 

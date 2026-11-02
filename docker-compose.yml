@@ -18,7 +18,7 @@ name: mcrs
 
 services:
   mcrs-panel:
-    image: ghcr.io/riyadmondol2006/mcrs:latest
+    image: ghcr.io/riyadmondol2006/minecraft-server-rust-rewrite:latest
     build:
       context: .
       args:
@@ -74,7 +74,7 @@ services:
   # Uses its own volume; do not run it on the same game port as a panel instance.
   mcrs:
     profiles: ["standalone"]
-    image: ghcr.io/riyadmondol2006/mcrs:latest
+    image: ghcr.io/riyadmondol2006/minecraft-server-rust-rewrite:latest
     container_name: mcrs-server
     restart: unless-stopped
     stop_grace_period: 60s

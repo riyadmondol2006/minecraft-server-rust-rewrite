@@ -12,7 +12,7 @@
 # options); the scope created by systemd-run stays inside this sandbox.
 [Unit]
 Description=mcrs-panel web dashboard and server supervisor (user manager)
-Documentation=https://github.com/riyadmondol2006/mcrs
+Documentation=https://github.com/riyadmondol2006/minecraft-server-rust-rewrite
 StartLimitIntervalSec=300
 StartLimitBurst=5
 

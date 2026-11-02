@@ -239,7 +239,7 @@ STATUS.md). Verify downloads:
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing
-gh attestation verify mcrs-<version>-linux-x86_64.tar.gz --repo riyadmondol2006/mcrs     # build provenance
+gh attestation verify mcrs-<version>-linux-x86_64.tar.gz --repo riyadmondol2006/minecraft-server-rust-rewrite     # build provenance
 ```
 
 To rebuild locally and compare: use the flags from `.github/workflows/ci.yml` (job `release`), or `docker build`

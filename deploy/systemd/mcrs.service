@@ -3,7 +3,7 @@
 # runtime) and eula=true in /var/lib/mcrs/server/eula.txt. See docs/deployment.md.
 [Unit]
 Description=mcrs Minecraft server (Rust, Java Edition 26.3)
-Documentation=https://github.com/riyadmondol2006/mcrs
+Documentation=https://github.com/riyadmondol2006/minecraft-server-rust-rewrite
 After=network-online.target mcrs.socket
 Wants=network-online.target
 Requires=mcrs.socket
