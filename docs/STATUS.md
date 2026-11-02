@@ -1951,6 +1951,22 @@ Logging & diagnostics (docs/logging.md). **Works and verified:**
 - Frontend: typechecked (`tsc --noEmit`); `web/dist` not rebuilt in this task and the Logs page was not
   checked in a browser.
 
+## Performance advisor (feature D)
+
+Spec and evidence: docs/features/D-performance-advisor.md.
+- ✅ mcrs `mcrs:perf/report` (`perf_monitor.rs`, `game/perf_report.rs`, phase marks in `game/mod.rs` /
+  `game/tick.rs`): 18 tick phases with 5 s / 1 min / 5 min / 15 min averages, p95/max, the 32 recent and
+  10 worst slow ticks with their dominant phase, entities profiled per type and per chunk (every 20th
+  tick + every tick after a slow one), entity / block-entity hotspots, chunks per dimension and player,
+  generation queue/rate, pending saves, tunables. `mcrs:metrics` unchanged. 3 unit tests.
+- ✅ Panel advisor (`advisor.rs`, `api/performance.rs`, web tab "Performance"), read-only, Markdown/JSON
+  report download. 10 rule unit tests. Verified live (panel + real mcrs + protocol bots): a cow pile
+  found at its coordinates with measured cost, exploring bots → pregen proposal growing with distance.
+- ❌ Not done: approved automatic optimizations (apply/revert, dropped by the scope cut); per-player
+  network bytes and region IO latency (need counters in `net/conn.rs` and `game/level.rs` /
+  `chunk/jobs.rs`); live check of the view/simulation-distance proposals under a real overload (unit
+  tests only); per-type timing for block entities.
+
 ## Cross-team requests
 (append-only: `- [from area → to area] request`)
 - [coordinator → server, panel] Built-in skin restoring (docs/skins.md): integrate `mc-skins` into mc-server (login hook, /skin, refresh sequence, `mcrs:skins/*` RPC) and add the panel "Skins" page with on/off switch. Scheduled as a follow-up once the current server and panel tasks finish.
@@ -2168,3 +2184,14 @@ Logging & diagnostics (docs/logging.md). **Works and verified:**
   `ServerboundPaddleBoat` and `ClientboundMoveVehicle` in mc-protocol. C2: the
   `cured_zombie_villager` trigger has a natural call site in
   `entity::mobs::zombie_villager::finish_conversion` (player + villager known there).
+
+### Feature audit C (settings / game rules / mcrs.toml / profiles / files) — 2026-11-02
+Report and evidence: docs/features/C-settings.md (`crates/mc-panel/tests/settings_audit.rs`, real jar + real mcrs).
+Fixed in mc-panel: live-apply honesty (`restart_required` / `new_world_only`, comment-preserving rewrite after the server's own
+store), mcrs "not effective" labels for unimplemented properties, resource-pack-id/prompt validation, mcrs.toml `world.bonus-chest`
++ tri-state `skins.enabled`, file manager symlink delete / long names / upload-limit display.
+- [panel(C) → server] mcrs applies `difficulty` from level.dat on restart and ignores server.properties; vanilla
+  `DedicatedServer.initServer` calls `setDifficulty(properties.difficulty, true)` every start (reproduced in `settings_mcrs`, which
+  only prints it). Also unimplemented but stored: rcon, query, broadcast-*-to-ops, max-tick-time watchdog, function-permission-level,
+  initial-enabled/disabled-packs, text filtering (panel labels them "not effective on mcrs").
+- [panel(C) → skins] `crates/mc-panel/tests/e2e_mcrs.rs` no longer compiles: `SkinsConfig.enabled` is now an `Enabled` enum (`!cfg.enabled`).

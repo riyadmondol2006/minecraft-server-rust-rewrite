@@ -551,7 +551,7 @@ export function ItemPicker({ items, value, onChange, optional }: { items: ItemMe
   const match = items.find((i) => i.id === value || i.id === `minecraft:${value}`);
   return (
     <Field label={optional ? "Item (optional)" : "Item"} hint={match ? `${match.name} · ${match.id}` : value ? "not an item — pick one from the list" : `${items.length} items; type to search by name or id`} error={value && !match && items.length ? "unknown item" : null}>
-      <input className="input mono" list={id} value={value} onChange={(e) => onChange(e.target.value.trim())} placeholder="minecraft:diamond" spellCheck={false} autoComplete="off" />
+      <input className="input mono" list={id} value={value} onChange={(e) => onChange(e.target.value.trim())} placeholder="Search, e.g. diamond" spellCheck={false} autoComplete="off" />
       <datalist id={id}>
         {items.map((i) => (
           <option key={i.id} value={i.id}>

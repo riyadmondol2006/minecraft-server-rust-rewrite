@@ -203,7 +203,7 @@ async fn audit(kind: &str, id: &str, game: u16, mgmt: u16) {
     assert_eq!(v["effects"]["level-seed"], "new_world");
     assert_eq!(v["effects"]["motd"], "live");
     assert_eq!(v["effects"]["sync-chunk-writes"], "restart");
-    assert_eq!(v["mcrs_notes"]["enable-rcon"].is_string(), true);
+    assert!(v["mcrs_notes"]["enable-rcon"].is_string());
     assert_eq!(v["max_view_distance"], if rust { 64 } else { 32 });
     if !rust {
         // vanilla clamps at 32: the panel refuses 40 for the official server.

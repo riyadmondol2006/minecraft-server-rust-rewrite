@@ -160,16 +160,16 @@ async fn scheduled_backups_with_retention_and_missed_runs() {
     inst(&p, "sb").cfg.write().backup.keep_last = 2;
     let jid = create_job(&mut c, "sb", json!({"name": "every 5 min", "kind": "backup", "cron": "*/5 * * * *"})).await;
 
-    let t0 = mc_panel::db::now() / 3600 * 3600;
-    assert_eq!(tick(&p.app, t0).await, 0, "first sight only records the epoch");
-    assert_eq!(tick(&p.app, t0 + 299).await, 0, "not due before the next occurrence");
-    for k in 1..=4 {
+    // creation records the epoch; t0 = the first occurrence after it
+    let t0 = (mc_panel::db::now() / 300 + 1) * 300;
+    assert_eq!(tick(&p.app, t0 - 1).await, 0, "not due before the first occurrence");
+    for k in 0..4 {
         assert_eq!(tick(&p.app, t0 + 300 * k + 2).await, 1, "occurrence {k}");
         assert_eq!(job(&mut c, "sb", jid).await["last_status"], "ok");
     }
     // 4 scheduled backups, retention keeps the 2 newest (rows and files)
     let (_, list) = c.get("/instances/sb/backups").await;
-    let list = list.as_array().unwrap().clone();
+    let list = list["backups"].as_array().unwrap().clone();
     assert_eq!(list.len(), 2, "{list:?}");
     assert!(list.iter().all(|b| b["kind"] == "scheduled"), "{list:?}");
     let ids: Vec<i64> = list.iter().map(|b| b["id"].as_i64().unwrap()).collect();
@@ -188,7 +188,7 @@ async fn scheduled_backups_with_retention_and_missed_runs() {
     assert!(j["last_message"].as_str().unwrap().starts_with("missed run skipped"), "{j}");
     let (_, audit) = c.get("/audit?action=job.missed").await;
     assert_eq!(audit.as_array().unwrap().len(), 1, "{audit}");
-    assert_eq!(c.get("/instances/sb/backups").await.1.as_array().unwrap().len(), 2);
+    assert_eq!(c.get("/instances/sb/backups").await.1["backups"].as_array().unwrap().len(), 2);
     // ...and the schedule continues normally afterwards
     assert_eq!(tick(&p.app, t0 + 7500 + 1).await, 1);
     // run-now is unaffected by the misfire policy
@@ -223,11 +223,14 @@ async fn pregen_shows_process_usage_while_running() {
     let (s, v) = c.post("/instances/pg/pregen", json!({"dimension": "minecraft:overworld", "radius_chunks": 40})).await;
     assert_eq!(s, 200, "{v}");
     let v = wait_for(&mut c, "/instances/pg/pregen", 120, |v| {
-        v["tasks"][0]["state"] == "running" && v["process"]["cpu_pct"].as_f64().is_some_and(|c| c > 0.0) && v["process"]["rss_bytes"].as_u64().is_some_and(|r| r > 0)
+        let u = &v["process"];
+        v["tasks"][0]["state"] == "running"
+            && u["cpu_pct"].as_f64().is_some_and(|c| c > 0.0)
+            && u["rss_bytes"].as_u64().is_some_and(|r| r > 0)
+            && u["chunk_gen_per_sec"].as_f64().is_some_and(|r| r > 0.0)
     })
     .await;
     println!("pregen process usage: {}", v["process"]);
-    assert!(v["process"]["chunk_gen_per_sec"].as_f64().is_some(), "{v}");
     let (s, v) = c.post("/instances/pg/stop", json!({})).await;
     assert!(s.is_success(), "{v}");
     wait_for(&mut c, "/instances/pg", 60, |v| v["status"] == "stopped").await;

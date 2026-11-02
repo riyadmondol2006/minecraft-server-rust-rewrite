@@ -55,6 +55,30 @@ type Session = {
 };
 
 const Ctx = createContext<Session | null>(null);
+/** Sidebar theme glyph as SVG (the text glyphs fell back to tiny, mismatched fonts). */
+function ThemeIcon({ theme }: { theme: string }) {
+  const p = { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, "aria-hidden": true };
+  if (theme === "light")
+    return (
+      <svg {...p}>
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+      </svg>
+    );
+  if (theme === "dark")
+    return (
+      <svg {...p}>
+        <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+      </svg>
+    );
+  return (
+    <svg {...p}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function useSession(): Session {
   const s = useContext(Ctx);
   if (!s) throw new Error("no session");
@@ -311,10 +335,13 @@ function Sidebar() {
           aria-label="Toggle theme"
           onClick={() => s.setTheme(s.theme === "auto" ? "dark" : s.theme === "dark" ? "light" : "auto")}
         >
-          {s.theme === "light" ? "☀" : s.theme === "dark" ? "☾" : "◐"}
+          <ThemeIcon theme={s.theme} />
         </button>
         <button className="btn icon ghost sm" title="Log out" aria-label="Log out" onClick={s.logout}>
-          ⏻
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <path d="M12 3v8" />
+            <path d="M6.3 6.8a8 8 0 1 0 11.4 0" />
+          </svg>
         </button>
       </div>
     </nav>

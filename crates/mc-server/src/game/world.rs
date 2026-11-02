@@ -347,6 +347,9 @@ impl WorldState {
             st.hardcore = d.get("hardcore").and_then(|v| v.as_bool()).unwrap_or(st.hardcore);
             st.difficulty_locked = d.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
         }
+        // vanilla: DedicatedServer.forceDifficulty — server.properties `difficulty` is applied on
+        // every start, ignoring the lock; hardcore worlds are always Hard.
+        st.difficulty = if st.hardcore { Difficulty::Hard } else { props.difficulty };
         if let Some(g) = data.get("GameType").and_then(|v| v.as_i32()) {
             st.default_game_mode = GameMode::from_id(g).unwrap_or(GameMode::Survival);
         }
@@ -759,6 +762,34 @@ mod tests {
         assert!(r.set("minecraft:random_tick_speed", RuleValue::Int(5)).is_ok());
         assert!(r.set("minecraft:random_tick_speed", RuleValue::Bool(true)).is_err());
         assert_eq!(r.rules.len(), 58);
+    }
+
+    #[test]
+    fn properties_difficulty_applied_on_every_start() {
+        // vanilla DedicatedServer.forceDifficulty: server.properties wins over level.dat (even a
+        // locked difficulty); hardcore is always Hard.
+        let dir = tempfile::tempdir().unwrap();
+        let props = |d: &str, hardcore: &str| {
+            crate::config::properties::ServerProperties::from_map(
+                [
+                    ("level-type".to_string(), "minecraft:flat".to_string()),
+                    ("difficulty".into(), d.into()),
+                    ("hardcore".into(), hardcore.into()),
+                ]
+                .into(),
+            )
+        };
+        let mut st = WorldState::load_or_new(dir.path(), &props("easy", "false"), &Default::default()).unwrap();
+        st.difficulty_locked = true;
+        st.save(dir.path(), false).unwrap();
+        let st2 = WorldState::load_or_new(dir.path(), &props("hard", "false"), &Default::default()).unwrap();
+        assert_eq!(st2.difficulty, Difficulty::Hard);
+        assert!(st2.difficulty_locked, "the lock itself is kept");
+        let hc = tempfile::tempdir().unwrap();
+        let st3 = WorldState::load_or_new(hc.path(), &props("peaceful", "true"), &Default::default()).unwrap();
+        st3.save(hc.path(), false).unwrap();
+        let st4 = WorldState::load_or_new(hc.path(), &props("peaceful", "true"), &Default::default()).unwrap();
+        assert_eq!(st4.difficulty, Difficulty::Hard);
     }
 
     #[test]

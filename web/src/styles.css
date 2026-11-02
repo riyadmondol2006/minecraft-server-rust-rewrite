@@ -200,6 +200,7 @@ p { margin: 0 0 0.6em; }
 textarea.input { height: auto; padding: 8px 10px; font-family: var(--mono); font-size: 12.5px; line-height: 1.5; resize: vertical; }
 .input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .input.invalid { border-color: var(--bad); }
+.input::placeholder { color: var(--muted); opacity: 0.85; }
 .input.mono { font-family: var(--mono); font-size: 12.5px; }
 .check { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; user-select: none; }
 .check input { accent-color: var(--accent); width: 15px; height: 15px; }
