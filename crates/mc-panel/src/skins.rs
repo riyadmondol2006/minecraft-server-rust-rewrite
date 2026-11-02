@@ -343,13 +343,14 @@ pub struct TextureCache {
 
 impl Default for TextureCache {
     fn default() -> Self {
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(10))
-            .connect_timeout(Duration::from_secs(5))
-            .user_agent(concat!("mcrs-panel/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .unwrap_or_default();
+        let client = mc_skins::http::build_client(|| {
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(10))
+                .connect_timeout(Duration::from_secs(5))
+                .user_agent(concat!("mcrs-panel/", env!("CARGO_PKG_VERSION")))
+        })
+        .expect("HTTP client with bundled root certificates");
         TextureCache { client, faces: Mutex::new(HashMap::new()), fetch: tokio::sync::Mutex::new(()) }
     }
 }

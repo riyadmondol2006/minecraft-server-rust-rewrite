@@ -203,6 +203,43 @@ pub async fn get_one(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<S
     Ok(Json(s))
 }
 
+/// Addresses players join with: this machine, the local network and the internet.
+pub async fn join_info(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let inst = access(&app, &actor, &id, Perm::View)?;
+    let path = inst.cfg.read().properties_path();
+    let props = std::fs::read_to_string(&path).map(|t| PropertiesFile::parse(&t)).unwrap_or_else(|_| PropertiesFile::parse(""));
+    let port = props.get("server-port").and_then(|v| v.trim().parse::<u16>().ok()).filter(|p| *p != 0).unwrap_or(25565);
+    let bind = props.get("server-ip").map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+    let bind_ip = bind.as_deref().and_then(|b| b.parse::<std::net::IpAddr>().ok());
+    let loopback_only = bind_ip.is_some_and(|ip| ip.is_loopback());
+    let local: Vec<String> = match (&bind, bind_ip) {
+        // bound to one address: only that one is reachable
+        (Some(_), Some(ip)) if !ip.is_unspecified() => {
+            if loopback_only {
+                vec![]
+            } else {
+                vec![crate::join::address(&ip.to_string(), port)]
+            }
+        }
+        _ => crate::join::local_ipv4().iter().map(|ip| crate::join::address(&ip.to_string(), port)).collect(),
+    };
+    let public = if loopback_only {
+        json!({"address": null, "error": "server-ip is a loopback address: only this machine can join"})
+    } else {
+        match crate::join::public_ipv4(&app.http).await {
+            Ok(ip) => json!({"address": crate::join::address(&ip.to_string(), port), "error": null}),
+            Err(e) => json!({"address": null, "error": e}),
+        }
+    };
+    Ok(Json(json!({
+        "port": port,
+        "server_ip": bind,
+        "this_machine": crate::join::address("localhost", port),
+        "local": local,
+        "public": public,
+    })))
+}
+
 /// What this instance supports, so the UI can label unavailable features honestly.
 fn features(inst: &Instance) -> Value {
     let kind = inst.cfg.read().kind;

@@ -19,6 +19,7 @@ pub mod fsutil;
 pub mod gamerules;
 pub mod instance;
 pub mod java_console;
+pub mod join;
 pub mod mcrs_toml;
 pub mod metrics;
 pub mod notifications;

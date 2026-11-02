@@ -407,6 +407,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/instances/{id}/performance/report", get(performance::report))
         .route("/instances/{id}/crash-reports/{name}", get(instances::crash_report))
         .route("/instances/{id}/properties", get(instances::properties).put(instances::save_properties))
+        .route("/instances/{id}/join", get(instances::join_info))
         .route("/instances/{id}/properties/preview", post(instances::preview_properties))
         .route("/instances/{id}/mcrs-toml", get(instances::mcrs_toml).put(instances::save_mcrs_toml))
         .route("/instances/{id}/mcrs-toml/preview", post(instances::preview_mcrs_toml))

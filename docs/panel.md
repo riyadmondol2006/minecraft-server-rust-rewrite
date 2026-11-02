@@ -111,6 +111,14 @@ The certificate's SHA-256 fingerprint is logged at startup so you can verify it 
 Every control calls a real backend path. Anything an instance type cannot do is labelled
 ("not supported by the official server") instead of showing fake values.
 
+**Join address** — the instance Overview shows the address players connect with, each with a copy
+button: this computer (`localhost`), the local network (IPv4 addresses of real interfaces; container
+and VM bridges are skipped) and the internet. The public IP is looked up from `https://api.ipify.org`
+(fallback `https://checkip.amazonaws.com`) when the page is opened, at most once per 10 minutes
+(`GET /instances/{id}/join`). Port 25565 is omitted (clients default to it); a `server-ip` in
+`server.properties` limits the list to that address. The internet address only works when the port
+is open in the firewall / forwarded on the router.
+
 **Instances** — create (Java requires a `server.jar` path; it is copied into the instance; EULA must
 be accepted explicitly), adopt an existing server directory, edit, delete (type-to-confirm; files and
 backups optional). Start, graceful stop (`minecraft:server/stop`, else console `stop`; after the stop

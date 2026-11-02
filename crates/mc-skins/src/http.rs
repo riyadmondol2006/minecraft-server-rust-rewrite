@@ -13,6 +13,25 @@ use crate::ssrf::{GuardedResolver, check_url};
 /// Maximum redirect hops followed by the downloader.
 const MAX_REDIRECTS: usize = 3;
 
+/// Build a client, trusting the system certificate store; if that cannot be used (no
+/// `ca-certificates` installed: minimal VPS/LXC/container images), fall back to the bundled
+/// Mozilla root set instead of failing (the server and panel refused to start there).
+pub fn build_client(make: impl Fn() -> reqwest::ClientBuilder) -> reqwest::Result<Client> {
+    match make().build() {
+        Ok(c) => Ok(c),
+        Err(e) => {
+            static WARNED: std::sync::Once = std::sync::Once::new();
+            WARNED.call_once(|| {
+                tracing::warn!(
+                    "system TLS certificate store unavailable ({e}); using the bundled Mozilla root certificates (install the ca-certificates package to use the system store)"
+                )
+            });
+            let roots = webpki_root_certs::TLS_SERVER_ROOT_CERTS.iter().filter_map(|c| reqwest::Certificate::from_der(c).ok());
+            make().tls_certs_only(roots).build()
+        }
+    }
+}
+
 /// Request settings shared by all providers (`[skins.request]`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpSettings {
@@ -49,15 +68,19 @@ fn proxy_for(settings: &HttpSettings) -> Result<Option<Proxy>, SkinError> {
 
 /// Client for the fixed, trusted API endpoints (Mojang, Ely.by, MineSkin).
 pub fn build_api_client(settings: &HttpSettings) -> Result<Client, SkinError> {
-    let mut b = Client::builder()
-        .user_agent(settings.user_agent.clone())
-        .timeout(settings.timeout)
-        .connect_timeout(settings.timeout)
-        .redirect(redirect::Policy::limited(3));
-    if let Some(p) = proxy_for(settings)? {
-        b = b.proxy(p);
-    }
-    b.build().map_err(|e| SkinError::Http(format!("cannot build HTTP client: {e}")))
+    let proxy = proxy_for(settings)?;
+    build_client(|| {
+        let mut b = Client::builder()
+            .user_agent(settings.user_agent.clone())
+            .timeout(settings.timeout)
+            .connect_timeout(settings.timeout)
+            .redirect(redirect::Policy::limited(3));
+        if let Some(p) = proxy.clone() {
+            b = b.proxy(p);
+        }
+        b
+    })
+    .map_err(|e| SkinError::Http(format!("cannot build HTTP client: {e}")))
 }
 
 /// Map a non-success status to an error (`WebUtils.throwOnClientErrors` + 5xx check).
@@ -118,27 +141,31 @@ impl Downloader {
     }
 
     pub(crate) fn with_resolver(settings: &HttpSettings, resolver: GuardedResolver) -> Result<Self, SkinError> {
-        let policy = redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= MAX_REDIRECTS {
-                return attempt.error("too many redirects");
-            }
-            match check_url(attempt.url()) {
-                Ok(()) => attempt.follow(),
-                Err(e) => attempt.error(e),
-            }
-        });
-        let mut b = Client::builder()
-            .user_agent(settings.user_agent.clone())
-            .timeout(settings.timeout)
-            .connect_timeout(settings.timeout)
-            .redirect(policy)
-            .dns_resolver(Arc::new(resolver.clone()))
-            .no_proxy();
         let via_proxy = settings.proxy.is_some();
-        if let Some(p) = proxy_for(settings)? {
-            b = b.proxy(p);
-        }
-        let client = b.build().map_err(|e| SkinError::Http(format!("cannot build HTTP client: {e}")))?;
+        let proxy = proxy_for(settings)?;
+        let client = build_client(|| {
+            let policy = redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= MAX_REDIRECTS {
+                    return attempt.error("too many redirects");
+                }
+                match check_url(attempt.url()) {
+                    Ok(()) => attempt.follow(),
+                    Err(e) => attempt.error(e),
+                }
+            });
+            let mut b = Client::builder()
+                .user_agent(settings.user_agent.clone())
+                .timeout(settings.timeout)
+                .connect_timeout(settings.timeout)
+                .redirect(policy)
+                .dns_resolver(Arc::new(resolver.clone()))
+                .no_proxy();
+            if let Some(p) = proxy.clone() {
+                b = b.proxy(p);
+            }
+            b
+        })
+        .map_err(|e| SkinError::Http(format!("cannot build HTTP client: {e}")))?;
         Ok(Self { client, resolver, via_proxy })
     }
 
@@ -175,6 +202,15 @@ fn map_send_error(e: reqwest::Error) -> SkinError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_client_falls_back_to_bundled_roots() {
+        // fails without `tls_certs_only` (like a missing system store), works with it: the
+        // fallback path must produce a client instead of an error
+        assert!(Client::builder().tls_danger_accept_invalid_hostnames(true).build().is_err());
+        assert!(build_client(|| Client::builder().tls_danger_accept_invalid_hostnames(true)).is_ok());
+        assert!(!webpki_root_certs::TLS_SERVER_ROOT_CERTS.is_empty());
+    }
     use crate::png::test_png;
     use axum::Router;
     use axum::http::{HeaderValue, StatusCode as AxStatus, header};

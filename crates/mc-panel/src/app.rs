@@ -53,11 +53,13 @@ pub struct App {
 impl App {
     /// Construct the shared state (used by main and integration tests).
     pub fn build(db: Db, cfg: PanelConfig, data_dir: PathBuf, caps: Capabilities, tls_enabled: bool) -> Arc<App> {
-        let http = reqwest::Client::builder()
-            .user_agent(concat!("mcrs-panel/", env!("CARGO_PKG_VERSION")))
-            .timeout(std::time::Duration::from_secs(20))
-            .build()
-            .unwrap_or_default();
+        // no `unwrap_or_default`: `Client::default()` panics when TLS cannot initialise
+        let http = mc_skins::http::build_client(|| {
+            reqwest::Client::builder()
+                .user_agent(concat!("mcrs-panel/", env!("CARGO_PKG_VERSION")))
+                .timeout(std::time::Duration::from_secs(20))
+        })
+        .expect("HTTP client with bundled root certificates");
         Arc::new(App {
             db,
             cfg,

@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { fmtBytes, fmtNum, get, live, post } from "../../api";
 import { TimeChart, PALETTE } from "../../components/Chart";
-import { Button, Card, Empty, Field, Stat, Unsupported, useAction } from "../../components/ui";
+import { Badge, Button, Card, Empty, Field, Stat, Unsupported, useAction } from "../../components/ui";
 import { useInst } from "../Instance";
 
 type Series = { ts: number[]; series: Record<string, (number | null)[]> };
@@ -36,6 +36,86 @@ export function useLiveSeries(id: string, range: number): Series {
   return s;
 }
 
+type JoinInfo = { port: number; server_ip: string | null; this_machine: string; local: string[]; public: { address: string | null; error: string | null } };
+
+function CopyAddr({ addr }: { addr: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <span className="row" style={{ gap: 8, alignItems: "center" }}>
+      <code style={{ fontSize: "1.05em", userSelect: "all" }}>{addr}</code>
+      <Button
+        size="sm"
+        onClick={() => {
+          navigator.clipboard?.writeText(addr).then(() => {
+            setDone(true);
+            setTimeout(() => setDone(false), 1500);
+          });
+        }}
+      >
+        {done ? "Copied" : "Copy"}
+      </Button>
+    </span>
+  );
+}
+
+/** Where players connect: Multiplayer → Add Server / Direct Connection. */
+function JoinCard({ id, running }: { id: string; running: boolean }) {
+  const [j, setJ] = useState<JoinInfo | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    get(`/instances/${id}/join`)
+      .then((r) => alive && setJ(r))
+      .catch((e) => alive && setErr(String(e?.message ?? e)));
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+  const row = (label: string, hint: string, body: ReactNode) => (
+    <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8, padding: "6px 0" }}>
+      <div>
+        <strong>{label}</strong>
+        <div className="muted small">{hint}</div>
+      </div>
+      <div>{body}</div>
+    </div>
+  );
+  return (
+    <Card title="Join address" actions={running ? <Badge kind="ok">online</Badge> : <Badge>server stopped</Badge>}>
+      {err ? (
+        <div className="muted small">Could not load the join address: {err}</div>
+      ) : !j ? (
+        <div className="muted small">Loading…</div>
+      ) : (
+        <div className="stack" style={{ gap: 0 }}>
+          {row("This computer", "Minecraft running on the same machine as the server", <CopyAddr addr={j.this_machine} />)}
+          {row(
+            "Local network",
+            "Players on the same Wi-Fi / LAN",
+            j.local.length ? (
+              <span className="stack" style={{ gap: 4, alignItems: "flex-end" }}>
+                {j.local.map((a) => (
+                  <CopyAddr key={a} addr={a} />
+                ))}
+              </span>
+            ) : (
+              <span className="muted small">{j.server_ip ? `bound to ${j.server_ip} only` : "no network interface found"}</span>
+            ),
+          )}
+          {row(
+            "Internet",
+            `Players anywhere — needs TCP port ${j.port} open in your firewall / port-forwarded on your router`,
+            j.public.address ? <CopyAddr addr={j.public.address} /> : <span className="muted small">unknown ({j.public.error})</span>,
+          )}
+          <div className="muted small" style={{ paddingTop: 6 }}>
+            In Minecraft: Multiplayer → Add Server (or Direct Connection) → paste the address.{j.port === 25565 ? " Port 25565 is the default, so it is left out." : ""}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export function Overview() {
   const { d, id, can } = useInst();
   const sm = d.sample ?? {};
@@ -50,6 +130,7 @@ export function Overview() {
 
   return (
     <div className="stack">
+      <JoinCard id={id} running={running} />
       <div className="grid cols-4">
         <Stat label="TPS" value={running ? fmtNum(tps, 2) : "—"} tone={running ? tpsTone : undefined} foot={running ? (g.source ? `source: ${g.source}` : "waiting for first measurement") : "server not running"} />
         <Stat label="MSPT avg / p95" value={running ? `${fmtNum(sm.mspt_avg ?? g.mspt_avg, 1)}` : "—"} unit={running ? `/ ${fmtNum(sm.mspt_p95 ?? g.mspt_p95, 1)} ms` : undefined} foot={g.mspt_p99 != null && running ? `p99 ${fmtNum(g.mspt_p99, 1)} ms` : "tick duration"} />
