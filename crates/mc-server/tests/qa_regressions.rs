@@ -183,14 +183,16 @@ fn qa2_movement_accepted_after_client_load_timeout() {
     c.send(&play::MovePlayerPos { x: x + 0.5, y, z, flags: 1 }).unwrap();
     c.send(&play::ClientTickEnd {}).unwrap();
     pump_without_loaded(&mut c, 500, &mut tp);
-    s.console("execute as QaTwo at @s run tp @s ~ ~ ~");
-    tp = None;
-    pump_without_loaded(&mut c, 2000, &mut tp);
+    // Read the server-side position directly. (A `tp @s ~ ~ ~` probe is answered, like vanilla,
+    // with a *relative* teleport whose position fields are deltas, so it cannot be read as absolute.)
+    s.console("data get entity QaTwo Pos[0]");
+    let line = s.wait_for("has the following entity data", Duration::from_secs(10)).expect("data get reply");
+    pump_without_loaded(&mut c, 200, &mut tp);
     s.console("stop");
     let _ = s.wait_for("Stopping the server", Duration::from_secs(10));
     drop(s);
     let _ = std::fs::remove_dir_all(&dir);
-    let (nx, _, _) = tp.expect("teleport reply to the execute/tp probe");
+    let nx: f64 = line.rsplit(' ').next().unwrap().trim().trim_end_matches('d').parse().expect("Pos[0] value");
     assert!((nx - (x + 0.5)).abs() < 1e-6, "server ignored the movement: x {nx} (moved to {})", x + 0.5);
 }
 

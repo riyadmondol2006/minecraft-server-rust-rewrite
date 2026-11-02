@@ -11,7 +11,19 @@ use common::*;
 use serde_json::{Value, json};
 
 async fn rust_instance(p: &Panel, c: &mut Client, id: &str) {
-    let (s, v) = c.post("/instances", json!({"name": id, "id": id, "kind": "rust", "binary": "mcrs", "accept_eula": true, "server_port": 25671, "online_mode": false})).await;
+    // These tests never start the server; a file with a zip signature satisfies the
+    // "vanilla_jar must be the official server.jar (a zip)" check at creation.
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let jar = std::env::temp_dir().join(format!("mcrs-test-vanilla-{}-{id}-{n}.jar", std::process::id()));
+    std::fs::write(&jar, b"PK\x03\x04placeholder").unwrap();
+    let (s, v) = c
+        .post(
+            "/instances",
+            json!({"name": id, "id": id, "kind": "rust", "binary": "mcrs", "accept_eula": true, "server_port": 25671, "online_mode": false, "vanilla_jar": jar}),
+        )
+        .await;
+    let _ = std::fs::remove_file(&jar);
     assert_eq!(s, 200, "{v}");
     let _ = p;
 }
