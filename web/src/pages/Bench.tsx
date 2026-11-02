@@ -27,7 +27,7 @@ export function BenchPage() {
           </Empty>
         </Card>
       ) : (
-        <div className="grid" style={{ gridTemplateColumns: "minmax(220px, 280px) 1fr", alignItems: "start" }}>
+        <div className="grid bench-split">
           <Card title="Result files" pad={false}>
             {files.map((f: any) => (
               <button key={f.file} className={`nav-item ${f.file === current ? "active" : ""}`} onClick={() => setSel(f.file)} style={{ borderRadius: 0, padding: "10px 16px" }}>

@@ -305,8 +305,16 @@ pub async fn start(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<Str
 
 pub async fn stop(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Control)?;
-    let _g = inst.op.lock().await;
-    let r = instance::stop(&app, &inst).await;
+    // Run detached: a client that disconnects mid-operation (tab closed, navigation) must not abort it.
+    let r = {
+        let (app2, inst2) = (app.clone(), inst.clone());
+        tokio::spawn(async move {
+            let _g = inst2.op.lock().await;
+            instance::stop(&app2, &inst2).await
+        })
+        .await
+        .unwrap_or_else(|e| Err(format!("stop task failed: {e}")))
+    };
     actor.audit(&app, "instance.stop", Some(&id), "", json!({"result": r}), r.is_ok());
     let msg = r.map_err(conflict)?;
     Ok(Json(json!({"result": msg, "instance": inst.summary()})))
@@ -314,8 +322,17 @@ pub async fn stop(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<Stri
 
 pub async fn restart(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Control)?;
-    let _g = inst.op.lock().await;
-    let r = instance::restart(&app, &inst).await;
+    // Run detached: if the client disconnects between the stop and the start (tab closed, navigation),
+    // the request future is dropped and the server would stay down.
+    let r = {
+        let (app2, inst2) = (app.clone(), inst.clone());
+        tokio::spawn(async move {
+            let _g = inst2.op.lock().await;
+            instance::restart(&app2, &inst2).await
+        })
+        .await
+        .unwrap_or_else(|e| Err(format!("restart task failed: {e}")))
+    };
     actor.audit(&app, "instance.restart", Some(&id), "", json!({"result": r}), r.is_ok());
     let msg = r.map_err(conflict)?;
     Ok(Json(json!({"result": msg, "instance": inst.summary()})))

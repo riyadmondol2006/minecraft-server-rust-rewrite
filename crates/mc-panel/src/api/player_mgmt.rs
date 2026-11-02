@@ -286,7 +286,7 @@ pub async fn action(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
                 Route::Management => {
                     let player = match &on {
                         Some((u, n)) if !u.is_empty() => json!({"id": u, "name": n}),
-                        _ => json!({"name": canonical}),
+                        _ => crate::players::player_ref(&inst.cfg.read().dir.clone(), &canonical),
                     };
                     let (method, pname, param) = act.management_call(&player, &source).ok_or_else(|| super::internal("no management call"))?;
                     match c.call1(method, pname, param).await {

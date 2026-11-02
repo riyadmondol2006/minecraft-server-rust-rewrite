@@ -88,7 +88,7 @@ export function WorldsTab() {
                       <td>
                         <div className="row" style={{ gap: 6 }}>
                           <strong>{w.name}</strong>
-                          {active ? <Badge kind="ok">active</Badge> : null}
+                          {active ? <Badge kind="ok" title={alive ? "Set as level-name. A running server keeps the world it loaded at start; this applies on the next restart." : "Loaded on the next start"}>active</Badge> : null}
                           {w.level?.hardcore ? <Badge kind="bad">hardcore</Badge> : null}
                         </div>
                         <div className="muted small">last played {fmtTime(w.level?.last_played ? w.level.last_played / 1000 : null)}</div>

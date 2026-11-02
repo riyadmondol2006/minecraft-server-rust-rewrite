@@ -202,7 +202,8 @@ pub fn tick(g: &mut Game) {
         }
     }
     for n in notify {
-        g.shared.notify("mcrs:notification/pregen/progress", n);
+        // one named param, sent positionally like vanilla notifications: `params: [task]`
+        g.shared.notify("mcrs:notification/pregen/progress", serde_json::json!({ "task": n }));
     }
 }
 
@@ -303,7 +304,7 @@ pub fn rpc(g: &mut Game, method: &str, params: &Value) -> Result<Value, RpcError
                 (_, s) => return Err(RpcError::invalid_params(format!("task {} is {}", t.id, s.name()))),
             }
             let j = t.json();
-            g.shared.notify("mcrs:notification/pregen/progress", j.clone());
+            g.shared.notify("mcrs:notification/pregen/progress", serde_json::json!({ "task": j.clone() }));
             Ok(j)
         }
         _ => Err(RpcError::not_found(format!("Method not found: {method}"))),

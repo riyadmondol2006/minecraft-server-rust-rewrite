@@ -104,7 +104,7 @@ pub async fn add(State(app): State<Arc<App>>, actor: Actor, Path((id, list)): Pa
                 if !players::valid_player_name(name) {
                     return Err(bad("invalid player name"));
                 }
-                let player = json!({"name": name});
+                let player = players::player_ref(&inst.cfg.read().dir.clone(), name);
                 match k {
                     ListKind::Allowlist => player,
                     ListKind::Operators => json!({"player": player, "permissionLevel": b["level"].as_i64().unwrap_or(4).clamp(0, 4), "bypassesPlayerLimit": b["bypass_player_limit"].as_bool().unwrap_or(false)}),

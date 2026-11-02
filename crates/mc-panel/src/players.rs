@@ -46,6 +46,26 @@ impl ListKind {
 }
 
 /// `UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(UTF_8))`.
+/// `true` when the instance's server.properties sets `online-mode=false`.
+pub fn is_offline_mode(dir: &std::path::Path) -> bool {
+    let props = std::fs::read(dir.join("server.properties"))
+        .map(|b| crate::properties::PropertiesFile::parse(&crate::instance::decode_properties(&b)))
+        .unwrap_or_default();
+    props.get("online-mode").is_some_and(|v| v.eq_ignore_ascii_case("false"))
+}
+
+/// Management-protocol player reference for a name. In offline mode the server would otherwise
+/// resolve the name at Mojang and store the *online* UUID, which an offline player never has
+/// (allowlist/ops/bans would not match), so the offline UUID is sent explicitly, like vanilla
+/// computes it for offline logins.
+pub fn player_ref(dir: &std::path::Path, name: &str) -> serde_json::Value {
+    if is_offline_mode(dir) {
+        serde_json::json!({"id": offline_uuid(name).to_string(), "name": name})
+    } else {
+        serde_json::json!({"name": name})
+    }
+}
+
 pub fn offline_uuid(name: &str) -> uuid::Uuid {
     let d = Md5::digest(format!("OfflinePlayer:{name}").as_bytes());
     let mut b: [u8; 16] = d.into();
@@ -175,6 +195,16 @@ pub fn remove(dir: &Path, kind: ListKind, key: &str) -> std::io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn player_ref_uses_offline_uuid_in_offline_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("server.properties"), "online-mode=false\n").unwrap();
+        let v = player_ref(dir.path(), "Notch");
+        assert_eq!(v["id"], "b50ad385-829d-3141-a216-7e7d7539ba7f");
+        std::fs::write(dir.path().join("server.properties"), "online-mode=true\n").unwrap();
+        assert!(player_ref(dir.path(), "Notch").get("id").is_none());
+    }
 
     #[test]
     fn offline_uuid_matches_java() {

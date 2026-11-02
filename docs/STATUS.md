@@ -2197,3 +2197,10 @@ store), mcrs "not effective" labels for unimplemented properties, resource-pack-
   only prints it). Also unimplemented but stored: rcon, query, broadcast-*-to-ops, max-tick-time watchdog, function-permission-level,
   initial-enabled/disabled-packs, text filtering (panel labels them "not effective on mcrs").
 - [panel(C) → skins] `crates/mc-panel/tests/e2e_mcrs.rs` no longer compiles: `SkinsConfig.enabled` is now an `Enabled` enum (`!cfg.enabled`).
+- [panel(UI) → server] `crates/mc-server/src/mgmt.rs` (notification fan-out) turns every notification's params object into a positional
+  array of its values (sorted key order). That is right for vanilla, but for `mcrs:notification/*` the panel receives e.g.
+  `mcrs:notification/pregen/progress` as `[0,0,0.0,"minecraft:overworld",0,0,null,2,120,"running",58081]`. The web UI now rebuilds the object from the
+  alphabetical key list (`pregenTask()` in `Pregen.tsx`), which breaks when a field is added. Please send `mcrs:*` notifications with one object param.
+- [panel(UI) → panel backend] Java, online-mode=false, running: `POST /instances/{id}/players/allowlist` (live `minecraft:allowlist/add`) makes the
+  official server look the name up at Mojang (real UUID), so offline-mode players are still refused ("You are not white-listed"). Use
+  `players::offline_uuid` and send `{id, name}` when `online-mode=false` (the stopped-server path in `players::resolve` already does).

@@ -3,12 +3,10 @@ import { ApiError, fmtBytes, fmtDuration, fmtNum, get, live, post } from "../../
 import { Button, Card, Empty, Field, Notice, Unsupported, useAction } from "../../components/ui";
 import { useInst } from "../Instance";
 
-// mcrs sends `mcrs:notification/pregen/progress` with positional params (the task object's values in
-// key order, see mgmt.rs). Rebuild the object; ignore anything that is not a task.
-const PREGEN_KEYS = ["center_x", "center_z", "chunks_per_sec", "dimension", "done", "elapsed_s", "eta_s", "id", "radius_chunks", "state", "total"];
+// mcrs sends `mcrs:notification/pregen/progress` like vanilla notifications: positional params
+// with one element, the task object (`params: [task]`). Ignore anything that is not a task.
 function pregenTask(data: any): any | null {
-  let d = data;
-  if (Array.isArray(d)) d = d.length === 1 && d[0] && typeof d[0] === "object" ? d[0] : d.length === PREGEN_KEYS.length ? Object.fromEntries(PREGEN_KEYS.map((k, i) => [k, d[i]])) : null;
+  const d = Array.isArray(data) ? data[0] : data;
   return d && typeof d === "object" && d.id != null ? d : null;
 }
 
