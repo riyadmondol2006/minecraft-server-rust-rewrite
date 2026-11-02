@@ -1,0 +1,16 @@
+# Console input for mcrs.service: a FIFO whose lines are executed as server console commands.
+#   echo 'whitelist add Steve' | sudo -u mcrs tee /run/mcrs.console >/dev/null     # or: members of group mcrs
+# (the panel is the nicer console; this exists for headless installs without the panel).
+[Unit]
+Description=mcrs console input (FIFO)
+PartOf=mcrs.service
+
+[Socket]
+ListenFIFO=/run/mcrs.console
+SocketUser=mcrs
+SocketGroup=mcrs
+SocketMode=0660
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

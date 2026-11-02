@@ -1,0 +1,57 @@
+# mcrs-panel as a *user* service of the dedicated `mcrs` account. Use this instead of the system unit when
+# you want per-instance MemoryMax/CPUQuota from the panel UI: the panel applies them with
+# `systemd-run --user --scope`, which only works inside a systemd user manager (a system service cannot move
+# processes into the user manager's cgroup subtree).
+#
+#   sudo loginctl enable-linger mcrs                       # start the user manager at boot, without a login
+#   sudo systemctl --user -M mcrs@ enable --now mcrs-panel # needs systemd-container (machinectl); or:
+#   sudo -u mcrs XDG_RUNTIME_DIR=/run/user/$(id -u mcrs) systemctl --user enable --now mcrs-panel
+#
+# Do not enable this and the system unit at the same time (same port, same data directory).
+# The sandbox below is applied by the user manager (it uses unprivileged user namespaces for the mount-based
+# options); the scope created by systemd-run stays inside this sandbox.
+[Unit]
+Description=mcrs-panel web dashboard and server supervisor (user manager)
+Documentation=https://github.com/riyadmondol2006/mcrs
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=exec
+WorkingDirectory=/var/lib/mcrs
+Environment=PATH=/opt/mcrs/bin:/usr/local/bin:/usr/bin:/bin
+Environment=MCRS_VANILLA=/var/lib/mcrs/vanilla/server.jar
+Environment=MCRS_LOG=info
+EnvironmentFile=-/etc/mcrs/mcrs-panel.env
+ExecStart=/opt/mcrs/bin/mcrs-panel --data-dir /var/lib/mcrs/panel --bind 127.0.0.1:8601
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=300
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+TasksMax=8192
+
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mcrs
+# read-only, not yes: ProtectHome=yes would also hide /run/user/UID, where systemd-run finds the user manager's bus.
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,75 @@
+# mcrs-panel: web dashboard + supervisor that starts/stops/monitors mcrs servers. Installed by deploy/install.sh.
+# Listens on 127.0.0.1:8601 (HTTPS, self-signed) by default: put a reverse proxy in front or change --bind.
+# The panel spawns the servers itself, so they run inside THIS unit's sandbox: ReadWritePaths must cover
+# every instance directory (the default instances dir is /var/lib/mcrs/panel/instances).
+# Per-instance MemoryMax/CPUQuota need a user systemd session (`systemd-run --user --scope`): see
+# docs/deployment.md ("Per-instance resource limits") and user/mcrs-panel.service. Under this system
+# unit the panel reports them as unavailable; nice and CPU affinity still work. Cap the whole panel
+# (all servers) with MemoryMax=/CPUQuota= below instead.
+[Unit]
+Description=mcrs-panel web dashboard and server supervisor
+Documentation=https://github.com/riyadmondol2006/mcrs
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User=mcrs
+Group=mcrs
+WorkingDirectory=/var/lib/mcrs
+# PATH lets the panel find `mcrs` (instances use the bare command name by default).
+Environment=PATH=/opt/mcrs/bin:/usr/local/bin:/usr/bin:/bin
+Environment=MCRS_VANILLA=/var/lib/mcrs/vanilla/server.jar
+Environment=MCRS_LOG=info
+EnvironmentFile=-/etc/mcrs/mcrs-panel.env
+ExecStart=/opt/mcrs/bin/mcrs-panel --data-dir /var/lib/mcrs/panel --bind 127.0.0.1:8601
+# The panel stops all servers gracefully (management protocol `stop`, then SIGTERM, then SIGKILL) when it
+# receives SIGTERM. KillMode=mixed signals only the panel first and SIGKILLs leftovers after the timeout,
+# so servers get time to save instead of being TERMed at the same instant.
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=300
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+TasksMax=8192
+OOMPolicy=continue
+#MemoryHigh=6G
+#MemoryMax=7G
+#CPUQuota=600%
+
+# --- sandbox -------------------------------------------------------------------------------
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mcrs
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+# Not set on purpose: ProcSubset=pid (the panel reads /proc/stat, meminfo, loadavg, net/dev for host
+# metrics), MemoryDenyWriteExecute (a Java 25 instance's JIT needs W+X).
+ProtectProc=default
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+# AF_UNIX: systemd-run/D-Bus; AF_NETLINK: glibc getaddrinfo/getifaddrs.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+LockPersonality=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+# @system-service includes @resources (nice, sched_setaffinity) and @process (setpgid, prctl PDEATHSIG).
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

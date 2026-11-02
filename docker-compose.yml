@@ -1,0 +1,116 @@
+# mcrs-panel supervising mcrs servers.
+#
+#   mkdir -p vanilla && cp /path/to/your/official/server.jar vanilla/server.jar   # YOUR copy; never baked into images
+#   docker compose up -d --build
+#   docker compose logs mcrs-panel | grep -i "setup token"     # first run: one-time owner setup token
+#   open https://localhost:8601  (self-signed certificate; the fingerprint is in the log)
+#
+# Then create a server instance of type "mcrs" in the panel and accept the Minecraft EULA there.
+# Every instance listens on its own game port: publish it below (25565 is published by default; add
+# a line per extra instance, e.g. "25566:25566"). The management-protocol ports (25900-25999) are
+# loopback-only inside the container and must NOT be published.
+#
+# Resource limits: containers have no systemd, so the panel's per-instance MemoryMax/CPUQuota are
+# unavailable here (the panel says so); the limits below cap the whole container instead.
+# Size them from docs/deployment.md (memory ~ 1 GiB + ~(view-distance^2 * players) chunks of RAM).
+
+name: mcrs
+
+services:
+  mcrs-panel:
+    image: ghcr.io/riyadmondol2006/mcrs:latest
+    build:
+      context: .
+      args:
+        SOURCE_DATE_EPOCH: "0"
+    container_name: mcrs-panel
+    restart: unless-stopped
+    init: false                 # the image already runs tini
+    stop_grace_period: 90s      # the panel stops all servers gracefully (save + flush) before exiting
+    environment:
+      MCRS_MODE: panel
+      MCRS_VANILLA: /vanilla/server.jar
+      MCRS_PANEL_TLS: self-signed   # "off" only behind a TLS reverse proxy, see docs/deployment.md
+      MCRS_LOG: info
+      TZ: UTC                        # timezone of the panel's cron scheduler
+    ports:
+      # Panel: loopback only. Put a reverse proxy in front for remote access, or change to "8601:8601"
+      # and firewall it to your admin IPs (the panel uses HTTPS with a self-signed certificate).
+      - "127.0.0.1:8601:8601"
+      # Minecraft game port of the first instance.
+      - "25565:25565"
+    volumes:
+      - mcrs-data:/data            # panel database, instances, worlds, backups
+      - ./vanilla:/vanilla:ro      # directory containing YOUR server.jar (mounted read-only)
+    # Sane defaults for a 4 GiB / 2-4 vCPU VPS. Raise for bigger view distances or more players.
+    mem_limit: 3g
+    memswap_limit: 3g            # no swap use
+    cpus: 3.0
+    pids_limit: 2048
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    read_only: true              # root filesystem read-only; state lives in /data
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/mcrs-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  # Optional: a single mcrs server without the panel (docker compose --profile standalone up -d).
+  # Uses its own volume; do not run it on the same game port as a panel instance.
+  mcrs:
+    profiles: ["standalone"]
+    image: ghcr.io/riyadmondol2006/mcrs:latest
+    container_name: mcrs-server
+    restart: unless-stopped
+    stop_grace_period: 60s
+    environment:
+      MCRS_MODE: server
+      MCRS_VANILLA: /vanilla/server.jar
+      MCRS_SERVER_DIR: /data/server
+      MCRS_LOG: info
+      # MCRS_EULA: "true"      # uncomment ONLY if you accept https://aka.ms/MinecraftEULA
+    ports:
+      - "25565:25565"
+    volumes:
+      - mcrs-server-data:/data
+      - ./vanilla:/vanilla:ro
+    mem_limit: 3g
+    memswap_limit: 3g
+    cpus: 3.0
+    pids_limit: 1024
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/mcrs-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+volumes:
+  mcrs-data:
+  mcrs-server-data:

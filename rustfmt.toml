@@ -1,0 +1,3 @@
+# Closest match to the existing code style (fewest diffs when measured against the tree).
+max_width = 140
+use_small_heuristics = "Max"

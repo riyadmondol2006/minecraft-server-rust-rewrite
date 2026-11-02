@@ -1,0 +1,18 @@
+# Keep the build context small and make sure nothing from Mojang or local state is sent to the daemon.
+.git
+.github
+.claude
+target
+**/target
+reference
+run
+runs
+panel-data
+bench-results/raw
+**/node_modules
+web/dist
+**/*.tsbuildinfo
+**/*.jar
+*.log
+.DS_Store
+docs/screenshots

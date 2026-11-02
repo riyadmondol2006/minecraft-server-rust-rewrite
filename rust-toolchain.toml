@@ -1,0 +1,6 @@
+# Pinned so CI, Docker and release builds use the exact compiler the project was developed with.
+# Bump deliberately (and keep Dockerfile ARG RUST_VERSION and .github/workflows in sync).
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
