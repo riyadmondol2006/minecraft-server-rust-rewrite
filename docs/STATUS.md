@@ -1948,7 +1948,7 @@ Logging & diagnostics (docs/logging.md). **Works and verified:**
   owned by another agent). Chunk/datafix errors use the existing messages of `chunk/**` (not edited).
 - The panel's `mcrs.toml` editor does not validate `[logging]` keys yet (the section is preserved; the
   server validates and warns at startup).
-- Release builds are `panic = "abort"`: any panic (also in a network task) ends the server; it is reported.
+- Release builds use `panic = "unwind"` (commit 9da90aa): a panic in a network task drops only that connection and is reported; any other panic ends the server with a crash report.
 - Log level changes need a restart (no live reload).
 - Frontend: typechecked (`tsc --noEmit`); `web/dist` not rebuilt in this task and the Logs page was not
   checked in a browser.
@@ -2165,7 +2165,7 @@ Spec and evidence: docs/features/D-performance-advisor.md.
 ## Known issues
 - ~~[review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`~~ **Resolved** (storage fix): `players/data/<uuid>.dat`, see storage-review.md C1.
 - ~~[review-storage, critical] mc-anvil `atomic_write` fixed temp name~~ **Resolved** (storage fix): unique temp names + stale-temp cleanup, see storage-review.md C2.
-- [storage] No DataFixerUpper: worlds/chunks/players from older versions are returned raw (`Versioned::NeedsUpgrade`) and write-protected, but cannot be used by mcrs until an upgrade engine exists.
+- [storage] ~~No DataFixerUpper~~ Resolved: `mc-datafix` upgrades 1.18+ data on load (30,771/30,771 records identical to vanilla). Pre-1.18 data and pre-26.1 folder layouts are still refused.
 - [storage] Chunks with unknown blocks, invalid block properties or no `Status` are refused (vanilla would silently replace/regenerate them); the stored bytes are kept.
 - [gameplay-C2 → A, B, D, architect] More small hooks in your files (please keep): `game/handlers.rs` UseItem → `crate::item::use_item::handle_use_item` (+ `apply_deferred`), PlayerAction RELEASE_USE_ITEM → `use_item::release_using`; `combat/player.rs` `living_tick`: the `using_item` block is replaced by `crate::item::use_item::tick_using(ctx, i)` (shield-only using kept inside); `game/tick.rs` end of `player_do_tick`: `crate::advancement::progress::flush(ctx, i)` (advancement triggers + `UpdateAdvancements`); `game/mod.rs`: `crate::advancement::recipe_book::send_on_join` after the inventory sync on join, `crate::command::functions::tick(self)` before `tick_levels` (vanilla `ServerFunctionManager.tick`: `#load` once, then `#tick`), `item::resources::startup(source.clone(), …)` (world data packs). Bug fix in `game/level.rs` `put_back_block_entity`: a ticking block entity that changed its own block state during its tick (furnace `lit`) was dropped in favour of the fresh one `set_block` created (its items vanished); it now replaces the fresh one of the same type, like vanilla keeping the object.
 - [gameplay-C2 → A] Please call the advancement triggers where the events happen: `crate::advancement::triggers::player_killed_entity(ctx, player, victim_snapshot, at)` on a kill, `used_totem(ctx, player, &totem)` in `checkTotemDeathProtection`, `changed_dimension(ctx, player, from, to)` after a dimension change (ids as `"minecraft:the_nether"`). Projectile items (bows, crossbows, tridents, snowballs, eggs, pearls, splash/lingering potions, XP bottles, fireworks, wind charges) wait for projectile entities; `item/use_item.rs::item_use` is where they plug in.

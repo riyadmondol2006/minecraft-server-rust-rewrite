@@ -4,32 +4,28 @@ A from-scratch **Rust implementation of the Minecraft Java Edition 26.3 dedicate
 (protocol 777, world format version 5023), plus **mcrs-panel**, a web dashboard that supervises
 mcrs (or the official Java server) instances. Production needs no Java.
 
-> **Status: early, fast-moving, not yet a drop-in replacement for the vanilla server.** Protocol, world
-> storage, world generation (terrain, caves, features, structures, lighting), the admin panel and a large part
-> of gameplay exist and are checked against the official server where possible; other parts do not
-> (portals, vehicles, several item types, villager trading, rcon/query, …) and **no real Minecraft client has
-> been run against it yet** — everything was exercised with a protocol-level test client. Read
-> [Feature status](#feature-status) and [docs/STATUS.md](docs/STATUS.md) before pointing players at it.
+> **Status:** protocol, world storage and upgrades, vanilla-exact world generation and lighting, the admin
+> panel, logging and a large part of gameplay work and are checked against the official server. Real vanilla
+> and Fabric (incl. a 65-mod pack) clients have been played on it. Gameplay is not yet complete — see
+> [docs/FEATURES.md](docs/FEATURES.md) for the honest checklist and [docs/STATUS.md](docs/STATUS.md) for details.
 
 mcrs is an independent project. It is **not affiliated with Mojang or Microsoft**. It does not
 contain or distribute any Mojang code or data; see [Licensing](#licensing-and-the-minecraft-eula).
 
 ## Feature status
 
-The authoritative, per-area list (what is verified, how, and what is missing) is
-[docs/STATUS.md](docs/STATUS.md); it changes daily. Summary as of this writing:
+Full checklist with evidence: **[docs/FEATURES.md](docs/FEATURES.md)**. Summary:
 
 | Area | State |
 |---|---|
-| Protocol 777: handshake, status, login (offline + online mode, encryption, compression), configuration, play | Working; checked with a protocol-level test client and against packets from the official server (registries and tags byte-identical). **No real GUI client run yet.** |
-| World storage (`level.dat`, region files, entities, POI, player data in the 26.3 layout) and upgrades of 1.18+ worlds (`mc-datafix`) | Working; compared against worlds written by the official server. Unreadable data is never regenerated or overwritten. |
-| World generation (overworld, Nether, End) | Full vanilla pipeline ported: terrain, carvers, features, structures, lighting. Differentially verified against the official server on hundreds of chunks (blocks, biomes, heightmaps, structure starts/pieces, block entities). A few features (e.g. fossils, desert well) are still missing. |
-| Gameplay | Blocks, fluids, much of redstone, entities and mob AI (zombies, creepers, skeletons, spiders, farm animals, villagers…), combat, hunger, items/crafting/loot/advancements, ~60 commands. **Missing / partial:** portals (dimension travel only via `/execute in`), vehicles, dispensers/hoppers/crafters, bows/crossbows/tridents, villager trading menu, wandering traders, several spawners, signed chat. |
-| Management Protocol (JSON-RPC over WebSocket) | All `minecraft:*` methods of the 26.3 schema plus `mcrs:metrics`, `mcrs:pregen/*`, `mcrs:players/*`, `mcrs:skins/*`. TLS not supported (loopback only). |
+| Clients | Real vanilla 26.3 client, Fabric + Fabric API and a 65-mod Fabric pack verified (join, build, inventory, crafting, portals, reconnect). Online mode tested only against a mock session server; signed chat not implemented. |
+| World generation (overworld, nether, end) | Bit-exact with the official server for the same seed: terrain, caves, features, structures (fixed decoration order), lighting. |
+| World storage | 26.3 layout; worlds from 1.18 to 26.2 are upgraded exactly like vanilla; unreadable data is never overwritten. |
+| Gameplay | Blocks, fluids, redstone, pistons, mobs and AI, villagers + trading, combat, hunger, items, crafting, loot, advancements, portals, hoppers/dispensers, ~70 commands. Still missing: boats/horses, several mobs (raids, the Ender Dragon fight…), most thrown items, world border. |
+| Built-in skin restorer | On automatically when `online-mode=false`; restores players' own Mojang skins; Auto/On/Off in the panel. |
+| Admin panel (`mcrs-panel`) | Server control, console, monitoring, players, worlds, pre-generation, backups, settings, game rules, files, scheduler, alerts, users/2FA/RBAC, logs + diagnostic bundle, performance advisor, skins. |
+| Logging | Vanilla-format `logs/latest.log` with rotation, `logs/debug.log`, crash reports, one-click redacted diagnostic zip ([docs/logging.md](docs/logging.md)). |
 | RCON, Query, JMX | Not implemented. |
-| Admin panel (`mcrs-panel`) | Accounts + 2FA + RBAC, supervisor, console, metrics, settings, worlds, backups, scheduler, alerts, files, players, skins, benchmarks page. Verified end-to-end against the real official server and against mcrs. |
-| Benchmarks (Java vs Rust) | Harness built and run once at small scale on a shared machine (preliminary); full-scale run not done. |
-| Deployment (Docker, systemd, release builds) | Built and exercised as described in the *Deployment* section of STATUS.md; the Docker image was built and run with podman (not Docker), the system-mode panel unit was not run as root. |
 
 ## Quick start
 
