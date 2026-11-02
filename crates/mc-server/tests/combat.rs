@@ -277,7 +277,12 @@ fn combat_end_to_end() {
         run(&mut ann, 200);
     }
     assert!(count(&ann.1, "explode") > explodes, "the creeper swelled and exploded");
-    run(&mut ann, 600);
+    // refill the crater under the player right away and resend the position (the server
+    // recomputes "floating" only from move packets; 80 floating ticks = kick)
+    srv.console("fill -8 -64 -8 8 -61 8 minecraft:dirt");
+    run(&mut ann, 200);
+    move_to(&mut ann.0, 0.5, -60.0, 0.5, true);
+    run(&mut ann, 400);
     let creeper = ann
         .1
         .packets

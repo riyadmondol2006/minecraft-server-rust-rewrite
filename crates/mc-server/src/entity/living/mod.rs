@@ -941,16 +941,19 @@ mod tests {
 
     #[test]
     fn effect_ticking_regeneration_and_expiry() {
-        let kind = mc_data::EntityKind::from_name("minecraft:zombie").unwrap();
+        // not a zombie: undead are in #ignores_poison_and_regen (once the data pack is installed
+        // by another test, a zombie would rightly refuse the effect)
+        let kind = mc_data::EntityKind::from_name("minecraft:cow").unwrap();
         let mut st = LivingState::new(kind, 1);
         st.add_effect(kind, EffectInstance::simple(effects::id::REGENERATION, 51, 0));
         // duration 51 → tick count used is the remaining duration; 50 % 50 == 0 on the 2nd tick
-        let a1 = st.tick_effects(0, 10.0, false);
+        // a cow has 10 max health: heal only below it
+        let a1 = st.tick_effects(0, 5.0, false);
         assert!(a1.is_empty(), "{a1:?}");
-        let a2 = st.tick_effects(1, 10.0, false);
+        let a2 = st.tick_effects(1, 5.0, false);
         assert_eq!(a2, vec![EffectAction::Heal(1.0)]);
         for t in 0..60 {
-            st.tick_effects(2 + t, 10.0, false);
+            st.tick_effects(2 + t, 5.0, false);
         }
         assert!(st.effects.is_empty());
     }

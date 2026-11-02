@@ -2,7 +2,7 @@
 
 Runs the user's official 26.3 server (`reference/server-26.3.jar`, never committed) in-process
 and evaluates the same inputs as mcrs, for the `#[ignore]`d differential tests of
-`loot`, `recipe` and `command`. Outputs live in `run/gameplay-c/` (gitignored, ~11 MB).
+`loot`, `recipe`, `command` and `menu`, and for the recipe/advancement wire checks. Outputs live in `run/gameplay-c/` (gitignored, ~12 MB).
 Port: `MCRS_ORACLE_PORT` (default 25840; agent C range 25840–25859). The JVM exits when done.
 
 | Step | Command | Output |
@@ -12,6 +12,9 @@ Port: `MCRS_ORACLE_PORT` (default 25840; agent C range 25840–25859). The JVM e
 | crafting cases | `cargo test -p mc-server --lib recipe_write_spec -- --ignored`, then `run.sh craft run/gameplay-c/craft_spec.json run/gameplay-c/craft_expected.json` | `craft_expected.json` |
 | command tree | `run.sh tree run/gameplay-c/live_tree.json`, then `python3 -I gen_commands.py run/gameplay-c/live_tree.json src/command/tree_gen.rs` | `src/command/tree_gen.rs` |
 | command corpus | `python3 -I gen_command_corpus.py reference/generated/reports/commands.json run/gameplay-c/cmd_lines.json`, then `run.sh commands run/gameplay-c/cmd_lines.json run/gameplay-c/cmd_expected.json` | `cmd_expected.json` |
+| menu cases (anvil, enchanting offers, grindstone) | `cargo test -p mc-server --lib menu_write_spec -- --ignored`, then `run.sh menus run/gameplay-c/menu_spec.json run/gameplay-c/menu_expected.json` | `menu_expected.json` (checked by `menu_differential`) |
+| `UpdateRecipes` wire check | `cargo test -p mc-server --lib update_recipes_write_payload -- --ignored`, then `run.sh decode-recipes run/gameplay-c/update_recipes.bin run/gameplay-c/update_recipes_check.json` | JSON report: trailing bytes, property sets and stonecutter entries equal to the server's own |
+| `UpdateAdvancements` wire check | `cargo test -p mc-server --lib advancements_write_payload -- --ignored`, then `run.sh decode-advancements run/gameplay-c/advancements.bin run/gameplay-c/advancements_check.json` | JSON report: advancements decoded by the vanilla codec vs `ServerAdvancementManager` (parent, requirements, display, positions), vanilla visibility of a fresh player |
 
 Run the comparisons with
 `cargo test -p mc-server --lib -- --include-ignored --nocapture differential`.

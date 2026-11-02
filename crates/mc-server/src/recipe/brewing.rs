@@ -52,7 +52,9 @@ impl BrewingStandBlockEntity {
 }
 
 /// (uses, speed multiplier) holders of a `minecraft:brewing_fuel` component
-fn brewing_fuel(fuel: &ItemStack) -> Option<(Option<crate::loot::Holder<IntProvider>>, Option<crate::loot::Holder<FloatProvider>>)> {
+type FuelProviders = (Option<crate::loot::Holder<IntProvider>>, Option<crate::loot::Holder<FloatProvider>>);
+
+fn brewing_fuel(fuel: &ItemStack) -> Option<FuelProviders> {
     let tag = fuel.component("minecraft:brewing_fuel")?;
     let json = crate::item::json_nbt::nbt_to_json(&tag);
     let res = crate::item::resources::get();
@@ -79,11 +81,11 @@ fn is_brewable(items: &[ItemStack]) -> bool {
 fn do_brew(ctx: &mut Ctx, pos: BlockPos, items: &mut [ItemStack]) {
     let res = crate::item::resources::get();
     let ingredient = items[3].clone();
-    for dest in 0..3 {
-        if let Some(r) = res.recipes.brewing_recipe_for(&items[dest], &ingredient)
+    for dest in items.iter_mut().take(3) {
+        if let Some(r) = res.recipes.brewing_recipe_for(dest, &ingredient)
             && let RecipeKind::Brewing { output, .. } = &r.kind
         {
-            items[dest] = output.create();
+            *dest = output.create();
         }
     }
     let remainder = super::crafting_remainder(ingredient.item_name()).and_then(|n| ItemStack::of(n, 1));

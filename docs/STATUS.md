@@ -304,12 +304,13 @@ cited vanilla method but has no dedicated test yet). No GUI client was run.
   axis order, world border, supporting block, float-exact boxes **[unit]**.
 - ✅ ItemEntity (drop spread, pickup delays, merging, despawn, pickup → `TakeItemEntity`)
   **[e2e break → drop → pickup]**; ExperienceOrb (merge, follow, award) — ported, not tested;
-  FallingBlockEntity **[e2e]**. ❌ All mobs, damage/health, fall damage, fluids pushing, vehicles.
+  FallingBlockEntity **[e2e]**. Mobs, damage/health, fall damage, projectiles: see "Gameplay A"
+  below. ❌ Vehicles; fluid currents pushing non-living entities.
 - ✅ Player movement validation: vanilla `handlePlayerPositionChange` with a server-side
   `Entity.move` (collisions, step 0.6), "moved wrongly" (incl. the `yDist3` quirk),
   new-collision rollback **[e2e: walking into a block is rolled back]**, floating kick (80 ticks),
-  one position per client tick (reset on `ClientTickEnd` like vanilla). ❌ Fall damage, edge
-  back-off, elytra.
+  one position per client tick (reset on `ClientTickEnd` like vanilla). Fall damage from the
+  client's moves: "Gameplay A". ❌ Edge back-off, elytra.
 
 **Player actions**
 - ✅ `ServerPlayerGameMode` digging state machine (destroy progress, 0.7 stop rule, delayed
@@ -340,7 +341,98 @@ cited vanilla method but has no dedicated test yet). No GUI client was run.
 **Not implemented / follow-ups** (owners): loot tables, crafting, recipes, advancements, stats,
 bundles, enchantments, item use of non-block items (C); fluids, redstone components, POI, light
 engine integration (`mc-light`), portals, remaining block classes (B); mobs, AI, spawning,
-damage, hunger, vehicles, fall damage, piglin anger, game events (A).
+vehicles, piglin anger, game events, the remaining mobs (A — see "Gameplay A").
+
+### Gameplay A — entities, mob AI, physics, combat (agent A)
+Files: `entity/**`, `physics/**`, `combat/**`, `game/movement.rs`, `game/tracking.rs`.
+Verification: **[e2e-A]** = `tests/combat.rs` (real binary + protocol client, port 25800);
+**[diff-A]** = `tests/physics_diff.rs` (official `server.jar` and mcrs side by side, same console
+script, `/tick freeze` + `/tick step 1`, values read back with `/data get`; opt-in
+`-- --ignored`, ports 25810–25815); **[bench-A]** = `tests/mob_bench.rs` (opt-in);
+**[unit]** = unit tests. Last runs 2026-11-02 on the shared tree: `cargo test -p mc-server --lib`
+182 passed; `tests/combat.rs`, `e2e.rs`, `menus.rs`, `world_pipeline.rs` pass; `gameplay.rs`
+(`execute in … run tp`) and `skins_admin.rs` (`/tell`) fail in agent C's command routing, not
+in gameplay-A code. (While the tree did not compile mid-session, the same tests ran on a private
+snapshot: `run/gameplay-a/scripts/sync.sh`.)
+
+**Living entities**
+- ✅ `LivingState`: attributes (`AttributeMap`, modifiers, per-type base values from the jar),
+  effects (durations, amplifiers, hidden effects, attribute modifiers, particles/ambient data,
+  `UpdateMobEffect`/`RemoveMobEffect` for players), equipment, combat tracker + death messages,
+  the entity's own random. `hurtServer` port: invulnerability window, damage type tags and
+  difficulty scaling, armor/toughness, resistance, absorption, shields (blocking angle, piercing
+  arrows bypass), knockback (projectiles push along their motion), hurt/damage-event packets,
+  hurt/death sounds, totem of undying, death → loot (agent C's engine with victim/killer/damage
+  snapshots), experience, death animation removal **[e2e-A]**.
+- ✅ Environment damage: fall damage (incl. creeper swell, `fall_on` block multipliers) **[e2e-A:
+  10-block fall = 7]** **[diff-A: an AI zombie falling 9 blocks: per-tick position/motion, landing,
+  health, `fall_distance`, `OnGround` identical]**, drowning/air, fire/lava + extinguishing
+  (vanilla fire-immune ticks: 0 for mobs, 20 for players), suffocation, void, freezing, sun
+  burning (`monsters_burn` environment attribute, sky light from the day timeline).
+- ✅ Movement: `travel`/`travelInAir`/fluid travel/climbing, jumping, friction, entity pushing and
+  cramming; `NoAI` mobs never travel (vanilla `travel` needs `isEffectiveAi`; the decompiled
+  source hides that condition, checked in the bytecode) **[diff-A]**.
+
+**Players**
+- ✅ Attack: cooldown, crits, sweeping, sprint knockback, damage events **[e2e-A]**; `FoodData`
+  (exhaustion, saturation regeneration, starvation) **[e2e-A: saturation heals and costs
+  saturation]**; death screen → `PERFORM_RESPAWN` → respawn at the spawn point **[e2e-A]**;
+  stuck-arrow count. Shield item use is now agent C's `item::use_item` hook.
+- ✅ Commands through agent C's Brigadier engine: `/effect`, `/kill`, `/summon` (NBT summons skip
+  `finalizeSpawn` like vanilla), `/spawnpoint`, `/damage` (… `at`/`by`/`from`), `/xp add points`;
+  management RPC `mcrs:players/effects/give|clear`, `xp`, `spawnpoint`, `kill`, `details`.
+
+**Mob AI**
+- ✅ `GoalSelector` (priorities, flags, locked flags, 2-tick re-evaluation,
+  `requiresUpdateEveryTick`, `removeGoal` order), move/look/jump/body controls, sensing with the
+  line-of-sight cache, `TargetingConditions`, `Default/LandRandomPos`, `PathNavigation` +
+  `WalkNodeEvaluator` (ground), `WallClimberNavigation`, `getMaxFallDistance` (target/health/
+  difficulty; creeper rule). Goals: float, stroll (water avoiding), look at player, random look,
+  melee attack (+ zombie arms), nearest attackable target, hurt-by target (+ alert others),
+  panic, avoid entity, leap at target, remove block (turtle eggs), spear use, move through
+  village (logs: POI ❌), breed, tempt, follow parent, eat block, swell, ranged bow attack,
+  restrict sun, flee sun.
+- ✅ Mobs: zombie, husk (reinforcements, door-breaking flag, drowning conversion tracker, baby
+  rules, hunger hits) **[e2e-A: chases and hits for exactly 3 on normal]**; creeper (swell, fuse,
+  ignition by `#creeper_igniters`, powered radius ×2, fall swell, goats ignored) **[e2e-A:
+  explodes next to the player]**; spider and cave spider (climbing, leap, light-dependent
+  targeting, hard-difficulty spawn effect per group, cave spider poison, poison immunity);
+  skeleton, stray, bogged, wither skeleton (bow drawing, strafing, difficulty attack interval,
+  arrows with slowness/poison/fire, powder-snow conversion to strays, bogged shearing, wither
+  effect, sun avoidance) **[e2e-A: the skeleton shoots the player, arrow owned by the
+  skeleton]**; cow, pig, sheep, chicken (variants by biome rules, sound variants, breeding,
+  baby ageing, milking, shearing + wool regrowth, egg laying, tempting).
+- ✅ Projectiles and explosions: arrows (flight, block sticking + despawn, entity hits with
+  crit/piercing/fire, deflection, pickup, target blocks via agent B's `target_hit`, NBT)
+  **[diff-A: an arrow's whole flight until it sticks]**; `ServerExplosion` (16³ rays with the
+  level random, Java `HashSet` iteration order + `Util.shuffle`, `getSeenPercent`, damage /
+  knockback, mob griefing and drop-decay rules, merged drops via agent C's loot, fire,
+  `ClientboundExplodePacket`) **[unit]** **[e2e-A]**; primed TNT (fuse, power 4, owner →
+  `player_explosion`, chain reactions with short fuses) **[e2e-A: two chained explosions]**;
+  item entities and experience orbs take explosion/fire damage.
+- ✅ Natural spawning: `NaturalSpawner` (local mob caps, categories and their rules, biome
+  spawners from the `natural_mob_spawns` attribute, spawn placement types and heightmaps, light
+  and obstruction rules, spawn group data), despawning (instant/random distance, peaceful).
+  Custom spawners ❌ (phantoms, patrols, cats, wandering traders, sieges; logged).
+- 📊 **[bench-A]** 500 zombies pathfinding to a survival player at night (superflat, view/sim 6,
+  this shared machine, test profile opt-level 2): mcrs **8.3 ms/tick** (idle 1.2 ms), official
+  server **13.7 ms/tick** (idle 5.1 ms) with the same script; all 500 alive and the bait alive in
+  both.
+
+**Not implemented (explicit; logged once where reachable)**: endermen, slimes/magma cubes (26.3
+`AbstractCubeMob`), villagers, iron golems and every other brain-based mob, drowned and zombie
+villagers (inert), the remaining mob types (inert, saved back unchanged); vehicles, riding and
+passengers (boats, minecarts, jockeys); mob item pickup; player bows/crossbows/tridents;
+spectral arrows and the potion contents of tipped arrows; AreaEffectCloud (creeper effect
+clouds); lightning (charged creepers only via NBT); other blocks' `onExplosionHit`/
+`onProjectileHit` reactions and `spawnAfterBreak` (ore xp, silverfish); enchantment effect
+components in combat (agent C's engine; neutral values); step sounds; water currents pushing
+non-living entities; entity portals.
+
+**Known issues**: under `/tick freeze` + `/tick step` vanilla never ignites daylight-burning
+mobs while mcrs does (normal ticking burns in both; seen in [diff-A], not explained yet).
+Explosion victims are visited stored entities first, then players (vanilla: one section-ordered
+list) — only matters for level-random order when several victims die and drop loot.
 
 ### Gameplay C — items, inventories, crafting, recipes, loot, commands, advancements (agent C)
 Modules: `item/` (+`json_nbt`, `resources`), `menu/` (+`crafting`), `loot/`, `recipe/`, `predicate/`,
@@ -458,10 +550,116 @@ server in-process; `run.sh`, outputs in `run/gameplay-c/`, port 25840; regenerat
   (`cooking/time_*`, `cooking/speed_*`), `getTotalCookTime`, recipe XP rounding, NBT keys.
   Verified: `recipe::tests::furnace_smelts_with_coal` (coal = 1600 ticks, 200-tick smelts on a
   real level). The furnace menu + block entity wiring is B's/mine still to do (❌ menu).
-- ❌ Not yet: other menus (furnace menu, anvil, enchanting, grindstone, stonecutter, loom,
-  cartography, smithing, brewing, beacon, generic 9×N/hopper/dispenser/shulker), villager trading,
-  bundles, item use (food, tools, buckets, …), advancements, recipe book/property-set packets,
-  datapack `/reload`, e2e client tests of crafting.
+- Menus, item use, recipe book, advancements, functions: see "Gameplay C2" below.
+
+#### Gameplay C2 — menus, item use, recipe book, advancements, functions (agent C2, continuing C)
+Verification legend: **[diff]** = differential against the official 26.3 server through
+`tools/oracle-c` (`GameplayOracle menus | decode-recipes | decode-advancements`, outputs in
+`run/gameplay-c/`); **[e2e]** = `crates/mc-server/tests/menus.rs` (real binary + protocol test
+client, port 25841, one world; ~50 s); **[unit]** = module tests.
+
+- ✅ **Menu core** (`menu/mod.rs`, `click.rs`): every vanilla menu type, data slots
+  (`ContainerSetData` on open and in `broadcastChanges`), per-menu state, slot kinds (result
+  containers take the whole stack, furnace/brewing/beacon/lapis/smithing/loom/cartography/
+  shulker/crafter `mayPlace` rules, anvil `mayPickup`), `slotsChanged` hooks, vanilla
+  `broadcastChanges()` calls inside `createResult`/`slotsChanged`, `clickMenuButton`
+  (`ContainerButtonClick`), `removed()` per menu (clearContainer / beacon drop),
+  `stillValid` per block, `canTakeItemForPickAll` overrides, `quickMoveStack` of every menu.
+  Serverbound packets added to mc-protocol: RenameItem, SelectTrade, SetBeacon, PlaceRecipe,
+  RecipeBookChangeSettings, RecipeBookSeenRecipe, ContainerSlotStateChanged, SelectBundleItem,
+  SeenAdvancements, EditBook (`menu/packets.rs` handles them).
+  Comparator helper for B: `menu::redstone_signal_from_container` / `_from_block_entity` **[unit]**.
+- ✅ **Anvil** (`combiner.rs`): `createResult` as a pure function (repair with materials,
+  combining, book enchanting, incompatibility price, 40-level cap, rename/remove name, repair
+  cost progression), `setItemName` (filterText, 50 chars), `onTake` (levels, addition use, 12 %
+  damage → chipped/damaged/destroyed, level events) **[diff 1310/1310 cases equal: cost +
+  result NBT; every enchantment × 3 levels as books on 8 targets, book+book, conflicts, renames
+  incl. blank/§/51 chars, material repairs, stacked input, creative cap] [e2e rename: cost 1,
+  level paid, named sword]**. **Smithing**: recipe lookup, `hasRecipeError`, property-set slot
+  filters, onTake (stats, recipe award) — ported.
+- ✅ **Enchanting table** (`enchanting.rs`): bookshelf offsets/transmitters, seeded costs
+  (`RandomSource.setSeed(seed)`), clue pick, book list removal, `clickMenuButton` (lapis, levels,
+  `onEnchantmentPerformed` seed reroll from the player random, stat, sound) **[diff 841/841
+  offers equal: costs, clues, level clues and the full enchantment lists of all three slots for
+  12 items × 10 seeds × 7 bookshelf counts] [e2e: offers for seed 0 equal the computed ones,
+  1 lapis + 1 level paid]**. The seed is `XpSeed` in the player NBT (0 for a new player and
+  randomised on load, like vanilla).
+- ✅ **Grindstone** **[diff 9/9]**, **stonecutter** (recipe list in vanilla id order, button
+  selection, take/quick-move incl. drop of leftovers), **loom** (patterns from `#no_item_required`
+  / `provides_banner_patterns`, 6-layer limit), **cartography table** (map saved data ❌ → no
+  results, see maps) — ported.
+- ✅ **Furnaces** (`recipe/furnace.rs` `FurnaceBlockEntity` + `menu/furnace.rs`): ticking via
+  C's `server_tick`, `setItem` cook-time reset, `RecipesUsed`, `speed_multiplier`, lit state,
+  XP pop on take and on removal, fuel/bucket slot rules, quick move by property sets **[e2e:
+  raw gold + coal smelt with `/tick sprint`, data slots 1600/200, XP orb]**.
+- ✅ **Brewing** (`recipe/brewing.rs`): 26.3 data-driven `minecraft:brewing` recipes (280,
+  `PotionIngredient` with potion holder sets), `brewing_fuel` component (uses/speed providers),
+  `BrewingStandBlockEntity` tick/`doBrew`/bottle properties, menu with potion/ingredient/fuel
+  slots and the `brewed_potion` trigger **[unit] [e2e: water + nether wart → awkward]**.
+- ✅ **Beacon** (`menu/beacon.rs`): `BeaconBlockEntity` (beam check through
+  `light_block`/bedrock, pyramid levels every 80 ticks, effects via A's `add_effect_to`, sounds,
+  `construct_beacon`), menu with payment slot and `SetBeacon` validation (invalid → disconnect)
+  **[unit validateEffects]**. Beam colours are not computed (clients do it).
+- ✅ **Containers** (`menu/container.rs`): `ItemsBlockEntity` for barrel / shulker box / hopper /
+  dispenser / dropper (`Items`), menus, barrel `open` + sounds, shulker block events + sounds,
+  shulker contents kept on removal (loot table drops them), lock predicates (`can_unlock`).
+  **Crafter**: block entity data (disabled slots, triggered, crafting ticks), menu, slot state
+  packet, preview result. **Lectern**: `Book`/`Page`, page buttons + redstone pulse, take book,
+  placing a book. ❌ Hopper transfer, dispensing, crafter crafting, shulker lid animation
+  (block-side, agent B), barrel/shulker opener recheck ticks.
+- ✅ **Item use** (`item/use_item.rs`): `handleUseItem`, `useItem`, start/update/complete/release/
+  stop using for players (state kept in sync with A's `using_item`), consumables (food via A's
+  `FoodData`, potions incl. instant health/damage/saturation, stews, consume effects,
+  `use_remainder`, `use_cooldown`, `used` stat, sounds), equipment swap (armor, elytra, ...),
+  shields, spyglass, goat horns, written/writable books (`OpenBook`), knowledge books
+  **[e2e golden apple: effects applied, one eaten] [unit durations, potion table]**.
+  ❌ (explicit `unimplemented:` once, item not consumed): bows, crossbows, tridents, snowballs,
+  eggs, ender pearls/eyes, splash/lingering potions, XP bottles, fireworks, wind charges, fishing
+  rods (no projectile entities yet — A), buckets/bottles (fluid raytrace), boats, empty maps,
+  bundles, carrot-on-a-stick, debug stick; `useOn` of non-block items (bone meal, flint and steel,
+  tool stripping) not wired; name tags/leads (entity interaction) not done; consume particles.
+- ✅ **Recipe book packets**: `UpdateRecipes` (all 9 property sets + the 351 stonecutter entries)
+  **[diff: decoded by vanilla's `ClientboundUpdateRecipesPacket.STREAM_CODEC`, 9/9 sets and
+  351/351 entries equal, no trailing bytes]**, `RecipeBookSettings` on join and
+  `RecipeBookChangeSettings` persisted. ❌ Recipe displays: `RecipeBookAdd` is sent empty
+  (replace), `PlaceRecipe` / ghost recipes and seen-recipe ignored (logged).
+- ✅ **Advancements** (`advancement/tree.rs`, `progress.rs`, `triggers.rs`): all 1866 vanilla
+  advancements (registry id order, parents first), criteria for 20 trigger types
+  (`inventory_changed` via vanilla `lastSlots`, `recipe_unlocked`, `recipe_crafted`,
+  `crafter_recipe_crafted`, `consume_item`, `enchanted_item`, `brewed_potion`,
+  `construct_beacon`, `changed_dimension`, `player_killed_entity` (hook for A), `filled_bucket`,
+  `used_totem`, `location`, `tick`, `impossible`, …; 33 others listed once at load and never
+  granted), `TreeNodePosition` layout, visibility (`AdvancementVisibilityEvaluator`),
+  `UpdateAdvancements` flushed per tick, chat announcements (`show_advancement_messages`),
+  rewards (xp, recipes, loot; functions ❌), `world/advancements/<uuid>.json` in vanilla's format
+  **[diff: all 1866 advancements decoded by vanilla's codec equal the server's (parent,
+  requirements, display, telemetry); positions x 1866/1866, y 1751/1866 (vanilla orders siblings
+  by identity hash, so its own y varies between runs); nothing visible for a new player, as in
+  vanilla] [e2e: "Isn't It Iron Pick?", "Enchanter", story/root saved as done]**. `/advancement
+  grant|revoke only|from|until|through|everything` (+ criterion) with vanilla messages.
+  ❌ `AwardStats` packet (stats are counted and saved), `SelectAdvancementsTab`.
+- ✅ **Data-pack functions** (`command/functions.rs`): `.mcfunction` loading (continuations,
+  comments, `$` macro lines), function tags (`replace`, nested tags, `required`),
+  `/function <id|#tag> [arguments | with entity|block|storage [path]]`, macro errors,
+  `max_command_sequence_length`, `#minecraft:load` (startup and after `/reload`) and
+  `#minecraft:tick` **[unit] [e2e: load tag set a score; macro function ran]**. World data packs
+  (`world/datapacks`, auto-enabled like vanilla) are now loaded for agent C's resources (loot,
+  recipes, advancements, functions); `/reload` reloads them and resends recipes. Differences:
+  lines are parsed when run (vanilla parses at load), `/return` ❌, registries/tags still vanilla.
+- ✅ Commands added: `/title` (title/subtitle/actionbar/times/clear/reset), `/playsound` (direct
+  sound events, min volume), `/reload`, `/function`, `/advancement`. Fixed: alias redirects
+  (`/xp`, `/tp`, `/tell`, `/w`, `/tm` answered "not implemented"), `/experience add|set` argument
+  name, `/data … block` argument names (26.3 `target`/`source`), `/clear … 0` (count only).
+- 🟡 Maps: `item/maps.rs` answers no saved data (cartography results ❌, lock/scale ❌).
+- ❌ Still open from the C2 brief: villager trading menu (`MerchantMenu`; villagers are not
+  simulated yet), bundles, recipe displays/ghost recipes, AwardStats, `/item`, `/particle`,
+  `/bossbar`, `/worldborder`, `/schedule`, `/forceload`, `/summon`/`/kill`/`/effect`/`/damage` are
+  A's (`combat/commands.rs`), `/attribute`, `/ride`, `/spreadplayers`, `execute summon|positioned
+  over|on <relation>|store block/entity/bossbar`, scoreboard/team display packets, persisted
+  player command tags.
+- Fixed for everyone: `Level::put_back_block_entity` dropped a ticking block entity that changed
+  its own block state (furnace `lit`) in favour of the fresh one `set_block` created; it now
+  replaces it (vanilla keeps the object).
 
 ## World pipeline (gameplay agent D: generation, lighting, storage, chunk sending)
 Code: `crates/mc-server/src/chunk/` (rules and determinism argument in `chunk/mod.rs`),
@@ -1291,8 +1489,16 @@ Crate `mc-datafix` (new; API, coverage table, quirks and reproduction in `crates
 - [gameplay-D → gameplay-B] Done: fast `ChunkPos` hasher for `Level.chunks` and the other chunk-keyed maps in D's files (`crate::chunk::{PosMap, PosSet}`, `chunk/hash.rs`); `mspt_redstone_10k` now 67.0 ms mean (vanilla 65.9). `ticks.rs` `LevelTicks.containers` / `raw_unknown` (yours) can switch to `crate::chunk::PosMap` the same way. Light hook: `Level::raw_set_block` already calls `LevelLight::block_changed` (after heightmaps, before your block-entity side effects), so the no-op `Level::light_block_changed` in `block/update.rs` is redundant and can be deleted. `Level.blocks: LevelBlocks` not added: no such type exists yet. Define it in `block/` and the field is a one-line addition in `game/level.rs`.
 - [gameplay-D → gameplay-C2] Full-suite run 2026-11-02 11:40, new dispatcher: `tests/gameplay.rs` fails at "alice respawns into the nether": `execute in minecraft:the_nether run tp @s …` moves the player inside the current level. Call `Game::change_dimension(i, level, pos, y_rot, x_rot)` (`game/dimension.rs`) when the execution level differs from the target's level, as `game::dimension::execute_command` does. `tests/skins_admin.rs::players_rpc_methods` expects `/tell` as `DisguisedChat` with the `msg_command_incoming` chat type (`game::admin::whisper`), while `command/cmds.rs::msg` sends system messages. `tests/menus.rs` fails with "not implemented yet in mcrs: execute xp".
 
+- [gameplay-A → C] `/data get entity <target> <path>` prints the untranslated key `commands.data.get[<path>, <name>, <value>]` on the mcrs console (vanilla: `commands.data.entity.query` → "<name> has the following entity data: <value>", the same key as without a path); `/time query` lacks the 26.3 timeline form (`time query minecraft:day` → "Timeline minecraft:day is at N tick(s)"). Seen in `tests/physics_diff.rs`, which parses both forms meanwhile. Your `combat/player.rs` hook `crate::item::use_item::tick_using` (replacing my shield use counter) is fine, keep it.
+- [gameplay-A → B] Done for you: `minecraft:tnt` is simulated (`entity::types::primed_tnt`; `spawn(ctx, pos, owner_uuid, fuse)` is the vanilla constructor), so `redstone::tnt::prime` works through `types::create`. Two notes on `prime`: vanilla's `PrimedTnt` constructor draws only `level.random.nextDouble()` (the rotation) — the extra `ctx.level.random.next_long()` for the entity seed shifts the level random; and the igniting player should become the owner (set `PrimedTnt::owner` to the player's UUID: the explosion is then `player_explosion` attributed to them). Explosions now prime TNT blocks themselves (`TntBlock.wasExploded`, short fuse). Arrows call `redstone::misc::target_hit` on target blocks; `FallingBlockEntity` calls `gravity::on_land(ctx, pos, placed, replaced)` after placing its block. Damage from `entity_inside` (cactus, berry bushes, wither roses): push `entity::Pending::Hurt(DamageSource::of("minecraft:cactus"), 1.0)` onto `EntityRef::Entity(e).pending` (applied right after your hook) or call `crate::combat::hurt(ctx, Target::Player(i), &src, amount)` for players; effects via `crate::combat::add_effect_to`.
+- ~~[gameplay-A → menu agent / coordinator] The shared tree does not compile at the moment: `menu/` references modules that do not exist yet (`advancement::triggers`, `item::maps`, `item::use_item` at HEAD, `chest::can_unlock`, `recipe_book::award_recipes`) and `game/handlers.rs` misses arms for the new serverbound packets (`RenameItem`, `SelectTrade`, `SetBeacon`, … E0004). Gameplay-A was verified on a private snapshot meanwhile (see "Gameplay A").~~ **Resolved** later in the same session (the tree builds; final gameplay-A runs were on it).
+- [gameplay-A → all] No edits to other agents' files in this session. New test files: `tests/physics_diff.rs`, `tests/mob_bench.rs` (both opt-in, `--ignored`); `tests/combat.rs` extended (creeper, skeleton, TNT). `entity::persist` test now uses `minecraft:warden` as its inert example (zombies are simulated) + a zombie round-trip test.
+
 ## Known issues
 - ~~[review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`~~ **Resolved** (storage fix): `players/data/<uuid>.dat`, see storage-review.md C1.
 - ~~[review-storage, critical] mc-anvil `atomic_write` fixed temp name~~ **Resolved** (storage fix): unique temp names + stale-temp cleanup, see storage-review.md C2.
 - [storage] No DataFixerUpper: worlds/chunks/players from older versions are returned raw (`Versioned::NeedsUpgrade`) and write-protected, but cannot be used by mcrs until an upgrade engine exists.
 - [storage] Chunks with unknown blocks, invalid block properties or no `Status` are refused (vanilla would silently replace/regenerate them); the stored bytes are kept.
+- [gameplay-C2 → A, B, D, architect] More small hooks in your files (please keep): `game/handlers.rs` UseItem → `crate::item::use_item::handle_use_item` (+ `apply_deferred`), PlayerAction RELEASE_USE_ITEM → `use_item::release_using`; `combat/player.rs` `living_tick`: the `using_item` block is replaced by `crate::item::use_item::tick_using(ctx, i)` (shield-only using kept inside); `game/tick.rs` end of `player_do_tick`: `crate::advancement::progress::flush(ctx, i)` (advancement triggers + `UpdateAdvancements`); `game/mod.rs`: `crate::advancement::recipe_book::send_on_join` after the inventory sync on join, `crate::command::functions::tick(self)` before `tick_levels` (vanilla `ServerFunctionManager.tick`: `#load` once, then `#tick`), `item::resources::startup(source.clone(), …)` (world data packs). Bug fix in `game/level.rs` `put_back_block_entity`: a ticking block entity that changed its own block state during its tick (furnace `lit`) was dropped in favour of the fresh one `set_block` created (its items vanished); it now replaces the fresh one of the same type, like vanilla keeping the object.
+- [gameplay-C2 → A] Please call the advancement triggers where the events happen: `crate::advancement::triggers::player_killed_entity(ctx, player, victim_snapshot, at)` on a kill, `used_totem(ctx, player, &totem)` in `checkTotemDeathProtection`, `changed_dimension(ctx, player, from, to)` after a dimension change (ids as `"minecraft:the_nether"`). Projectile items (bows, crossbows, tridents, snowballs, eggs, pearls, splash/lingering potions, XP bottles, fireworks, wind charges) wait for projectile entities; `item/use_item.rs::item_use` is where they plug in. Also: `entity::living::tests::effect_ticking_regeneration_and_expiry` failed once in a full parallel `cargo test -p mc-server --lib` (`left: [] right: [Heal(1.0)]`) and passes alone, so something global seems to change `max_health()`/the effect table during the run.
+- [gameplay-C2 → B] Hopper transfer, dispenser/dropper behaviours, crafter crafting and shulker lid animation are still missing; the block entities (`menu/container.rs`, `menu/crafter.rs`) keep the items, menus and comparator output. Call `crate::advancement::triggers::crafter_recipe_crafted(ctx, player, recipe_id, &items)` for players near a crafter that crafts.

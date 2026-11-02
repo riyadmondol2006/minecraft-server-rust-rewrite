@@ -265,3 +265,21 @@ pub fn playsound(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) 
     success(g, s, m, true);
     Ok(count)
 }
+
+// ---- /reload ------------------------------------------------------------------------------------
+
+/// vanilla `ReloadCommand` for agent C's reloadable resources (loot tables, predicates, item
+/// modifiers, recipes, advancements, functions; world data packs rediscovered). Registries and
+/// tags are not reloaded (they come from the startup data).
+pub fn reload(g: &mut Game, s: &CmdSource) -> Res {
+    success(g, s, Component::translatable("commands.reload.success", vec![]), true);
+    let problems = crate::item::resources::reload();
+    if problems > 0 {
+        tracing::warn!("reload: {problems} data pack problems (see the log above)");
+    }
+    // vanilla PlayerList.reloadResources: recipes and the recipe book are resent
+    for p in &g.players {
+        crate::advancement::recipe_book::send_on_join(p);
+    }
+    Ok(0)
+}

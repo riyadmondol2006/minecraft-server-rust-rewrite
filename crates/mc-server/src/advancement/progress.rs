@@ -395,7 +395,7 @@ pub fn flush(ctx: &mut Ctx, player: usize) {
     for s in pending {
         super::triggers::inventory_changed(ctx, player, &s);
     }
-    if ctx.tick % 20 == 0 {
+    if ctx.tick.is_multiple_of(20) {
         trigger(ctx, player, "minecraft:location", |_, _| true);
     }
     trigger(ctx, player, "minecraft:tick", |_, _| true);

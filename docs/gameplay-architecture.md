@@ -48,7 +48,13 @@ known gaps are in `docs/STATUS.md` → "Gameplay core".
 | `game/inventory.rs` | player NBT, inventory sync helpers | C |
 | `physics/` | `AABB`, `VoxelShape` grid + `collideX`, `BlockCollisions`, `Entity.collide`, `Mth` | A |
 | `entity/` | `Entity`, `SynchedEntityData`, `EntityTickList`/sections, `EntityStorage`, `Entity.move` | A |
-| `entity/types/` | `ItemEntity`, `ExperienceOrb`, `FallingBlockEntity`, inert unknown types | A |
+| `entity/types/` | `ItemEntity`, `ExperienceOrb`, `FallingBlockEntity`, `AbstractArrow`/`Arrow`, `PrimedTnt`, inert unknown types | A |
+| `entity/living/` | `LivingEntity`: state, tick/baseTick, travel (`travelInAir`/fluids/climbing), hurt/die, fluids, item use | A |
+| `entity/attributes.rs`, `damage.rs`, `effects.rs`, `difficulty.rs` | `AttributeMap`, `DamageSource(s)`/`CombatTracker`, `MobEffect(Instance)`, `DifficultyInstance` | A |
+| `entity/ai/` | `Mob` base, `GoalSelector`, goals, controls, `PathNavigation` + `WalkNodeEvaluator`, sensing/targeting, `RandomPos` | A |
+| `entity/mobs/` | zombie/husk, creeper, spider/cave spider, skeleton/stray/bogged/wither skeleton, cow/pig/sheep/chicken | A |
+| `entity/spawn/` | `NaturalSpawner` (caps, categories, biome spawners, rules), spawn group data | A |
+| `combat/` | player combat (`Player.attack`, `hurtServer`, death/respawn, `FoodData`), explosions (`ServerExplosion`), loot hook, admin/commands | A |
 | `block/mod.rs` | `BlockBehaviour`/`Block` methods (trait with vanilla defaults), flags | B |
 | `block/update.rs` | `Level.setBlock`, `LevelChunk.setBlockState`, `destroyBlock`, ticks, block events, `ChunkHolder.broadcastChanges` | B (shared core) |
 | `block/neighbor.rs`, `orientation.rs` | `CollectingNeighborUpdater`, 26.3 `Orientation` | B (shared core) |
@@ -66,15 +72,15 @@ known gaps are in `docs/STATUS.md` → "Gameplay core".
 | `redstone/` | wire (default + experimental evaluators), diodes, torches, observers, buttons, plates, lamps / note blocks / targets / copper bulbs / lightning rods, TNT priming, pistons; Java collection orders (`java.rs`) | B |
 | `block_entity/` | `BlockEntity`, `ChestBlockEntity`, `SignBlockEntity`, `ComparatorBlockEntity`, `PistonMovingBlockEntity`, generic | B (container items: C) |
 | `ticks.rs` | `LevelTicks`, `LevelChunkTicks`, `ScheduledTick`, `SavedTick`, block/fluid tick runners, `tickChunk` random ticks + precipitation, `TickRateManager` | B |
-| `item/` | `ItemStack` + `DataComponentPatch`, component codecs, `HashOps`, `Tool` | C |
-| `menu/` | `AbstractContainerMenu` (clicks, sync), `InventoryMenu`, `ChestMenu`, `CraftingMenu` + `ResultSlot` (`crafting.rs`), `Inventory` ops | C |
+| `item/` | `ItemStack` + `DataComponentPatch`, component codecs, `HashOps`, `Tool`; `use_item.rs` (`useItem`, start/complete/release using, consumables, equipment swap, cooldowns), `maps.rs` (map saved data — not yet), `packets.rs` (`OpenBook`, `Cooldown`) | C |
+| `menu/` | `AbstractContainerMenu` (clicks, data slots, sync), `InventoryMenu`, `ChestMenu`, `CraftingMenu` + `ResultSlot` (`crafting.rs`), `Inventory` ops; anvil/smithing (`combiner.rs`), enchanting, grindstone/stonecutter/loom/cartography (`station.rs`), furnace, brewing, beacon (+ `BeaconBlockEntity`), barrel/shulker/hopper/dispenser/dropper (`container.rs`, `ItemsBlockEntity`), crafter, lectern; their block behaviours (`blocks.rs`); serverbound menu packets (`packets.rs`); differential cases (`diff_tests.rs`) | C |
 | `item/resources.rs` | `ReloadableServerResources` (+ tags of every registry, dynamic registry names) | C |
 | `loot/` | `LootTable`/pools/entries/functions/conditions, number providers, `RandomSequences`, block/entity/chest drop entry points (`world.rs`) | C |
 | `predicate/` | item/block/location/entity/damage-source predicates, `NbtUtils.compareNbt` | C |
 | `enchant/` | `Enchantment` registry, `EnchantmentHelper` (levels, `selectEnchantment`, costs) | C |
-| `recipe/` | `RecipeManager`, all recipe types, `CraftingInput`, assembling/remainders | C |
-| `command/` | Brigadier (`reader`, `tree` + generated `tree_gen`), argument types (`args`, `selector`, `blocks`, `item_predicate`, `snbt`, `nbt_path`), `CommandSourceStack` (`source`), execution + `/execute` (`exec`), commands (`cmds*.rs`), tab completion (`suggest`), scoreboard + command storage saved data | C |
-| `advancement/` | stats (`ServerStatsCounter`), recipe book (`ServerRecipeBook`) | C |
+| `recipe/` | `RecipeManager`, all recipe types (incl. 26.3 `minecraft:brewing`), recipe property sets, `CraftingInput`, assembling/remainders; `FurnaceBlockEntity` (`furnace.rs`), `BrewingStandBlockEntity` (`brewing.rs`) | C |
+| `command/` | Brigadier (`reader`, `tree` + generated `tree_gen`), argument types (`args`, `selector`, `blocks`, `item_predicate`, `snbt`, `nbt_path`), `CommandSourceStack` (`source`), execution + `/execute` (`exec`), commands (`cmds*.rs`; `/advancement`, `/title`, `/playsound`, `/reload` in `cmds_misc.rs`), data-pack functions + macros + `#load`/`#tick` (`functions.rs`), tab completion (`suggest`), scoreboard + command storage saved data | C |
+| `advancement/` | stats (`ServerStatsCounter`), recipe book + `UpdateRecipes` (`recipe_book.rs`), advancement tree/layout/wire format (`tree.rs`), `PlayerAdvancements` (`progress.rs`), criterion triggers (`triggers.rs`) | C |
 | `game/commands.rs` | console/player entry points, string-form admin commands (called after vanilla parsing), `/skin`, Commands packet | C |
 
 ## 3. Tick order (vanilla 26.3)
@@ -164,6 +170,34 @@ by join order (mcrs ticks players first); chunk loading completes asynchronously
 - Tracking: per-type range/interval/delta tracking from mc-data; `send_changes` is a literal
   `ServerEntity.sendChanges`. Players use the same code (`Ctx::track_players`).
 
+### Living entities, mobs and combat (A)
+- Living state lives in `EntityBase::living: Option<Box<LivingState>>` (attributes, effects,
+  equipment, hurt/death timers, combat tracker, the entity's own `random`), so block hooks and AI
+  queries see it without downcasting. Players keep theirs in `Player::combat` (`PlayerCombat`).
+- Hurt: `living::hurt::hurt_server` (mobs) / `combat::player::hurt_player` (players) are literal
+  `LivingEntity.hurtServer` ports (invulnerability window, armor/toughness, resistance,
+  absorption, shields, knockback, damage events). Subclass hooks: `HurtHooks` (sounds, xp, loot
+  extras, `before_actually_hurt`, `after_hurt`). Damage from code that cannot reach the entity
+  (block hooks during its tick) is queued as `Pending` and applied by the entity.
+- Damage anywhere: `combat::hurt(ctx, Target, &DamageSource, amount)` (`Target::Player(i)` /
+  `Target::Entity(handle)`); effects: `combat::add_effect_to`; fire: `combat::ignite_for_seconds`.
+- Mobs: a mob type is a struct holding `ai::Mob` (move/look/jump/body controls, navigation,
+  sensing, target, persistence) plus its goal selectors, implementing `MobLike` (vanilla `Mob`
+  subclass hooks) and `HurtHooks`; `impl_mob_logic!(Type)` writes the `EntityLogic` glue
+  (`mob_tick` = `Mob.tick` → `LivingEntity.tick` → `aiStep`, NBT, finalizeSpawn, despawn,
+  spawn rules). Goals are `Goal<T>` (generic goals work for every `MobLike`); the selector is
+  taken out during its tick (`mem::take`) so goals can mutate the mob.
+- Navigation: `ai::nav` (`Navigation` = `PathNavigation`/`GroundPathNavigation`/
+  `WallClimberNavigation`, `walk.rs` = `WalkNodeEvaluator`, A* in `nav/mod.rs`).
+- Spawning: `entity::spawn::tick_chunks` replaces `ServerChunkCache.tickChunks` (spawn state,
+  shuffled spawning chunks, `NaturalSpawner.spawnForChunk`, then the random ticks).
+- Projectiles: `types::arrow` (owner by UUID, many-entity hit scan, piercing, pickup);
+  explosions: `combat::explosion::explode(ctx, Option<Source>, center, radius, fire, Interaction)`
+  (`ServerLevel.explode` with the default damage source/particles/sound).
+- Randomness: the level random (`ctx.level.random`) only where vanilla uses `level.random`;
+  everything else uses the entity's own random (`LivingState::random`, `ArrowEntity::random`),
+  in vanilla's draw order (short-circuit evaluation is kept).
+
 ### Items and components
 - `item::ItemStack { item, count, added, removed }`; component values are kept in their
   **persistent NBT form** (lossless save of vanilla-written components); conversion to/from the
@@ -184,6 +218,17 @@ by join order (mcrs ticks players first); chunk loading completes asynchronously
   main, 36–44 hotbar, 45 offhand); `menu::inventory` maps vanilla `Inventory` indices onto it.
 - Opening: `menu::chest::open_menu(ctx, player, title, |ctx, id| build)` (vanilla
   `openMenu`), closing: `close_container` (server) / `do_close_container` (client).
+- `MenuKind` decides the menu type, data slots (`data_count`/`data_values`), `slotsChanged`,
+  `clickMenuButton`, `removed`, `stillValid` and quick-move; `SlotKind` carries the slot class
+  (`Result`, `FurnaceResult`, `Filter(..)` = vanilla `mayPlace` overrides). Per-menu state that
+  vanilla keeps in fields/`DataSlot`s lives in `Menu.state` (`MenuState`). `broadcast_ref`
+  (`&self`) is vanilla's `broadcastChanges()` and may be called from inside `slotsChanged`.
+- Block entities with menus (furnace, brewing stand, beacon, barrel, shulker box, hopper,
+  dispenser/dropper, crafter, lectern) are C's `BlockEntityLogic` implementations;
+  `menu::container::logic_for` is consulted first by `block_entity::logic_for`.
+- Advancement triggers are plain functions in `advancement/triggers.rs`
+  (`trigger(ctx, player, "minecraft:<type>", |criterion, ctx| matches)`); progress is flushed
+  at the end of each player tick (`advancement::progress::flush`).
 
 ### Players and dimensions
 - `Player` (game/player.rs) holds connection and `ServerPlayer` state. Movement is validated
@@ -200,6 +245,15 @@ calls `super.tick()`, `save`/`load`/`owned_keys`, `spawn_data`, `default_gravity
 Register it in `entity/types/mod.rs::create`. Unknown keys survive automatically. Add a unit test
 (NBT round trip) and, if it moves, a physics test.
 
+**Add a mob (A).** Create `entity/mobs/<name>.rs`: a struct with `mob: ai::Mob` and its
+`GoalSelector`s, `impl HurtHooks` (sounds, xp, loot extras) and `impl MobLike` (`ai`, `goals`,
+`register_goals` in vanilla insertion order, `define_type_data` for slots ≥ 16, `save_mob`/
+`load_mob` + `type_keys`, `finalize` calling `mobs::base_finalize` where vanilla calls
+`super.finalizeSpawn`, `walk_weight`, `is_monster`, …), then `crate::impl_mob_logic!(Type);` and
+an arm in `mobs::create`. Attribute defaults come from the generated `AttributeMap` data. Check
+the behaviour in `tests/combat.rs` (protocol client) and, for deterministic motion, in
+`tests/physics_diff.rs` (vanilla side by side).
+
 **Add a block behaviour (B).** Write a unit struct implementing `BlockBehaviour` in
 `block/behaviours/<family>.rs`, add `(class name, &STATIC)` to `bindings()`. Port
 `getStateForPlacement`, `updateShape`, `canSurvive` and whatever the class overrides; use the
@@ -215,8 +269,8 @@ keys are preserved and removed keys disappear.
 
 **Add a menu (C).** Add a `MenuKind` variant (menu type name, slot layout built like the vanilla
 constructor), its `quickMoveStack` in `menu/click.rs::quick_move_stack`, `still_valid` and
-`removed`. Open it with `menu::chest::open_menu`. Data slots (furnace progress) need
-`ContainerSetData` (packet exists) — add them to `Menu` when the first menu needs them.
+`removed`. Open it with `menu::chest::open_menu`. Data slots: return their count from
+`MenuKind::data_count` and their values from `Menu::data_values`; sync is automatic.
 
 **Add a command (C).** The tree is vanilla's (generated from the official server's live
 dispatcher: `tools/oracle-c/run.sh tree` + `gen_commands.py` → `command/tree_gen.rs`), so parsing,
@@ -279,6 +333,12 @@ in `item/hash.rs`). Round-trip tests against vanilla NBT/network bytes are manda
   (10k-component redstone build, water flood, lake drop, primitives).
 - Benchmark: `cargo test -p mc-server --lib -- --ignored mspt_2000_items --nocapture`
   (2,000 item entities, real `Game`).
+- Agent C's oracle (`crates/mc-server/tools/oracle-c/`, port 25840) runs vanilla code in the
+  official jar: `menus` (anvil/enchanting/grindstone outcomes for `menu_spec.json` →
+  `menu_expected.json`, checked by `menu::diff_tests::menu_differential`), `decode-recipes`
+  and `decode-advancements` (decode mcrs' `UpdateRecipes`/`UpdateAdvancements` payloads with
+  vanilla's stream codecs and compare with the server's own data). `tests/menus.rs` (port
+  25841) is the menu/item-use/advancement/function end-to-end test.
 - New vanilla data the code needs comes from the jar: `crates/mc-server/tools/gameplay_dump.sh`
   regenerates `block/classes.rs` (class chains, block items, movement constants, interaction and
   place sounds, standing/wall items).

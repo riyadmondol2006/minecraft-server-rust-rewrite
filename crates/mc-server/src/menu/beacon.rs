@@ -123,9 +123,8 @@ fn tick(be: &mut BeaconBlockEntity, ctx: &mut Ctx, pos: BlockPos) {
             }
         } else {
             let color = state.block().0 as u32;
-            if be.checking.len() <= 1 {
-                be.checking.push(color);
-            } else if be.checking.last() != Some(&color) {
+            // vanilla: a new section for the first block or a colour change (else increaseHeight)
+            if be.checking.len() <= 1 || be.checking.last() != Some(&color) {
                 be.checking.push(color);
             }
         }

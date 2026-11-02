@@ -419,7 +419,7 @@ fn third_walk(n: &mut Vec<Pos>, v: usize, offset: f32) {
     }
 }
 
-fn execute_shifts(n: &mut Vec<Pos>, v: usize) {
+fn execute_shifts(n: &mut [Pos], v: usize) {
     let mut shift = 0.0f32;
     let mut change = 0.0f32;
     for &c in n[v].children.clone().iter().rev() {
@@ -438,7 +438,7 @@ fn next_or_thread(n: &[Pos], v: usize) -> Option<usize> {
     n[v].thread.or_else(|| n[v].children.last().copied())
 }
 
-fn apportion(n: &mut Vec<Pos>, this: usize, mut default_ancestor: usize) -> usize {
+fn apportion(n: &mut [Pos], this: usize, mut default_ancestor: usize) -> usize {
     let Some(prev) = n[this].previous_sibling else { return default_ancestor };
     let parent = n[this].parent.expect("a sibling has a parent");
     let (mut vir, mut vor, mut vil, mut vol) = (this, this, prev, n[parent].children[0]);

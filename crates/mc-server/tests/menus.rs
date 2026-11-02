@@ -226,6 +226,14 @@ fn menus_end_to_end() {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
+    // a world data pack: a macro function and a #minecraft:load function
+    let pack = dir.path().join("world/datapacks/mcrs_test");
+    std::fs::create_dir_all(pack.join("data/mcrs/function")).unwrap();
+    std::fs::create_dir_all(pack.join("data/minecraft/tags/function")).unwrap();
+    std::fs::write(pack.join("pack.mcmeta"), r#"{"pack":{"description":"mcrs e2e","min_format":121,"max_format":121}}"#).unwrap();
+    std::fs::write(pack.join("data/mcrs/function/greet.mcfunction"), "# greets\n$say Hello $(who) \\\n  from a macro\n").unwrap();
+    std::fs::write(pack.join("data/mcrs/function/init.mcfunction"), "scoreboard objectives add loaded dummy\nscoreboard players set boot loaded 7\n").unwrap();
+    std::fs::write(pack.join("data/minecraft/tags/function/load.json"), r#"{"values":["mcrs:init"]}"#).unwrap();
     let port = 25841;
     let mut srv = Server::start(dir.path(), port, &jar);
     let mut log = SessionLog { keep_packets: true, ..Default::default() };
@@ -392,6 +400,18 @@ fn menus_end_to_end() {
     a.clear();
     a.cmd("data get entity Alice Inventory");
     assert!(a.said("count: 1") && a.said("minecraft:golden_apple"), "one apple left: {:?}", a.log.system_messages);
+
+    // ---- data-pack functions: #minecraft:load ran at startup; a macro function ---------------
+    a.clear();
+    a.cmd("scoreboard players get boot loaded");
+    assert!(a.said("7"), "the load function set the score: {:?}", a.log.system_messages);
+    a.clear();
+    a.cmd("function mcrs:greet {who:\"Alice\"}");
+    a.tick(300);
+    assert!(a.said("Hello Alice from a macro"), "macro function output: {:?}", a.log.system_messages);
+    a.clear();
+    a.cmd("function mcrs:greet");
+    assert!(a.said("commands.function.error.missing_arguments") || a.log.system_messages.iter().any(|m| m.contains("Missing arguments")), "a macro needs arguments: {:?}", a.log.system_messages);
 
     // ---- advancements: a crafting table in the inventory grants story/root (+ toast packet) ---
     let before = a.log.count("play", "minecraft:update_advancements");

@@ -129,7 +129,7 @@ impl Game {
             .ok_or_else(|| anyhow::anyhow!("overworld dimension type missing from data pack"))?;
         crate::data::install(data.clone());
         crate::block::tags::install(&data.block_tags);
-        crate::item::resources::startup(source.as_ref(), &data.registries, &world_dir, world.seed); // agent C hook
+        crate::item::resources::startup(source.clone(), &data.registries, &world_dir, world.seed); // agent C hook
         // vanilla ChunkMap clamps to 2..=32; mcrs allows up to 64 (vanilla clients still request
         // at most 32, and the effective radius is clamp(requested, 2, server)).
         let cap = shared.engine.limits.view_distance_cap.clamp(2, MAX_VIEW_DISTANCE);

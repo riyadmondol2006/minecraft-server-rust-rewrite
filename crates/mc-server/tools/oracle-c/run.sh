@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Dev-only: run the agent-C differential oracle against the official server jar.
-# Usage: crates/mc-server/tools/oracle-c/run.sh <dump-ids|loot|craft> [args...]
+# Usage: crates/mc-server/tools/oracle-c/run.sh <dump-ids|loot|craft|commands|tree|menus|decode-recipes|decode-advancements> [args...]
 # Port: MCRS_ORACLE_PORT (default 25840, agent C range 25840-25859). Work dir: run/gameplay-c/session.*
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"

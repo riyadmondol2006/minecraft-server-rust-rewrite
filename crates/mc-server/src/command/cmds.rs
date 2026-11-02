@@ -33,12 +33,22 @@ const LEGACY: &[&str] = &[
 pub fn dispatch(g: &mut Game, c: &ParsedContext, path: &[&'static str], s: &CmdSource, line: &str) -> Res {
     let Some(&root) = path.first() else { return Err(tr("command.unknown.command", vec![])) };
     if LEGACY.contains(&root) {
-        let raw: String = line.chars().skip(c.start).collect();
+        let mut raw: String = line.chars().skip(c.start).collect();
         let src = match s.entity {
             Some(Target::Player(i)) => Source::Player(i),
             _ if s.output != Source::Console => s.output,
             _ => Source::Console,
         };
+        // vanilla TeleportCommand teleports into the source's level; the string form only knows
+        // the target's, so a level changed by `execute in` goes through the dimension hook
+        let natural = match s.entity {
+            Some(Target::Player(i)) => g.players[i].level,
+            _ => 0,
+        };
+        if matches!(root, "teleport" | "tp") && s.level != natural && s.level < g.levels.len() {
+            let args = raw.split_once(' ').map(|(_, a)| a).unwrap_or("");
+            raw = format!("execute in {} run teleport {args}", g.levels[s.level].name);
+        }
         return match crate::game::commands::legacy(g, src, &raw) {
             Ok(()) => Ok(1),
             Err(e) => Err(CmdError::new(e)),
@@ -76,6 +86,7 @@ pub fn dispatch(g: &mut Game, c: &ParsedContext, path: &[&'static str], s: &CmdS
         "advancement" => super::cmds_misc::advancement(g, c, path, s),
         "title" => super::cmds_misc::title(g, c, path, s),
         "playsound" => super::cmds_misc::playsound(g, c, path, s),
+        "reload" => super::cmds_misc::reload(g, s),
         // agent A: combat/commands.rs
         "kill" => crate::combat::commands::kill(g, c, s),
         "effect" => crate::combat::commands::effect(g, c, path, s),

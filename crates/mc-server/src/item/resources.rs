@@ -149,8 +149,75 @@ pub fn block_tags(regs: &mc_registry::DataRegistries) -> HashMap<String, Vec<u32
 /// Startup (from `Game::new`): load and install the resources from the data-pack stack, then
 /// the world's saved data owned by agent C (random sequences, scoreboard, command storage) and
 /// the player-progress directory.
-pub fn startup(source: &dyn mc_registry::ResourceSource, regs: &mc_registry::DataRegistries, world_dir: &std::path::Path, seed: i64) {
-    install(load(source, regs));
+/// A source with nothing in it (the bottom layer of the world-pack stack; vanilla data comes
+/// from the base source).
+struct EmptySource;
+impl mc_registry::ResourceSource for EmptySource {
+    fn read(&self, _path: &str) -> Option<Vec<u8>> {
+        None
+    }
+    fn list(&self, _prefix: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// The vanilla source with the world's data packs (`world/datapacks`) on top.
+struct WithWorldPacks {
+    base: Arc<dyn mc_registry::ResourceSource>,
+    packs: mc_registry::PackStack,
+}
+impl mc_registry::ResourceSource for WithWorldPacks {
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        self.packs.read(path).or_else(|| self.base.read(path))
+    }
+    fn list(&self, prefix: &str) -> Vec<String> {
+        let mut v = self.base.list(prefix);
+        v.extend(self.packs.list(prefix));
+        v.sort();
+        v.dedup();
+        v
+    }
+}
+
+static SOURCE: parking_lot::Mutex<Option<(Arc<dyn mc_registry::ResourceSource>, std::path::PathBuf)>> = parking_lot::Mutex::new(None);
+
+/// vanilla `MinecraftServer.configurePackRepository` for agent C's resources: the world's data
+/// packs found in `world/datapacks` are enabled automatically (level.dat `DataPacks` lists are
+/// not read here; registries and tags still come from the vanilla pack only).
+fn with_world_packs(base: Arc<dyn mc_registry::ResourceSource>, world_dir: &std::path::Path) -> Arc<dyn mc_registry::ResourceSource> {
+    if !world_dir.join("datapacks").is_dir() {
+        return base;
+    }
+    match mc_registry::PackStack::from_world(Arc::new(EmptySource), world_dir, &["vanilla".to_owned()], &[]) {
+        Ok(packs) => {
+            for w in packs.warnings() {
+                tracing::info!("{w}");
+            }
+            Arc::new(WithWorldPacks { base, packs })
+        }
+        Err(e) => {
+            tracing::error!("world data packs not loaded: {}", e.0);
+            base
+        }
+    }
+}
+
+/// vanilla `/reload` for agent C's resources (loot, recipes, advancements, functions); returns
+/// the number of load problems.
+pub fn reload() -> usize {
+    let Some((base, world)) = SOURCE.lock().clone() else { return 0 };
+    let Some(data) = crate::data::installed() else { return 0 };
+    let source = with_world_packs(base, &world);
+    let r = load(source.as_ref(), &data.registries);
+    let n = r.errors.len();
+    install(r);
+    n
+}
+
+pub fn startup(source: Arc<dyn mc_registry::ResourceSource>, regs: &mc_registry::DataRegistries, world_dir: &std::path::Path, seed: i64) {
+    *SOURCE.lock() = Some((source.clone(), world_dir.to_path_buf()));
+    let source = with_world_packs(source, world_dir);
+    install(load(source.as_ref(), regs));
     crate::loot::sequences::load(world_dir, seed);
     crate::command::scoreboard::load(world_dir);
     crate::command::storage::load(world_dir);

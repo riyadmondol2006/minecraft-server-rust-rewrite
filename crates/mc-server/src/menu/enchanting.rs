@@ -68,10 +68,10 @@ pub fn offers(seed: i32, bookcases: i32, item: &ItemStack) -> ([i32; 3], [i32; 3
     let mut costs = [0; 3];
     let mut clue = [-1; 3];
     let mut level = [-1; 3];
-    for i in 0..3 {
-        costs[i] = enchant::enchantment_cost(&mut rng, i as i32, bookcases, item);
-        if costs[i] < i as i32 + 1 {
-            costs[i] = 0;
+    for (i, cost) in costs.iter_mut().enumerate() {
+        *cost = enchant::enchantment_cost(&mut rng, i as i32, bookcases, item);
+        if *cost < i as i32 + 1 {
+            *cost = 0;
         }
     }
     let res = crate::item::resources::get();
@@ -161,10 +161,10 @@ pub fn click_menu_button(m: &mut Menu, ctx: &mut Ctx, player: usize, button: i32
     if !list.is_empty() {
         on_enchantment_performed(ctx, player, cost_levels);
         let mut out = item;
-        if out.is("minecraft:book") {
-            if let Some(id) = mc_data::registries::ITEM.id_of("minecraft:enchanted_book") {
-                out = out.transmute_copy(id as i32, out.count);
-            }
+        if out.is("minecraft:book")
+            && let Some(id) = mc_data::registries::ITEM.id_of("minecraft:enchanted_book")
+        {
+            out = out.transmute_copy(id as i32, out.count);
         }
         for (id, level) in &list {
             enchant::enchant(&mut out, id, *level);
