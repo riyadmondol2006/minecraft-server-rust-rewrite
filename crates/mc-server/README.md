@@ -16,9 +16,12 @@ mcrs --nogui                                  # first run writes eula.txt; set e
 
 Options: `--port N`, `--world NAME`, `--universe DIR` (server directory, default `.`),
 `--vanilla <server.jar|extracted dir>` (default: `./server.jar`, then `$MCRS_VANILLA`),
-`--threads N` (worker pool size, default = CPU count). `MCRS_LOG=debug` raises log verbosity.
-Logs go to stdout and `logs/latest.log`. Every stdin line is a console command; `stop` (or
-SIGINT/SIGTERM) saves and shuts down.
+`--threads N` (worker pool size, default = CPU count), `--version`. Logging (docs/logging.md): the
+console and `logs/latest.log` use the official server's layout `[HH:MM:SS] [thread/LEVEL]: msg` and
+its rotation (`logs/YYYY-MM-DD-N.log.gz`); `logs/debug.log` is the detailed log (module, ms,
+size-rotated); levels in `mcrs.toml` `[logging]` or `MCRS_LOG` / `MCRS_DEBUG_LOG`. Panics write
+`crash-reports/crash-<time>-server.txt` (src/logging/). Every stdin line is a console command;
+`stop` (or SIGINT/SIGTERM) saves and shuts down.
 
 ### Connecting a real client
 
@@ -170,6 +173,8 @@ with positional params.
   `-- --ignored` compares full registry data and `server_links` bytes with the official server.
   Ports 25752-25756. `MCRS_TEST_EXTRA_KNOWN_PACK=ns:id:version` (tests only) makes mcrs offer an
   extra known pack so a real client takes the full-NBT path.
+* `tests/logging_e2e.rs` — latest.log/debug.log/rotation/no secrets and crash reports of the real binary
+  (`MCRS_TEST_CRASH=tick|worker` test hook). Ports 25941-25942.
 * `tests/skins_admin.rs` — skins (login auto-fetch, `/skin` live refresh seen by a second client,
   RPC, master switch) and every `mcrs:players/*` method; `-- --ignored` adds a real Mojang fetch.
 * `cargo test -p mc-server` — unit tests + `tests/e2e.rs` (spawns `mcrs`, two protocol clients:

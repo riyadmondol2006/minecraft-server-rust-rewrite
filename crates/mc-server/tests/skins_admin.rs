@@ -450,8 +450,18 @@ fn players_rpc_methods() {
     ] {
         assert_eq!(err(&call("mcrs:players/teleport", bad.clone())).0, -32602, "{bad}");
     }
-    let (_, msg) = err(&call("mcrs:players/teleport", json!({ "player": "Carol", "x": 0, "y": 0, "z": 0, "dimension": "the_nether" })));
-    assert!(msg.contains("not implemented yet"), "{msg}");
+    // across dimensions: overworld -> nether -> overworld (same path as `/execute in .. run tp`)
+    let dim_of = |name: &str| ok(&call("mcrs:players/details", json!({ "player": name })))[0]["dimension"].clone();
+    ok(&call("mcrs:players/teleport", json!({ "player": "Carol", "x": 8.5, "y": 70, "z": 8.5, "dimension": "the_nether" })));
+    tick(&mut carol, &mut lc, 500);
+    assert!(has(&lc, |p| matches!(p, Cb::Respawn(r) if r.spawn.dimension == "minecraft:the_nether")));
+    assert_eq!(dim_of("Carol"), "minecraft:the_nether");
+    assert_eq!(ok(&call("mcrs:players/details", json!({ "player": "Carol" })))[0]["pos"]["x"], 8.5);
+    let n = lc.packets.len();
+    ok(&call("mcrs:players/teleport", json!({ "player": "Carol", "x": 10.5, "y": -50, "z": -3.25, "dimension": "minecraft:overworld" })));
+    tick(&mut carol, &mut lc, 500);
+    assert!(lc.packets[n..].iter().any(|p| matches!(p, Cb::Respawn(r) if r.spawn.dimension == "minecraft:overworld")));
+    assert_eq!(dim_of("Carol"), "minecraft:overworld");
 
     // heal / feed send health updates
     let n = lc.packets.len();

@@ -141,6 +141,7 @@ function PropertiesEditor() {
                   <div className="k">{p.key}</div>
                   <div className="d">
                     {p.description} <span className="muted">Default: <code>{p.default || '""'}</code></span>
+                    {data.kind === "rust" && data.mcrs_notes?.[p.key] ? <div className="small" style={{ color: "var(--warn)" }}>{data.mcrs_notes[p.key]}</div> : null}
                   </div>
                 </div>
                 <div>
@@ -160,7 +161,8 @@ function PropertiesEditor() {
                   {errors[p.key] ? <div className="err small" style={{ color: "var(--bad)" }}>{errors[p.key]}</div> : null}
                 </div>
                 <div className="tags">
-                  {managed ? <Badge kind="info" title="Set by the panel on every start">panel-managed</Badge> : p.rpc_set ? <Badge kind="ok" title={p.rpc_set[0]}>live</Badge> : <Badge title="Takes effect after a restart (world keys: when a world is created)">restart</Badge>}
+                  {managed ? <Badge kind="info" title="Set by the panel on every start">panel-managed</Badge> : data.effects?.[p.key] === "live" ? <Badge kind="ok" title={p.rpc_set?.[0]}>live</Badge> : data.effects?.[p.key] === "new_world" ? <Badge title="Only read when a new world is created; an existing world keeps its own settings">new worlds only</Badge> : <Badge title="Read at startup: takes effect after a restart">restart</Badge>}
+                  {data.kind === "rust" && data.mcrs_notes?.[p.key] ? <Badge kind="warn" title={data.mcrs_notes[p.key]}>not effective on mcrs</Badge> : null}
                   {!(p.key in values) ? <Badge>unset</Badge> : null}
                 </div>
               </div>
@@ -208,7 +210,7 @@ function PropertiesEditor() {
                   const r = await run(() => put(`/instances/${id}/properties`, { changes: edits, apply_live: applyLive }));
                   if (r) {
                     const fails = Object.entries(r.applied_live ?? {}).filter(([, v]: any) => !v.ok);
-                    toast(fails.length ? "warn" : "ok", `Saved${Object.keys(r.applied_live ?? {}).length ? `, ${Object.keys(r.applied_live).length - fails.length} applied live` : ""}${r.restart_required?.length ? `; restart needed for ${r.restart_required.join(", ")}` : ""}`);
+                    toast(fails.length ? "warn" : "ok", `Saved${Object.keys(r.applied_live ?? {}).length ? `, ${Object.keys(r.applied_live).length - fails.length} applied live` : ""}${r.restart_required?.length ? `; restart needed for ${r.restart_required.join(", ")}` : ""}${r.new_world_only?.length ? `; only affects new worlds: ${r.new_world_only.join(", ")}` : ""}`);
                     setEdits({});
                     setPreview(null);
                     reload();
@@ -355,7 +357,7 @@ function McrsToml() {
         <textarea className="input" rows={22} value={raw} onChange={(e) => setRaw(e.target.value)} spellCheck={false} aria-label="mcrs.toml" />
       ) : (
         <Card pad={false}>
-          {data.schema.map((k: any) => {
+          {data.schema.filter((k: any) => k.key !== "skins.enabled").map((k: any) => {
             const cur = k.key in edits ? edits[k.key] : (data.values[k.key] ?? null);
             return (
               <div key={k.key} className={`prop-row ${k.key in edits ? "changed" : ""}`}>
@@ -372,7 +374,7 @@ function McrsToml() {
                     <input className="input num" placeholder={k.default} value={cur ?? ""} onChange={(e) => setEdits({ ...edits, [k.key]: e.target.value === "" ? null : Number(e.target.value) })} aria-label={k.key} />
                   )}
                 </div>
-                <div className="tags">{data.values[k.key] == null ? <Badge>default</Badge> : null}</div>
+                <div className="tags">{data.values[k.key] == null ? <Badge>default</Badge> : null}{k.effective === false ? <Badge kind="warn" title="Accepted by mcrs but without effect">not effective</Badge> : null}</div>
               </div>
             );
           })}

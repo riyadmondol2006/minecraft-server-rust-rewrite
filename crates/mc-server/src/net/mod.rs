@@ -35,7 +35,7 @@ pub async fn run_listener(shared: Arc<Shared>, listener: TcpListener) {
         let shared = shared.clone();
         tokio::spawn(async move {
             if let Err(e) = handle_connection(shared, stream, addr).await {
-                debug!("{addr}: {e}");
+                debug!("{addr}: connection ended before play (handshake/status/login/configuration): {e}");
             }
         });
     }

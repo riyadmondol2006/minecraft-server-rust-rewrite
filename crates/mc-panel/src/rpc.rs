@@ -145,14 +145,24 @@ impl RpcClient {
             self.pending.lock().remove(&id);
             return Err(RpcError::Closed);
         }
-        match tokio::time::timeout(self.timeout, rx).await {
+        let r = match tokio::time::timeout(self.timeout, rx).await {
             Ok(Ok(r)) => r,
             Ok(Err(_)) => Err(RpcError::Closed),
             Err(_) => {
                 self.pending.lock().remove(&id);
                 Err(RpcError::Timeout)
             }
+        };
+        // panel.log: RPC failures (method + error only; params may carry secrets). Expected
+        // "method not found" probes are debug.
+        if let Err(e) = &r {
+            if e.is_method_not_found() {
+                tracing::debug!("rpc {method}: {e}");
+            } else {
+                tracing::warn!("rpc {method} failed: {e}");
+            }
         }
+        r
     }
 
     /// Call a single-parameter method with by-name params.

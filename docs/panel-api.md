@@ -78,7 +78,7 @@ docs/panel.md), **P** panel admin (global admin/owner).
 | GET / PUT | `/instances/{id}/gamerules` | V / A | PUT `{key, value}`; live via RPC, else game_rules.dat |
 | GET | `/instances/{id}/profile` | A | export |
 | POST | `/instances/{id}/profile/preview`, `/profile/apply` | A | body = profile JSON |
-| GET / POST | `/instances/{id}/pregen` | V / O | mcrs only; POST `{dimension, center_x, center_z, radius_chunks}` |
+| GET / POST | `/instances/{id}/pregen` | V / O | mcrs only; POST `{dimension, center_x, center_z, radius_chunks}` (centre in **chunk** coordinates) |
 | POST | `/instances/{id}/pregen/{task}/{pause|resume|cancel}` | O | |
 | GET / POST | `/instances/{id}/jobs` | V / A | `{name, kind, cron, params, enabled}` |
 | PATCH / DELETE | `/instances/{id}/jobs/{jid}`; POST `/jobs/{jid}/run` | A / O | |
@@ -103,16 +103,17 @@ docs/panel.md), **P** panel admin (global admin/owner).
 | GET | `/instances/{id}/skins/face?url=` | V | 8×8 head PNG; `url` must be `http(s)://textures.minecraft.net/texture/<hex>` (400 otherwise, no connection made) |
 | GET / POST | `/instances/{id}/lists/{allowlist|operators|bans|ip_bans}` | V / O | POST `{name}` / `{name, level}` / `{name, reason, expires}` / `{ip, reason}`; response `source: live|file` |
 | POST | `/instances/{id}/lists/{list}/remove` | O | `{name|id|ip}` |
-| GET / POST | `/instances/{id}/worlds` | V / A | POST `{name, seed, level_type, generator_settings, difficulty, gamemode, hardcore, generate_structures}` |
+| GET / POST | `/instances/{id}/worlds` | V / A | POST `{name, seed, level_type, generator_settings, difficulty, gamemode, hardcore, generate_structures, bonus_chest?, spawn? {x,y,z}, border? {center_x?, center_z?, size} (Java only; 501 on mcrs), create_now? (default true: world files written with mc_anvil::create_new_world)}` → `{seed_value, seed_kind, created}` |
+| GET | `/meta/seed?text=` | any | `{seed, kind: numeric\|text\|random, note}` (vanilla `WorldOptions.parseSeed` via `mc_anvil::seed`) |
 | POST | `/instances/{id}/worlds/import?name&activate&deep` | A | raw archive body (`application/octet-stream`) |
 | POST | `/instances/{id}/worlds/{w}/activate` · `/clone` · `/rename` | A | `{new_name}` for clone/rename |
 | DELETE | `/instances/{id}/worlds/{w}?confirm={w}&backup_first` | A | |
 | GET | `/instances/{id}/worlds/{w}/export` | A | streamed zip |
-| GET | `/instances/{id}/worlds/{w}/validate?deep=true` | V | |
+| GET | `/instances/{id}/worlds/{w}/validate?deep=true` | V | `{report: {ok, compatibility, server: java\|mcrs, layout, upgrade, errors, warnings, corrupted, region_files_bad, deep: {records, current, older, too_old, newer, corrupt, issues}}}`; verdict depends on the instance type (mcrs refuses pre-26.1 layouts); read-only |
 | POST | `/instances/{id}/worlds/{w}/reset-dimension` | A | `{dimension, confirm: true, backup_first}` |
 | GET / POST | `/instances/{id}/worlds/{w}/datapacks[?name=x.zip]` | V / A | POST = raw zip upload |
 | POST / DELETE | `/instances/{id}/worlds/{w}/datapacks/{pack-id}` | A | POST `{enabled}`; pack id URL-encoded (`file%2Fx.zip`) |
-| POST | `/instances/{id}/border`, `/spawn` | A | `{center_x, center_z, size, seconds}` / `{x, y, z}`; running only |
+| POST | `/instances/{id}/border`, `/spawn` | A | `{center_x, center_z, size, seconds}` / `{x, y, z}`; running: `/worldborder` / `/setworldspawn`; stopped: written to the active world's world_border.dat / level.dat. mcrs: border → 501, live spawn → 501 |
 | GET / DELETE | `/instances/{id}/files?path&recursive` | A | list / delete |
 | GET / PUT | `/instances/{id}/files/content?path` | A | text ≤ 2 MiB; PUT `{content}` |
 | GET | `/instances/{id}/files/download?path` | A | |

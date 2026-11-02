@@ -49,11 +49,14 @@ impl Game {
             let t0 = std::time::Instant::now();
             self.levels[li].update_ticking(&chunks, sim);
             let ticking = t0.elapsed();
+            self.shared.perf.add(crate::perf_monitor::Phase::TickingUpdate, ticking); // feature D
             {
                 let mut ctx = self.ctx(li);
                 tick_level(&mut ctx);
             }
+            let td = std::time::Instant::now();
             self.apply_deferred();
+            self.shared.perf.add(crate::perf_monitor::Phase::Players, td.elapsed()); // feature D
             if t0.elapsed() > std::time::Duration::from_millis(30) {
                 tracing::debug!(
                     "slow level tick {} {}: {:.1} ms (update_ticking {:.1} ms)",
@@ -74,20 +77,28 @@ pub fn tick_level(ctx: &mut Ctx) {
     let runs = ctx.world.tick_rate.runs_normally();
     let t = std::time::Instant::now();
     let mut marks = [std::time::Duration::ZERO; 9];
+    // feature D (perf report): phase timing summed over levels
+    use crate::perf_monitor::Phase as P;
+    let shared = ctx.shared;
+    let mut lap = crate::perf_monitor::Lap::start();
     crate::ticks::set_handling_tick(true); // vanilla ServerLevel.handlingTick (agent B hook)
     // world border: static extent (lerping borders are not implemented)
     if runs {
         tick_weather(ctx);
     }
+    lap.mark(&shared.perf, P::TimeWeather);
     // time: the overworld's tickTime runs in Game::tick_server (shared by all levels)
     let now = ctx.game_time();
     if runs {
         run_block_ticks(ctx, now);
+        lap.mark(&shared.perf, P::BlockTicks);
         marks[0] = t.elapsed();
         run_fluid_ticks(ctx, now);
+        lap.mark(&shared.perf, P::FluidTicks);
         marks[1] = t.elapsed();
         // chunk source: tickChunks (random ticks) → broadcastChangedChunks → chunkMap.tick
         tick_chunks(ctx);
+        lap.mark(&shared.perf, P::ChunkTicks);
     }
     marks[2] = t.elapsed();
     ctx.broadcast_changed_chunks();
@@ -95,17 +106,21 @@ pub fn tick_level(ctx: &mut Ctx) {
     ctx.track_entities();
     marks[4] = t.elapsed();
     ctx.track_players();
+    lap.mark(&shared.perf, P::Tracking);
     marks[5] = t.elapsed();
     if runs {
         run_block_events(ctx);
     }
     crate::ticks::set_handling_tick(false);
+    lap.mark(&shared.perf, P::BlockEvents);
     marks[6] = t.elapsed();
     tick_entities(ctx);
+    lap.mark(&shared.perf, P::Entities);
     marks[7] = t.elapsed();
     if runs {
         crate::block_entity::tick_block_entities(ctx);
     }
+    lap.mark(&shared.perf, P::BlockEntities);
     marks[8] = t.elapsed();
     // changes made by entities/block entities go out with the next broadcast (vanilla: same)
     if marks[8] > std::time::Duration::from_millis(25) {
@@ -285,6 +300,8 @@ fn tick_entities(ctx: &mut Ctx) {
     for i in players {
         server_player_tick(ctx, i);
     }
+    // feature D: per-type / per-chunk entity cost on profiled ticks (perf_monitor)
+    let mut prof = ctx.shared.perf.profiling_entities().then(crate::perf_monitor::EntityProfile::default);
     for h in ctx.level.entities.tick_snapshot() {
         let Some(e) = ctx.level.entities.get(h) else { continue };
         if e.base.removed.is_some() || !e.logic.ticks() {
@@ -311,7 +328,11 @@ fn tick_entities(ctx: &mut Ctx) {
             }
             continue;
         }
+        let t0 = prof.as_ref().map(|_| (std::time::Instant::now(), e.base.kind.0, e.base.chunk_pos()));
         e.tick(ctx);
+        if let (Some(p), Some((t0, kind, cp))) = (prof.as_mut(), t0) {
+            p.record(kind, cp, t0.elapsed());
+        }
         let removed = e.base.removed.is_some();
         let vehicle = !e.base.passengers.is_empty();
         ctx.level.entities.put_back(h, e);
@@ -322,6 +343,9 @@ fn tick_entities(ctx: &mut Ctx) {
         if removed {
             ctx.remove_entity(h);
         }
+    }
+    if let Some(p) = prof {
+        ctx.shared.perf.submit_entity_profile(ctx.li, p);
     }
 }
 

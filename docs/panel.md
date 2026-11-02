@@ -58,6 +58,8 @@ or data directory. The token is deleted after use.
 | `max-upload-mb` / `max-world-import-mb` / `max-world-uncompressed-mb` | 512 / 8192 / 32768 | Upload and archive limits |
 | `metrics-interval-secs` | 5 | Sampling interval |
 
+The panel logs to stderr and `<data-dir>/logs/panel.log` (10 MiB × 5 gzip rotation): instance
+start/exit (exit code or signal)/auto-restart/stop escalation, RPC failures, bundle downloads.
 The certificate's SHA-256 fingerprint is logged at startup so you can verify it in the browser.
 
 ## Security model
@@ -126,9 +128,14 @@ clear message).
 history, filtering, warn/error colouring. Lines produced by the panel's own TPS probe are tagged and
 hidden by default.
 
-**Logs & diagnostics** — search (substring or regex, case option) across `logs/latest.log`, rotated
-`logs/*.log.gz` and the panel captures; viewer for any log; crash-report list with description and
-exception; pattern-based diagnosis (out of memory, port in use, EULA, Java too old, missing jar, locked
+**Logs & diagnostics** ([logging.md](logging.md)) — one-click **diagnostic bundle** zip (admin+,
+audited, secrets redacted and scrubbed, size-capped: `GET /instances/{id}/diagnostics/bundle`); **live
+log** tail of `latest.log` / `debug.log` (polls `GET /instances/{id}/logs/file?offset=` — only new complete
+lines, reset on rotation) with minimum-level, text and time-range filters (`level`, `q`, `from`, `to`
+on the same endpoint); "Copy last 200 lines"; download of any log file (`GET
+/instances/{id}/logs/download?source=&name=`); search (substring or regex, case option) across
+`logs/latest.log`, rotated `logs/*.log.gz` and the panel captures; viewer for any log; crash-report list
+with description and exception; pattern-based diagnosis (out of memory, port in use, EULA, Java too old, missing jar, locked
 world, tick-loop exception, watchdog, unreadable world data, overload, data-pack errors).
 
 **Monitoring & analytics** — every 5 s: process CPU % (100 % = one core), RSS, threads, disk I/O
@@ -212,7 +219,10 @@ backup first), export (streamed zip, `save-all flush` first if live), import (up
 safe extraction, validation), reset a dimension (optional backup first). Validation: level.dat
 (DataVersion vs 5023: same / older → will be upgraded / newer → rejected), region header sanity,
 symlinks, and deep chunk-level validation with `mc_anvil::validate_world`. World border and spawn via
-`/worldborder` and `/setworldspawn` (running server only).
+`/worldborder` and `/setworldspawn` on a running server, or written to level.dat / world_border.dat while
+stopped. New worlds are written with `mc_anvil::create_new_world` (also bonus chest, fixed spawn, border);
+validation depends on the server type (mcrs refuses pre-26.1 folder layouts and pre-1.18 data with a fix
+hint) and the deep scan flags damaged records without repairing them. See docs/features/B-worlds.md.
 
 **Data packs** — list `world/datapacks` with enabled state, upload `.zip` (must contain
 `pack.mcmeta`), enable/disable (live: `/datapack enable|disable`, stopped: `level.dat` `DataPacks`,

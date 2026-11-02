@@ -20,6 +20,7 @@ mod account;
 mod files;
 mod instances;
 mod player_mgmt;
+mod performance; // feature D: performance advisor
 mod players;
 mod skins;
 mod system;
@@ -357,6 +358,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/meta/gamerules", get(system::meta_gamerules))
         .route("/meta/mcrs-toml", get(system::meta_mcrs_toml))
         .route("/meta/items", get(player_mgmt::meta_items))
+        .route("/meta/seed", get(worlds::seed_preview))
         .route("/meta/effects", get(player_mgmt::meta_effects))
         .route("/jobs", get(system::all_jobs))
         // instances
@@ -373,8 +375,12 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/instances/{id}/metrics", get(instances::metrics))
         .route("/instances/{id}/logs", get(instances::logs))
         .route("/instances/{id}/logs/file", get(instances::log_file))
+        .route("/instances/{id}/logs/download", get(instances::log_download))
+        .route("/instances/{id}/diagnostics/bundle", get(instances::diagnostic_bundle))
         .route("/instances/{id}/logs/search", get(instances::log_search))
         .route("/instances/{id}/diagnostics", get(instances::diagnostics))
+        .route("/instances/{id}/performance", get(performance::overview))
+        .route("/instances/{id}/performance/report", get(performance::report))
         .route("/instances/{id}/crash-reports/{name}", get(instances::crash_report))
         .route("/instances/{id}/properties", get(instances::properties).put(instances::save_properties))
         .route("/instances/{id}/properties/preview", post(instances::preview_properties))

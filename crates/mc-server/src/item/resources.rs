@@ -181,14 +181,33 @@ impl mc_registry::ResourceSource for WithWorldPacks {
 
 static SOURCE: parking_lot::Mutex<Option<(Arc<dyn mc_registry::ResourceSource>, std::path::PathBuf)>> = parking_lot::Mutex::new(None);
 
+/// level.dat `Data.DataPacks` `{Enabled, Disabled}` (vanilla `DataPackConfig`); absent or
+/// unreadable = the default `[vanilla]` / `[]` of a new world.
+fn level_pack_lists(world_dir: &std::path::Path) -> (Vec<String>, Vec<String>) {
+    let list = |c: &mc_nbt::Compound, k: &str| -> Vec<String> {
+        match c.get(k) {
+            Some(mc_nbt::Tag::List(l)) => l.iter().filter_map(|t| t.as_str().map(str::to_owned)).collect(),
+            _ => Vec::new(),
+        }
+    };
+    let root = mc_anvil::read_gzip_nbt(world_dir.join("level.dat")).ok();
+    let dp = root.as_ref().and_then(|r| r.get("Data")).and_then(|d| d.as_compound()).and_then(|d| d.get("DataPacks")).and_then(|d| d.as_compound());
+    match dp {
+        Some(dp) => (list(dp, "Enabled"), list(dp, "Disabled")),
+        None => (vec!["vanilla".to_owned()], Vec::new()),
+    }
+}
+
 /// vanilla `MinecraftServer.configurePackRepository` for agent C's resources: the world's data
-/// packs found in `world/datapacks` are enabled automatically (level.dat `DataPacks` lists are
-/// not read here; registries and tags still come from the vanilla pack only).
+/// packs in `world/datapacks` are selected from level.dat's enabled/disabled lists (packs in
+/// neither list are new and enabled automatically, packs listed as disabled stay off), like
+/// vanilla. Registries and tags still come from the vanilla pack only.
 fn with_world_packs(base: Arc<dyn mc_registry::ResourceSource>, world_dir: &std::path::Path) -> Arc<dyn mc_registry::ResourceSource> {
     if !world_dir.join("datapacks").is_dir() {
         return base;
     }
-    match mc_registry::PackStack::from_world(Arc::new(EmptySource), world_dir, &["vanilla".to_owned()], &[]) {
+    let (enabled, disabled) = level_pack_lists(world_dir);
+    match mc_registry::PackStack::from_world(Arc::new(EmptySource), world_dir, &enabled, &disabled) {
         Ok(packs) => {
             for w in packs.warnings() {
                 tracing::info!("{w}");

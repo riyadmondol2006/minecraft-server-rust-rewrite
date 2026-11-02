@@ -110,6 +110,17 @@ impl StructureManager {
     /// `SerializableChunkData.unpackStructureStart` / `unpackStructureReferences`). Unknown
     /// structures are skipped like vanilla.
     pub fn load_chunk_structures(&self, pos: ChunkPos, c: &Compound) {
+        self.restore_chunk_structures(pos, c, true);
+    }
+
+    /// [`Self::load_chunk_structures`] that keeps what is already in memory: a start that is
+    /// memoized may have been changed by placement since the record was written (piece heights,
+    /// a mineshaft corridor's placed-spawner flag), so the record must not replace it.
+    pub fn load_chunk_structures_keep_live(&self, pos: ChunkPos, c: &Compound) {
+        self.restore_chunk_structures(pos, c, false);
+    }
+
+    fn restore_chunk_structures(&self, pos: ChunkPos, c: &Compound, replace: bool) {
         let mut starts = Vec::new();
         if let Some(sc) = c.get("starts").and_then(|t| t.as_compound()) {
             for (_, t) in sc.iter() {
@@ -136,8 +147,13 @@ impl StructureManager {
             }
         }
         refs.sort_by_key(|(s, _)| *s);
-        self.starts.write().unwrap_or_else(|e| e.into_inner()).insert((pos.x, pos.z), Arc::new(starts));
-        self.refs.write().unwrap_or_else(|e| e.into_inner()).insert((pos.x, pos.z), Arc::new(refs));
+        if replace {
+            self.starts.write().unwrap_or_else(|e| e.into_inner()).insert((pos.x, pos.z), Arc::new(starts));
+            self.refs.write().unwrap_or_else(|e| e.into_inner()).insert((pos.x, pos.z), Arc::new(refs));
+        } else {
+            self.starts.write().unwrap_or_else(|e| e.into_inner()).entry((pos.x, pos.z)).or_insert_with(|| Arc::new(starts));
+            self.refs.write().unwrap_or_else(|e| e.into_inner()).entry((pos.x, pos.z)).or_insert_with(|| Arc::new(refs));
+        }
     }
 
     /// The beardifier of `pos` (vanilla `Beardifier.forStructuresInChunk`).

@@ -69,7 +69,7 @@ export function PregenTab() {
           <Field label="Center Z (block)">
             <input className="input num" type="number" value={cz} onChange={(e) => setCz(+e.target.value)} />
           </Field>
-          <Field label="Radius (chunks)" hint={`${fmtNum(total, 0)} chunks · ${fmtNum(radius * 16, 0)} blocks`}>
+          <Field label="Radius (chunks)" hint={`${fmtNum(total, 0)} chunks · ±${fmtNum(radius * 16, 0)} blocks around chunk ${Math.floor(cx / 16)}, ${Math.floor(cz / 16)}`}>
             <input className="input num" type="number" min={1} max={4000} value={radius} onChange={(e) => setRadius(+e.target.value)} />
           </Field>
         </div>
@@ -78,7 +78,7 @@ export function PregenTab() {
             variant="primary"
             busy={busy}
             disabled={!can("operator")}
-            onClick={async () => (await run(() => post(`/instances/${id}/pregen`, { dimension: dim, center_x: cx, center_z: cz, radius_chunks: radius }), "Pre-generation started")) && load()}
+            onClick={async () => (await run(() => post(`/instances/${id}/pregen`, { dimension: dim, center_x: Math.floor(cx / 16), center_z: Math.floor(cz / 16), radius_chunks: radius }), "Pre-generation started")) && load()}
           >
             Start
           </Button>
@@ -91,6 +91,7 @@ export function PregenTab() {
               <thead>
                 <tr>
                   <th>Task</th>
+                  <th>Area</th>
                   <th>State</th>
                   <th style={{ minWidth: 200 }}>Progress</th>
                   <th className="right">Speed</th>
@@ -104,6 +105,9 @@ export function PregenTab() {
                   return (
                     <tr key={t.id}>
                       <td className="mono small">{t.id}</td>
+                      <td className="small">
+                        {String(t.dimension ?? "").replace("minecraft:", "")} · chunk {t.center_x}, {t.center_z} · r {t.radius_chunks}
+                      </td>
                       <td>{t.state}</td>
                       <td>
                         <div className="progress">
@@ -145,7 +149,7 @@ export function PregenTab() {
           <Empty title="No pre-generation tasks" />
         )}
         <div className="card-foot muted small" style={{ justifyContent: "flex-start" }}>
-          Server process while generating: CPU {fmtNum(proc?.cpu_pct, 0)}% · RSS {fmtBytes(proc?.rss_bytes)} · chunk generation {fmtNum(proc?.chunk_gen_per_sec, 1)}/s
+          Tasks live in the running server only (lost on restart). Server process while generating: CPU {fmtNum(proc?.cpu_pct, 0)}% · RSS {fmtBytes(proc?.rss_bytes)} · chunk generation {fmtNum(proc?.chunk_gen_per_sec, 1)}/s
         </div>
       </Card>
     </div>

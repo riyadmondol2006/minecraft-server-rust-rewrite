@@ -49,7 +49,7 @@ pub async fn list(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<Stri
         entries.push(json!({"name": e.file_name().to_string_lossy(), "type": kind, "size": md.len(), "modified": modified}));
     }
     entries.sort_by(|a, b| (a["type"] != "dir", a["name"].as_str()).cmp(&(b["type"] != "dir", b["name"].as_str())));
-    Ok(Json(json!({"path": fsutil::relative(&r, &p), "entries": entries, "running": inst.is_alive()})))
+    Ok(Json(json!({"path": fsutil::relative(&r, &p), "entries": entries, "running": inst.is_alive(), "max_upload_mb": app.cfg.max_upload_mb, "max_text_bytes": MAX_TEXT})))
 }
 
 pub async fn read(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<PathQuery>) -> ApiResult<Json<Value>> {
@@ -151,7 +151,8 @@ pub async fn upload(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
         && (!m.is_file() || q.overwrite != Some(true)) {
             return Err(conflict("file exists (set overwrite=true to replace)"));
         }
-    let tmp = p.with_file_name(format!(".{}.upload-{}", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), crate::auth::random_token(6)));
+    // Short temp name: the target name may already be 255 bytes long.
+    let tmp = p.with_file_name(format!(".upload-{}", crate::auth::random_token(8)));
     let n = body_to_file(body, &tmp, app.cfg.max_upload_mb << 20).await?;
     std::fs::rename(&tmp, &p).map_err(internal)?;
     actor.audit(&app, "file.upload", Some(&id), &q.path, json!({"bytes": n}), true);
@@ -172,7 +173,7 @@ pub async fn mkdir(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<Str
 pub async fn rename(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     let r = root(&inst);
-    let from = fsutil::resolve(&r, b["from"].as_str().ok_or_else(|| bad("from is required"))?)?;
+    let from = fsutil::resolve_entry(&r, b["from"].as_str().ok_or_else(|| bad("from is required"))?)?;
     let to = fsutil::resolve(&r, b["to"].as_str().ok_or_else(|| bad("to is required"))?)?;
     let rc = r.canonicalize().map_err(internal)?;
     if from == rc || to == rc {
@@ -181,7 +182,7 @@ pub async fn rename(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
     if std::fs::symlink_metadata(&from).is_err() {
         return Err(not_found("source does not exist"));
     }
-    if to.exists() {
+    if std::fs::symlink_metadata(&to).is_ok() {
         return Err(conflict("target exists"));
     }
     if to.starts_with(&from) {
@@ -195,7 +196,8 @@ pub async fn rename(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
 pub async fn delete(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<PathQuery>) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     let r = root(&inst);
-    let p = fsutil::resolve(&r, &q.path)?;
+    // The final component may be a symlink: it is unlinked, never followed.
+    let p = fsutil::resolve_entry(&r, &q.path)?;
     if p == r.canonicalize().map_err(internal)? {
         return Err(bad("cannot delete the instance root"));
     }

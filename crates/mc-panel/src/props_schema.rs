@@ -128,16 +128,60 @@ pub static PROPERTIES: &[PropDef] = &[
     p!("resource-pack-sha1", "", Kind::Sha1, "resource-pack", "SHA-1 of the resource pack (40 hex digits)."),
     p!("server-ip", "", s(255), "network", "Bind address for the game port (empty = all interfaces)."),
     p!("server-port", "25565", int(1, 65535), "network", "TCP port for players."),
-    p!("simulation-distance", "10", int(2, 32), "performance", "Chunk radius that is ticked (2-32).", "minecraft:serversettings/simulation_distance/set", "distance"),
+    p!("simulation-distance", "10", int(2, 32), "performance", "Chunk radius that is simulated (entities, random ticks). Vanilla 2-32; mcrs up to limits.view-distance-cap (max 64). Not limited by the client.", "minecraft:serversettings/simulation_distance/set", "distance"),
     p!("spawn-protection", "16", int(0, I32.1), "gameplay", "Radius around spawn non-ops cannot edit (0 disables).", "minecraft:serversettings/spawn_protection_radius/set", "radius"),
     p!("status-heartbeat-interval", "0", int(0, I32.1), "management", "Seconds between server/status notifications (0 disables).", "minecraft:serversettings/status_heartbeat_interval/set", "seconds"),
     p!("sync-chunk-writes", "true", Kind::Bool, "performance", "Write region files synchronously (safer, slower)."),
     p!("text-filtering-config", "", s(32767), "admin", "Text filtering service configuration (JSON)."),
     p!("text-filtering-version", "0", int(0, I32.1), "admin", "Text filtering config version."),
     p!("use-native-transport", "true", Kind::Bool, "network", "Use epoll on Linux (Java only)."),
-    p!("view-distance", "10", int(2, 32), "performance", "Chunk radius sent to clients (2-32 vanilla; mcrs allows up to its mcrs.toml cap of 64).", "minecraft:serversettings/view_distance/set", "distance"),
+    p!("view-distance", "10", int(2, 32), "performance", "Chunk radius sent to clients. Vanilla accepts 2-32; mcrs accepts up to limits.view-distance-cap in mcrs.toml (max 64). The official client's render-distance slider stops at 32, so values above 32 only matter for modified clients.", "minecraft:serversettings/view_distance/set", "distance"),
     p!("white-list", "true", Kind::Bool, "players", "Only allowlisted players may join (26.3 default: true).", "minecraft:serversettings/use_allowlist/set", "use"),
 ];
+
+/// When a changed value takes effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Effect {
+    /// Applied to a running server through a `serversettings/*/set` method.
+    Live,
+    /// Read at startup only.
+    Restart,
+    /// Only used when a new world is created; an existing world keeps its own settings.
+    NewWorld,
+}
+
+/// vanilla reads these only while creating a world (WorldOptions / WorldDimensions / DataPackConfig).
+const NEW_WORLD_KEYS: &[&str] = &["generate-structures", "generator-settings", "level-seed", "level-type", "hardcore", "initial-enabled-packs", "initial-disabled-packs"];
+
+pub fn effect(def: &PropDef) -> Effect {
+    if def.rpc_set.is_some() {
+        Effect::Live
+    } else if NEW_WORLD_KEYS.contains(&def.key) {
+        Effect::NewWorld
+    } else {
+        Effect::Restart
+    }
+}
+
+/// Keys the mcrs server reads but does not act on (checked against crates/mc-server: no code path
+/// uses them). The vanilla server honours all of them.
+pub fn mcrs_note(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "enable-query" | "query.port" => "mcrs does not implement the GameSpy4 query protocol; the setting is stored but has no effect.",
+        "enable-rcon" | "rcon.port" | "rcon.password" | "broadcast-rcon-to-ops" => "mcrs does not implement RCON; the setting is stored but has no effect.",
+        "broadcast-console-to-ops" => "mcrs does not send console command output to operators; the setting has no effect.",
+        "enable-jmx-monitoring" => "JMX is Java-only; no effect on mcrs.",
+        "use-native-transport" => "mcrs uses its own async networking (tokio); no effect.",
+        "max-tick-time" => "mcrs has no tick watchdog; the setting has no effect.",
+        "function-permission-level" => "mcrs does not read this key; functions run with vanilla's default level.",
+        "text-filtering-config" | "text-filtering-version" => "Text filtering is not implemented in mcrs.",
+        "initial-enabled-packs" | "initial-disabled-packs" => "mcrs does not read these when creating a world.",
+        "management-server-tls-enabled" => "mcrs cannot serve the management protocol over TLS (needs a Java keystore); keep this false or the management server does not start.",
+        "management-server-tls-keystore" | "management-server-tls-keystore-password" => "mcrs has no Java keystore support; no effect.",
+        _ => return None,
+    })
+}
 
 pub fn find(key: &str) -> Option<&'static PropDef> {
     PROPERTIES.iter().find(|p| p.key == key)
@@ -192,6 +236,14 @@ pub fn validate(key: &str, value: &str, max_view_distance: i64) -> Result<(), St
             }
             if key == "level-name" {
                 validate_level_name(value)?;
+            }
+            // vanilla: UUID.fromString failure drops the whole resource pack with a warning.
+            if key == "resource-pack-id" && !value.is_empty() && uuid::Uuid::parse_str(value).is_err() {
+                return Err("must be empty or a UUID like 123e4567-e89b-12d3-a456-426614174000".into());
+            }
+            // vanilla: StrictJsonParser; an unparsable prompt is silently ignored.
+            if key == "resource-pack-prompt" && !value.is_empty() && serde_json::from_str::<serde_json::Value>(value).is_err() {
+                return Err("must be empty or a JSON text component, e.g. {\"text\":\"Hello\"}".into());
             }
         }
         Kind::Password => {
@@ -304,5 +356,13 @@ mod tests {
         assert!(validate("level-type", "DEFAULT", 32).is_ok());
         assert!(validate("level-type", "bad id!", 32).is_err());
         assert!(validate("max-tick-time", "-1", 32).is_ok());
+        assert!(validate("resource-pack-id", "123e4567-e89b-12d3-a456-426614174000", 32).is_ok());
+        assert!(validate("resource-pack-id", "nope", 32).is_err());
+        assert!(validate("resource-pack-prompt", "{\"text\":\"hi\"}", 32).is_ok());
+        assert!(validate("resource-pack-prompt", "{oops", 32).is_err());
+        assert_eq!(effect(find("motd").unwrap()), Effect::Live);
+        assert_eq!(effect(find("level-seed").unwrap()), Effect::NewWorld);
+        assert_eq!(effect(find("server-port").unwrap()), Effect::Restart);
+        assert!(mcrs_note("enable-rcon").is_some() && mcrs_note("motd").is_none());
     }
 }

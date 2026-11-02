@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { del, enc, fmtBytes, fmtTime, get, post, put, upload } from "../../api";
-import { Button, Card, Confirm, Empty, Field, Modal, Notice, Unsupported, useAction, useLoad } from "../../components/ui";
+import { Button, Card, Confirm, Empty, Field, Modal, Notice, Unsupported, useAction, useLoad, useToast } from "../../components/ui";
 import { useInst } from "../Instance";
 
 export function FilesTab() {
@@ -13,6 +13,7 @@ export function FilesTab() {
   const [mk, setMk] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const { run } = useAction();
+  const toast = useToast();
   if (!can("admin")) return <Unsupported title="File manager" reason="Requires the admin role on this instance." />;
   const parts = path.split("/").filter(Boolean);
   const join = (n: string) => (path ? `${path}/${n}` : n);
@@ -37,14 +38,19 @@ export function FilesTab() {
               New folder
             </Button>
             <label className="btn sm">
-              Upload
+              Upload{data?.max_upload_mb ? <span className="muted small"> (≤ {data.max_upload_mb} MiB)</span> : null}
               <input
                 type="file"
                 hidden
                 multiple
                 onChange={async (e) => {
                   const files = Array.from(e.target.files ?? []);
+                  const maxMb = data?.max_upload_mb ?? 512;
                   for (const f of files) {
+                    if (f.size > maxMb * 1048576) {
+                      toast("bad", `${f.name} is ${fmtBytes(f.size)}; the upload limit is ${maxMb} MiB (panel.toml max-upload-mb)`);
+                      continue;
+                    }
                     setProgress(0);
                     await run(() => upload(`/instances/${id}/files/upload?path=${enc(join(f.name))}`, f, setProgress), `Uploaded ${f.name}`);
                   }

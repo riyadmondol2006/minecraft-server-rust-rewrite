@@ -84,10 +84,12 @@ pub fn upgrade_entities(nbt: Compound) -> Result<(Compound, bool), String> {
 }
 
 /// Restore the structure starts/references a record carries (vanilla
-/// `SerializableChunkData.unpackStructureStart`).
+/// `SerializableChunkData.unpackStructureStart`). Starts still in memory win: placement may have
+/// changed them after the record was written (an evicted proto chunk read back replaced a
+/// mineshaft start whose spawner was already placed, so a second chunk placed it again).
 fn restore_structures(wg: &WorldGen, pos: ChunkPos, raw: &Compound) {
     if let (Some(m), Some(Tag::Compound(s))) = (&wg.structures, raw.get("structures")) {
-        m.load_chunk_structures(pos, s);
+        m.load_chunk_structures_keep_live(pos, s);
     }
 }
 

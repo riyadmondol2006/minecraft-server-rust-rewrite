@@ -202,6 +202,7 @@ async fn call(shared: &Arc<Shared>, req: Value) -> Option<Value> {
         return Some(error(id.unwrap_or(Value::Null), -32600, "Invalid Request", None));
     };
     let params = req.get("params").cloned().unwrap_or(Value::Array(vec![]));
+    let started = std::time::Instant::now();
     let result = if method == "rpc.discover" {
         Ok(discovery())
     } else if method == "mcrs:metrics" && shared.engine.metrics.enabled {
@@ -221,6 +222,14 @@ async fn call(shared: &Arc<Shared>, req: Value) -> Option<Value> {
             }
         }
     };
+    // logging: method + outcome + duration, never the params (skins config may hold API keys)
+    match &result {
+        Err(e) => warn!("Management call {method} failed ({}): {}", e.code, e.message.chars().take(300).collect::<String>()),
+        Ok(_) if method != "mcrs:metrics" && method != "minecraft:server/status" => {
+            debug!("Management call {method} ok in {:.1} ms", started.elapsed().as_secs_f64() * 1000.0)
+        }
+        Ok(_) => {}
+    }
     let id = id?; // notifications get no response
     Some(match result {
         Ok(v) => json!({ "jsonrpc": "2.0", "id": id, "result": v }),
@@ -266,7 +275,7 @@ pub const METHODS: &[&str] = &[
     "minecraft:serversettings/hide_online_players/set", "minecraft:serversettings/status_replies",
     "minecraft:serversettings/status_replies/set", "minecraft:serversettings/entity_broadcast_range",
     "minecraft:serversettings/entity_broadcast_range/set", "minecraft:gamerules", "minecraft:gamerules/update",
-    "mcrs:metrics", "mcrs:pregen/start", "mcrs:pregen/status", "mcrs:pregen/pause", "mcrs:pregen/resume",
+    "mcrs:metrics", "mcrs:perf/report", "mcrs:pregen/start", "mcrs:pregen/status", "mcrs:pregen/pause", "mcrs:pregen/resume",
     "mcrs:pregen/cancel", "mcrs:players/details", "mcrs:players/teleport", "mcrs:players/heal", "mcrs:players/feed",
     "mcrs:players/effects/give", "mcrs:players/effects/clear", "mcrs:players/gamemode", "mcrs:players/give",
     "mcrs:players/clear", "mcrs:players/xp", "mcrs:players/spawnpoint", "mcrs:players/kill", "mcrs:players/message",

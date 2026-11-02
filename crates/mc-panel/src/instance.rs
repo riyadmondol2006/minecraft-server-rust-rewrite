@@ -84,6 +84,10 @@ pub struct InstanceConfig {
     pub jvm_args: Vec<String>,
     // Rust
     pub binary: String,
+    /// Rust only: the official server.jar (or extracted data dir) mcrs reads vanilla data from,
+    /// passed as `--vanilla`. Relative to the instance dir; empty = `server.jar` in the instance
+    /// dir if present, else mcrs' own lookup (`$MCRS_VANILLA`).
+    pub vanilla_jar: String,
     pub engine_args: Vec<String>,
     /// Extra args after `nogui` (Java) / after engine args (Rust).
     pub server_args: Vec<String>,
@@ -123,6 +127,7 @@ impl Default for InstanceConfig {
             xmx_mb: 2048,
             jvm_args: Vec::new(),
             binary: "mcrs".into(),
+            vanilla_jar: String::new(),
             engine_args: Vec::new(),
             server_args: Vec::new(),
             env: BTreeMap::new(),
@@ -209,10 +214,57 @@ impl InstanceConfig {
         if p.is_absolute() { p.to_path_buf() } else { self.dir.join(p) }
     }
 
+    /// Resolve the mcrs binary: absolute path as given; a bare name (default `mcrs`) is looked
+    /// up next to the running panel executable (release tarballs and `cargo build` put both
+    /// there), then in the instance directory, then on PATH; other relative paths are relative
+    /// to the instance directory.
     pub fn binary_path(&self) -> PathBuf {
-        let p = Path::new(&self.binary);
-        if p.is_absolute() || !self.dir.join(p).exists() { p.to_path_buf() } else { self.dir.join(p) }
+        resolve_binary(&self.binary, &self.dir, panel_exe_dir().as_deref())
     }
+
+    /// The vanilla data source passed to mcrs as `--vanilla`, if any (see `vanilla_jar`).
+    pub fn vanilla_path(&self) -> Option<PathBuf> {
+        if self.vanilla_jar.is_empty() {
+            let d = self.dir.join("server.jar");
+            return d.is_file().then_some(d);
+        }
+        let p = Path::new(&self.vanilla_jar);
+        Some(if p.is_absolute() { p.to_path_buf() } else { self.dir.join(p) })
+    }
+
+    /// Whether the user already passes `--vanilla` in the engine/server arguments.
+    pub fn has_explicit_vanilla_arg(&self) -> bool {
+        self.engine_args.iter().chain(&self.server_args).any(|a| a == "--vanilla" || a.starts_with("--vanilla="))
+    }
+}
+
+/// Directory of the running panel executable.
+pub fn panel_exe_dir() -> Option<PathBuf> {
+    std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf))
+}
+
+fn on_path(name: &Path) -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(name).is_file()))
+}
+
+/// See `InstanceConfig::binary_path`.
+pub fn resolve_binary(binary: &str, inst_dir: &Path, exe_dir: Option<&Path>) -> PathBuf {
+    let p = Path::new(binary);
+    if p.is_absolute() {
+        return p.to_path_buf();
+    }
+    if p.components().count() == 1 {
+        if let Some(c) = exe_dir.map(|d| d.join(p)).filter(|c| c.is_file()) {
+            return c;
+        }
+        let c = inst_dir.join(p);
+        if c.is_file() {
+            return c;
+        }
+        // Left bare: the OS searches PATH.
+        return p.to_path_buf();
+    }
+    inst_dir.join(p)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -512,7 +564,23 @@ fn build_command(app: &App, cfg: &InstanceConfig) -> Result<(tokio::process::Com
             if bin.is_absolute() && !bin.is_file() {
                 return Err(format!("mcrs binary not found: {}", bin.display()));
             }
+            if bin.components().count() == 1 && !on_path(&bin) {
+                let here = panel_exe_dir().map(|d| d.display().to_string()).unwrap_or_default();
+                return Err(format!(
+                    "mcrs binary `{}` not found next to the panel ({here}), in the instance directory, or on PATH; set an absolute path in the instance settings",
+                    bin.display()
+                ));
+            }
             let mut a = cfg.engine_args.clone();
+            if !cfg.has_explicit_vanilla_arg()
+                && let Some(v) = cfg.vanilla_path()
+            {
+                if !v.exists() {
+                    return Err(format!("vanilla data for mcrs not found: {} (set the server.jar path in the instance settings)", v.display()));
+                }
+                a.push("--vanilla".into());
+                a.push(v.to_string_lossy().into_owned());
+            }
             a.extend(cfg.server_args.iter().cloned());
             (bin.to_string_lossy().into_owned(), a)
         }
@@ -592,10 +660,12 @@ pub async fn start(app: &Arc<App>, inst: &Arc<Instance>) -> Result<(), String> {
     let (mut cmd, scoped) = build_command(app, &cfg)?;
     let mut child = cmd.spawn().map_err(|e| {
         let msg = format!("failed to spawn: {e}");
+        tracing::error!("{}: {msg}", cfg.id);
         inst.console.push("panel", &msg, false);
         msg
     })?;
     let pid = child.id();
+    tracing::info!("{}: started {:?} kind={:?} pid={pid:?} dir={}", cfg.id, cfg.name, cfg.kind, cfg.dir.display());
     let generation = {
         let mut rt = inst.rt.lock();
         rt.generation += 1;
@@ -743,6 +813,24 @@ static PERCENTILES: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new
 static DONE: std::sync::LazyLock<regex::Regex> =
     std::sync::LazyLock::new(|| regex::Regex::new(r"Done \([0-9.,]+s\)! For help").expect("static"));
 
+/// vanilla StopCommand feedback (`commands.stop.stopping`): "Stopping the server" from the
+/// console, "[<player>: Stopping the server]" when an operator runs it. Exact matches only, so
+/// chat (`<name> …`) or `/say` (`[name] …`) cannot fake it.
+fn is_stop_feedback(msg: &str) -> bool {
+    const T: &str = "Stopping the server";
+    // mcrs log format: "[HH:MM:SS]  INFO <message>".
+    let msg = match msg.strip_prefix('[').and_then(|r| r.split_once(']')) {
+        Some((t, rest)) if t.len() == 8 && t.bytes().all(|b| b.is_ascii_digit() || b == b':') => rest.trim_start().strip_prefix("INFO ").unwrap_or(msg),
+        _ => msg,
+    };
+    if msg == T {
+        return true;
+    }
+    msg.strip_prefix('[')
+        .and_then(|r| r.strip_suffix(&format!(": {T}]")))
+        .is_some_and(|n| (1..=16).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+}
+
 fn num(s: &str) -> Option<f64> {
     s.replace(',', ".").parse().ok()
 }
@@ -783,6 +871,13 @@ fn handle_output_line(app: &Arc<App>, inst: &Arc<Instance>, stream: &'static str
     }
     if now_ms() < *inst.data_probe_until.lock() && crate::java_console::is_entity_query_reply(msg) {
         probe = true;
+    }
+    if stream == "out" && is_stop_feedback(msg) {
+        // `/stop` from the console, a player or RCON: a requested shutdown, not a crash.
+        let mut rt = inst.rt.lock();
+        if rt.generation == generation {
+            rt.stop_requested = true;
+        }
     }
     let line = inst.console.push(stream, text, probe);
     if DONE.is_match(msg) {
@@ -844,6 +939,11 @@ async fn on_exit(app: &Arc<App>, inst: &Arc<Instance>, generation: u64, status: 
         _ => "unknown status".into(),
     };
     inst.console.push("panel", &format!("Process exited ({how}){}", if crashed { " — unexpected (crash)" } else { "" }), false);
+    if crashed {
+        tracing::warn!("{}: process exited unexpectedly ({how}); restart in {delay:?}s, gave up: {give_up}", cfg.id);
+    } else {
+        tracing::info!("{}: process exited ({how})", cfg.id);
+    }
     app.emit(Some(&cfg.id), "status", inst.summary());
     if crashed {
         let diag = crate::diagnostics::diagnose_lines(&inst.console.tail_text(400));
@@ -869,12 +969,14 @@ async fn on_exit(app: &Arc<App>, inst: &Arc<Instance>, generation: u64, status: 
             };
             if still && !app2.shutting_down.load(std::sync::atomic::Ordering::SeqCst) {
                 inst2.console.push("panel", "Auto-restarting after crash", false);
+                tracing::info!("{}: auto-restarting after crash", inst2.id());
                 if let Err(e) = start_boxed(app2.clone(), inst2.clone()).await {
                     let mut rt = inst2.rt.lock();
                     rt.status = Status::Crashed;
                     rt.last_error = Some(e.clone());
                     drop(rt);
                     inst2.console.push("panel", &format!("Auto-restart failed: {e}"), false);
+                    tracing::error!("{}: auto-restart failed: {e}", inst2.id());
                     app2.emit(Some(&inst2.id()), "status", inst2.summary());
                 }
             }
@@ -941,6 +1043,9 @@ async fn rpc_loop(app: Arc<App>, inst: Arc<Instance>, generation: u64) {
                     attempt += 1;
                     let mut rt = inst.rt.lock();
                     // The server opens the management port only late in startup; don't alarm.
+                    if rt.status != Status::Starting && attempt <= 3 {
+                        tracing::warn!("{}: management connection failed (attempt {attempt}): {e}", cfg.id);
+                    }
                     rt.rpc = if rt.status == Status::Starting { "waiting for server".into() } else { format!("error: {e}") };
                 }
             }
@@ -1006,17 +1111,32 @@ pub async fn stop(app: &Arc<App>, inst: &Arc<Instance>) -> Result<String, String
         (rt.pid, rt.generation, rt.status)
     };
     let Some(pid) = pid else { return Err("instance is not running".into()) };
-    let _ = status;
-    {
-        let mut rt = inst.rt.lock();
-        rt.stop_requested = true;
-        rt.status = Status::Stopping;
-    }
-    app.emit(Some(&inst.id()), "status", inst.summary());
     let (stop_t, term_t) = {
         let c = inst.cfg.read();
         (c.stop_timeout_secs as u64, c.term_timeout_secs as u64)
     };
+    inst.rt.lock().stop_requested = true;
+    if status == Status::Starting {
+        // Neither `server/stop` nor a console `stop` works before the world is loaded (vanilla
+        // answers the queued command with "An unexpected error occurred"): wait until ready.
+        inst.console.push("panel", "Stop requested while starting; waiting for the server to finish starting", false);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(stop_t);
+        while tokio::time::Instant::now() < deadline {
+            let still_starting = {
+                let rt = inst.rt.lock();
+                rt.generation == generation && rt.pid.is_some() && rt.status == Status::Starting
+            };
+            if !still_starting {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        if wait_exit(inst, generation, Duration::ZERO).await {
+            return Ok("exited while starting".into());
+        }
+    }
+    inst.rt.lock().status = Status::Stopping;
+    app.emit(Some(&inst.id()), "status", inst.summary());
     let mut method = "management protocol";
     let sent = match inst.rpc_client() {
         Some(c) => c.call("minecraft:server/stop", Value::Null).await.is_ok(),
@@ -1030,14 +1150,17 @@ pub async fn stop(app: &Arc<App>, inst: &Arc<Instance>) -> Result<String, String
         }
     }
     if method != "signal" && wait_exit(inst, generation, Duration::from_secs(stop_t)).await {
+        tracing::info!("{}: stopped via {method}", inst.id());
         return Ok(format!("stopped via {method}"));
     }
     inst.console.push("panel", "Graceful stop timed out; sending SIGTERM", false);
+    tracing::warn!("{}: graceful stop timed out after {stop_t}s; sending SIGTERM to pid {pid}", inst.id());
     signal_group(pid, libc::SIGTERM);
     if wait_exit(inst, generation, Duration::from_secs(term_t)).await {
         return Ok("stopped via SIGTERM after timeout".into());
     }
     inst.console.push("panel", "SIGTERM timed out; sending SIGKILL", false);
+    tracing::warn!("{}: SIGTERM timed out after {term_t}s; sending SIGKILL to pid {pid}", inst.id());
     signal_group(pid, libc::SIGKILL);
     if wait_exit(inst, generation, Duration::from_secs(10)).await {
         Ok("killed (SIGKILL) after timeouts".into())
@@ -1054,6 +1177,7 @@ pub async fn kill(app: &Arc<App>, inst: &Arc<Instance>) -> Result<(), String> {
     };
     let Some(pid) = pid else { return Err("instance is not running".into()) };
     inst.console.push("panel", "Killing process (SIGKILL)", false);
+    tracing::warn!("{}: kill requested; SIGKILL to pid {pid}", inst.id());
     signal_group(pid, libc::SIGKILL);
     if wait_exit(inst, generation, Duration::from_secs(10)).await {
         app.emit(Some(&inst.id()), "status", inst.summary());
@@ -1097,4 +1221,50 @@ pub fn detect_capabilities() -> crate::app::Capabilities {
         }
     }
     caps
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_feedback_is_matched_exactly() {
+        assert!(is_stop_feedback("Stopping the server"));
+        assert!(is_stop_feedback("[Bot_0: Stopping the server]"));
+        assert!(is_stop_feedback("[19:43:32]  INFO Stopping the server"));
+        assert!(is_stop_feedback(message_part("[19:43:32] [Server thread/INFO]: [Admin: Stopping the server]")));
+        assert!(!is_stop_feedback("<Bot0> Stopping the server"));
+        assert!(!is_stop_feedback("[Bot0] Stopping the server"));
+        assert!(!is_stop_feedback("[19:43:32]  INFO <Bot0> Stopping the server"));
+        assert!(!is_stop_feedback("[a b: Stopping the server]"));
+        assert!(!is_stop_feedback("Stopping server"));
+    }
+
+    #[test]
+    fn binary_resolution_order() {
+        let exe = tempfile::tempdir().unwrap();
+        let inst = tempfile::tempdir().unwrap();
+        // Nothing anywhere: left bare for the PATH search.
+        assert_eq!(resolve_binary("mcrs", inst.path(), Some(exe.path())), PathBuf::from("mcrs"));
+        std::fs::write(inst.path().join("mcrs"), b"x").unwrap();
+        assert_eq!(resolve_binary("mcrs", inst.path(), Some(exe.path())), inst.path().join("mcrs"));
+        std::fs::write(exe.path().join("mcrs"), b"x").unwrap();
+        assert_eq!(resolve_binary("mcrs", inst.path(), Some(exe.path())), exe.path().join("mcrs"));
+        assert_eq!(resolve_binary("/opt/mcrs", inst.path(), Some(exe.path())), PathBuf::from("/opt/mcrs"));
+        assert_eq!(resolve_binary("bin/mcrs", inst.path(), Some(exe.path())), inst.path().join("bin/mcrs"));
+    }
+
+    #[test]
+    fn vanilla_arg() {
+        let inst = tempfile::tempdir().unwrap();
+        let mut cfg = InstanceConfig { kind: Kind::Rust, dir: inst.path().to_path_buf(), ..Default::default() };
+        assert_eq!(cfg.vanilla_path(), None);
+        std::fs::write(inst.path().join("server.jar"), b"PK").unwrap();
+        assert_eq!(cfg.vanilla_path(), Some(inst.path().join("server.jar")));
+        cfg.vanilla_jar = "/data/26.3.jar".into();
+        assert_eq!(cfg.vanilla_path(), Some(PathBuf::from("/data/26.3.jar")));
+        assert!(!cfg.has_explicit_vanilla_arg());
+        cfg.engine_args = vec!["--vanilla".into(), "x.jar".into()];
+        assert!(cfg.has_explicit_vanilla_arg());
+    }
 }

@@ -14,6 +14,7 @@ import { SchedulesTab } from "./instance/Schedules";
 import { LogsTab } from "./instance/Logs";
 import { AnalyticsTab } from "./instance/Analytics";
 import { PregenTab } from "./instance/Pregen";
+import { PerformanceTab } from "./instance/Performance";
 
 export type Detail = any;
 const order = ["viewer", "operator", "admin", "owner"];
@@ -34,6 +35,7 @@ const TABS = [
   { id: "schedules", label: "Schedules" },
   { id: "logs", label: "Logs & diagnostics" },
   { id: "analytics", label: "Analytics" },
+  { id: "performance", label: "Performance" },
 ] as const;
 
 export function InstancePage({ id, tab }: { id: string; tab: string }) {
@@ -156,6 +158,7 @@ export function InstancePage({ id, tab }: { id: string; tab: string }) {
         {tab === "schedules" && <SchedulesTab />}
         {tab === "logs" && <LogsTab />}
         {tab === "analytics" && <AnalyticsTab />}
+        {tab === "performance" && <PerformanceTab />}
       </div>
       {confirm ? (
         <Confirm

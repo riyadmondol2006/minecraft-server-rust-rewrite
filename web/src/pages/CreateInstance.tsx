@@ -16,6 +16,7 @@ export function CreateInstance() {
   const [xms, setXms] = useState(1024);
   const [xmx, setXmx] = useState(2048);
   const [binary, setBinary] = useState("mcrs");
+  const [vanillaJar, setVanillaJar] = useState("");
   const [port, setPort] = useState(25565);
   const [online, setOnline] = useState(true);
   const [motd, setMotd] = useState("");
@@ -31,7 +32,7 @@ export function CreateInstance() {
     if (dir) body.dir = dir;
     if (motd) body.motd = motd;
     if (kind === "java") Object.assign(body, { server_jar: jar, java_path: javaPath, xms_mb: xms, xmx_mb: xmx });
-    else body.binary = binary;
+    else Object.assign(body, { binary, vanilla_jar: vanillaJar || undefined });
     const r = await run(() => post("/instances", body), "Instance created");
     if (r) {
       s.reloadInstances();
@@ -103,9 +104,14 @@ export function CreateInstance() {
           </Card>
         ) : (
           <Card title="mcrs">
-            <Field label="mcrs binary" hint="Absolute path, a file inside the instance directory, or a command on PATH." htmlFor="bin">
-              <input id="bin" className="input mono" value={binary} onChange={(e) => setBinary(e.target.value)} required />
-            </Field>
+            <div className="grid cols-2">
+              <Field label="Vanilla data (server.jar)" hint="mcrs reads blocks, items and worldgen data from your official 26.3 server.jar (passed as --vanilla; copied into the instance). Leave empty only when adopting a directory that already has server.jar." htmlFor="vjar">
+                <input id="vjar" className="input mono" value={vanillaJar} onChange={(e) => setVanillaJar(e.target.value)} required={!adopt} placeholder="/home/me/server.jar" />
+              </Field>
+              <Field label="mcrs binary" hint={<>Default <code>mcrs</code>: the binary next to mcrs-panel, else in the instance directory, else on PATH. Or an absolute path. The resolved path is shown on the instance overview.</>} htmlFor="bin">
+                <input id="bin" className="input mono" value={binary} onChange={(e) => setBinary(e.target.value)} required />
+              </Field>
+            </div>
           </Card>
         )}
         <Card title="Network">
@@ -138,7 +144,7 @@ export function CreateInstance() {
           <Button type="button" variant="ghost" onClick={() => navigate("/")}>
             Cancel
           </Button>
-          <Button type="submit" variant="primary" busy={busy} disabled={!name || (kind === "java" && (!jar || xms > xmx))}>
+          <Button type="submit" variant="primary" busy={busy} disabled={!name || (kind === "java" && (!jar || xms > xmx)) || (kind === "rust" && !adopt && !vanillaJar)}>
             Create instance
           </Button>
         </div>

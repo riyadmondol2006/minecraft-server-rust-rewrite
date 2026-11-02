@@ -1,5 +1,6 @@
 //! mcrs-panel: web dashboard and supervisor for Minecraft server instances.
 
+pub mod advisor; // feature D: performance advisor
 pub mod alerts;
 pub mod api;
 pub mod app;
@@ -11,6 +12,7 @@ pub mod bench;
 pub mod config;
 pub mod console;
 pub mod db;
+pub mod diag_bundle;
 pub mod diagnostics;
 pub mod diff;
 pub mod fsutil;
@@ -20,6 +22,7 @@ pub mod java_console;
 pub mod mcrs_toml;
 pub mod metrics;
 pub mod notifications;
+pub mod panel_log;
 pub mod player_actions;
 pub mod playerdata;
 pub mod players;

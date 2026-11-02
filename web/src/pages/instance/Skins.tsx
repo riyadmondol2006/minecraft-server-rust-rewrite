@@ -97,6 +97,22 @@ function setPath(o: any, p: string, v: unknown): any {
   cur[keys[keys.length - 1]] = v;
   return out;
 }
+type Mode = "auto" | "on" | "off";
+type Effective = { active: boolean; reason: string; online_mode: boolean | null };
+const MODES: Mode[] = ["auto", "on", "off"];
+const MODE_LABEL: Record<Mode, string> = { auto: "Auto (recommended)", on: "On", off: "Off" };
+const modeOf = (v: unknown): Mode => (v === true ? "on" : v === false ? "off" : "auto");
+/** Fallback when the server/panel did not report the effective state (older builds). */
+const effectiveOf = (m: Mode, online: boolean | null | undefined): Effective => {
+  const o = online ?? null;
+  if (m === "on") return { active: true, reason: "forced on", online_mode: o };
+  if (m === "off") return { active: false, reason: "forced off", online_mode: o };
+  if (o === null) return { active: false, reason: "auto: online-mode unknown", online_mode: o };
+  return o
+    ? { active: false, reason: "Inactive because online-mode is on (Mojang already provides skins)", online_mode: o }
+    : { active: true, reason: "Active because online-mode is off (players would otherwise appear as Steve/Alex)", online_mode: o };
+};
+
 /** `join.auto_fetch.providers[1]` → `join.auto_fetch.providers`. */
 const baseField = (f: string) => f.replace(/\[\d+\].*$/, "");
 
@@ -116,22 +132,32 @@ function SkinsRust({ running, transitional, canOp, canAdmin }: { running: boolea
   const { id } = useInst();
   const [data, reload, err] = useLoad<any>(() => get(`/instances/${id}/skins`), [id]);
   const [busy, setBusy] = useState(false);
-  const [confirmOff, setConfirmOff] = useState(false);
+  const [confirmOff, setConfirmOff] = useState<null | Mode>(null);
   const toast = useToast();
   if (err && !data) return <Notice kind="bad">{err}</Notice>;
   if (!data) return <div className="muted">Loading…</div>;
-  const enabled: boolean = !!data.config?.enabled;
+  // `[skins] enabled`: true / false / "auto" (default: active exactly when online-mode=false)
+  const mode: Mode = modeOf(data.config?.enabled);
+  const eff: Effective = data.effective ?? effectiveOf(mode, data.online_mode);
+  const activeAfter = (m: Mode) => m === "on" || (m === "auto" && eff.online_mode === false);
 
-  const toggle = async (on: boolean) => {
+  const choose = async (m: Mode) => {
+    if (m === mode) return;
+    if (eff.active && !activeAfter(m) && !confirmOff) {
+      setConfirmOff(m);
+      return;
+    }
     setBusy(true);
     try {
-      const r = await post(`/instances/${id}/skins/enabled`, { enabled: on });
-      toast("ok", `Built-in skin restoring ${r.enabled ? "enabled" : "disabled"}${r.source === "live" ? " (applied live)" : " (saved to mcrs.toml)"}`);
+      const r = await post(`/instances/${id}/skins/enabled`, { enabled: m === "auto" ? "auto" : m === "on" });
+      const e: Effective | undefined = r.effective;
+      toast("ok", `Built-in skin restoring set to ${MODE_LABEL[m]}${e ? ` — ${e.active ? "active" : "inactive"}` : ""}${r.source === "live" ? " (applied live)" : " (saved to mcrs.toml)"}`);
       reload();
     } catch (e: any) {
       toast("bad", e?.message ?? String(e));
     } finally {
       setBusy(false);
+      setConfirmOff(null);
     }
   };
 
@@ -142,20 +168,27 @@ function SkinsRust({ running, transitional, canOp, canAdmin }: { running: boolea
           <div className="grow">
             <div className="row">
               <h2 style={{ margin: 0 }}>Built-in skin restoring</h2>
-              <Badge kind={enabled ? "ok" : ""}>{enabled ? "ON" : "OFF"}</Badge>
+              <Badge kind={eff.active ? "ok" : ""} title={eff.reason}>{eff.active ? "ACTIVE" : "INACTIVE"}</Badge>
               <Badge kind={data.source === "live" ? "info" : ""} title={data.source === "live" ? "changes are applied by the running server" : "the server is stopped: mcrs.toml is edited directly"}>
                 {data.source === "live" ? "live" : "mcrs.toml"}
               </Badge>
             </div>
             <p className="muted small" style={{ margin: "6px 0 0" }}>
-              Native replacement for the SkinRestorer mod: fetches Mojang-signed skins for players (offline-mode servers show everyone as Steve/Alex otherwise) and lets operators set skins.
+              Native replacement for the SkinRestorer mod: gives each player their own Mojang-signed skin (offline-mode servers show everyone as Steve/Alex otherwise) and lets operators set skins.
               Turning it off restores every online player's own textures; saved skins are kept.
             </p>
+            <p className="small" style={{ margin: "6px 0 0" }}>
+              <strong>{eff.active ? "Active" : "Inactive"}</strong> — {eff.reason}
+            </p>
           </div>
-          <label className="row big-switch">
-            <Switch checked={enabled} disabled={!canOp || busy || transitional} onChange={(v) => (v ? toggle(true) : setConfirmOff(true))} label="Built-in skin restoring" />
-            <span className="small">{enabled ? "Enabled" : "Disabled"}</span>
-          </label>
+          <div className="stack" style={{ gap: 4, alignItems: "flex-end" }}>
+            {canOp && !transitional && !busy ? (
+              <Seg<Mode> label="Built-in skin restoring" value={mode} onChange={choose} options={MODES.map((m) => ({ value: m, label: MODE_LABEL[m] }))} />
+            ) : (
+              <Badge>{MODE_LABEL[mode]}</Badge>
+            )}
+            <span className="muted small">Auto = on exactly when online-mode is off</span>
+          </div>
         </div>
         {!canOp ? <div className="muted small" style={{ marginTop: 8 }}>Switching needs the operator role.</div> : null}
         {transitional ? <div className="muted small" style={{ marginTop: 8 }}>The server is starting or stopping; try again shortly.</div> : null}
@@ -178,12 +211,15 @@ function SkinsRust({ running, transitional, canOp, canAdmin }: { running: boolea
 
       {confirmOff ? (
         <Confirm
-          title="Turn off built-in skin restoring?"
-          body={running ? "Online players get their own textures back immediately (default Steve/Alex on offline-mode servers). Saved skins stay on disk and come back when you turn it on again." : "Takes effect when the server starts. Saved skins stay on disk."}
-          confirmLabel="Turn off"
+          title={`Switch built-in skin restoring to ${MODE_LABEL[confirmOff]}?`}
+          body={
+            (confirmOff === "auto" ? "online-mode is on, so Auto makes it inactive. " : "") +
+            (running ? "Online players get their own textures back immediately (default Steve/Alex on offline-mode servers). Saved skins stay on disk and come back when it is active again." : "Takes effect when the server starts. Saved skins stay on disk.")
+          }
+          confirmLabel="Switch"
           danger
-          onConfirm={() => toggle(false)}
-          onClose={() => setConfirmOff(false)}
+          onConfirm={() => choose(confirmOff)}
+          onClose={() => setConfirmOff(null)}
         />
       ) : null}
     </div>

@@ -14,9 +14,9 @@ fn main() {
             std::process::exit(if msg.starts_with("mcrs-panel —") { 0 } else { 2 });
         }
     };
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "mcrs_panel=info,mc_panel=info,warn".into()))
-        .init();
+    // the server mode logs to <data-dir>/logs/panel.log too (docs/logging.md)
+    let file_log = cli.command.is_none() && prepare_data_dir(&cli.data_dir).is_ok();
+    mc_panel::panel_log::init(file_log.then_some(cli.data_dir.as_path()));
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
     let code = rt.block_on(async move {
         match run(cli).await {

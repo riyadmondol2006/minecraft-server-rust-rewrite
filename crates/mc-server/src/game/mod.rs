@@ -10,6 +10,7 @@ pub mod inventory;
 pub mod level;
 pub mod movement;
 pub mod player;
+pub mod perf_report; // feature D: mcrs:perf/report
 pub mod pregen;
 pub mod rpc;
 pub mod skins;
@@ -351,6 +352,10 @@ impl Game {
                         behind.as_millis(),
                         ticks
                     );
+                    // mcrs: which phase was slow (logging & diagnostics)
+                    if let Some(b) = crate::logging::take_slowest_tick() {
+                        warn!("Slowest tick since the last warning: {b}");
+                    }
                     next_tick += tick_len * ticks;
                     last_overload_warning = next_tick;
                 }
@@ -365,6 +370,8 @@ impl Game {
             }
             let work = start.elapsed();
             self.shared.metrics.record_tick(start, work);
+            let ents = self.players.len() + self.levels.iter().map(|l| l.entities.len()).sum::<usize>();
+            self.shared.perf.end_tick(self.tick, work, ents as u64); // feature D: perf report
             // Wait for the next tick while still processing incoming messages and, like
             // vanilla's waitUntilNextTick (main-thread executor), finished chunk work.
             loop {
@@ -391,12 +398,19 @@ impl Game {
 
     fn tick_server(&mut self) {
         self.tick += 1;
+        // feature D (perf report): phase timing; `lap.mark` books the time since the last mark
+        self.shared.perf.begin_tick(self.tick);
+        let mut lap = crate::perf_monitor::Lap::start();
+        use crate::perf_monitor::Phase as P;
+        let shared = self.shared.clone();
+        let pm = &shared.perf;
         while let Ok(msg) = self.rx.try_recv() {
             self.handle_msg(msg);
             if self.stopping {
                 return;
             }
         }
+        lap.mark(pm, P::Messages);
         let paused = self.is_paused();
         if !paused {
             // vanilla tickServer: tickRateManager.tick(), then clocks / game time only while the
@@ -419,34 +433,43 @@ impl Game {
         }
         // chunk pipeline (mcrs generates/loads asynchronously; vanilla's chunk futures complete
         // inside chunkSource.tick): results, promotion to full, ticking-ready chunks
+        lap.mark(pm, P::TimeWeather);
         let t_start = Instant::now();
         self.chunk_tick();
         if self.bonus_chest_pending {
             crate::chunk::bonus::try_place(self);
         }
+        lap.mark(pm, P::ChunkPipeline);
         let t_chunks = t_start.elapsed();
         // vanilla tickChildren: ServerFunctionManager.tick (#minecraft:load / #minecraft:tick),
         // then levels, connections, the player list (agent C hook: functions)
         if !paused {
             crate::command::functions::tick(self);
-            self.tick_levels();
+            lap.mark(pm, P::Functions);
+            self.tick_levels(); // books its own phases (tick.rs)
         }
+        lap.skip();
         let t_levels = t_start.elapsed();
         // vanilla light engine runs after the level tick; changed sections go to clients
         self.light_tick();
+        lap.mark(pm, P::Light);
         let t_light = t_start.elapsed();
         self.tick_players();
         self.apply_deferred();
+        lap.mark(pm, P::Players);
         self.pregen_tick();
+        lap.mark(pm, P::Pregen);
         let t_players = t_start.elapsed();
         self.unload_chunks();
+        lap.mark(pm, P::Unload);
         let t_unload = t_start.elapsed();
         self.send_chunks();
+        lap.mark(pm, P::SendChunks);
         let t_send = t_start.elapsed();
         if t_send > Duration::from_millis(50) {
             let ms = |d: Duration| d.as_secs_f64() * 1000.0;
-            tracing::debug!(
-                "slow tick {}: {:.1} ms (chunk pipeline {:.1}, levels {:.1}, light {:.1}, players+pregen {:.1}, unload {:.1}, send {:.1})",
+            let breakdown = format!(
+                "tick {}: {:.1} ms (chunk pipeline {:.1}, levels {:.1}, light {:.1}, players+pregen {:.1}, unload {:.1}, send {:.1})",
                 self.tick,
                 ms(t_send),
                 ms(t_chunks),
@@ -456,6 +479,8 @@ impl Game {
                 ms(t_unload - t_players),
                 ms(t_send - t_unload)
             );
+            tracing::debug!("slow {breakdown}");
+            crate::logging::note_slow_tick(ms(t_send), breakdown);
         }
         admin::tick(self); // skins/admin integration hook
         if self.tick.is_multiple_of(600) {
@@ -464,6 +489,7 @@ impl Game {
             let pkt = play::PlayerInfoUpdate { actions: info_action::UPDATE_LATENCY, entries };
             self.broadcast(&pkt);
         }
+        lap.skip();
         if self.autosave_enabled {
             self.autosave_countdown = self.autosave_countdown.saturating_sub(1);
             if self.autosave_countdown == 0 {
@@ -480,6 +506,7 @@ impl Game {
                 l.save_chunks_eagerly(gt, now_ms, &have_time);
             }
         }
+        lap.mark(pm, P::Autosave);
         if self.tick.is_multiple_of(20) {
             let mut queued = 0;
             for l in &self.levels {

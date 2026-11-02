@@ -45,6 +45,8 @@ md-5 = "0.10.6"
 toml = "1.1.8"
 zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
 rand = "0.8.5"
+flate2 = "1.1.10"
+tracing-log = "0.2.0"
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 # mallopt: fixed mmap threshold so freed generation buffers return to the OS (agent D)

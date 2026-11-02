@@ -36,4 +36,18 @@ fn main() {
     src.push_str("];\n");
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("assets.rs");
     std::fs::write(out, src).unwrap();
+    // git commit for logs / diagnostic bundles (MCRS_BUILD_COMMIT overrides)
+    let git = manifest.join("../../.git");
+    println!("cargo:rerun-if-env-changed=MCRS_BUILD_COMMIT");
+    if let Ok(head) = std::fs::read_to_string(git.join("HEAD")) {
+        println!("cargo:rerun-if-changed={}", git.join("HEAD").display());
+        if let Some(r) = head.trim().strip_prefix("ref: ") {
+            println!("cargo:rerun-if-changed={}", git.join(r).display());
+        }
+    }
+    let commit = std::env::var("MCRS_BUILD_COMMIT").ok().filter(|s| !s.is_empty()).or_else(|| {
+        let o = std::process::Command::new("git").args(["rev-parse", "--short=12", "HEAD"]).current_dir(&manifest).output().ok()?;
+        o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_owned()).filter(|s| !s.is_empty())
+    });
+    println!("cargo:rustc-env=MCRS_PANEL_COMMIT={}", commit.unwrap_or_else(|| "unknown".into()));
 }

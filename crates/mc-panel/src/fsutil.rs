@@ -75,6 +75,17 @@ pub fn resolve(root: &Path, rel: &str) -> Result<PathBuf, PathError> {
     Ok(cur)
 }
 
+/// Like [`resolve`], but the final component may itself be a symlink (it is never followed). Used
+/// to delete or rename a link without touching its target. The parent chain must be link-free.
+pub fn resolve_entry(root: &Path, rel: &str) -> Result<PathBuf, PathError> {
+    let parts = normalize(rel)?;
+    let Some((last, parents)) = parts.split_last() else {
+        return resolve(root, rel);
+    };
+    let parent = resolve(root, &parents.join("/"))?;
+    Ok(parent.join(last))
+}
+
 /// Path relative to the root, with `/` separators.
 pub fn relative(root: &Path, p: &Path) -> String {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
@@ -178,6 +189,20 @@ mod tests {
         assert_eq!(resolve(d.path(), "f"), Err(PathError::Symlink));
         // Even if resolution were bypassed, O_NOFOLLOW refuses the final symlink.
         assert!(open_read_nofollow(&d.path().join("f")).is_err());
+    }
+
+    #[test]
+    fn resolve_entry_allows_final_symlink_only() {
+        let d = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("a")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), d.path().join("a/link")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), d.path().join("link")).unwrap();
+        assert!(resolve_entry(d.path(), "a/link").unwrap().ends_with("a/link"));
+        assert!(resolve_entry(d.path(), "link").unwrap().ends_with("link"));
+        assert_eq!(resolve_entry(d.path(), "link/x"), Err(PathError::Symlink));
+        assert_eq!(resolve_entry(d.path(), "a/../link"), Err(PathError::Traversal));
+        assert_eq!(resolve_entry(d.path(), "/etc/../x"), Err(PathError::Traversal));
     }
 
     #[test]

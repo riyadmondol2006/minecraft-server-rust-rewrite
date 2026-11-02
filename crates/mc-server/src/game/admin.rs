@@ -551,9 +551,6 @@ fn teleport(g: &mut Game, params: &Value) -> Result<Value, RpcError> {
         let p = &g.players[i];
         (Vec3::new(x, y, z), p.y_rot, p.x_rot, level)
     };
-    if dest_level != cur_level {
-        return Err(not_implemented("teleporting between dimensions"));
-    }
     if let Some(y) = yaw {
         yr = wrap_degrees(y as f32);
     }
@@ -563,10 +560,19 @@ fn teleport(g: &mut Game, params: &Value) -> Result<Value, RpcError> {
     if !valid_position(pos.x, pos.y, pos.z) {
         return Err(RpcError::invalid_params("Invalid position for teleport"));
     }
-    let tick = g.tick;
-    g.players[i].teleport(tick, pos, yr, xr);
-    g.update_view(i);
-    log_action(g, i, &format!("teleported to {:.2}, {:.2}, {:.2}", pos.x, pos.y, pos.z));
+    if dest_level != cur_level {
+        // same path as `/execute in <dimension> run tp` (vanilla ServerPlayer.teleport(TeleportTransition))
+        if crate::entity::riding::player_vehicle(&g.ctx(cur_level), i).is_some() {
+            crate::entity::riding::player_stop_riding(&mut g.ctx(cur_level), i);
+        }
+        g.change_dimension(i, dest_level, pos, yr, xr);
+    } else {
+        let tick = g.tick;
+        g.players[i].teleport(tick, pos, yr, xr);
+        g.update_view(i);
+    }
+    let dim = g.levels[dest_level].name.clone();
+    log_action(g, i, &format!("teleported to {:.2}, {:.2}, {:.2} in {dim}", pos.x, pos.y, pos.z));
     Ok(json!({ "ok": true }))
 }
 

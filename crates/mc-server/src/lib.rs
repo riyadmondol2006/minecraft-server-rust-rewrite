@@ -19,11 +19,13 @@ pub mod fluid; // agent B: fluids
 pub mod game;
 pub mod item;
 pub mod light; // agent D: mc-light integration
+pub mod logging; // logging & diagnostics: latest.log/debug.log, rotation, crash reports
 pub mod loot; // agent C: loot tables
 pub mod menu;
 pub mod metrics;
 pub mod mgmt;
 pub mod net;
+pub mod perf_monitor; // feature D: performance advisor data
 pub mod physics;
 pub mod predicate; // agent C: data-driven predicates
 pub mod recipe; // agent C: recipes
@@ -31,7 +33,6 @@ pub mod redstone; // agent B: redstone components
 pub mod shared;
 pub mod ticks;
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -51,6 +52,8 @@ pub struct Options {
     pub world: Option<String>,
     pub vanilla: Option<PathBuf>,
     pub threads: Option<usize>,
+    /// what `init_logging` set up (for the startup summary)
+    pub log_setup: Option<std::sync::Arc<logging::LogSetup>>,
 }
 
 impl Options {
@@ -66,6 +69,10 @@ impl Options {
                 "--universe" | "--dir" => o.dir = PathBuf::from(val("--universe")?),
                 "--vanilla" => o.vanilla = Some(PathBuf::from(val("--vanilla")?)),
                 "--threads" => o.threads = Some(val("--threads")?.parse()?),
+                "--version" => {
+                    println!("{}", logging::version_line());
+                    std::process::exit(0);
+                }
                 "--help" | "-h" => {
                     println!(
                         "mcrs [--nogui] [--port N] [--world NAME] [--universe DIR] [--vanilla server.jar|dir] [--threads N]"
@@ -79,55 +86,71 @@ impl Options {
     }
 }
 
-/// Writes log lines to stdout and `logs/latest.log`.
-#[derive(Clone)]
-struct LogWriter {
-    file: Option<Arc<parking_lot::Mutex<std::fs::File>>>,
-}
-
-impl Write for LogWriter {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        std::io::stdout().write_all(buf)?;
-        if let Some(f) = &self.file {
-            let _ = f.lock().write_all(buf);
+/// Install logging (console, `logs/latest.log` with vanilla rotation, `logs/debug.log`) and the
+/// crash-report panic hook. See `logging` and docs/logging.md.
+pub fn init_logging(dir: &Path) -> logging::LogSetup {
+    let setup = logging::init(dir);
+    logging::crash::install(dir);
+    for w in &setup.warnings {
+        if w.contains("cannot") {
+            eprintln!("mcrs: logging: {w}");
         }
-        Ok(buf.len())
     }
-    fn flush(&mut self) -> std::io::Result<()> {
-        std::io::stdout().flush()
+    setup
+}
+
+/// One-line facts about this process for the log (no secrets).
+fn log_startup_summary(dir: &Path, setup: Option<&logging::LogSetup>) {
+    let s = logging::sysinfo::SystemInfo::collect();
+    info!("{}", logging::version_line());
+    let ram = match (s.mem_total, s.mem_available) {
+        (Some(t), Some(a)) => format!("{} total / {} available", logging::sysinfo::gib(t), logging::sysinfo::gib(a)),
+        _ => "unknown".into(),
+    };
+    let disk = logging::sysinfo::disk_space(dir).map(|(f, t)| format!("{} free of {}", logging::sysinfo::gib(f), logging::sysinfo::gib(t))).unwrap_or_else(|| "unknown".into());
+    info!(
+        "System: {} ({}), CPU: {} ({} logical), RAM: {ram}, disk: {disk}, Java: not used (native server)",
+        s.os,
+        s.distro.as_deref().unwrap_or("unknown distribution"),
+        s.cpu_model.as_deref().unwrap_or("unknown CPU"),
+        s.logical_cpus
+    );
+    if let Some(st) = setup {
+        let c = &st.config;
+        tracing::debug!(
+            "Logging: console={} file={} debug-file={} ({}, {} MiB x {}) archives kept={} repeat-limit={}/{}s modules={:?}; previous latest.log archived to {}",
+            c.console_level,
+            c.file_level,
+            c.debug_file,
+            c.debug_level,
+            c.debug_max_size_mb,
+            c.debug_max_files,
+            if c.archive_max_files == 0 { "all".to_string() } else { c.archive_max_files.to_string() },
+            c.repeat_limit,
+            c.repeat_window_secs,
+            c.modules,
+            st.rotated.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "-".into())
+        );
     }
 }
 
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogWriter {
-    type Writer = LogWriter;
-    fn make_writer(&'a self) -> Self::Writer {
-        self.clone()
-    }
-}
-
-/// `[HH:MM:SS]` timestamps like the vanilla log layout.
-struct VanillaTime;
-
-impl tracing_subscriber::fmt::time::FormatTime for VanillaTime {
-    fn format_time(&self, w: &mut tracing_subscriber::fmt::format::Writer<'_>) -> std::fmt::Result {
-        write!(w, "{}", chrono::Local::now().format("[%H:%M:%S]"))
-    }
-}
-
-pub fn init_logging(dir: &Path) {
-    let logs = dir.join("logs");
-    let file = std::fs::create_dir_all(&logs)
-        .ok()
-        .and_then(|_| std::fs::File::create(logs.join("latest.log")).ok())
-        .map(|f| Arc::new(parking_lot::Mutex::new(f)));
-    let filter = tracing_subscriber::EnvFilter::try_from_env("MCRS_LOG").unwrap_or_else(|_| "info".into());
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_target(false)
-        .with_ansi(false)
-        .with_writer(LogWriter { file })
-        .with_timer(VanillaTime)
-        .try_init();
+/// Configuration summary after loading (never includes secrets).
+fn log_config_summary(props: &ServerProperties, engine: &config::engine::EngineConfig, net_threads: usize, gen_threads: usize) {
+    info!(
+        "Config: level-name={} online-mode={} max-players={} view-distance={} simulation-distance={} compression-threshold={} white-list={} management-server={} threads: net={net_threads} chunk-gen={gen_threads} io={} chunk-cache={}",
+        props.level_name,
+        props.online_mode,
+        props.max_players,
+        props.view_distance,
+        props.simulation_distance,
+        props.network_compression_threshold,
+        props.white_list,
+        if props.management_server_enabled { "enabled (secret not logged)" } else { "disabled" },
+        engine.threads.io_threads,
+        engine.cache.chunk_cache_size,
+    );
+    let redacted = logging::redact::redact_properties(&config::properties::write_properties(&props.raw, "server.properties"));
+    tracing::debug!("server.properties (secrets redacted):\n{}", redacted.trim_end());
 }
 
 /// Read `server-icon.png` (vanilla requires a 64x64 PNG) as a data URL.
@@ -164,7 +187,8 @@ pub fn run(opts: Options) -> anyhow::Result<()> {
     tune_allocator();
     let started = Instant::now();
     let dir = opts.dir.clone();
-    info!("Starting minecraft server version {} (mcrs {})", mc_data::GAME_VERSION, env!("CARGO_PKG_VERSION"));
+    info!("Starting minecraft server version {}", mc_data::GAME_VERSION);
+    log_startup_summary(&dir, opts.log_setup.as_deref());
     info!("Loading properties");
     let props_path = dir.join("server.properties");
     let mut props = ServerProperties::load(&props_path).context("reading server.properties")?;
@@ -222,6 +246,7 @@ pub fn run(opts: Options) -> anyhow::Result<()> {
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
     let threads = opts.threads.unwrap_or_else(|| engine.gen_threads(cores));
     let net_threads = engine.net_threads(cores);
+    log_config_summary(&props, &engine, net_threads, threads);
     let ip = if props.server_ip.is_empty() { "0.0.0.0".to_string() } else { props.server_ip.clone() };
     let port = props.server_port;
     let shared = Arc::new(Shared::new(dir.clone(), props, lists, data, keypair, sessions, favicon, to_game.clone(), metrics, engine));
@@ -237,6 +262,7 @@ pub fn run(opts: Options) -> anyhow::Result<()> {
         .with_context(|| format!("FAILED TO BIND TO PORT {port}"))?;
     let source: Arc<dyn mc_registry::ResourceSource> = Arc::from(source);
     let game = game::Game::new(shared.clone(), rx, threads, source.clone())?;
+    register_crash_hooks(&shared);
     drop(source);
     runtime.spawn(net::run_listener(shared.clone(), listener));
     game::admin::install(&shared, runtime.handle().clone())?; // skins/admin integration
@@ -259,11 +285,53 @@ pub fn run(opts: Options) -> anyhow::Result<()> {
     }
     spawn_console(to_game);
     info!("Done ({:.3}s)! For help, type \"help\"", started.elapsed().as_secs_f64());
+    // test hook (e2e crash-report test): MCRS_TEST_CRASH=tick panics on the Server thread,
+    // =worker on a plain thread (exercises the emergency save)
+    match std::env::var("MCRS_TEST_CRASH").as_deref() {
+        Ok("tick") => panic!("MCRS_TEST_CRASH=tick: deliberate test panic on the Server thread"),
+        Ok("worker") => {
+            warn!("test hook MCRS_TEST_CRASH=worker: panicking a helper thread after startup");
+            let _ = std::thread::Builder::new().name("mcrs-test-crash".into()).spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                panic!("MCRS_TEST_CRASH=worker: deliberate test panic outside the tick thread");
+            });
+        }
+        _ => {}
+    }
     game.run();
     shared.running.store(false, std::sync::atomic::Ordering::Relaxed);
     runtime.shutdown_timeout(std::time::Duration::from_secs(2));
     info!("Server stopped");
     Ok(())
+}
+
+/// Emergency save (a panic outside the tick thread) and live status for crash reports.
+fn register_crash_hooks(shared: &Arc<Shared>) {
+    let tx = shared.to_game.clone();
+    logging::crash::set_emergency_save(move |timeout| {
+        let (ack_tx, ack_rx) = crossbeam_channel::bounded::<()>(1);
+        let task: Box<dyn FnOnce(&mut game::Game) + Send> = Box::new(move |g| {
+            g.save_all(true, true);
+            let _ = ack_tx.send(());
+        });
+        tx.send(GameMsg::Task(task)).map_err(|_| "the tick thread has stopped".to_string())?;
+        match ack_rx.recv_timeout(timeout) {
+            Ok(()) => Ok(()),
+            Err(crossbeam_channel::RecvTimeoutError::Timeout) => Err(format!("no answer from the tick thread within {}s", timeout.as_secs())),
+            Err(_) => Err("the tick thread stopped before saving".into()),
+        }
+    });
+    let s = Arc::downgrade(shared);
+    logging::crash::set_status(move || {
+        let Some(s) = s.upgrade() else { return Vec::new() };
+        let max = s.props.try_read().map(|p| p.max_players).unwrap_or(0);
+        let online = s.online.try_read().map(|o| o.len().to_string()).unwrap_or_else(|| "?".into());
+        vec![
+            ("Server Running".into(), s.is_running().to_string()),
+            ("Server Started".into(), s.started.load(std::sync::atomic::Ordering::Relaxed).to_string()),
+            ("Player Count".into(), format!("{online} / {max}")),
+        ]
+    });
 }
 
 /// vanilla: DedicatedServer console thread — each stdin line is a command.

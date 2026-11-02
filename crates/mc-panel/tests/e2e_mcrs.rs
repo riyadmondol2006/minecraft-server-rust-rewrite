@@ -84,7 +84,7 @@ async fn mcrs_players_and_skins() {
     assert_eq!(v["enabled"], false);
     let text = std::fs::read_to_string(dir.join("mcrs.toml")).unwrap();
     assert!(text.starts_with("# my engine settings\n[limits]\nview-distance-cap = 16 # keep\n"), "{text}");
-    assert!(!mc_skins::SkinsConfig::from_toml_document(&text).unwrap().enabled);
+    assert_eq!(mc_skins::SkinsConfig::from_toml_document(&text).unwrap().enabled, mc_skins::config::Enabled::Off);
     let (_, v) = c.get("/instances/m/skins").await;
     assert_eq!(v["config"]["enabled"], false);
     // invalid options come back as field errors
@@ -263,7 +263,7 @@ async fn mcrs_players_and_skins() {
     let text = std::fs::read_to_string(dir.join("mcrs.toml")).unwrap();
     assert!(text.starts_with("# my engine settings\n[limits]\nview-distance-cap = 16 # keep\n"), "{text}");
     let cfg = mc_skins::SkinsConfig::from_toml_document(&text).unwrap();
-    assert!(!cfg.enabled);
+    assert_eq!(cfg.enabled, mc_skins::config::Enabled::Off);
     assert_eq!(cfg.providers.mineskin.api_key, "panel-e2e-key", "secret kept across file rewrites");
     let (_, v) = c.get("/instances/m/skins").await;
     assert_eq!(v["source"], "file");

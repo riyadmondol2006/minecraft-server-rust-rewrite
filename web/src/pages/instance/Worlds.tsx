@@ -1,47 +1,20 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { del, enc, fmtBytes, fmtTime, get, post, upload } from "../../api";
 import { Badge, Button, Card, Confirm, Empty, Field, Modal, Notice, Switch, useAction, useLoad, useToast } from "../../components/ui";
 import { useInst } from "../Instance";
 
-// vanilla WorldOptions.parseSeed: trim (<= U+0020), Long.parseLong (Unicode Nd digits in the BMP), else String.hashCode.
-const ND = [0x30, 0x660, 0x6f0, 0x7c0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66, 0xde6, 0xe50, 0xed0, 0xf20, 0x1040, 0x1090, 0x17e0, 0x1810, 0x1946, 0x19d0, 0x1a80, 0x1a90, 0x1b50, 0x1bb0, 0x1c40, 0x1c50, 0xa620, 0xa8d0, 0xa900, 0xa9d0, 0xa9f0, 0xaa50, 0xabf0, 0xff10];
-function digit(u: number) {
-  for (const z of ND) if (u >= z && u < z + 10) return u - z;
-  return -1;
-}
-export function parseSeed(s: string): { value: string | null; how: string } {
-  let a = 0;
-  let b = s.length;
-  while (a < b && s.charCodeAt(a) <= 32) a++;
-  while (b > a && s.charCodeAt(b - 1) <= 32) b--;
-  const t = s.slice(a, b);
-  if (!t) return { value: null, how: "random (empty seed)" };
-  let i = 0;
-  let neg = false;
-  if (t[0] === "-" || t[0] === "+") {
-    neg = t[0] === "-";
-    i = 1;
-  }
-  if (i < t.length) {
-    let acc = 0n;
-    let ok = true;
-    for (; i < t.length; i++) {
-      const dgt = digit(t.charCodeAt(i));
-      if (dgt < 0) {
-        ok = false;
-        break;
-      }
-      acc = acc * 10n - BigInt(dgt);
-      if (acc < -(2n ** 63n)) {
-        ok = false;
-        break;
-      }
-    }
-    if (ok && (neg || acc !== -(2n ** 63n))) return { value: (neg ? acc : -acc).toString(), how: "numeric seed" };
-  }
-  let h = 0;
-  for (let k = 0; k < t.length; k++) h = (Math.imul(h, 31) + t.charCodeAt(k)) | 0;
-  return { value: String(h), how: "text seed → String.hashCode()" };
+// Seed preview from the panel (mc_anvil::seed::parse_seed = vanilla WorldOptions.parseSeed).
+function useSeedPreview(seed: string): { value: string | null; how: string } {
+  const [r, setR] = useState<{ value: string | null; how: string }>({ value: null, how: "random (empty seed)" });
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      get(`/meta/seed?text=${enc(seed)}`)
+        .then((v) => setR({ value: v.seed, how: v.note }))
+        .catch(() => setR({ value: null, how: "preview unavailable" }));
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [seed]);
+  return r;
 }
 
 const PRESETS = [
@@ -122,7 +95,7 @@ export function WorldsTab() {
                       </td>
                       <td className="small">
                         {w.error ? <Badge kind="bad">unreadable</Badge> : <>{w.level?.version_name ?? "?"} <span className="muted">({dv ?? "?"})</span></>}
-                        {dv != null && dv !== data.data_version ? <div><Badge kind={dv > data.data_version ? "bad" : "warn"}>{dv > data.data_version ? "newer than 26.3" : "older — will upgrade"}</Badge></div> : null}
+                        {dv != null && dv !== data.data_version ? <div><Badge kind={dv > data.data_version || (d.config?.kind === "rust" && dv < 4772) ? "bad" : "warn"}>{dv > data.data_version ? "newer than 26.3" : (d.config?.kind === "rust" && dv < 4772 ? "needs conversion by the official server" : "older — will upgrade")}</Badge></div> : null}
                       </td>
                       <td className="mono small">{w.level?.seed ?? "—"}</td>
                       <td className="small">
@@ -199,8 +172,14 @@ function CreateWorld({ onClose, onDone }: { onClose: () => void; onDone: () => v
   const [gamemode, setGamemode] = useState("survival");
   const [hardcore, setHardcore] = useState(false);
   const [structures, setStructures] = useState(true);
+  const [bonus, setBonus] = useState(false);
+  const [spawn, setSpawn] = useState({ x: "", y: "", z: "" });
+  const [border, setBorder] = useState("");
+  const { d } = useInst();
+  const mcrs = d.config?.kind === "rust";
   const { busy, run } = useAction();
-  const parsed = useMemo(() => parseSeed(seed), [seed]);
+  const parsed = useSeedPreview(seed);
+  const spawnSet = spawn.x !== "" || spawn.y !== "" || spawn.z !== "";
   const genErr = useMemo(() => {
     if (!gen.trim()) return null;
     try {
@@ -223,10 +202,22 @@ function CreateWorld({ onClose, onDone }: { onClose: () => void; onDone: () => v
           <Button
             variant="primary"
             busy={busy}
-            disabled={!name || !!genErr}
+            disabled={!name || !!genErr || (bonus && spawnSet)}
             onClick={async () => {
               const r = await run(() =>
-                post(`/instances/${id}/worlds`, { name, seed, level_type: type, generator_settings: gen.trim() ? JSON.parse(gen) : null, difficulty, gamemode, hardcore, generate_structures: structures }),
+                post(`/instances/${id}/worlds`, {
+                  name,
+                  seed,
+                  level_type: type,
+                  generator_settings: gen.trim() ? JSON.parse(gen) : null,
+                  difficulty,
+                  gamemode,
+                  hardcore,
+                  generate_structures: structures,
+                  bonus_chest: bonus,
+                  ...(spawnSet ? { spawn: { x: +spawn.x, y: +spawn.y, z: +spawn.z } } : {}),
+                  ...(border ? { border: { size: +border } } : {}),
+                }),
               );
               if (r) {
                 onDone();
@@ -240,7 +231,9 @@ function CreateWorld({ onClose, onDone }: { onClose: () => void; onDone: () => v
       }
     >
       <div className="stack">
-        <Notice kind="info">Like vanilla, the world is generated by the server on its next start: the panel sets <code>level-name</code> and the world-creation keys in server.properties.</Notice>
+        <Notice kind="info">
+          The panel writes the new world's settings now (level.dat, world_gen_settings.dat, game_rules.dat — what vanilla writes for a new world) and sets <code>level-name</code> and the world-creation keys in server.properties. The terrain is generated by the server when it starts.
+        </Notice>
         <div className="grid cols-2">
           <Field label="Folder name" hint="Becomes level-name." htmlFor="wn">
             <input id="wn" className="input mono" value={name} onChange={(e) => setName(e.target.value)} pattern="[^/\\.][^/\\]*" required />
@@ -278,9 +271,22 @@ function CreateWorld({ onClose, onDone }: { onClose: () => void; onDone: () => v
             <label className="check">
               <Switch checked={structures} onChange={setStructures} label="Generate structures" /> Structures
             </label>
+            <label className="check">
+              <Switch checked={bonus} onChange={setBonus} label="Bonus chest" /> Bonus chest
+            </label>
           </div>
+          <Field label="Fixed spawn (optional)" hint={bonus && spawnSet ? "A bonus chest is only placed at a spawn the server picks; clear the spawn or the bonus chest." : "Empty = the server picks the spawn like vanilla."}>
+            <div className="row" style={{ gap: 6 }}>
+              {(["x", "y", "z"] as const).map((k) => (
+                <input key={k} className="input num" style={{ width: 90 }} placeholder={k.toUpperCase()} value={spawn[k]} onChange={(e) => setSpawn({ ...spawn, [k]: e.target.value })} />
+              ))}
+            </div>
+          </Field>
+          <Field label="World border diameter (optional)" hint={mcrs ? "Not available: mcrs does not implement world borders yet." : "Overworld border centred on 0,0; empty = vanilla default."}>
+            <input className="input num" value={border} disabled={mcrs} onChange={(e) => setBorder(e.target.value)} placeholder="e.g. 10000" />
+          </Field>
         </div>
-        <Field label="Generator settings (JSON, optional)" error={genErr} hint={type === "minecraft:flat" ? 'e.g. {"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:grass_block","height":1}],"biome":"minecraft:plains"}' : 'For single_biome_surface: {"biome":"minecraft:desert"}'}>
+        <Field label="Generator settings (JSON, optional)" error={genErr} hint={type === "minecraft:flat" ? 'e.g. {"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:grass_block","height":1}],"biome":"minecraft:plains"}' : "Only used by the superflat preset (vanilla ignores it otherwise; single biome is always plains on a dedicated server)."}>
           <textarea className="input" rows={4} value={gen} onChange={(e) => setGen(e.target.value)} spellCheck={false} />
         </Field>
       </div>
@@ -331,7 +337,7 @@ function ImportWorld({ onClose, onDone }: { onClose: () => void; onDone: (r: any
       <div className="stack">
         <div className="muted small">
           A <code>.zip</code>, <code>.tar.gz</code> or <code>.tar.zst</code> of a Java Edition world (level.dat at the root or in one folder). The archive is checked for unsafe paths, links and decompression bombs; level.dat and
-          every chunk are validated before the world is installed. Worlds newer than 26.3 (DataVersion 5023) are rejected.
+          every chunk are validated before the world is installed. Worlds newer than 26.3 (DataVersion 5023) are rejected. The official server upgrades any older world. mcrs upgrades 26.1/26.2 worlds itself (and their 1.18+ chunks), but refuses worlds in the pre-26.1 folder layout (1.21.x and older) and pre-1.18 data: open those once with the official 26.3 server (<code>--forceUpgrade</code>) and import that copy.
         </div>
         {err ? <Notice kind="bad">{err}</Notice> : null}
         <Field label="Archive">
@@ -375,6 +381,11 @@ function ValidationReport({ report, note, onClose }: { report: any; note?: strin
           {report.level ? ` · DataVersion ${report.level.data_version} (${report.level.version_name})` : ""}
         </Notice>
         {note ? <div className="muted small">{note}</div> : null}
+        <div className="small">
+          Server: <strong>{report.server ?? "?"}</strong> · folder layout: <strong>{report.layout}</strong>
+          {report.upgrade ? <> · {report.upgrade}</> : null}
+        </div>
+        {report.corrupted ? <Notice kind="bad">Damaged data found. Nothing was repaired — restore a backup or let the official server regenerate the affected chunks.</Notice> : null}
         {report.errors?.map((e: string) => (
           <Notice kind="bad" key={e}>
             {e}
@@ -390,6 +401,20 @@ function ValidationReport({ report, note, onClose }: { report: any; note?: strin
           <br />
           Chunk-level: {report.deep_validation}
         </div>
+        {report.deep ? (
+          <div className="small muted">
+            Records: {report.deep.records} · current {report.deep.current} · older {report.deep.older + report.deep.too_old} (pre-1.18: {report.deep.too_old}) · newer {report.deep.newer} · damaged {report.deep.corrupt}
+          </div>
+        ) : null}
+        {report.region_files_bad?.length ? (
+          <div className="diff">
+            {report.region_files_bad.map((x: string, i: number) => (
+              <div key={"h" + i} className="del">
+                {x}
+              </div>
+            ))}
+          </div>
+        ) : null}
         {report.deep?.issues?.length ? (
           <div className="diff">
             {report.deep.issues.map((x: string, i: number) => (
@@ -496,7 +521,8 @@ function NameWorld({ kind, world, onClose, onDone }: { kind: "clone" | "rename";
 }
 
 function Datapacks({ world, onClose }: { world: string; onClose: () => void }) {
-  const { id, can } = useInst();
+  const { id, can, d } = useInst();
+  const alive = ["running", "starting", "stopping"].includes(d.status);
   const [data, reload] = useLoad<any>(() => get(`/instances/${id}/worlds/${enc(world)}/datapacks`), [id, world]);
   const { busy, run } = useAction();
   const toast = useToast();
@@ -549,7 +575,7 @@ function Datapacks({ world, onClose }: { world: string; onClose: () => void }) {
                   <td>
                     <Switch
                       checked={p.enabled}
-                      disabled={!admin || busy}
+                      disabled={!admin || busy || (data?.live_toggle_supported === false && alive)}
                       label={`Enable ${p.name}`}
                       onChange={async (v) => {
                         const r = await run(() => post(`/instances/${id}/worlds/${enc(world)}/datapacks/${enc(p.id)}`, { enabled: v }));
@@ -588,29 +614,34 @@ function BorderSpawn() {
   const [sp, setSp] = useState({ x: "0", y: "64", z: "0" });
   const { busy, run } = useAction();
   const running = d.status === "running";
+  const mcrs = d.config?.kind === "rust";
+  const editable = running || d.status === "stopped" || d.status === "crashed";
   return (
     <Card title="World border & spawn (active world)">
-      {!running ? <div className="muted small" style={{ marginBottom: 10 }}>Applied with <code>/worldborder</code> and <code>/setworldspawn</code>; start the server to use these.</div> : null}
+      <div className="muted small" style={{ marginBottom: 10 }}>
+        {running ? <>Applied live with <code>/worldborder</code> and <code>/setworldspawn</code>.</> : <>Server stopped: written to the active world's files (level.dat spawn, world_border.dat).</>}
+        {mcrs ? " mcrs: world borders are not implemented yet; /setworldspawn is not implemented yet, so set the spawn while the server is stopped." : null}
+      </div>
       <div className="grid cols-2">
         <div className="stack">
           <div className="grid cols-3">
             <Field label="Center X">
-              <input className="input num" value={cx} onChange={(e) => setCx(e.target.value)} disabled={!running} />
+              <input className="input num" value={cx} onChange={(e) => setCx(e.target.value)} disabled={!editable || mcrs} />
             </Field>
             <Field label="Center Z">
-              <input className="input num" value={cz} onChange={(e) => setCz(e.target.value)} disabled={!running} />
+              <input className="input num" value={cz} onChange={(e) => setCz(e.target.value)} disabled={!editable || mcrs} />
             </Field>
             <Field label="Diameter">
-              <input className="input num" value={size} onChange={(e) => setSize(e.target.value)} placeholder="e.g. 10000" disabled={!running} />
+              <input className="input num" value={size} onChange={(e) => setSize(e.target.value)} placeholder="e.g. 10000" disabled={!editable || mcrs} />
             </Field>
           </div>
           <div className="row">
             <Field label="Over seconds">
-              <input className="input num" style={{ width: 120 }} value={secs} onChange={(e) => setSecs(e.target.value)} disabled={!running} />
+              <input className="input num" style={{ width: 120 }} value={secs} onChange={(e) => setSecs(e.target.value)} disabled={!editable || mcrs} />
             </Field>
             <Button
               busy={busy}
-              disabled={!running}
+              disabled={!editable || mcrs}
               onClick={() =>
                 run(() => post(`/instances/${id}/border`, { center_x: +cx, center_z: +cz, ...(size ? { size: +size, seconds: +secs } : {}) }), "World border updated")
               }
@@ -623,12 +654,12 @@ function BorderSpawn() {
           <div className="grid cols-3">
             {(["x", "y", "z"] as const).map((k) => (
               <Field key={k} label={`Spawn ${k.toUpperCase()}`}>
-                <input className="input num" value={sp[k]} onChange={(e) => setSp({ ...sp, [k]: e.target.value })} disabled={!running} />
+                <input className="input num" value={sp[k]} onChange={(e) => setSp({ ...sp, [k]: e.target.value })} disabled={!editable} />
               </Field>
             ))}
           </div>
           <div>
-            <Button busy={busy} disabled={!running} onClick={() => run(() => post(`/instances/${id}/spawn`, { x: +sp.x, y: +sp.y, z: +sp.z }), "Spawn set")}>
+            <Button busy={busy} disabled={!editable} onClick={() => run(() => post(`/instances/${id}/spawn`, { x: +sp.x, y: +sp.y, z: +sp.z }), "Spawn set")}>
               Set world spawn
             </Button>
           </div>

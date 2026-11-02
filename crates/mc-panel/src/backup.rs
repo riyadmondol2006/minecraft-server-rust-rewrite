@@ -99,7 +99,15 @@ pub async fn create(app: &Arc<App>, inst: &Arc<Instance>, kind: &str, note: &str
     }
     let dir = app.backups_dir(&cfg.id);
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let file = format!("{}-{stamp}-{scope}.tar.zst", cfg.id);
+    // Two backups within one second must not share a file (retention of one would delete both).
+    let taken = |f: &str| dir.join(f).exists() || dir.join(f).with_extension("partial").exists();
+    let mut file = format!("{}-{stamp}-{scope}.tar.zst", cfg.id);
+    for n in 2.. {
+        if !taken(&file) {
+            break;
+        }
+        file = format!("{}-{stamp}-{n}-{scope}.tar.zst", cfg.id);
+    }
     let out = dir.join(&file);
     let root = cfg.dir.clone();
     let level = cfg.backup.compression_level;
@@ -200,6 +208,7 @@ pub async fn restore(app: &Arc<App>, inst: &Arc<Instance>, b: &Backup) -> Result
     let scope = b.scope.clone();
     let world = active_world(&cfg.dir);
     let dir = cfg.dir.clone();
+    let kind = if cfg.kind == instance::Kind::Rust { crate::world::ServerKind::Mcrs } else { crate::world::ServerKind::Java };
     let res = tokio::task::spawn_blocking(move || -> Result<String, String> {
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
         let staging = dir.join(format!(".panel-restore-{stamp}"));
@@ -233,7 +242,7 @@ pub async fn restore(app: &Arc<App>, inst: &Arc<Instance>, b: &Backup) -> Result
         for r in &restored {
             let p = dir.join(r);
             if p.join("level.dat").is_file() {
-                let v = crate::world::validate_world(&p);
+                let v = crate::world::validate_world(&p, kind, false);
                 if !v.ok {
                     return Err(format!("restored world '{r}' failed validation: {}", v.errors.join("; ")));
                 }

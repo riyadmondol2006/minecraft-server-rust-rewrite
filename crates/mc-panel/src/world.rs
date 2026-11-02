@@ -187,12 +187,134 @@ fn count_mca(p: &Path) -> usize {
         .unwrap_or(0)
 }
 
+/// Which server will load the world (their compatibility rules differ).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ServerKind {
+    /// The official server: vanilla DataFixerUpper upgrades any older world on start.
+    Java,
+    /// mcrs: mc-datafix upgrades records of DataVersion 2852+ (1.18+), but only in the 26.1+
+    /// folder layout (mcrs has no FileFixerUpper, see `mc_server::game::world::check_layout`).
+    Mcrs,
+}
+
+/// First DataVersion of the 26.1 folder layout (vanilla FileFixerUpper fixes at 4772).
+pub const LAYOUT_26_1: i32 = 4772;
+/// Oldest record mc-datafix can upgrade (late 1.18 development; 1.18 release = 2860).
+pub const DATAFIX_MIN: i32 = 2852;
+/// Pre-26.1 folders at the world root (mcrs refuses to start on any of them).
+pub const LEGACY_DIRS: [&str; 6] = ["region", "DIM-1", "DIM1", "playerdata", "entities", "poi"];
+
+/// Region-file record statistics of one deep scan (read-only; nothing is repaired).
+#[derive(Clone, Debug, Serialize, Default)]
+pub struct DeepScan {
+    pub region_files: usize,
+    pub records: usize,
+    pub current: usize,
+    /// Older than 26.3 but upgradable by mc-datafix (>= 2852).
+    pub older: usize,
+    /// Older than 2852 (pre-1.18): only the official server can upgrade them.
+    pub too_old: usize,
+    pub newer: usize,
+    pub missing_version: usize,
+    /// Damaged records/headers (unreadable chunk data, invalid header entries).
+    pub corrupt: usize,
+    pub oldest_version: Option<i32>,
+    /// Up to 200 problem descriptions.
+    pub issues: Vec<String>,
+    pub issue_count: usize,
+}
+
+impl DeepScan {
+    fn issue(&mut self, s: String) {
+        self.issue_count += 1;
+        if self.issues.len() < 200 {
+            self.issues.push(s);
+        }
+    }
+}
+
+fn region_coords(p: &Path) -> Option<(i32, i32)> {
+    let stem = p.file_stem()?.to_str()?;
+    let mut it = stem.split('.');
+    if it.next()? != "r" {
+        return None;
+    }
+    let (x, z) = (it.next()?.parse().ok()?, it.next()?.parse().ok()?);
+    it.next().is_none().then_some((x, z))
+}
+
+/// Read every record of every region file (`region/`, `entities/`, `poi/` of all dimensions)
+/// read-only and classify it by DataVersion; damage is reported, never fixed.
+pub fn deep_scan(world: &Path) -> DeepScan {
+    let mut s = DeepScan::default();
+    for e in walkdir::WalkDir::new(world).follow_links(false).max_depth(8).into_iter().filter_map(Result::ok) {
+        if !e.file_type().is_file() || e.path().extension().and_then(|x| x.to_str()) != Some("mca") {
+            continue;
+        }
+        let p = e.path();
+        let rel = p.strip_prefix(world).unwrap_or(p).display().to_string();
+        s.region_files += 1;
+        let Some((rx, rz)) = region_coords(p) else {
+            s.issue(format!("{rel}: not a region file name (r.<x>.<z>.mca)"));
+            continue;
+        };
+        let mut r = match mc_anvil::RegionFile::open_read_only(p) {
+            Ok(r) => r,
+            Err(e) => {
+                s.corrupt += 1;
+                s.issue(format!("{rel}: {e}"));
+                continue;
+            }
+        };
+        for w in r.warnings().to_vec() {
+            s.corrupt += 1;
+            s.issue(format!("{rel}: {w}"));
+        }
+        for slot in r.occupied_slots() {
+            let (x, z) = (rx.wrapping_mul(32).wrapping_add((slot % 32) as i32), rz.wrapping_mul(32).wrapping_add((slot / 32) as i32));
+            match r.read_nbt(x, z) {
+                Ok(Some(c)) => {
+                    s.records += 1;
+                    match mc_anvil::data_version(&c) {
+                        Some(DATA_VERSION) => s.current += 1,
+                        Some(v) if v > DATA_VERSION => {
+                            s.newer += 1;
+                            s.issue(format!("{rel} chunk ({x},{z}): DataVersion {v} is newer than {DATA_VERSION}"));
+                        }
+                        Some(v) => {
+                            if v < DATAFIX_MIN { s.too_old += 1 } else { s.older += 1 }
+                            s.oldest_version = Some(s.oldest_version.map_or(v, |o| o.min(v)));
+                        }
+                        None => {
+                            s.missing_version += 1;
+                            s.issue(format!("{rel} chunk ({x},{z}): no DataVersion"));
+                        }
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    s.corrupt += 1;
+                    s.issue(format!("{rel} chunk ({x},{z}): {e}"));
+                }
+            }
+        }
+    }
+    s
+}
+
 #[derive(Clone, Debug, Serialize, Default)]
 pub struct Validation {
     pub ok: bool,
     pub level: Option<LevelSummary>,
     /// "same", "older", "newer", "unknown"
     pub compatibility: String,
+    /// Server the verdict is for.
+    pub server: Option<ServerKind>,
+    /// "26.x" (dimensions/), "legacy" (region/, DIM-1/, playerdata/ ...), "mixed", "empty".
+    pub layout: String,
+    /// What happens on the next start (upgrade path), or why it cannot load.
+    pub upgrade: Option<String>,
     pub errors: Vec<String>,
     pub warnings: Vec<String>,
     pub region_files_checked: usize,
@@ -200,6 +322,10 @@ pub struct Validation {
     pub dimensions: Vec<Dimension>,
     /// Honest note about what was not checked.
     pub deep_validation: String,
+    /// Record-level scan (`deep=true`), else `None`.
+    pub deep: Option<DeepScan>,
+    /// Damaged data found (headers or records); nothing was repaired.
+    pub corrupted: bool,
 }
 
 /// Header-level sanity check of one region file. Returns a problem description.
@@ -234,40 +360,47 @@ pub fn check_region_file(p: &Path) -> Option<String> {
     (bad > 0).then(|| format!("{bad} chunk entries point outside the file"))
 }
 
-pub fn validate_world(world: &Path) -> Validation {
-    let mut v = Validation {
-        compatibility: "unknown".into(),
-        deep_validation: "pending: chunk-level validation needs mc-anvil validate_world (not available yet); only level.dat and region headers were checked".into(),
-        ..Default::default()
-    };
+pub fn legacy_dirs(world: &Path) -> Vec<&'static str> {
+    LEGACY_DIRS.into_iter().filter(|d| world.join(d).is_dir()).collect()
+}
+
+/// Structural validation for `server`. With `deep`, every region record is read (read-only).
+pub fn validate_world(world: &Path, server: ServerKind, deep: bool) -> Validation {
+    let mut v = Validation { compatibility: "unknown".into(), server: Some(server), layout: "empty".into(), ..Default::default() };
     if !world.join("level.dat").is_file() {
         v.errors.push("level.dat not found".into());
         return v;
     }
-    match summarize_level(world) {
+    let legacy = legacy_dirs(world);
+    let modern = world.join("dimensions").is_dir() || world.join("players").is_dir();
+    v.layout = match (legacy.is_empty(), modern) {
+        (true, true) => "26.x",
+        (false, false) => "legacy",
+        (false, true) => "mixed",
+        (true, false) => "empty",
+    }
+    .into();
+    let dv = match summarize_level(world) {
         Ok(s) => {
-            match s.data_version {
-                Some(dv) if dv == DATA_VERSION => v.compatibility = "same".into(),
-                Some(dv) if dv < DATA_VERSION => {
-                    v.compatibility = "older".into();
-                    v.warnings.push(format!(
-                        "world DataVersion {dv} is older than {DATA_VERSION} ({VERSION_NAME}); the server will upgrade it on start — keep a backup"
-                    ));
-                }
-                Some(dv) => {
-                    v.compatibility = "newer".into();
-                    v.errors.push(format!("world DataVersion {dv} is newer than {DATA_VERSION} ({VERSION_NAME}); it cannot be loaded"));
-                }
-                None => v.warnings.push("level.dat has no DataVersion (pre-1.9 world?)".into()),
-            }
             if s.was_modded == Some(true) {
                 v.warnings.push("world was opened by a modded server".into());
             }
+            let dv = s.data_version;
             v.level = Some(s);
+            dv
         }
-        Err(e) => v.errors.push(format!("level.dat unreadable: {e}")),
+        Err(e) => {
+            v.errors.push(format!("level.dat unreadable: {e}"));
+            None
+        }
+    };
+    match dv {
+        Some(d) if d == DATA_VERSION => v.compatibility = "same".into(),
+        Some(d) if d < DATA_VERSION => v.compatibility = "older".into(),
+        Some(_) => v.compatibility = "newer".into(),
+        None => {}
     }
-    for e in walkdir::WalkDir::new(world).follow_links(false).max_depth(6).into_iter().filter_map(Result::ok) {
+    for e in walkdir::WalkDir::new(world).follow_links(false).max_depth(8).into_iter().filter_map(Result::ok) {
         if e.file_type().is_symlink() {
             v.errors.push(format!("symlink in world: {}", e.path().strip_prefix(world).unwrap_or(e.path()).display()));
         }
@@ -279,7 +412,72 @@ pub fn validate_world(world: &Path) -> Validation {
         }
     }
     if !v.region_files_bad.is_empty() {
-        v.warnings.push(format!("{} region files look corrupted", v.region_files_bad.len()));
+        v.corrupted = true;
+        v.warnings.push(format!("{} region files have damaged headers (see region_files_bad); nothing was repaired", v.region_files_bad.len()));
+    }
+    if deep {
+        let s = deep_scan(world);
+        v.deep_validation = format!(
+            "read {} records in {} region files: {} at {DATA_VERSION}, {} older, {} newer, {} damaged",
+            s.records, s.region_files, s.current, s.older + s.too_old, s.newer, s.corrupt
+        );
+        if s.corrupt > 0 {
+            v.corrupted = true;
+            v.warnings.push(format!(
+                "{} damaged chunk records/header entries (listed below). Nothing was repaired: the official server would treat them as missing and regenerate those chunks; mcrs refuses to load or overwrite them",
+                s.corrupt
+            ));
+        }
+        if s.newer > 0 {
+            v.errors.push(format!("{} chunk records are newer than {VERSION_NAME} (DataVersion > {DATA_VERSION})", s.newer));
+        }
+        v.deep = Some(s);
+    } else {
+        v.deep_validation = "not run (deep=true reads every chunk record)".into();
+    }
+    let too_old_records = v.deep.as_ref().map_or(0, |s| s.too_old);
+    let fix_hint = "Open it once with the official 26.3 server (for example a Java instance in this panel) started with --forceUpgrade, which converts the folder layout and upgrades every chunk, then import that copy";
+    match (server, dv) {
+        (_, Some(d)) if d > DATA_VERSION => {
+            v.errors.push(format!("world DataVersion {d} is newer than {DATA_VERSION} ({VERSION_NAME}); it cannot be loaded (downgrades are not supported)"));
+        }
+        (ServerKind::Java, Some(d)) if d < DATA_VERSION => {
+            v.upgrade = Some(format!(
+                "the official server upgrades this world from DataVersion {d} with vanilla DataFixerUpper on start (chunks are upgraded as they load; --forceUpgrade upgrades all at once). Keep a backup: the upgrade cannot be undone"
+            ));
+            v.warnings.push(v.upgrade.clone().unwrap_or_default());
+        }
+        (ServerKind::Java, None) => {
+            v.warnings.push("level.dat has no DataVersion (a world from before 1.9); the official server will try to upgrade it — keep a backup".into());
+        }
+        (ServerKind::Mcrs, None) => {
+            v.errors.push(format!("level.dat has no DataVersion (a world from before 1.9): mcrs cannot load it. {fix_hint}."));
+        }
+        (ServerKind::Mcrs, Some(d)) => {
+            if !legacy.is_empty() || d < LAYOUT_26_1 {
+                let what = if d < DATAFIX_MIN {
+                    format!("DataVersion {d} is from before 1.18 (mcrs upgrades records from 1.18 / DataVersion {DATAFIX_MIN} on)")
+                } else {
+                    format!("DataVersion {d} is from before 26.1")
+                };
+                let folders = if legacy.is_empty() { String::new() } else { format!(" and it uses the pre-26.1 folder layout ({})", legacy.join(", ")) };
+                v.errors.push(format!(
+                    "mcrs cannot load this world: {what}{folders}. mcrs does not implement vanilla's world-layout conversion (FileFixerUpper) and refuses to start on it rather than create a fresh world next to it. {fix_hint}."
+                ));
+                v.upgrade = Some("needs conversion by the official 26.3 server first".into());
+            } else if d < DATA_VERSION {
+                v.upgrade = Some(format!(
+                    "mcrs upgrades this world from DataVersion {d} with mc-datafix (a port of vanilla DataFixerUpper): level.dat on start, chunks as they load. Keep a backup: the upgrade cannot be undone"
+                ));
+                v.warnings.push(v.upgrade.clone().unwrap_or_default());
+            }
+            if too_old_records > 0 && v.errors.is_empty() {
+                v.errors.push(format!(
+                    "{too_old_records} chunk records are older than 1.18 (DataVersion < {DATAFIX_MIN}); mcrs cannot upgrade them and would refuse those chunks. {fix_hint}."
+                ));
+            }
+        }
+        _ => {}
     }
     v.dimensions = dimensions(world);
     v.ok = v.errors.is_empty();
@@ -374,7 +572,7 @@ mod tests {
         let mut root = Compound::new();
         root.insert("Data".into(), Tag::Compound(data));
         write_nbt_file_gz(&d.path().join("level.dat"), &root).unwrap();
-        let v = validate_world(d.path());
+        let v = validate_world(d.path(), ServerKind::Java, true);
         assert!(v.ok, "{v:?}");
         assert_eq!(v.compatibility, "same");
         set_datapack_enabled(d.path(), "file/x.zip", true).unwrap();
@@ -383,5 +581,67 @@ mod tests {
         let s = summarize_level(d.path()).unwrap();
         assert!(s.enabled_datapacks.is_empty());
         assert_eq!(s.disabled_datapacks, ["file/x.zip"]);
+    }
+
+    fn level(dir: &Path, dv: i32) {
+        let mut data = Compound::new();
+        data.insert("DataVersion".into(), Tag::Int(dv));
+        let mut root = Compound::new();
+        root.insert("Data".into(), Tag::Compound(data));
+        write_nbt_file_gz(&dir.join("level.dat"), &root).unwrap();
+    }
+
+    #[test]
+    fn compatibility_depends_on_the_server() {
+        // 1.21.11 world in the pre-26.1 layout: Java upgrades it, mcrs refuses with a fix hint
+        let d = tempfile::tempdir().unwrap();
+        level(d.path(), 4671);
+        std::fs::create_dir_all(d.path().join("region")).unwrap();
+        let j = validate_world(d.path(), ServerKind::Java, false);
+        assert!(j.ok && j.compatibility == "older" && j.layout == "legacy", "{j:?}");
+        let m = validate_world(d.path(), ServerKind::Mcrs, false);
+        assert!(!m.ok);
+        assert!(m.errors[0].contains("mcrs cannot load this world") && m.errors[0].contains("--forceUpgrade"), "{m:?}");
+        // pre-1.18 data
+        level(d.path(), 2730);
+        let m = validate_world(d.path(), ServerKind::Mcrs, false);
+        assert!(m.errors[0].contains("before 1.18"), "{m:?}");
+        // a 26.2 world in the 26.x layout: both upgrade it
+        let d = tempfile::tempdir().unwrap();
+        level(d.path(), 4790);
+        std::fs::create_dir_all(d.path().join("dimensions/minecraft/overworld/region")).unwrap();
+        let m = validate_world(d.path(), ServerKind::Mcrs, false);
+        assert!(m.ok && m.upgrade.as_deref().unwrap_or("").contains("mc-datafix"), "{m:?}");
+        // newer: refused by both
+        level(d.path(), DATA_VERSION + 1);
+        assert!(!validate_world(d.path(), ServerKind::Java, false).ok);
+        assert!(!validate_world(d.path(), ServerKind::Mcrs, false).ok);
+    }
+
+    #[test]
+    fn deep_scan_reports_damage_without_repairing() {
+        let d = tempfile::tempdir().unwrap();
+        level(d.path(), DATA_VERSION);
+        let reg = d.path().join("dimensions/minecraft/overworld/region");
+        std::fs::create_dir_all(&reg).unwrap();
+        let p = reg.join("r.0.0.mca");
+        let mut r = mc_anvil::RegionFile::open(&p, false).unwrap();
+        for x in 0..2 {
+            let mut c = Compound::new();
+            c.insert("DataVersion".into(), Tag::Int(if x == 0 { DATA_VERSION } else { 3000 }));
+            r.write_nbt(x, 0, &c, mc_anvil::Compression::Zlib).unwrap();
+        }
+        drop(r);
+        let ok = validate_world(d.path(), ServerKind::Mcrs, true);
+        let s = ok.deep.as_ref().unwrap();
+        assert_eq!((s.records, s.current, s.older, s.corrupt), (2, 1, 1, 0), "{ok:?}");
+        assert!(!ok.corrupted);
+        // point chunk (1,0) past the end of the file
+        let mut data = std::fs::read(&p).unwrap();
+        data[4..8].copy_from_slice(&[0x7f, 0, 0, 1]);
+        std::fs::write(&p, &data).unwrap();
+        let v = validate_world(d.path(), ServerKind::Mcrs, true);
+        assert!(v.corrupted && v.deep.as_ref().unwrap().corrupt >= 1, "{v:?}");
+        assert_eq!(std::fs::read(&p).unwrap(), data, "never repaired");
     }
 }

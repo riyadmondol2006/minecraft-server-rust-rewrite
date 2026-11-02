@@ -1173,6 +1173,17 @@ Code: `crates/mc-server/src/chunk/` (rules and determinism argument in `chunk/mo
   - Verified after these changes: `vanilla_pipeline_diff` 591/591 + 566/566, `determinism_1_vs_8_threads` (block
     content identical; the border sky-layer flake above appeared in 1 of 3 runs), chunk unit tests, 226 mc-server lib
     tests, `world_pipeline`, `skins_admin`.
+- 📊 Generation scaling through the server (`mcrs:pregen`, 61×61 = 3,721 chunks, 8 physical cores): 4 workers 103,
+  8 workers 137–173 chunks/s; workers are ~65 % idle and the tick thread ~96 % idle while pre-generating, so the
+  pipeline is latency-bound (4-row pregen window; every row runs terrain → decoration → conversion → light →
+  promotion), plus 6.8 % of worker samples waiting on `mc_anvil::RegionStorage`'s cache mutex (held across a batch's
+  fsyncs). A 16-row window measured 169/173 vs 117/161 (4 rows) but was not adopted: it was tested together with
+  the restore bug below and the time to re-verify it ran out. Not done: per-region-file locks in mc-anvil.
+- 📊 Memory (`run/perf/scripts/mem.sh`: fresh world, one idle client at view 32, 4,761 overworld chunks loaded):
+  idle RSS ≈ 100 MiB for both builds; per loaded chunk baseline 216 KiB, this build 247 KiB (more threads: tick
+  pool, serialization on the workers → more glibc arenas holding freed memory); with `MALLOC_ARENA_MAX=4` 221 KiB,
+  `=2` **208 KiB** (cross-team request: arena cap in `lib.rs::tune_allocator`). Not changed: packet-cache cap
+  (128 MiB per level), palette storage.
 - Known gaps: `spawn` status, dragon fight, blending/`UpgradeData`, structures in superflat,
   FileFixerUpper (see above); scheduling scans all pipeline entries each tick (≈ 10–30 ms per
   tick at ~19k entries in the view-64 load, within budget but the main remaining tick cost); the cross-team items (structure manager deadlock workaround, mc-data
@@ -1634,7 +1645,7 @@ mc-skins records them as `originalValue` (the mod loses them); corrupt skin file
 - 🟡 Network rates are host-wide (no per-process accounting on Linux); per-server network only for mcrs.
   Java TPS needs the console probe (adds `tick query` lines to the server's own latest.log; set
   tps_probe_secs = 0 to disable). Java TPS while the server is paused (empty) reflects the last ticks.
-- 🟡 World border/spawn only via commands on a running server (no offline level.dat editing).
+- 🟡 World border/spawn: live via commands, offline via level.dat/world_border.dat (mcrs: no border, no live /setworldspawn).
   No automated browser test suite checked in (Playwright runs were manual).
 - 🟡 Players/Skins gaps: editing offline player files while stopped is ❌ not implemented (read-only);
   give with item components is not offered; item slots show abbreviations, not textures (no Mojang
@@ -1645,8 +1656,25 @@ mc-skins records them as `originalValue` (the mod loses them); corrupt skin file
   mcrs limits are surfaced as-is: cross-dimension teleport and gives that do not fit answer "not
   implemented yet"; ender chest is `null` (unsupported) in `mcrs:players/details`. Real MineSkin PNG
   upload/URL signing was not exercised end-to-end (it publishes the image to MineSkin; no API key).
+- 🔬 Feature audit B (worlds/packs/pregen/backups, docs/features/B-worlds.md, `tests/e2e_worlds.rs` against a real
+  mcrs + bot): world validation is now server-aware (mcrs refuses pre-26.1 layouts / pre-1.18 data on import and
+  activation with a fix hint; Java "upgrades on start"), a read-only per-record deep scan flags damage (`corrupted`)
+  without repairing it, worlds are pre-created with `mc_anvil::create_new_world` (bonus chest, fixed spawn, border
+  for Java), the seed preview uses `GET /meta/seed` (mc_anvil parse_seed), offline spawn/border editing, pregen centre
+  converted from blocks to chunks, Java live pack enable rescans first. Verified e2e: `/seed` for "Hello World",
+  pack on/off changes mcrs behaviour, pregen r=32 pause/resume/cancel, hot backup, byte-identical restore and
+  export→import, clone/rename/delete, dimension reset, import of an official-26.2 world played in mcrs, 1.21.11 import refused.
+  🟡 Java flows, scheduled backups/retention, pregen CPU/RAM display not exercised in that audit.
 - Known: a running server writes server.properties itself after live changes (vanilla behaviour), so
   comments added by hand may be lost when keys are changed live.
+
+- 🔬 Feature audit A (server control, console, metrics, players, access, alerts, scheduler, HTTPS) —
+  see docs/features/A-server-control.md. Fixed: Rust instances now find `mcrs` next to the panel
+  executable (then instance dir, then PATH) and take the user's server.jar as `vanilla_jar` (copied in,
+  passed as `--vanilla`), both shown on the Overview; console `stop` / in-game `/stop` no longer counts as
+  a crash; stop while starting waits for readiness instead of SIGTERM after 60 s. Open 🟡: scheduler runs
+  a missed occurrence immediately after panel downtime (no grace window); give-up-after-N-crashes not
+  exercised live; self-signed cert blocks automated browsers (UI checks ran on `--tls off`).
 
 ## Benchmarks
 🟡 Harness done and run once at modest scale (**preliminary — shared, loaded machine**); full-scale
@@ -1684,6 +1712,12 @@ bench-results/preliminary-REPORT.md, bench-results/charts/; raw logs in bench-re
     59 vs 49 ms) with tick spikes up to 0.95 s; max sustainable walking players (tested 1/10/25, TPS ≥ 19.5,
     p95 ≤ 50 ms, no failures): Java 10, mcrs 1. One mcrs 10-player repetition lost all 10 bots to the
     movement-kick bug (cross-team request) — annotated in the report, values unmodified.
+- 📌 [perf agent, 2026-11-02] The preliminary scenario was **not** re-run (scope change: no more benchmark runs);
+  targeted before/after measurements of the perf work are in "World pipeline" → "Save / tick-stall work" and under
+  Skins. Harness finding: on this machine CPUs 0-7 (`server_cpus`) are **4 physical cores + their SMT siblings**
+  (`thread_siblings_list` 0-1, 2-3, …), so the "4 → 8 threads" rows measured hyper-threads: the terrain kernel
+  (`gen-kernel --stages terrain`, 1,000 chunks) gave 369–391 → 412–450 chunks/s on CPUs 0-7 but 361–388 → **659–671**
+  (+75–80 %) on 8 physical cores (CPUs 0,2,…,14). Use one logical CPU per core for thread-scaling rows.
 - ❌ Not done: full-scale run on a quiet machine (procedure in docs/benchmarks.md); Java thread scaling
   through the server (only the kernel varies threads); Java pre-generation (vanilla has none — N/A);
   MSPT percentiles are computed differently per side until mcrs implements `tick query`; mobs/redstone
@@ -1882,6 +1916,41 @@ server.jar, no reference data, no oracle dumps, no vanilla worlds) and pass with
   snippets in docs/deployment.md are untested); the panel's HTTP/2 CSRF problem below makes direct browser access over
   TLS unusable until fixed (reverse proxy with HTTP/1.1 upstream works by design, verified only with curl --http1.1).
 
+## Logging
+
+Logging & diagnostics (docs/logging.md). **Works and verified:**
+- mcrs console + `logs/latest.log` in the official server's log4j layout `[HH:MM:SS] [thread/LEVEL]: msg`
+  (game on a thread named `Server thread`), vanilla startup rotation to `logs/YYYY-MM-DD-N.log.gz`
+  (mtime date, highest+1, max 7 per day, empty file not archived — all four checked on the official
+  server, `run/logging/vanilla_rotation2.sh`) and midnight rollover; `logs/debug.log` (module target,
+  thread, ms, own level, size rotation with gzip, keeps N); `[logging]` in mcrs.toml + `MCRS_LOG` /
+  `MCRS_DEBUG_LOG`; per-callsite rate limit with summaries; ring of recent lines.
+- Startup: build line (version, git commit via build.rs, rustc, protocol, data version), system line
+  (OS, distro, CPU, RAM, disk, no Java), config summary without secrets. Play decode errors (packet id,
+  name, size, no body), management call failures (method only), "Can't keep up!" + slowest-tick phase
+  breakdown.
+- Panic hook → vanilla-style crash report (backtrace, thread, redacted configs, last 200 lines, system
+  details); emergency save via the tick thread for panics elsewhere (verified e2e: "Saved the game");
+  tick-thread panics are honestly reported as not saved.
+- Panel: `panel-data/logs/panel.log` (rotating) with supervisor events (start pid, exit code/signal,
+  crash/restart, SIGTERM/SIGKILL escalation), RPC failures; Logs page: live tail, level/text/time filters,
+  downloads, copy last 200 lines, one-click diagnostic bundle (admin+, audited, secrets redacted + value
+  scrubbing, caps).
+- Tests: `cargo test -p mc-server --lib logging::` (13), `--test logging_e2e` (real binary),
+  `cargo test -p mc-panel --lib diag_bundle panel_log`, `--test diagnostics` (HTTP, RBAC, zip, markers).
+
+**Missing / known issues:**
+- Other mcrs thread names differ from vanilla (`mcrs-net`, `mcrs-worker-N` vs `Netty …`, `Worker-Main-N`);
+  early vanilla lines on `ServerMain`/`Worker-Main` have no mcrs equivalent.
+- Skin-restorer actions are logged only as far as `game/skins.rs` / mc-skins already log (not edited:
+  owned by another agent). Chunk/datafix errors use the existing messages of `chunk/**` (not edited).
+- The panel's `mcrs.toml` editor does not validate `[logging]` keys yet (the section is preserved; the
+  server validates and warns at startup).
+- Release builds are `panic = "abort"`: any panic (also in a network task) ends the server; it is reported.
+- Log level changes need a restart (no live reload).
+- Frontend: typechecked (`tsc --noEmit`); `web/dist` not rebuilt in this task and the Logs page was not
+  checked in a browser.
+
 ## Cross-team requests
 (append-only: `- [from area → to area] request`)
 - [coordinator → server, panel] Built-in skin restoring (docs/skins.md): integrate `mc-skins` into mc-server (login hook, /skin, refresh sequence, `mcrs:skins/*` RPC) and add the panel "Skins" page with on/off switch. Scheduled as a follow-up once the current server and panel tasks finish.
@@ -2069,8 +2138,11 @@ server.jar, no reference data, no oracle dumps, no vanilla worlds) and pass with
 - [perf → gameplay-A2] Natural spawning costs 18–36 ms per tick with 25 walking players (~1,800–2,100 entity-ticking chunks; `entity::spawn::tick_chunks` before the first random tick); stack samples: `spawn_category_for_position` → `Level::get_block`/`block_state` (~17 % of the tick thread), `zoom_biome`/`biome_at`, `heightmap_height`, two `entity_ticking_chunks()` Vec allocations per tick. It is now the largest per-tick cost (p95/p99 with 25 players).
 - [perf → gameplay-B] Random ticks: 5–24 ms per tick over ~2,000 entity-ticking chunks with 25 players (`ticks::tick_chunk`).
 - [perf → coordinator (mc-world)] `PalettedContainer::get_index` → `get_packed` divides by a runtime `per = 64 / bits` (div + mod) on every block read: ~10 % self time of the tick thread in spawn-heavy ticks. Vanilla's `SimpleBitStorage` uses precomputed magic multiply constants per bit width; a per-`bits` table (or storing `per`/magic in the container) would make every `block_state` read cheaper.
+- [perf → coordinator (lib.rs)] glibc arenas: `mallopt(M_ARENA_MAX, 2)` next to the existing `M_MMAP_THRESHOLD` in `tune_allocator` cut RSS per loaded chunk from 247 to 208 KiB at view 32 (measured with `MALLOC_ARENA_MAX=2`; `=4`: 221 KiB). Generation throughput with the cap was not measured; please check before adopting.
+- [perf → worldgen-structures] Added `StructureManager::load_chunk_structures_keep_live` (additive): mc-server restores a record's `structures` without replacing starts that are already in memory. Replacing them lost placement state (a mineshaft corridor's placed-spawner flag) when an evicted proto chunk was read back, and a second chunk placed the spawner again.
 - [perf → client-compat] The two ~2 s "Can't keep up" spikes at view 32 are reproduced and fixed (World pipeline section, "View-32 'Can't keep up' spikes"); the worldgen deadlock regression test stays green.
 - [perf → bench] (1) The walking-bot workload at HEAD measured players that never received new chunks (movement bug above, fixed in the working tree): HEAD's 10/25-player tick numbers understate the real load. (2) mcrs now accepts `[skins] enabled = "auto"` (default; inactive with online-mode=true, active offline) — the bench's `enabled = false` stays valid.
+- [feature audit B (panel worlds) → server/gameplay] Done at the coordinator's request in `mc-server/src/item/resources.rs`: world data packs are now selected from level.dat `DataPacks {Enabled, Disabled}` (vanilla `configurePackRepository` via `PackStack::from_world`) instead of auto-loading every pack; verified by e2e (`function` from a disabled pack is unknown). Still missing in mcrs, which the panel reports as 501/409: `/datapack`, `/worldborder` and the world border itself (`world_border.dat` is not read), `/setworldspawn`, data-pack registries/tags, and FileFixerUpper for pre-26.1 layouts.
 
 ## Known issues
 - ~~[review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`~~ **Resolved** (storage fix): `players/data/<uuid>.dat`, see storage-review.md C1.

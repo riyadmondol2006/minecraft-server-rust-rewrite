@@ -390,6 +390,8 @@ async fn enter_play(
                 let name = mc_data::packets::play::serverbound::NAMES.get(id as usize).copied().unwrap_or("?");
                 // vanilla: "Internal Exception: DecoderException: Failed to decode packet ..."
                 let msg = format!("Failed to decode packet 'serverbound/{name}': {e}");
+                // logging: phase, id and size only (never the body: chat must not be dumped)
+                warn!("{} ({addr}): decode error in play phase, packet id 0x{id:02x} ({name}), {} bytes: {e}", profile.name, body.len());
                 out.disconnect(Component::translatable("disconnect.genericReason", vec![Component::text(msg.clone())]));
                 break msg;
             }

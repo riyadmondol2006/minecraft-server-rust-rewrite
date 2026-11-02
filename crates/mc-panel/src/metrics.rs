@@ -160,6 +160,11 @@ struct HostPrev {
 /// The sampling loop. Runs forever.
 pub async fn run_sampler(app: Arc<App>) {
     let interval = Duration::from_secs(app.cfg.metrics_interval_secs.clamp(2, 60));
+    run_sampler_every(app, interval).await
+}
+
+/// The sampling loop with an explicit interval (tests use a short one).
+pub async fn run_sampler_every(app: Arc<App>, interval: Duration) {
     let mut prev: HashMap<String, Prev> = HashMap::new();
     let mut host_prev: Option<HostPrev> = None;
     let mut disk_cache: HashMap<String, (Instant, u64)> = HashMap::new();

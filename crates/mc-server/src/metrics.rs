@@ -38,6 +38,77 @@ impl Rate {
     }
 }
 
+/// Tick phases timed on the tick thread for `mcrs:metrics/tick_breakdown` (performance advisor).
+/// Level phases are summed over all dimensions; time not covered by a phase is reported as `other`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Packets and management calls handled at the start of the tick.
+    Messages,
+    /// Generation/loading results, promotion to full chunks.
+    ChunkPipeline,
+    /// Data-pack `#minecraft:tick` functions.
+    Functions,
+    /// Simulation-distance ticking sets.
+    TickingUpdate,
+    BlockTicks,
+    FluidTicks,
+    /// Natural spawning + random ticks (`tickChunks`).
+    ChunkTicks,
+    /// Block-change broadcast.
+    Broadcast,
+    TrackEntities,
+    TrackPlayers,
+    BlockEvents,
+    Entities,
+    BlockEntities,
+    Light,
+    /// Players, deferred actions and pre-generation scheduling.
+    Players,
+    Unload,
+    SendChunks,
+    Autosave,
+}
+
+pub const PHASES: [(Phase, &str, &str); 18] = [
+    (Phase::Messages, "messages", "Incoming packets and management calls"),
+    (Phase::ChunkPipeline, "chunk_pipeline", "Chunk generation/loading results"),
+    (Phase::Functions, "functions", "Data-pack tick functions"),
+    (Phase::TickingUpdate, "ticking_update", "Simulation-distance bookkeeping"),
+    (Phase::BlockTicks, "block_ticks", "Scheduled block ticks (redstone, ...)"),
+    (Phase::FluidTicks, "fluid_ticks", "Scheduled fluid ticks"),
+    (Phase::ChunkTicks, "chunk_ticks", "Mob spawning and random ticks"),
+    (Phase::Broadcast, "broadcast", "Block-change broadcast"),
+    (Phase::TrackEntities, "track_entities", "Entity tracking (who sees what)"),
+    (Phase::TrackPlayers, "track_players", "Player tracking"),
+    (Phase::BlockEvents, "block_events", "Block events (pistons, note blocks, ...)"),
+    (Phase::Entities, "entities", "Entity ticking (mobs, items, projectiles)"),
+    (Phase::BlockEntities, "block_entities", "Block entities (furnaces, hoppers, ...)"),
+    (Phase::Light, "light", "Light engine"),
+    (Phase::Players, "players", "Player ticking and pre-generation scheduling"),
+    (Phase::Unload, "unload", "Chunk unloading"),
+    (Phase::SendChunks, "send_chunks", "Chunk sending (encoding)"),
+    (Phase::Autosave, "autosave", "Autosave and eager chunk saving"),
+];
+const NPHASE: usize = PHASES.len();
+
+/// One tick's phase times in microseconds (saturating), plus the total work time.
+#[derive(Clone, Copy)]
+struct PhaseSample {
+    tick: u64,
+    at_ms: u64,
+    total_us: u32,
+    us: [u32; NPHASE],
+}
+
+/// Last slow ticks (> 50 ms) kept with their breakdown.
+const SLOW_KEEP: usize = 32;
+
+#[derive(Default)]
+struct PhaseHistory {
+    samples: VecDeque<PhaseSample>,
+    slow: VecDeque<PhaseSample>,
+}
+
 pub struct Metrics {
     pub started: Instant,
     pub bytes_in: AtomicU64,

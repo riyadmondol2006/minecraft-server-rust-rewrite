@@ -553,6 +553,7 @@ pub fn handle(g: &mut Game, method: &str, params: Value) -> R {
             Err(RpcError::not_found("mcrs:metrics is disabled in mcrs.toml ([metrics] enabled = false)"))
         }
         "mcrs:metrics" => Ok(g.shared.metrics.snapshot()),
+        "mcrs:perf/report" => Ok(super::perf_report::report(g)), // feature D
         m if m.starts_with("mcrs:pregen/") => super::pregen::rpc(g, m, &params),
         m if m.starts_with("mcrs:players/") => super::admin::rpc(g, m, &params),
         _ => Err(RpcError::not_found(format!("Method not found: {method}"))),

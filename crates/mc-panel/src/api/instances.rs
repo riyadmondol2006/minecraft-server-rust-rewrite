@@ -106,28 +106,46 @@ pub async fn create(State(app): State<Arc<App>>, actor: Actor, Json(b): Json<Val
         return Err(conflict("management port already used by another instance"));
     }
     // Java: the jar is copied into the instance so it is self-contained.
-    let jar_src = b["server_jar"].as_str().map(PathBuf::from);
-    if kind == Kind::Java {
-        let src = jar_src.clone().ok_or_else(|| bad("server_jar (path to the official server.jar) is required for Java instances"))?;
+    // Rust: the official server.jar is the vanilla data source (`--vanilla`), copied in as well.
+    let jar_src = match kind {
+        Kind::Java => b["server_jar"].as_str(),
+        Kind::Rust => b["vanilla_jar"].as_str().or(b["server_jar"].as_str()),
+    }
+    .map(str::trim)
+    .filter(|s| !s.is_empty())
+    .map(PathBuf::from);
+    let check_jar = |src: &PathBuf| -> ApiResult<()> {
         if !src.is_file() {
             return Err(bad(format!("server jar not found: {}", src.display())));
         }
         let mut head = [0u8; 4];
-        std::fs::File::open(&src).and_then(|mut f| f.read_exact(&mut head)).map_err(|e| bad(format!("cannot read jar: {e}")))?;
+        std::fs::File::open(src).and_then(|mut f| f.read_exact(&mut head)).map_err(|e| bad(format!("cannot read jar: {e}")))?;
         if &head != b"PK\x03\x04" {
-            return Err(bad("server_jar is not a jar (zip) file"));
+            return Err(bad(format!("{} is not a jar (zip) file", src.display())));
         }
+        Ok(())
+    };
+    match (kind, &jar_src) {
+        (Kind::Java, None) => return Err(bad("server_jar (path to the official server.jar) is required for Java instances")),
+        (Kind::Rust, None) if !dir.join("server.jar").is_file() && std::env::var_os("MCRS_VANILLA").is_none() => {
+            return Err(bad("vanilla_jar is required: the path to your official 26.3 server.jar (mcrs reads the vanilla data from it)"));
+        }
+        (_, Some(src)) => check_jar(src)?,
+        _ => {}
     }
     cfg.validate().map_err(bad)?;
     std::fs::create_dir_all(&dir).map_err(|e| bad(format!("cannot create {}: {e}", dir.display())))?;
-    if kind == Kind::Java {
-        let src = jar_src.unwrap_or_default();
+    if let Some(src) = jar_src {
         let canon_src = src.canonicalize().unwrap_or(src.clone());
         let target = dir.join("server.jar");
         if canon_src != target.canonicalize().unwrap_or(target.clone()) {
             std::fs::copy(&src, &target).map_err(|e| internal(format!("copying the jar failed: {e}")))?;
         }
-        cfg.server_jar = "server.jar".into();
+        if kind == Kind::Java {
+            cfg.server_jar = "server.jar".into();
+        } else {
+            cfg.vanilla_jar = "server.jar".into();
+        }
     }
     if b["accept_eula"].as_bool() == Some(true) {
         write_eula(&dir).map_err(internal)?;
@@ -166,6 +184,10 @@ pub async fn get_one(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<S
     s["eula_accepted"] = json!(std::fs::read_to_string(cfg.dir.join("eula.txt")).map(|t| PropertiesFile::parse(&t).get("eula").is_some_and(|v| v.eq_ignore_ascii_case("true"))).unwrap_or(false));
     s["capabilities"] = json!(app.caps);
     s["features"] = features(&inst);
+    if cfg.kind == Kind::Rust {
+        s["resolved_binary"] = json!(cfg.binary_path());
+        s["resolved_vanilla"] = if cfg.has_explicit_vanilla_arg() { json!("(--vanilla in engine arguments)") } else { json!(cfg.vanilla_path()) };
+    }
     Ok(Json(s))
 }
 
@@ -426,16 +448,182 @@ pub struct LogFileQuery {
     source: String,
     name: String,
     tail: Option<usize>,
+    /// live tail: return only lines after this byte offset (plain files; from `next_offset`)
+    offset: Option<u64>,
+    /// minimum level: trace|debug|info|warn|error (lines without a level are kept)
+    level: Option<String>,
+    /// case-insensitive substring filter
+    q: Option<String>,
+    /// time range on the line timestamp, `HH:MM[:SS]` (latest.log) or a `YYYY-MM-DD HH:MM` prefix (debug.log)
+    from: Option<String>,
+    to: Option<String>,
+}
+
+fn level_rank(s: &str) -> Option<u8> {
+    Some(match s.to_ascii_uppercase().as_str() {
+        "TRACE" => 0,
+        "DEBUG" => 1,
+        "INFO" => 2,
+        "WARN" | "WARNING" => 3,
+        "ERROR" | "FATAL" => 4,
+        _ => return None,
+    })
+}
+
+/// Level and timestamp of a vanilla (`[HH:MM:SS] [t/LEVEL]:`) or debug.log line.
+fn line_meta(l: &str) -> (Option<u8>, Option<&str>) {
+    if !l.starts_with('[') {
+        return (None, None);
+    }
+    let ts = l[1..].split(']').next();
+    let lvl = l.find("]: ").or_else(|| l.find("] [")).and_then(|_| {
+        // the `/LEVEL]` part of `[thread/LEVEL]`
+        let i = l.find("/")?;
+        let rest = &l[i + 1..];
+        let end = rest.find(']')?;
+        level_rank(&rest[..end])
+    });
+    (lvl, ts)
+}
+
+/// Lines kept by the level / text / time filters.
+pub fn filter_log_lines<'a>(lines: impl Iterator<Item = &'a str>, level: Option<u8>, q: Option<&str>, from: Option<&str>, to: Option<&str>) -> Vec<&'a str> {
+    let q = q.map(str::to_lowercase).filter(|s| !s.is_empty());
+    let mut keep_cont = true; // continuation lines (stack traces) follow their head line
+    lines
+        .filter(|l| {
+            let (lv, ts) = line_meta(l);
+            if ts.is_none() {
+                return keep_cont && q.as_ref().is_none_or(|q| l.to_lowercase().contains(q));
+            }
+            let mut ok = level.is_none_or(|min| lv.is_none_or(|x| x >= min));
+            if let (Some(f), Some(t)) = (from, ts) {
+                ok &= t >= f;
+            }
+            if let (Some(to), Some(t)) = (to, ts) {
+                ok &= t[..to.len().min(t.len())] <= *to;
+            }
+            keep_cont = ok;
+            ok && q.as_ref().is_none_or(|q| l.to_lowercase().contains(q))
+        })
+        .collect()
 }
 
 pub async fn log_file(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<LogFileQuery>) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::View)?;
     let p = resolve_log(&inst, &q.source, &q.name)?;
-    let text = tokio::task::spawn_blocking(move || read_log(&p)).await.map_err(internal)?.map_err(internal)?;
-    let lines: Vec<&str> = text.lines().collect();
+    let level = match q.level.as_deref().filter(|s| !s.is_empty()) {
+        Some(l) => Some(level_rank(l).ok_or_else(|| bad("level must be trace, debug, info, warn or error"))?),
+        None => None,
+    };
+    if q.q.as_ref().is_some_and(|s| s.len() > 500) {
+        return Err(bad("q must be at most 500 characters"));
+    }
+    let gz = q.name.ends_with(".gz");
+    let offset = q.offset.filter(|_| !gz);
+    let (text, size, reset) = tokio::task::spawn_blocking(move || -> std::io::Result<(String, u64, bool)> {
+        match offset {
+            Some(off) => {
+                use std::io::{Read, Seek};
+                let mut f = crate::fsutil::open_read_nofollow(&p)?;
+                let size = f.metadata()?.len();
+                // the file was rotated/truncated: start over
+                let (start, reset) = if off > size { (0, true) } else { (off, false) };
+                let start = start.max(size.saturating_sub(4 << 20));
+                f.seek(std::io::SeekFrom::Start(start))?;
+                let mut buf = Vec::new();
+                f.take(size - start).read_to_end(&mut buf)?;
+                // only complete lines; the rest comes next time
+                let cut = buf.iter().rposition(|b| *b == b'\n').map(|i| i + 1).unwrap_or(0);
+                buf.truncate(cut);
+                Ok((String::from_utf8_lossy(&buf).into_owned(), start + cut as u64, reset))
+            }
+            None => {
+                let size = std::fs::metadata(&p)?.len();
+                Ok((read_log(&p)?, size, false))
+            }
+        }
+    })
+    .await
+    .map_err(internal)?
+    .map_err(internal)?;
+    let all: Vec<&str> = text.lines().collect();
+    let filtered = level.is_some() || q.q.is_some() || q.from.is_some() || q.to.is_some();
+    let lines = if filtered { filter_log_lines(all.iter().copied(), level, q.q.as_deref(), q.from.as_deref(), q.to.as_deref()) } else { all.clone() };
     let tail = q.tail.unwrap_or(5000).min(100_000);
     let start = lines.len().saturating_sub(tail);
-    Ok(Json(json!({"name": q.name, "total_lines": lines.len(), "truncated": start > 0, "lines": &lines[start..]})))
+    Ok(Json(json!({
+        "name": q.name, "total_lines": all.len(), "matched_lines": lines.len(), "truncated": start > 0,
+        "lines": &lines[start..], "next_offset": if gz { Value::Null } else { json!(size) }, "reset": reset,
+    })))
+}
+
+/// Raw download of one log file (viewer: the same data the viewer can already read).
+pub async fn log_download(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<LogFileQuery>) -> ApiResult<Response> {
+    let inst = access(&app, &actor, &id, Perm::View)?;
+    let p = resolve_log(&inst, &q.source, &q.name)?;
+    let bytes = tokio::task::spawn_blocking(move || -> std::io::Result<Vec<u8>> {
+        let f = crate::fsutil::open_read_nofollow(&p)?;
+        let mut v = Vec::new();
+        f.take(512 << 20).read_to_end(&mut v)?;
+        Ok(v)
+    })
+    .await
+    .map_err(internal)?
+    .map_err(internal)?;
+    let ctype = if q.name.ends_with(".gz") { "application/gzip" } else { "text/plain; charset=utf-8" };
+    let fname: String = format!("{id}-{}", q.name).chars().filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c)).collect();
+    Ok(([(header::CONTENT_TYPE, ctype.to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{fname}\""))], bytes).into_response())
+}
+
+/// One-click diagnostic bundle (admin, audited). docs/logging.md.
+pub async fn diagnostic_bundle(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>) -> ApiResult<Response> {
+    let inst = access(&app, &actor, &id, Perm::Admin)?;
+    let cfg = inst.cfg.read().clone();
+    let mut info = json!({
+        "generated_at": chrono::Local::now().to_rfc3339(),
+        "panel": {"version": env!("CARGO_PKG_VERSION"), "commit": crate::panel_log::COMMIT},
+        "instance": inst.summary(),
+        "last_exit": inst.rt.lock().last_exit,
+        "system": crate::diag_bundle::system_info(&cfg.dir),
+    });
+    let now = crate::db::now();
+    info["metrics_last_15min"] = crate::metrics::query(&app.db, &id, now - 900, now, None, 30);
+    info["game_metrics_now"] = serde_json::to_value(&*inst.game.lock()).unwrap_or(Value::Null);
+    if cfg.kind == Kind::Rust {
+        let bin = cfg.binary_path();
+        let r = tokio::time::timeout(std::time::Duration::from_secs(5), tokio::process::Command::new(&bin).arg("--version").kill_on_drop(true).output()).await;
+        info["server_version"] = match r {
+            Ok(Ok(o)) if o.status.success() => json!(String::from_utf8_lossy(&o.stdout).trim()),
+            Ok(Ok(o)) => json!(format!("{} --version failed: {}", bin.display(), o.status)),
+            Ok(Err(e)) => json!(format!("cannot run {}: {e}", bin.display())),
+            Err(_) => json!("timed out"),
+        };
+    } else {
+        info["server_version"] = json!(format!("official server, jar {}", cfg.server_jar));
+    }
+    let input = crate::diag_bundle::BundleInput {
+        instance_id: id.clone(),
+        instance_dir: cfg.dir.clone(),
+        console_dir: inst.console.log_dir().to_path_buf(),
+        panel_log_dir: Some(app.data_dir.join("logs")),
+        info,
+        extra_secrets: Vec::new(),
+    };
+    let r = tokio::task::spawn_blocking(move || crate::diag_bundle::build(&input)).await.map_err(internal)?;
+    let (bytes, manifest) = match r {
+        Ok(v) => v,
+        Err(e) => {
+            actor.audit(&app, "instance.diagnostics_bundle", Some(&id), "", json!({"error": e.to_string()}), false);
+            tracing::error!("{id}: diagnostic bundle failed: {e}");
+            return Err(internal(e));
+        }
+    };
+    actor.audit(&app, "instance.diagnostics_bundle", Some(&id), "", json!({"bytes": bytes.len(), "files": manifest.len()}), true);
+    tracing::info!("{id}: diagnostic bundle downloaded by {} ({} bytes, {} files)", actor.user.username, bytes.len(), manifest.len());
+    let fname = format!("mcrs-diagnostics-{id}-{}.zip", chrono::Local::now().format("%Y%m%d-%H%M%S"));
+    let fname: String = fname.chars().filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c)).collect();
+    Ok(([(header::CONTENT_TYPE, "application/zip".to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{fname}\""))], bytes).into_response())
 }
 
 #[derive(Deserialize)]
@@ -553,6 +741,9 @@ pub async fn properties(State(app): State<Arc<App>>, actor: Actor, Path(id): Pat
         "running": inst.status() == Status::Running,
         "rpc_connected": inst.rpc_client().is_some(),
         "max_view_distance": max_view(&inst),
+        "kind": inst.cfg.read().kind,
+        "effects": props_schema::PROPERTIES.iter().map(|d| (d.key, props_schema::effect(d))).collect::<std::collections::BTreeMap<_, _>>(),
+        "mcrs_notes": props_schema::PROPERTIES.iter().filter_map(|d| props_schema::mcrs_note(d.key).map(|n| (d.key, n))).collect::<std::collections::BTreeMap<_, _>>(),
         "managed_keys": if managed { json!(["management-server-enabled", "management-server-host", "management-server-port", "management-server-secret", "management-server-tls-enabled"]) } else { json!([]) },
     })))
 }
@@ -641,12 +832,18 @@ pub async fn save_properties(State(app): State<Arc<App>>, actor: Actor, Path(id)
     crate::fsutil::write_atomic(&path, plan.new_text.as_bytes()).map_err(internal)?;
     let mut live = Map::new();
     let mut restart_required = Vec::new();
+    let mut new_world_only = Vec::new();
     let client = inst.rpc_client().filter(|_| inst.status() == Status::Running);
     for (k, v) in &plan.changed {
-        let setter = props_schema::find(k).and_then(|d| d.rpc_set);
+        let def = props_schema::find(k);
+        let setter = def.and_then(|d| d.rpc_set);
         match (&client, setter, v, b["apply_live"].as_bool().unwrap_or(true)) {
             (Some(c), Some((method, param)), Some(v), true) => {
                 let r = c.call1(method, param, rpc_value(k, v)).await;
+                if r.is_err() && inst.is_alive() {
+                    // The file has the new value but the running server rejected it.
+                    restart_required.push(k.clone());
+                }
                 live.insert(k.clone(), match r {
                     Ok(x) => json!({"ok": true, "result": x}),
                     Err(e) => json!({"ok": false, "error": e.to_string()}),
@@ -654,14 +851,37 @@ pub async fn save_properties(State(app): State<Arc<App>>, actor: Actor, Path(id)
             }
             _ => {
                 if inst.is_alive() {
-                    restart_required.push(k.clone());
+                    if def.is_some_and(|d| props_schema::effect(d) == props_schema::Effect::NewWorld) {
+                        new_world_only.push(k.clone());
+                    } else {
+                        restart_required.push(k.clone());
+                    }
                 }
             }
         }
     }
+    // The server rewrites server.properties itself after every live change (vanilla
+    // `Settings.store`, sorted, comments dropped); put the comment-preserving text back. The values
+    // are identical, the running server does not re-read the file.
+    if !live.is_empty() && live.values().all(|v| v["ok"] == true) {
+        // The server stores the file shortly after answering; keep watching for a moment.
+        let mut quiet = 0;
+        for _ in 0..30 {
+            if std::fs::read(&path).map(|cur| cur != plan.new_text.as_bytes()).unwrap_or(false) {
+                let _ = crate::fsutil::write_atomic(&path, plan.new_text.as_bytes());
+                quiet = 0;
+            } else {
+                quiet += 1;
+                if quiet >= 4 {
+                    break;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    }
     let audit_changes: Map<String, Value> = plan.changed.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
     actor.audit(&app, "instance.properties", Some(&id), "", json!({"changes": audit_changes, "live": live}), true);
-    Ok(Json(json!({"ok": true, "diff": plan.diff, "applied_live": live, "restart_required": restart_required})))
+    Ok(Json(json!({"ok": true, "diff": plan.diff, "applied_live": live, "restart_required": restart_required, "new_world_only": new_world_only})))
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -65,6 +65,12 @@ export function Overview() {
         )}
       </div>
 
+      {rust && (
+        <div className="muted small">
+          mcrs binary: <code>{d.resolved_binary ?? d.config?.binary ?? "—"}</code> · vanilla data: <code>{d.resolved_vanilla ?? "not set (mcrs falls back to $MCRS_VANILLA)"}</code>
+        </div>
+      )}
+
       {rust ? (
         ext?.supported === false ? (
           <Unsupported title="Extended metrics unavailable" reason={ext.reason} />

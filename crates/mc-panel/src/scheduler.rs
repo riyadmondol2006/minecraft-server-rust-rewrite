@@ -179,29 +179,76 @@ pub async fn run_and_record(app: &Arc<App>, job: &Job) {
     }
 }
 
+/// Misfire grace window: an occurrence that is more than this many seconds overdue (the panel
+/// was down, or the job was disabled at the time) is skipped instead of run late.
+pub const MISFIRE_GRACE_SECS: i64 = 60;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Due {
+    No,
+    Run,
+    /// Every occurrence since `base` is older than the grace window; the value is the first one.
+    Missed(i64),
+}
+
+/// Whether a job whose previous run (or creation) was at `base` is due at `now`. At most one
+/// run per check, however many occurrences passed.
+pub fn due(cron: &str, base: i64, now: i64) -> Due {
+    let Some(first) = next_after(cron, base) else { return Due::No };
+    if first > now {
+        return Due::No;
+    }
+    match next_after(cron, base.max(now - MISFIRE_GRACE_SECS - 1)) {
+        Some(n) if n <= now => Due::Run,
+        _ => Due::Missed(first),
+    }
+}
+
+/// One scheduler pass at time `t`. Returns the handles of the jobs it started.
+pub fn tick_jobs(app: &Arc<App>, t: i64) -> Vec<tokio::task::JoinHandle<()>> {
+    let mut started = Vec::new();
+    for job in list(app, None) {
+        if !job.enabled {
+            continue;
+        }
+        let epoch_key = format!("job_epoch:{}", job.id);
+        let base = match (job.last_run, app.db.kv_get(&epoch_key).and_then(|v| v.parse().ok())) {
+            (Some(r), _) => r,
+            (None, Some(e)) => e,
+            (None, None) => {
+                // First sight of the job: occurrences count from now on.
+                let _ = app.db.kv_set(&epoch_key, &t.to_string());
+                continue;
+            }
+        };
+        match due(&job.cron, base, t) {
+            Due::No => {}
+            Due::Run => {
+                // Mark as run first so a slow job is not started twice.
+                let _ = app.db.with(|c| c.execute("UPDATE jobs SET last_run=?2, last_status='running' WHERE id=?1", params![job.id, t]));
+                let app2 = app.clone();
+                started.push(tokio::spawn(async move { run_and_record(&app2, &job).await }));
+            }
+            Due::Missed(at) => {
+                let when = chrono::Local.timestamp_opt(at, 0).single().map(|d| d.format("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_else(|| at.to_string());
+                let msg = format!("missed run skipped: due at {when}, more than {MISFIRE_GRACE_SECS}s ago (panel down or job disabled)");
+                tracing::warn!("job '{}' ({}): {msg}", job.name, job.instance_id);
+                let _ = app.db.with(|c| {
+                    c.execute("UPDATE jobs SET last_run=?2, last_status='skipped', last_message=?3 WHERE id=?1", params![job.id, t, msg])
+                });
+                crate::audit::record_system(app, "job.missed", Some(&job.instance_id), &job.name, json!({"kind": job.kind, "due_at": at, "result": msg}), true);
+                app.emit(Some(&job.instance_id), "job", json!({"id": job.id, "name": job.name, "status": "skipped", "message": msg}));
+            }
+        }
+    }
+    started
+}
+
 pub async fn run_scheduler(app: Arc<App>) {
     let mut tick = tokio::time::interval(Duration::from_secs(5));
     loop {
         tick.tick().await;
-        let t = now();
-        for job in list(&app, None) {
-            if !job.enabled {
-                continue;
-            }
-            // Due if an occurrence fell between the last run (or creation) and now.
-            let base = job.last_run.unwrap_or_else(|| app.db.kv_get(&format!("job_epoch:{}", job.id)).and_then(|v| v.parse().ok()).unwrap_or(t));
-            if job.last_run.is_none() && app.db.kv_get(&format!("job_epoch:{}", job.id)).is_none() {
-                let _ = app.db.kv_set(&format!("job_epoch:{}", job.id), &t.to_string());
-                continue;
-            }
-            let Some(next) = next_after(&job.cron, base) else { continue };
-            if next <= t {
-                // Mark as run first so a slow job is not started twice.
-                let _ = app.db.with(|c| c.execute("UPDATE jobs SET last_run=?2, last_status='running' WHERE id=?1", params![job.id, t]));
-                let app2 = app.clone();
-                tokio::spawn(async move { run_and_record(&app2, &job).await });
-            }
-        }
+        tick_jobs(&app, now());
     }
 }
 
@@ -220,5 +267,22 @@ mod tests {
         assert!(validate_job("command", "0 * * * *", &json!({"command": "say hi"})).is_ok());
         assert!(validate_job("command", "0 * * * *", &json!({"command": "say\nstop"})).is_err());
         assert!(validate_job("nope", "0 * * * *", &json!({})).is_err());
+    }
+
+    #[test]
+    fn misfire_policy_with_fake_clock() {
+        let at = |h, m, s| chrono::Local.with_ymd_and_hms(2026, 3, 10, h, m, s).unwrap().timestamp();
+        let daily = "0 4 * * *";
+        // last run yesterday-ish (03:00); checks at various "now" values
+        assert_eq!(due(daily, at(3, 0, 0), at(3, 59, 59)), Due::No);
+        assert_eq!(due(daily, at(3, 0, 0), at(4, 0, 0)), Due::Run);
+        assert_eq!(due(daily, at(3, 0, 0), at(4, 1, 0)), Due::Run, "exactly at the grace limit");
+        assert_eq!(due(daily, at(3, 0, 0), at(4, 1, 1)), Due::Missed(at(4, 0, 0)));
+        // panel down for hours: the 04:00 run is skipped, not run at 09:00
+        assert_eq!(due(daily, at(3, 0, 0), at(9, 0, 0)), Due::Missed(at(4, 0, 0)));
+        // several missed occurrences, the latest still within grace: one run
+        assert_eq!(due("*/10 * * * *", at(3, 0, 0), at(4, 0, 30)), Due::Run);
+        assert_eq!(due("*/10 * * * *", at(3, 0, 0), at(4, 5, 0)), Due::Missed(at(3, 10, 0)));
+        assert_eq!(due("not cron", at(3, 0, 0), at(9, 0, 0)), Due::No);
     }
 }

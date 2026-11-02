@@ -101,6 +101,8 @@ pub struct Shared {
     pub engine: EngineConfig,
     /// Skins + admin integration (`game::admin`), installed once the runtime exists.
     pub ext: std::sync::OnceLock<crate::game::admin::Ext>,
+    /// Tick-phase timing and profiles for `mcrs:perf/report` (performance advisor).
+    pub perf: crate::perf_monitor::PerfMonitor,
 }
 
 impl Shared {
@@ -136,6 +138,7 @@ impl Shared {
             started: AtomicBool::new(false),
             engine,
             ext: std::sync::OnceLock::new(),
+            perf: Default::default(),
         }
     }
     pub fn next_conn_id(&self) -> ConnId {
