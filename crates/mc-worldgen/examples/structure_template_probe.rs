@@ -22,6 +22,13 @@ fn main() {
         t.palettes.first().map(|p| p.blocks.len()).unwrap_or(0),
         t.entities.len()
     );
+    let mut hist = std::collections::BTreeMap::<String, usize>::new();
+    for b in t.palettes.first().map(|p| p.blocks.as_slice()).unwrap_or(&[]) {
+        *hist.entry(b.state.block().name().to_string()).or_default() += 1;
+    }
+    for (k, v) in &hist {
+        println!("  {v:5} {k}");
+    }
     for j in t.jigsaws(BlockPos::ZERO, Rotation::None) {
         println!(
             "  {:?} {} name={:?} pool={} target={} prio={}/{}",

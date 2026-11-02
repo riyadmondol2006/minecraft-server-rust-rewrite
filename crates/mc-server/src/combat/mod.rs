@@ -79,6 +79,8 @@ pub struct PlayerCombat {
     pub on_ground_no_blocks: bool,
     /// vanilla isSwimming (shared flag 4, from updateSwimming)
     pub swimming: bool,
+    /// vanilla LivingEntity DATA_ARROW_COUNT_ID (arrows stuck in the player, slot 12)
+    pub arrow_count: i32,
 }
 
 /// vanilla ServerPlayer.RespawnConfig
@@ -123,6 +125,7 @@ impl PlayerCombat {
             main_supporting_block: None,
             on_ground_no_blocks: false,
             swimming: false,
+            arrow_count: 0,
         }
     }
 }

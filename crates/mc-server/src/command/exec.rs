@@ -431,9 +431,12 @@ fn run_chain(g: &mut Game, chain: &[&ParsedContext], mut sources: Vec<CmdSource>
         }
     }
     let ctx = chain[last];
+    // vanilla alias literals redirect to their target node: the final context's path starts
+    // below the target, so the target's name is put back in front
+    let alias = if last >= 1 { alias_target(&chain[last - 1].path()) } else { None };
     let mut total = 0i32;
     for s in sources {
-        match run_command(g, ctx, &s, line) {
+        match run_command(g, ctx, &s, line, alias) {
             Ok(r) => {
                 total = total.wrapping_add(r);
                 for st in &s.store_callbacks {
@@ -472,6 +475,8 @@ fn modify(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> CRes
     let one = |x: CmdSource| Ok(vec![x]);
     match path {
         ["run"] | [] => one(s.clone()),
+        // vanilla alias literals (`.redirect(node)` without a modifier): the source passes through
+        ["xp"] | ["tp"] | ["tell"] | ["w"] | ["tm"] => one(s.clone()),
         ["as", ..] => {
             let v = optional_entities(g, c, s, "targets")?;
             Ok(v.into_iter().map(|t| CmdSource { entity: Some(t), ..s.clone() }).collect())
@@ -799,7 +804,28 @@ fn snapshot_of(g: &Game, tg: Target) -> Option<crate::predicate::entity::EntityS
 }
 
 /// Run the last context of a chain for one source.
-fn run_command(g: &mut Game, c: &ParsedContext, s: &CmdSource, line: &str) -> Res {
+/// The command an alias literal redirects to (`/xp` → `experience`, ...).
+fn alias_target(path: &[&'static str]) -> Option<&'static str> {
+    Some(match path {
+        ["xp"] => "experience",
+        ["tp"] => "teleport",
+        ["tell"] | ["w"] => "msg",
+        ["tm"] => "teammsg",
+        _ => return None,
+    })
+}
+
+fn run_command(g: &mut Game, c: &ParsedContext, s: &CmdSource, line: &str, alias: Option<&'static str>) -> Res {
+    if let Some(target) = alias {
+        let mut path = vec![target];
+        path.extend(c.path());
+        let raw: String = line.chars().skip(c.start).collect();
+        let full = format!("{target} {raw}");
+        // the dispatcher reads the raw text from `c.start`; give it the full command line
+        let mut c2 = c.clone();
+        c2.start = 0;
+        return super::cmds::dispatch(g, &c2, &path, s, &full);
+    }
     let path = c.path();
     // a conditional as the final stage (vanilla `ExecuteCommand.addConditional` executes)
     let p = stage_path(c);

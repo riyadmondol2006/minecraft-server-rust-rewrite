@@ -413,8 +413,10 @@ impl Game {
             crate::chunk::bonus::try_place(self);
         }
         let t_chunks = t_start.elapsed();
-        // vanilla tickChildren: levels, then connections, then the player list
+        // vanilla tickChildren: ServerFunctionManager.tick (#minecraft:load / #minecraft:tick),
+        // then levels, connections, the player list (agent C hook: functions)
         if !paused {
+            crate::command::functions::tick(self);
             self.tick_levels();
         }
         let t_levels = t_start.elapsed();
@@ -787,6 +789,8 @@ impl Game {
             m.send_all_for_player(&p, &self.shared.data);
             p.inventory_menu = m;
         }
+        // vanilla UpdateRecipes + sendInitialRecipeBook (agent C hook)
+        crate::advancement::recipe_book::send_on_join(&p);
         p.send(&play::SetEntityData {
             id: p.entity_id,
             values: vec![(16, play::EntityDataValue::Byte(p.info.model_customisation as i8))],
@@ -918,8 +922,8 @@ impl Game {
             self.players[i].send(&play::SetChunkCacheCenter { x: center.x, z: center.z });
         }
         let tick = self.tick;
-        let new: HashSet<ChunkPos> = view_positions(center, vd).collect();
-        let old: HashSet<ChunkPos> = prev.map(|(c, v)| view_positions(c, v).collect()).unwrap_or_default();
+        let new: crate::chunk::PosSet = view_positions(center, vd).collect();
+        let old: crate::chunk::PosSet = prev.map(|(c, v)| view_positions(c, v).collect()).unwrap_or_default();
         let level = &mut self.levels[li];
         let p = &mut self.players[i];
         for pos in old.difference(&new) {

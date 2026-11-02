@@ -301,7 +301,9 @@ fn menus_end_to_end() {
 
     // ---- anvil: rename a sword for 1 level ----------------------------------------------------
     a.cmd("clear");
+    a.clear();
     a.cmd("xp set Alice 3 levels");
+    assert_eq!(a.level(), 3, "xp set: {:?}", a.log.system_messages);
     let anvil = BlockPos::new(3, -60, 1);
     a.cmd("setblock 3 -60 1 minecraft:anvil");
     a.cmd("give Alice minecraft:diamond_sword 1");
@@ -316,7 +318,7 @@ fn menus_end_to_end() {
     a.clear();
     a.click(id, 2, 0, 1); // shift-click the renamed sword
     a.tick(300);
-    assert_eq!(a.level(), 2, "one level was paid");
+    assert_eq!(a.level(), 2, "one level was paid: {:?}", a.slots_dbg());
     a.close(id);
     a.clear();
     a.cmd("data get entity Alice Inventory");
@@ -377,5 +379,30 @@ fn menus_end_to_end() {
     a.cmd("data get block 5 -60 1 Items");
     assert!(a.said("minecraft:awkward"), "the water bottle became an awkward potion: {:?}", a.log.system_messages);
 
+    // ---- eating: a golden apple (can always eat) applies its effects after 32 ticks ----------
+    a.cmd("clear");
+    a.cmd("give Alice minecraft:golden_apple 2");
+    a.c.send(&play::SetCarriedItem { slot: 0 }).unwrap();
+    a.clear();
+    a.c.send(&play::UseItem { hand: Hand::Main, sequence: 9, y_rot: 0.0, x_rot: 0.0 }).unwrap();
+    a.tick(2500);
+    a.clear();
+    a.cmd("data get entity Alice active_effects");
+    assert!(a.said("minecraft:absorption") && a.said("minecraft:regeneration"), "golden apple effects: {:?}", a.log.system_messages);
+    a.clear();
+    a.cmd("data get entity Alice Inventory");
+    assert!(a.said("count: 1") && a.said("minecraft:golden_apple"), "one apple left: {:?}", a.log.system_messages);
+
+    // ---- advancements: a crafting table in the inventory grants story/root (+ toast packet) ---
+    let before = a.log.count("play", "minecraft:update_advancements");
+    a.cmd("give Alice minecraft:crafting_table 1");
+    a.tick(1000);
+    assert!(a.log.count("play", "minecraft:update_advancements") > before, "an UpdateAdvancements packet after the first advancement");
+    a.clear();
+    a.cmd("advancement test Alice minecraft:story/root");
     srv.stop();
+    let file = std::fs::read_dir(dir.path().join("world/advancements")).expect("advancements dir").next().expect("a progress file").unwrap().path();
+    let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(json["minecraft:story/root"]["done"], serde_json::json!(true), "story/root saved as done: {json}");
+    assert!(json["DataVersion"].is_number());
 }

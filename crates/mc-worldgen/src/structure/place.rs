@@ -14,7 +14,7 @@ use super::piece::{PieceData, StructurePiece};
 use super::processor::{Processor, process_block_infos};
 use super::rand::Rng;
 use super::start::StructureStart;
-use super::template::{LiquidSettings, PlaceSettings, Template, TemplateExtra, TemplatePiece, transform, transform_vec};
+use super::template::{LiquidSettings, PlaceSettings, SettingsRng, Template, TemplateExtra, TemplatePiece, transform, transform_vec};
 use super::{StructureGenerator, StructureKind, structures};
 
 /// Fluid of a block state (vanilla `BlockState.getFluidState`): `(fluid id, is_source)`.
@@ -114,7 +114,9 @@ pub fn place_in_world(
     random: &mut dyn Rng,
     update_mode: i32,
 ) -> bool {
-    let Some(palette) = t.palette_for(settings, position) else { return false };
+    // vanilla `settings.getRandom(pos)`: with `setRandom` it is the `random` passed here
+    let mut srng = if settings.explicit_random { SettingsRng::Explicit(&mut *random) } else { SettingsRng::Positional };
+    let Some(palette) = t.palette_with(position, &mut srng, settings) else { return false };
     let blocks = &palette.blocks;
     if (blocks.is_empty() && (settings.ignore_entities || t.entities.is_empty())) || t.size[0] < 1 || t.size[1] < 1 || t.size[2] < 1 {
         return false;
@@ -125,7 +127,7 @@ pub fn place_in_world(
     let mut locked: Vec<BlockPos> = Vec::new();
     let mut placed: Vec<(BlockPos, bool)> = Vec::new();
     let (mut min, mut max) = ((i32::MAX, i32::MAX, i32::MAX), (i32::MIN, i32::MIN, i32::MIN));
-    let processed = process_block_infos(level, position, reference, settings, blocks);
+    let processed = process_block_infos(level, position, reference, settings, blocks, &mut srng);
     let barrier = default_state("minecraft:barrier");
     for info in processed {
         let p = info.pos;
@@ -266,8 +268,91 @@ fn place_entities(t: &Template, level: &mut dyn StructureLevel, position: BlockP
         if tag.contains_key("block_pos") {
             tag.insert("block_pos".into(), Tag::IntArray(vec![bp.x, bp.y, bp.z]));
         }
+        place_rotation(&mut tag, settings.rotation, settings.mirror);
         level.add_entity(tag);
     }
+}
+
+/// vanilla `Mth.wrapDegrees(float)`.
+fn wrap_degrees(a: f32) -> f32 {
+    let mut n = a % 360.0;
+    if n >= 180.0 {
+        n -= 360.0;
+    }
+    if n < -180.0 {
+        n += 360.0;
+    }
+    n
+}
+
+fn rotation_offset(r: Rotation) -> f32 {
+    match r {
+        Rotation::Clockwise180 => 180.0,
+        Rotation::CounterClockwise90 => 270.0,
+        Rotation::Clockwise90 => 90.0,
+        Rotation::None => 0.0,
+    }
+}
+
+/// Entities whose class extends `HangingEntity` (`rotate`/`mirror` also turn their direction):
+/// `(id, facing key, 3D data values?)`.
+const HANGING: [(&str, &str, bool); 3] =
+    [("minecraft:item_frame", "Facing", true), ("minecraft:glow_item_frame", "Facing", true), ("minecraft:painting", "facing", false)];
+
+/// The entity's `Rotation` as vanilla stores it after `placeEntities`: `Entity.load` (yaw/pitch
+/// `% 360`, pitch clamped; hanging entities take the yaw of their direction), then
+/// `yRot = rotate(rotation) + (mirror(mirror) - getYRot())` and `snapTo`. Hanging entities also get
+/// their rotated direction. (`Mob.finalizeSpawn` is not reproduced.)
+fn place_rotation(tag: &mut Compound, rotation: Rotation, mirror: Mirror) {
+    let rot = |i: usize| -> f32 {
+        match tag.get("Rotation") {
+            Some(Tag::List(List::Float(v))) => v.get(i).copied().unwrap_or(0.0),
+            _ => 0.0,
+        }
+    };
+    // Entity.load: setYRot / setXRot (clamped), then setRot(y % 360, x % 360)
+    let mut y = rot(0) % 360.0;
+    let mut x = (rot(1) % 360.0).clamp(-90.0, 90.0) % 360.0;
+    let id = tag.get("id").and_then(|t| t.as_str()).unwrap_or("").to_string();
+    let hanging = HANGING.iter().find(|h| h.0 == id).copied();
+    let y_rot = if let Some((_, key, three_d)) = hanging {
+        let data = tag.get(key).and_then(|t| t.as_i32()).unwrap_or(if three_d { 0 } else { 3 });
+        let mut dir = if three_d { Direction::from_3d(data) } else { Direction::from_2d(data) };
+        // setDirection (ItemFrame: vertical frames have yaw 0 and pitch -+90)
+        let set_dir = |d: Direction, y: &mut f32, x: &mut f32| {
+            if d.is_horizontal() {
+                *x = 0.0;
+                *y = (d.data_2d() * 90) as f32;
+            } else {
+                *x = if d == Direction::Up { -90.0 } else { 90.0 };
+                *y = 0.0;
+            }
+        };
+        set_dir(dir, &mut y, &mut x);
+        // HangingEntity.rotate(rotation)
+        let turn = |r: Rotation, dir: &mut Direction, y: &mut f32, x: &mut f32| -> f32 {
+            if dir.is_horizontal() {
+                *dir = r.rotate(*dir);
+                set_dir(*dir, y, x);
+            }
+            wrap_degrees(*y) + rotation_offset(r)
+        };
+        let a = turn(rotation, &mut dir, &mut y, &mut x);
+        let mr = mirror.rotation_for(dir);
+        let m = turn(mr, &mut dir, &mut y, &mut x);
+        tag.insert(key.to_string(), Tag::Byte(if three_d { dir.data_3d() } else { dir.data_2d() } as i8));
+        a + (m - y)
+    } else {
+        let a = wrap_degrees(y) + rotation_offset(rotation);
+        let w = wrap_degrees(y);
+        let m = match mirror {
+            Mirror::FrontBack => -w,
+            Mirror::LeftRight => 180.0 - w,
+            Mirror::None => w,
+        };
+        a + (m - y)
+    };
+    tag.insert("Rotation".into(), Tag::List(List::Float(vec![y_rot, x])));
 }
 
 // ------------------------------------------------------------------------------------- pieces

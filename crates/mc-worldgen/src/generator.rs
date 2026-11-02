@@ -17,17 +17,17 @@ use crate::tags::BlockSet;
 use crate::terrain::{NoiseChunk, TerrainConfig};
 use crate::ChunkGenerator;
 
-/// Stages implemented completely. Vanilla 26.3's `terrain` step = noise + surface + carvers
-/// (+ beardifier from structures, owned by the structure module), reported via `partial_stages`.
-pub const IMPLEMENTED: &[ChunkStatus] = &[ChunkStatus::Empty, ChunkStatus::Biomes];
+/// Stages implemented completely by `generate` (vanilla 26.3 `terrain` = noise + surface + carvers,
+/// incl. the Beardifier when structure hooks are installed).
+pub const IMPLEMENTED: &[ChunkStatus] = &[ChunkStatus::Empty, ChunkStatus::Biomes, ChunkStatus::Terrain];
 pub const PARTIAL: &[(ChunkStatus, &str)] = &[
     (
-        ChunkStatus::Terrain,
-        "noise + surface + carvers (vanilla-exact); structure terrain adaptation comes from StructureHooks::beardifier (structure module)",
+        ChunkStatus::StructureStarts,
+        "structure starts/references come from StructureHooks (install structure::integration::StructureManager)",
     ),
     (
         ChunkStatus::Features,
-        "decorate/decorate_area: applyBiomeDecoration (vanilla-exact); fossil and template features need structure templates (structure module)",
+        "vanilla-exact through decorate/decorate_area (needs the 3x3 neighbourhood); generate() stops at terrain",
     ),
 ];
 
@@ -44,6 +44,8 @@ pub struct GeneratorCore {
     pub dim_height: i32,
     /// `dimension_type.has_skylight` (decoration-time brightness, see `WorldGenRegion::raw_brightness`).
     pub has_skylight: bool,
+    /// `dimension_type.has_ceiling` (spawn search).
+    pub has_ceiling: bool,
     pub terrain: TerrainConfig,
     pub biomes: BiomeRegistry,
     pub biome_source: BiomeSource,
@@ -60,6 +62,9 @@ pub struct GeneratorCore {
     pub features: crate::feature::FeatureData,
     /// Structure module hooks (`None` = vanilla `generate-structures=false`).
     pub structure_hooks: Option<Arc<dyn crate::hooks::StructureHooks>>,
+    /// Compiled `spawn_target` of the noise settings and the memoized `getOrigin`.
+    pub spawn_target: crate::spawn::SpawnTarget,
+    pub spawn_origin: std::sync::OnceLock<ChunkPos>,
 }
 
 impl GeneratorCore {
@@ -173,7 +178,18 @@ impl NoiseChunkGenerator {
         let mut biomes = BiomeRegistry::default();
         let biome_source = BiomeSource::parse(&loader, &dim.biome_source, &mut biomes)?;
         let rule = MaterialRuleDef::parse_root(&loader, &settings.material_rule, &mut biomes)?;
-        let (state, material) = NoiseState::build(&settings, seed, |b| MaterialSystem::new(b, &loader, &settings, rule))?;
+        let (state, (material, spawn_target)) = NoiseState::build(&settings, seed, |b| {
+            let m = MaterialSystem::new(b, &loader, &settings, rule)?;
+            let mut points = Vec::with_capacity(settings.spawn_target.len());
+            for p in &settings.spawn_target {
+                let mut v = Vec::with_capacity(p.len());
+                for (df, param) in p {
+                    v.push((b.sampler(df)?, *param));
+                }
+                points.push(v);
+            }
+            Ok((m, crate::spawn::SpawnTarget { points }))
+        })?;
         biomes.load_climate(&loader)?;
         let mut ids = Vec::with_capacity(biomes.len());
         for name in biomes.names() {
@@ -201,6 +217,7 @@ impl NoiseChunkGenerator {
             dim_min_y: dim.min_y,
             dim_height: dim.height,
             has_skylight: dim.has_skylight,
+            has_ceiling: dim.has_ceiling,
             terrain,
             biomes,
             biome_source,
@@ -211,6 +228,8 @@ impl NoiseChunkGenerator {
             carver_biome_cache: std::sync::Mutex::new(FifoCache::new(1 << 16)),
             features,
             structure_hooks: None,
+            spawn_origin: std::sync::OnceLock::new(),
+            spawn_target,
         };
         Ok(NoiseChunkGenerator { core: Arc::new(core) })
     }
@@ -396,6 +415,7 @@ impl NoiseChunkGenerator {
                 total.far_reads += st.far_reads;
                 total.far_writes += st.far_writes;
                 total.unimplemented_attempts += st.unimplemented_attempts;
+                total.template_features += st.template_features;
             }
             for ((cx, cz), nine) in tasks {
                 for (i, c) in nine.into_iter().enumerate() {
@@ -404,6 +424,28 @@ impl NoiseChunkGenerator {
             }
         }
         Ok(total)
+    }
+
+    /// vanilla `NoiseBasedChunkGenerator.getOrigin` (the `NoiseSpawnFinder` climate search over
+    /// `spawn_target`, `ChunkPos.ZERO` without targets), memoized.
+    pub fn spawn_origin(&self) -> ChunkPos {
+        let c = &*self.core;
+        *c.spawn_origin.get_or_init(|| crate::spawn::find_origin(&c.state.program, Some(&c.spawn_target)))
+    }
+
+    /// vanilla `ChunkGenerator.getSpawnHeight` (not overridden by the noise generator).
+    pub fn spawn_height(&self) -> i32 {
+        64
+    }
+
+    /// vanilla `MinecraftServer.setInitialSpawn` for this generator's dimension, generating the
+    /// FULL chunks it inspects itself (terrain + structures (if hooks are installed) + features,
+    /// decorated in z-then-x order, `threads` workers for terrain). Returns the spawn block and
+    /// the generated chunks (reusable by the caller).
+    pub fn initial_spawn(&self, threads: usize) -> ((i32, i32, i32), std::collections::HashMap<(i32, i32), ProtoChunk>) {
+        let mut level = GeneratedSpawnLevel { g: self, chunks: Default::default(), decorated: Default::default(), threads };
+        let spawn = crate::spawn::initial_spawn(self.spawn_origin(), &mut level);
+        (spawn, level.chunks)
     }
 
     /// Sample a named density function (registry id) at a block position, uncached.
@@ -446,6 +488,84 @@ impl NoiseChunkGenerator {
     pub fn biome_at_quart(&self, qx: i32, qy: i32, qz: i32) -> &str {
         let i = self.core.biome_source.biome_at(&self.core.state, qx, qy, qz);
         self.core.biomes.name(i)
+    }
+}
+
+/// [`crate::spawn::SpawnLevel`] over chunks generated on demand (FULL = decorated with all
+/// neighbours decorated, like vanilla's `LIGHT` requirement `FEATURES` at radius 1).
+struct GeneratedSpawnLevel<'g> {
+    g: &'g NoiseChunkGenerator,
+    chunks: std::collections::HashMap<(i32, i32), ProtoChunk>,
+    decorated: std::collections::HashSet<(i32, i32)>,
+    threads: usize,
+}
+
+impl GeneratedSpawnLevel<'_> {
+    fn ensure_full(&mut self, cx: i32, cz: i32) {
+        let need: Vec<(i32, i32)> =
+            (cz - 1..=cz + 1).flat_map(|z| (cx - 1..=cx + 1).map(move |x| (x, z))).filter(|p| !self.decorated.contains(p)).collect();
+        if need.is_empty() {
+            return;
+        }
+        let mut terrain: Vec<(i32, i32)> = Vec::new();
+        for &(x, z) in &need {
+            for dz in -1..=1 {
+                for dx in -1..=1 {
+                    let p = (x + dx, z + dz);
+                    if !self.chunks.contains_key(&p) && !terrain.contains(&p) {
+                        terrain.push(p);
+                    }
+                }
+            }
+        }
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let g = self.g;
+        let made: Vec<((i32, i32), ProtoChunk)> = std::thread::scope(|s| {
+            let hs: Vec<_> = (0..self.threads.clamp(1, terrain.len().max(1)))
+                .map(|_| {
+                    let (terrain, next) = (&terrain, &next);
+                    s.spawn(move || {
+                        let mut v = Vec::new();
+                        while let Some(&(x, z)) = terrain.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                            v.push(((x, z), g.generate_proto(ChunkPos::new(x, z))));
+                        }
+                        v
+                    })
+                })
+                .collect();
+            hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+        });
+        self.chunks.extend(made);
+        for (x, z) in need {
+            // the neighbourhood is complete by construction
+            if self.g.decorate_area(&mut self.chunks, (x, z, x, z), 1).is_ok() {
+                self.decorated.insert((x, z));
+            }
+        }
+    }
+}
+
+impl crate::spawn::SpawnLevel for GeneratedSpawnLevel<'_> {
+    fn min_y(&self) -> i32 {
+        self.g.core.dim_min_y
+    }
+    fn has_ceiling(&self) -> bool {
+        self.g.core.has_ceiling
+    }
+    fn spawn_height(&self) -> i32 {
+        self.g.spawn_height()
+    }
+    fn chunk_height(&mut self, hm: crate::proto::Hm, x: i32, z: i32) -> i32 {
+        self.ensure_full(x >> 4, z >> 4);
+        let preds = &self.g.core.terrain.motion;
+        match self.chunks.get_mut(&(x >> 4, z >> 4)) {
+            Some(c) => c.get_height(hm, x & 15, z & 15, preds),
+            None => self.g.core.dim_min_y - 1,
+        }
+    }
+    fn block(&mut self, x: i32, y: i32, z: i32) -> mc_data::BlockState {
+        self.ensure_full(x >> 4, z >> 4);
+        self.chunks.get(&(x >> 4, z >> 4)).map_or(mc_data::BlockState::AIR, |c| c.get(x & 15, y, z & 15))
     }
 }
 

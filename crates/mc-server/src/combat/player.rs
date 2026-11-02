@@ -683,6 +683,17 @@ pub fn living_tick(ctx: &mut Ctx, i: usize) {
     }
     let now = ctx.tick;
     p.combat.cooldowns.retain(|(_, _, end)| *end > now);
+    // vanilla LivingEntity.tick: stuck arrows fall out one by one
+    if p.combat.arrow_count > 0 {
+        let c = &mut p.combat;
+        if c.living.remove_arrow_time <= 0 {
+            c.living.remove_arrow_time = 20 * (30 - c.arrow_count);
+        }
+        c.living.remove_arrow_time -= 1;
+        if c.living.remove_arrow_time <= 0 {
+            c.arrow_count -= 1;
+        }
+    }
     // agent C hook: vanilla updatingUsingItem (food, potions, shields, spyglass, ...); keeps
     // `using_item` elapsed ticks and drops it for shields that left the hand, like before
     crate::item::use_item::tick_using(ctx, i);
@@ -1269,6 +1280,7 @@ pub fn extra_entity_data(p: &Player) -> Vec<(u8, play::EntityDataValue)> {
         (1, play::EntityDataValue::VarInt(p.combat.air_supply)),
         (9, play::EntityDataValue::Float(p.health)),
         (17, play::EntityDataValue::Float(st.absorption)),
+        (12, play::EntityDataValue::VarInt(p.combat.arrow_count)),
     ];
     let mut flags = 0i8;
     if p.combat.using_item.is_some() {
@@ -1448,15 +1460,13 @@ pub fn check_movement_statistics(ctx: &mut Ctx, i: usize, dx: f64, dy: f64, dz: 
     let horizontal = ((dx * dx + dz * dz).sqrt() as f32 * 100.0).round() as i32;
     let p = &ctx.players[i];
     let st = &p.combat.living;
-    let amount = if p.combat.swimming {
-        (full > 0).then_some(0.01f32 * full as f32 * 0.01)
-    } else if st.fluid.eye_in(living::fluid::Fluid::Water) {
+    // swimming / walking under water (separate statistics in vanilla, same exhaustion)
+    let amount = if p.combat.swimming || st.fluid.eye_in(living::fluid::Fluid::Water) {
         (full > 0).then_some(0.01f32 * full as f32 * 0.01)
     } else if st.in_water() {
         (horizontal > 0).then_some(0.01f32 * horizontal as f32 * 0.01)
-    } else if !p.is_spectator() && crate::entity::living::travel::climbable_at(ctx, BlockPos::new(floor(p.pos.x), floor(p.pos.y), floor(p.pos.z))) {
-        None
-    } else if !p.on_ground {
+    } else if (!p.is_spectator() && crate::entity::living::travel::climbable_at(ctx, BlockPos::new(floor(p.pos.x), floor(p.pos.y), floor(p.pos.z)))) || !p.on_ground {
+        // climbing / flying, falling: no exhaustion
         None
     } else if horizontal > 0 && p.sprinting {
         Some(0.1f32 * horizontal as f32 * 0.01)

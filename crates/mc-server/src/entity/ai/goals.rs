@@ -269,7 +269,7 @@ impl<M: MobLike> Goal<M> for RandomLookAroundGoal {
     }
     fn start(&mut self, _m: &mut M, e: &mut EntityBase, _ctx: &mut Ctx) {
         let r = &mut e.liv().random;
-        let rnd = 6.283185307179586 * r.next_double();
+        let rnd = std::f64::consts::TAU * r.next_double();
         self.rel_x = rnd.cos();
         self.rel_z = rnd.sin();
         self.look_time = 20 + r.next_int_bound(20);
@@ -1039,21 +1039,6 @@ impl<M: MobLike> Goal<M> for MoveThroughVillageGoal {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn manhattan_order_matches_vanilla_prefix() {
-        // vanilla BlockPos.withinBoxByManhattanDistance(origin, 1, 1, 1): depth 0, then depth 1 in
-        // x-major, y-minor order with z mirrored right after a positive z.
-        let v = manhattan_ordered(BlockPos::new(0, 0, 0), 1, 1, 1, 3);
-        let first: Vec<(i32, i32, i32)> = v.iter().take(7).map(|p| (p.x, p.y, p.z)).collect();
-        assert_eq!(first, vec![(0, 0, 0), (-1, 0, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1), (0, 1, 0), (1, 0, 0)]);
-        assert_eq!(v.len(), 27);
-    }
-}
-
 // ---- AvoidEntityGoal --------------------------------------------------------------------------
 
 /// vanilla AvoidEntityGoal (default `predicateOnAvoidEntity` = NO_CREATIVE_OR_SPECTATOR): flee
@@ -1170,5 +1155,20 @@ impl<M: MobLike> Goal<M> for LeapAtTargetGoal {
     }
     fn name(&self) -> &'static str {
         "leap_at_target"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manhattan_order_matches_vanilla_prefix() {
+        // vanilla BlockPos.withinBoxByManhattanDistance(origin, 1, 1, 1): depth 0, then depth 1 in
+        // x-major, y-minor order with z mirrored right after a positive z.
+        let v = manhattan_ordered(BlockPos::new(0, 0, 0), 1, 1, 1, 3);
+        let first: Vec<(i32, i32, i32)> = v.iter().take(7).map(|p| (p.x, p.y, p.z)).collect();
+        assert_eq!(first, vec![(0, 0, 0), (-1, 0, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1), (0, 1, 0), (1, 0, 0)]);
+        assert_eq!(v.len(), 27);
     }
 }

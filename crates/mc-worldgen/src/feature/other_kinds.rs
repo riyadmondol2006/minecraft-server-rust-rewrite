@@ -61,6 +61,9 @@ pub fn parse(l: &FeatureLoader, t: &str, v: &Value) -> PResult<Option<Box<dyn Fe
         "minecraft:speleothem" => Box::new(super::f_more::Speleothem::parse(l, v)?),
         "minecraft:speleothem_cluster" => Box::new(super::f_more::SpeleothemCluster::parse(l, v)?),
         "minecraft:large_dripstone" => Box::new(super::f_more::LargeDripstone::parse(l, v)?),
+        "minecraft:fossil" => Box::new(super::f_template::Fossil::parse(l, v)?),
+        "minecraft:template" => Box::new(super::f_template::TemplateFeature::parse(l, v)?),
+        "minecraft:bonus_chest" => Box::new(super::f_bonus::BonusChest),
         _ => return Ok(None),
     }))
 }

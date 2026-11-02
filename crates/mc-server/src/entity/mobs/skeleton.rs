@@ -171,15 +171,14 @@ impl Skeleton {
         if e.in_powder_snow {
             if e.data.bool(data::SLOT_16) {
                 self.conversion_time -= 1;
-                if self.conversion_time < 0 {
-                    if let Some(h) = super::convert_to(ctx, e, &self.mob, kind("minecraft:stray"), true, true)
-                        && let Some(t) = ctx.level.entities.get(h)
-                        && !t.base.data.bool(crate::entity::data::base::SILENT)
-                    {
-                        let bp = t.base.block_position();
-                        // LevelEvent.SOUND_SKELETON_TO_STRAY
-                        ctx.level_event(None, 1048, bp, 0);
-                    }
+                if self.conversion_time < 0
+                    && let Some(h) = super::convert_to(ctx, e, &self.mob, kind("minecraft:stray"), true, true)
+                    && let Some(t) = ctx.level.entities.get(h)
+                    && !t.base.data.bool(crate::entity::data::base::SILENT)
+                {
+                    let bp = t.base.block_position();
+                    // LevelEvent.SOUND_SKELETON_TO_STRAY
+                    ctx.level_event(None, 1048, bp, 0);
                 }
                 return;
             }

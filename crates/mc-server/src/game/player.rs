@@ -28,7 +28,7 @@ pub const OFFHAND_SLOT: usize = 45;
 
 /// vanilla: PlayerChunkSender
 pub struct ChunkSender {
-    pub pending: HashSet<ChunkPos>,
+    pub pending: crate::chunk::PosSet,
     batch_quota: f32,
     unacknowledged_batches: i32,
     desired_chunks_per_tick: f32,
@@ -38,7 +38,7 @@ pub struct ChunkSender {
 impl Default for ChunkSender {
     fn default() -> Self {
         ChunkSender {
-            pending: HashSet::new(),
+            pending: crate::chunk::PosSet::default(),
             batch_quota: 0.0,
             unacknowledged_batches: 0,
             desired_chunks_per_tick: 9.0, // START_CHUNKS_PER_TICK

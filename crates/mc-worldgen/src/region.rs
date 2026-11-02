@@ -28,6 +28,8 @@ pub struct RegionStats {
     /// Placements that reached a feature type this port does not implement (vanilla would have
     /// run it; see `FeatureData::unimplemented`).
     pub unimplemented_attempts: u32,
+    /// Successful template feature placements (`fossil`, `template`), for test coverage reports.
+    pub template_features: u32,
 }
 
 pub struct WorldGenRegion<'a> {
@@ -40,6 +42,7 @@ pub struct WorldGenRegion<'a> {
     pub far_reads: std::cell::Cell<u32>,
     pub far_writes: u32,
     pub unimplemented_attempts: u32,
+    pub template_features: u32,
     /// Placed feature currently being decorated (debug tracing only).
     pub current_feature: Option<String>,
 }
@@ -67,11 +70,16 @@ impl<'a> WorldGenRegion<'a> {
     pub fn new(core: &'a GeneratorCore, chunks: [&'a mut ProtoChunk; 9]) -> Self {
         let center = chunks[4].pos;
         let random = core.state.random.from_hash_of("minecraft:worldgen_region_random").fork_positional().at(center.x * 16, 0, center.z * 16);
-        WorldGenRegion { core, chunks, center, random, far_reads: std::cell::Cell::new(0), far_writes: 0, unimplemented_attempts: 0, current_feature: None }
+        WorldGenRegion { core, chunks, center, random, far_reads: std::cell::Cell::new(0), far_writes: 0, unimplemented_attempts: 0, template_features: 0, current_feature: None }
     }
 
     pub fn stats(&self) -> RegionStats {
-        RegionStats { far_reads: self.far_reads.get(), far_writes: self.far_writes, unimplemented_attempts: self.unimplemented_attempts }
+        RegionStats {
+            far_reads: self.far_reads.get(),
+            far_writes: self.far_writes,
+            unimplemented_attempts: self.unimplemented_attempts,
+            template_features: self.template_features,
+        }
     }
 
     pub fn center(&self) -> ChunkPos {
@@ -252,6 +260,12 @@ impl<'a> WorldGenRegion<'a> {
         if let Some(c) = self.chunk_mut(x, z) {
             c.schedule_tick(false, ScheduledTick { pos: (x, y, z), kind: block.name(), priority: 0 });
         }
+    }
+
+    /// vanilla `getBlockTicks().hasScheduledTick(pos, block)` (`ProtoChunkTicks`).
+    pub fn has_scheduled_block_tick(&self, x: i32, y: i32, z: i32, block: Block) -> bool {
+        let name = block.name();
+        self.chunk(x, z).is_some_and(|c| c.block_ticks.iter().any(|t| t.pos == (x, y, z) && t.kind == name))
     }
 
     /// vanilla `scheduleTick(pos, fluid, delay)` (fluid by registry name).

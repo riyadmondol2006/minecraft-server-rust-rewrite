@@ -141,6 +141,13 @@ code_tags!(
     SculkGrowthInhibitors = "sculk_growth_inhibitors",
     EnablesBubbleColumnPushUp = "enables_bubble_column_push_up",
     Fire = "fire",
+    Walls = "walls",
+    MaintainsFarmland = "maintains_farmland",
+    SupportsFrogspawn = "supports_frogspawn",
+    CausesContinuousGeyserEruptions = "causes_continuous_geyser_eruptions",
+    CausesPeriodicGeyserEruptions = "causes_periodic_geyser_eruptions",
+    SupportsCrops = "supports_crops",
+    SupportOverrideCactusFlower = "support_override_cactus_flower",
 );
 
 /// Membership of every block in every [`T`] tag, plus fluid-side helpers. Built per generator

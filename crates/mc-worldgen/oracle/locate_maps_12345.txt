@@ -1,0 +1,17 @@
+# exploration-map locates (findNearestMapStructure with createReference): successive answers from one origin
+locate minecraft:overworld #minecraft:on_ocean_monument_maps 0 0 100 4 true
+locate minecraft:overworld #minecraft:on_woodland_mansion_maps 0 0 100 2 true
+locate minecraft:overworld #minecraft:on_buried_trial_chambers_maps 0 0 100 4 true
+locate minecraft:overworld #minecraft:on_treasure_maps 0 0 50 4 true
+locate minecraft:overworld #minecraft:on_jungle_pyramid_maps 0 0 100 3 true
+locate minecraft:overworld #minecraft:on_swamp_hut_maps 0 0 100 3 true
+locate minecraft:overworld #minecraft:on_desert_village_maps 0 0 100 3 true
+locate minecraft:overworld #minecraft:on_ocean_ruin_warm_maps 500 -300 100 3 true
+locate minecraft:overworld #minecraft:on_ancient_city_maps 0 0 100 2 true
+locate minecraft:overworld #minecraft:on_mineshaft_maps 1000 1000 100 3 true
+locate minecraft:overworld #minecraft:eye_of_ender_located 0 0 100 3 true
+locate minecraft:overworld #minecraft:eye_of_ender_located 2000 -2000 100 2 false
+locate minecraft:overworld #minecraft:dolphin_located 0 0 50 2 false
+locate minecraft:overworld #minecraft:village 3000 3000 100 3 true
+locate minecraft:the_nether minecraft:fortress 0 0 100 3 true
+locate minecraft:the_end minecraft:end_city 1000 0 100 3 true

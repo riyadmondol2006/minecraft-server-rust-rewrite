@@ -23,6 +23,7 @@ pub mod proto;
 pub mod random;
 pub mod region;
 pub mod settings;
+pub mod spawn;
 pub mod state;
 pub mod structure;
 pub mod tags;

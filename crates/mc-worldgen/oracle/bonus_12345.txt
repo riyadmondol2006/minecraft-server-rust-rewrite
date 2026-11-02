@@ -1,0 +1,6 @@
+# bonus chest placements (BonusChestFeature on the ServerLevel, seeded random) at region centres
+minecraft:overworld -1 -1 1 1 bonus_origin bonus=4242
+minecraft:overworld 40 -21 42 -19 bonus_b bonus=-7
+minecraft:overworld -61 33 -59 35 bonus_c bonus=123456789
+minecraft:overworld 90 75 92 77 bonus_snowy_village bonus=99
+minecraft:overworld -140 28 -138 30 bonus_desert bonus=5

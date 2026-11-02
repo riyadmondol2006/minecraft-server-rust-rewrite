@@ -177,13 +177,11 @@ pub fn hurt_server<L: EntityLogic + HurtHooks + ?Sized>(ctx: &mut Ctx, e: &mut E
     }
     if e.is_dead_or_dying() {
         if !crate::combat::totem::check_totem_mob(ctx, e, src) {
-            if took_full {
-                if let Some(s) = logic.death_sound(e) {
-                    let vol = logic.sound_volume(e);
-                    let baby = logic.is_baby(e);
-                    let pitch = voice_pitch(liv(e), baby);
-                    super::tick::play_entity_sound(e, ctx, &s, vol, pitch);
-                }
+            if took_full && let Some(s) = logic.death_sound(e) {
+                let vol = logic.sound_volume(e);
+                let baby = logic.is_baby(e);
+                let pitch = voice_pitch(liv(e), baby);
+                super::tick::play_entity_sound(e, ctx, &s, vol, pitch);
             }
             die(ctx, e, logic, src);
         }

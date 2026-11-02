@@ -54,6 +54,32 @@ pub struct NoiseGeneratorSettings {
     pub sea_level: i32,
     pub aquifers: Option<AquiferConfig>,
     pub legacy_random_source: bool,
+    /// vanilla `spawn_target`: per `SpawnTargetPoint`, density function + climate parameter.
+    pub spawn_target: Vec<Vec<(DfArc, crate::climate::Param)>>,
+}
+
+/// vanilla `Climate.Parameter.CODEC` (`ExtraCodecs.intervalCodec(floatRange(-2, 2), "min",
+/// "max")`: a number, `[min, max]` or `{"min", "max"}`).
+fn parse_climate_param(v: &Value) -> PResult<crate::climate::Param> {
+    let num = |v: &Value| -> PResult<f32> {
+        let f = v.as_f64().ok_or_else(|| DfError("climate parameter must be a number".into()))? as f32;
+        if !(-2.0..=2.0).contains(&f) {
+            return Err(DfError(format!("climate parameter {f} outside [-2, 2]")));
+        }
+        Ok(f)
+    };
+    let (min, max) = match v {
+        Value::Array(a) if a.len() == 2 => (num(&a[0])?, num(&a[1])?),
+        Value::Object(o) => (num(o.get("min").unwrap_or(&Value::Null))?, num(o.get("max").unwrap_or(&Value::Null))?),
+        other => {
+            let f = num(other)?;
+            (f, f)
+        }
+    };
+    if min > max {
+        return Err(DfError(format!("Cannon construct interval, min > max ({min} > {max})")));
+    }
+    Ok(crate::climate::Param::span(min, max))
 }
 
 /// vanilla: `BlockState.CODEC` (block id, or `{"id": ..., "Properties": {...}}`).
@@ -134,6 +160,22 @@ impl NoiseGeneratorSettings {
             legacy_random_source: field(v, "legacy_random_source")?
                 .as_bool()
                 .ok_or_else(|| DfError("legacy_random_source must be a boolean".into()))?,
+            spawn_target: match v.get("spawn_target") {
+                None => Vec::new(),
+                Some(Value::Array(points)) => {
+                    let mut out = Vec::with_capacity(points.len());
+                    for p in points {
+                        let o = p.as_object().ok_or_else(|| DfError("spawn_target entries must be objects".into()))?;
+                        let mut point = Vec::with_capacity(o.len());
+                        for (k, pv) in o {
+                            point.push((loader.parse_df(&Value::String(k.clone()), 0)?, parse_climate_param(pv)?));
+                        }
+                        out.push(point);
+                    }
+                    out
+                }
+                Some(_) => return Err(DfError("spawn_target must be a list".into())),
+            },
         })
     }
 }
@@ -145,6 +187,8 @@ pub struct DimensionDef {
     pub height: i32,
     /// `dimension_type.has_skylight`.
     pub has_skylight: bool,
+    /// `dimension_type.has_ceiling`.
+    pub has_ceiling: bool,
     pub settings_name: String,
     pub biome_source: Value,
 }
@@ -167,6 +211,7 @@ pub fn load_dimension(loader: &Loader, preset: &str, dimension: &str) -> PResult
     let min_y = int_value(field(&ty_v, "min_y")?)?;
     let height = int_value(field(&ty_v, "height")?)?;
     let has_skylight = ty_v.get("has_skylight").and_then(|v| v.as_bool()).unwrap_or(true);
+    let has_ceiling = ty_v.get("has_ceiling").and_then(|v| v.as_bool()).unwrap_or(false);
     let generator = field(stem, "generator")?;
     let gtype = normalize_id(field(generator, "type")?.as_str().unwrap_or(""));
     if gtype != "minecraft:noise" {
@@ -176,5 +221,5 @@ pub fn load_dimension(loader: &Loader, preset: &str, dimension: &str) -> PResult
         Value::String(s) => normalize_id(s),
         _ => return Err(DfError("unimplemented: inline noise settings in world preset".into())),
     };
-    Ok(DimensionDef { min_y, height, has_skylight, settings_name, biome_source: field(generator, "biome_source")?.clone() })
+    Ok(DimensionDef { min_y, height, has_skylight, has_ceiling, settings_name, biome_source: field(generator, "biome_source")?.clone() })
 }

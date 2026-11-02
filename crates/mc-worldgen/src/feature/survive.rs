@@ -15,6 +15,10 @@ use crate::region::WorldGenRegion;
 pub enum Cls {
     Plain,
     Vegetation,
+    /// `CropBlock`: `supports_crops` below and raw brightness >= 8.
+    Crop,
+    /// `CactusFlowerBlock`: `support_override_cactus_flower` or a centre-sturdy top below.
+    CactusFlower,
     DryVegetation,
     Mushroom,
     NetherFungus,
@@ -77,6 +81,8 @@ fn class_table() -> &'static Vec<ClassInfo> {
                     continue;
                 }
                 let c = match word {
+                    "CropBlock" => Some(Cls::Crop),
+                    "CactusFlowerBlock" => Some(Cls::CactusFlower),
                     "DryVegetationBlock" => Some(Cls::DryVegetation),
                     "MushroomBlock" => Some(Cls::Mushroom),
                     "NetherFungusBlock" => Some(Cls::NetherFungus),
@@ -207,6 +213,14 @@ pub fn can_survive(r: &WorldGenRegion, s: BlockState, x: i32, y: i32, z: i32) ->
         Cls::Vegetation | Cls::DryVegetation | Cls::NetherFungus | Cls::NetherRoots | Cls::NetherSprouts | Cls::Azalea | Cls::Seagrass | Cls::SeaPickle | Cls::LilyPad => {
             let below = r.block(x, y - 1, z);
             may_place_on(r, info.cls, info.support_tag, below, x, y - 1, z)
+        }
+        Cls::Crop => {
+            let below = r.block(x, y - 1, z);
+            r.raw_brightness(x, y, z, 0) >= 8 && t.is(below, T::SupportsCrops)
+        }
+        Cls::CactusFlower => {
+            let below = r.block(x, y - 1, z);
+            t.is(below, T::SupportOverrideCactusFlower) || blocks::is_face_sturdy(below, Dir::Up, Support::Center)
         }
         Cls::Mushroom => {
             let below = r.block(x, y - 1, z);

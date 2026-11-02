@@ -2,16 +2,18 @@
 //! determinism check of the parallel decoration schedule.
 //!
 //! ```sh
-//! cargo run -p mc-worldgen --release --example features_bench -- [--dim minecraft:overworld] [--seed 12345] [--size 24] [--threads 8] [--x 0 --z 0]
+//! cargo run -p mc-worldgen --release --example features_bench -- [--dim minecraft:overworld] [--seed 12345] [--size 24] [--threads 8] [--x 0 --z 0] [--structures]
 //! ```
 //! Generates `size x size` chunks to `features` status: terrain for the area grown by one chunk
 //! (parallel, chunks independent), then `decorate_area` (wave schedule). Decoration is run with 1
 //! thread and with `threads` threads from identical terrain; the resulting chunks must be identical.
 
+#[path = "common/features_common.rs"]
+mod features_common;
+
 use std::collections::HashMap;
 use std::time::Instant;
 
-use mc_registry::DirSource;
 use mc_world::ChunkPos;
 use mc_worldgen::proto::ProtoChunk;
 use mc_worldgen::NoiseChunkGenerator;
@@ -74,10 +76,11 @@ fn main() {
     let cx: i32 = opt("--x").map(|s| s.parse().unwrap()).unwrap_or(0);
     let cz: i32 = opt("--z").map(|s| s.parse().unwrap()).unwrap_or(0);
     let generated = opt("--generated").unwrap_or_else(|| "reference/generated".into());
-    let src = DirSource::new(std::path::Path::new(&generated));
+    let structures = args.iter().any(|a| a == "--structures");
+    let src = features_common::data_source(std::path::Path::new(&generated));
     let t = Instant::now();
-    let g = NoiseChunkGenerator::new(&src, &dim, seed, |_| Some(0)).expect("generator");
-    println!("{dim} seed {seed}: generator built in {:.2}s", t.elapsed().as_secs_f64());
+    let g: NoiseChunkGenerator = features_common::pipeline_generator(&src, &dim, seed, structures);
+    println!("{dim} seed {seed}: generator built in {:.2}s (structures: {structures})", t.elapsed().as_secs_f64());
     let (x0, z0, x1, z1) = (cx - size / 2, cz - size / 2, cx - size / 2 + size - 1, cz - size / 2 + size - 1);
     let n = (size * size) as f64;
 

@@ -150,8 +150,10 @@ fn accessor(g: &mut Game, c: &ParsedContext, kind: &str, s: &CmdSource, role: &s
             Ok(("entity".into(), exec::display_name(g, tg), nbt))
         }
         "block" => {
-            let pos_role = if role == "source" { "sourcePos" } else { "targetPos" };
-            let p = exec::loaded_block_pos(g, c, s, pos_role)?;
+            // 26.3 names the block position argument like the role (`target` / `source`);
+            // older trees used `targetPos` / `sourcePos`
+            let pos_role = if c.has(role) { role.to_owned() } else { format!("{role}Pos") };
+            let p = exec::loaded_block_pos(g, c, s, &pos_role)?;
             let nbt = exec::block_entity_nbt(g, s.level, p).ok_or_else(|| tr("commands.data.block.invalid", vec![]))?;
             Ok(("block".into(), t(format!("{}, {}, {}", p.x, p.y, p.z)), nbt))
         }

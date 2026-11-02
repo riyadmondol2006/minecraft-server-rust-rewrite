@@ -166,6 +166,7 @@ pub fn default_pos(e: &mut EntityBase, m: &Mob, ctx: &Ctx, h: i32, v: i32, weigh
 }
 
 /// vanilla DefaultRandomPos.getPosTowards
+#[allow(clippy::too_many_arguments)] // vanilla's parameters + the split-out mob state
 pub fn default_pos_towards(e: &mut EntityBase, m: &Mob, ctx: &Ctx, h: i32, v: i32, towards: Vec3, max_rad: f64, weight: Weight) -> Option<Vec3> {
     let (dx, dz) = (towards.x - e.pos.x, towards.z - e.pos.z);
     let restrict = mob_restricted(e, m, h as f64);
@@ -215,6 +216,7 @@ pub fn land_pos(e: &mut EntityBase, m: &Mob, ctx: &Ctx, h: i32, v: i32, weight: 
     })
 }
 
+#[allow(clippy::too_many_arguments)] // vanilla's parameters + the split-out mob state
 fn land_in_direction(e: &mut EntityBase, m: &Mob, ctx: &Ctx, min_h: f64, max_h: f64, v: i32, dir: (f64, f64), restrict: bool, weight: Weight) -> Option<Vec3> {
     generate(ctx, weight, || {
         let d = random_direction_within_radians(e, min_h, max_h, v, 0, dir.0, dir.1, 1.5707963705062866)?;
@@ -231,6 +233,7 @@ pub fn land_pos_towards(e: &mut EntityBase, m: &Mob, ctx: &Ctx, h: i32, v: i32, 
 }
 
 /// vanilla LandRandomPos.getPosAway(mob, min, max, v, avoid)
+#[allow(clippy::too_many_arguments)] // vanilla's parameters + the split-out mob state
 pub fn land_pos_away(e: &mut EntityBase, m: &Mob, ctx: &Ctx, min_h: f64, max_h: f64, v: i32, avoid: Vec3, weight: Weight) -> Option<Vec3> {
     let mut dir = (e.pos.x - avoid.x, e.pos.y - avoid.y, e.pos.z - avoid.z);
     if (dir.0 * dir.0 + dir.1 * dir.1 + dir.2 * dir.2).sqrt() == 0.0 {

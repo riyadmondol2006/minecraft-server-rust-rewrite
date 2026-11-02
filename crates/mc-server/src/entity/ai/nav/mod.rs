@@ -489,12 +489,11 @@ pub fn find_path(
         list.reverse();
         Path::new(list, target, reached)
     };
-    let path = if reached_any {
+    if reached_any {
         tos.iter().filter(|t| t.4).filter_map(|t| t.3.map(|b| reconstruct(&ev, b, t.1, true))).min_by_key(|p| p.node_count())
     } else {
         tos.iter()
             .filter_map(|t| t.3.map(|b| reconstruct(&ev, b, t.1, false)))
             .min_by(|a, b| a.dist_to_target.total_cmp(&b.dist_to_target).then(a.node_count().cmp(&b.node_count())))
-    };
-    path
+    }
 }

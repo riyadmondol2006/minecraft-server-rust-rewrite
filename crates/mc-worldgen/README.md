@@ -1,12 +1,13 @@
 # mc-worldgen
 
 Vanilla-exact world generation for Minecraft Java Edition **26.3** (data pack 121.0): biomes,
-noise terrain (with aquifers), the material system (surface rules incl. ore veins), carvers and
-features (`applyBiomeDecoration`: every placement modifier and every feature type in the vanilla
-data except the two template-based ones) for every noise-based dimension. Output is bit-identical
-to the official server for the same seed — see [Verification](#verification). Structures are
-being added by the structure module (`src/structure`, see the seam below); lighting is not part
-of this crate.
+noise terrain (with aquifers), the material system (surface rules incl. ore veins), carvers,
+structures (starts, references, Beardifier, placement) and features (`applyBiomeDecoration`: every
+placement modifier and every feature type of the vanilla data, incl. the template-based `fossil`
+and `template` and the spawn `bonus_chest`) for every noise-based dimension; the world spawn
+search, exploration-map locate with reference recording, and flat worlds (terrain). Output is
+bit-identical to the official server for the same seed under a fixed decoration order — see
+[Verification](#verification). Lighting is not part of this crate (`mc-light`).
 
 ## Public API
 
@@ -25,14 +26,35 @@ let chunk = gen.generate(mc_world::ChunkPos::new(0, 0));   // biomes + noise + s
   `ResourceSource`, so data packs that override worldgen JSON are honoured. `biome_ids` maps a
   biome resource name to the id written into chunks (the synchronized registry id).
 * The generator is `Send + Sync`; per-chunk state is local, so call `generate` from many threads.
-* `implemented_stages()` = `[Empty, Biomes]`; `partial_stages()` reports `Terrain` (vanilla 26.3
-  merges noise + surface + carvers into one step; only structure terrain adaptation — the
-  Beardifier, owned by the structure module — is missing). `generate` returns a chunk with status
-  `Terrain`.
+* `implemented_stages()` = `[Empty, Biomes, Terrain]` (vanilla 26.3 merges noise + surface +
+  carvers into `terrain`; the Beardifier comes from the installed structure hooks);
+  `partial_stages()` reports `StructureStarts` (needs the hooks) and `Features` (done by
+  `decorate`, which needs neighbours). `generate` returns a chunk with status `Terrain`.
 * Features: `decorate([&mut ProtoChunk; 9])` runs vanilla `applyBiomeDecoration` for the centre
   of a 3x3 neighbourhood of `Terrain` chunks (`WorldGenRegion` semantics, writes land in all
   nine). `decorate_area(&mut HashMap<(x, z), ProtoChunk>, (x0, z0, x1, z1), threads)` decorates a
   whole box with the deterministic parallel schedule described under [Scheduling](#scheduling).
+* Structures: install `structure::integration::StructureManager` with `with_structure_hooks`
+  (see the seam below). `structure::locate::find_nearest_map_structure_with(manager, structures,
+  pos, radius, create_reference)` = vanilla `findNearestMapStructure`: `false` for `/locate`, eyes
+  of ender (`#minecraft:eye_of_ender_located`, radius 100) and dolphins; `true` for exploration
+  maps (`skipKnownStructures`): referenced starts are skipped and the answer's start gets a
+  reference (persisted as `references` by `chunk_structures_nbt`). `StructureGenerator::
+  structure_set("#tag" | "id")` resolves a holder set in tag order.
+* World spawn (`spawn`): `NoiseChunkGenerator::spawn_origin()` = `getOrigin` (`NoiseSpawnFinder`
+  climate search over the noise settings' `spawn_target`); `initial_spawn(threads)` = vanilla
+  `setInitialSpawn` (11x11 chunk spiral of `getSpawnPosInChunk` over FULL chunks it generates —
+  terrain, structures when hooks are installed, features in z-then-x order). For the server's own
+  chunks: `spawn::initial_spawn(origin, &mut impl SpawnLevel)`, `spawn::level_respawn_pos`
+  (`getLevelRespawnPos`) and `spawn::PlayerSpawnCandidates` (the per-player `PlayerSpawnFinder`
+  candidate order; the player-collision check is the server's).
+* Bonus chest: `feature::f_bonus::place_bonus_chest(&mut impl BonusChestLevel, random, spawn)` =
+  vanilla `BonusChestFeature.place` (vanilla calls it with the level's unseeded random at the
+  world spawn; `WorldGenRegion` implements the trait, the server implements it for FULL chunks).
+* Flat worlds (`flat`): `FlatSettings::parse(generator-settings json)` / `FlatSettings::preset(src,
+  name)` → `generator(min_y, height, biome_ids)` → `FlatGenerator` (`ChunkGenerator`, FULL chunks
+  with vanilla heightmap predicates); `flat::install_heightmap_tags(src)` makes data-pack tags
+  effective; `FlatSettings::unimplemented()` lists what vanilla would do beyond terrain.
 * Stage-level API (what the differential tests use): `new_proto`, `fill_biomes`, `chunk_biomes`
   (memoized), `fill_noise` → `NoiseChunk`, `build_surface(chunk, noise_chunk, region)`,
   `generate_proto`, `ProtoChunk::to_chunk`.
@@ -66,7 +88,10 @@ engine verbatim:
 | `feature::{mod, sorter, placement}` | `FeatureSorter`, `ChunkGenerator.applyBiomeDecoration` (decoration / feature seeds, biome filter by `PlacedFeature` equality), every `PlacementModifier` |
 | `feature::{predicate, provider, rule_test}` | `BlockPredicate`, `BlockStateProvider` (incl. noise providers, rule based), `RuleTest` |
 | `feature::{kinds, other_kinds, f_*}`, `feature::tree`, `feature::f_sculk` | every configured feature type of the data pack (ores, disks, lakes, springs, patches, multiface, dripstone/sulfur speleothems, geodes, corals, icebergs, ice spikes, huge mushrooms/fungi, basalt columns, deltas, sculk patches, End spikes/islands/gateways/chorus, fallen trees, trees with all trunk/foliage/root placers and decorators) |
-| `feature::{survive, shape, fire, blocks, block_classes}` | `BlockBehaviour.canSurvive`, `BlockState.updateShape` (dispatched over each block's Java class chain), `StructureTemplate.updateShapeAtEdge`, fire odds, block tags/shapes |
+| `feature::{survive, shape, fire, blocks, block_classes}` | `BlockBehaviour.canSurvive`, `BlockState.updateShape` (dispatched over each block's Java class chain; the single entry point for features, trees and templates), `StructureTemplate.updateShapeAtEdge`, fire odds, block tags/shapes |
+| `feature::{f_template, f_bonus}` | `FossilFeature`, `TemplateFeature` (via `structure::place::place_in_world`), `BonusChestFeature` |
+| `spawn` | `NoiseSpawnFinder`, `MinecraftServer.setInitialSpawn`, `PlayerSpawnFinder` |
+| `flat` | `FlatLevelSource` terrain, `FlatLevelGeneratorSettings` |
 | `feature::jcoll` | `java.util.HashSet<BlockPos>` iteration order, including red-black tree bins |
 
 Exactness notes (each verified against vanilla, see below):
@@ -137,12 +162,58 @@ Exactness notes (each verified against vanilla, see below):
    scheduled block and fluid ticks, post-processing marks. Measured on 1784 chunks (seed 12345:
    49 overworld regions covering every overworld biome incl. deep dark, pale garden, mangrove,
    sulfur caves, 5 nether biomes, 6 End regions incl. the main island; seed 987654321: 48 more
-   regions): **1781 chunks fully exact** (overworld 1389/1392, nether 160/160, end 232/232);
-   162.5 M blocks 99.99994 % (92 differ), heightmaps, biomes, block entities (518), entities,
-   ticks and post-processing 100 % except 22 fluid ticks.
-   All differences are in the 3 chunks touched by a vanilla **fossil**, which needs structure
-   templates (see "Not implemented"); the test reports such chunks as known gaps and fails on
-   anything else.
+   regions) plus 96 chunks of 6 regions with `minecraft:template` features (a desert well, sulfur
+   springs; `oracle/templates_12345.txt`): **1880 / 1880 chunks fully exact** — 172.0 M blocks,
+   heightmaps, biomes, 518 block entities, 391,512 entities + ticks + post-processing marks; 10
+   fossil/template placements (3 fossils, desert well + 2 suspicious-sand overlays, 4 springs).
+   The harness computes chunk biomes on one thread before the parallel terrain pass: the biome
+   R-tree breaks exact ties with the calling thread's previous result (vanilla `ThreadLocal`), so
+   racing workers made one tie timing-dependent.
+8. **Features + structures** (`tests/features_structures_diff.rs`): the same pipeline with
+   `generate-structures=true` (`oracle/structures_<seed>.txt`), 31 regions in both seeds with
+   ancient cities, strongholds crossed by mineshafts, trial chambers, plains/snowy/savanna/desert
+   villages (one next to a desert pyramid), monuments, a mansion, outpost, igloo, temples, swamp
+   hut, ruins, shipwreck, buried treasure, camp, bastions, fortresses, a nether fossil and end
+   cities: **1229 / 1229 chunks fully exact** (114.6 M blocks, 1,738 block entities incl. loot
+   seeds, 326,219 entities + ticks + post-processing marks), plus the spawn chunks of 3 seeds
+   (see 9). The three residuals of the structures-only comparison (an ancient city sculk patch,
+   a mineshaft corridor crossing a stronghold, a hay block where a desert village street meets a
+   desert pyramid) are all exact here: they come from the decoration order of that real-server
+   world (`struct_place.py` runs vanilla's scheduler), not from the port. Structure entities get
+   vanilla's placement rotation (`Entity.load` `% 360`, `rotate + (mirror - yRot)`, hanging
+   entities' directions); end city sentry shulkers keep no yaw (vanilla draws it from an
+   unseeded per-entity random), so the harness ignores shulker yaw.
+9. **World spawn** (`tests/spawn.rs`, `oracle/spawn_oracle.py` → `tests/data/vanilla_spawns.txt`):
+   the spawn in the official server's level.dat for 24 seeds (default world, structures on):
+   **24 / 24 spawn columns (x, z) exact, 21 / 24 fully exact**. The other 3 differ only in y at
+   the first column vanilla tries (a chunk corner, set by the decoration order of the four
+   surrounding chunks): seed 65536 itself gave y = 69 and y = 65 in two official runs, and for
+   all three the spawn chunk generated by the official server in the fixed order
+   (`run/worldgen-finish/dumps/spawn_check_*`) is block-identical to mcrs's (checked in 8).
+10. **Bonus chest** (`tests/bonus_chest.rs`): `BonusChestFeature` on the official `ServerLevel`
+    with `RandomSource.create(seed)` at the centre of 5 regions (`oracle/bonus_12345.txt`,
+    FULL chunks like `setInitialSpawn`): chest, torches, loot table and loot seed **5 / 5 exact**.
+11. **Exploration-map locate** (`tests/structure_locate_maps.rs`, `oracle/locate_maps_12345.txt`):
+    47 consecutive `ServerLevel.findNearestMapStructure` answers (43 with `createReference`, so
+    each repeat must skip the previously referenced start; monuments, mansions, trial chambers,
+    buried treasure, jungle pyramids, swamp huts, villages, warm ruins, ancient cities,
+    mineshafts, stronghold rings, fortresses, end cities): **47 / 47 exact**.
+12. **`BlockState.updateShape`** (`tests/update_shape.rs`, `oracle/updateshape_void.txt`): 32,512
+    random trials on the official `ServerLevel` in a void world (85 % with blocks whose class
+    overrides `updateShape`; neighbours from a palette, the block's own states and random
+    states), result state + scheduled block/water/lava tick: **32,047 exact, 465 differ only in
+    the explicitly unported classes** (see Not implemented), 0 elsewhere.
+13. **Flat worlds** (`tests/flat.rs`, `oracle/flat_oracle.py`): every vanilla flat preset's
+    layers + biome on the official server (features/lakes/structures off): **9 presets × 144
+    FULL chunks = 1296 chunks, blocks and 1,327,104 heightmap values exact** (incl. the water,
+    snow and void presets); the data-less heightmap predicates equal the 26.3 tags for every
+    block state.
+
+Oracle dumps the tests read (gitignored; regenerate with the commands below): `run/worldgen/`,
+`run/worldgen-features/dumps/` (items 5–7), `run/worldgen-structures/` (Structures),
+`run/worldgen-finish/dumps/{pipeline_templates,pipeline_structures_12345,pipeline_structures_987654321,spawn_check_*,bonus_12345,locate_maps_12345,updateshape}`
+and `run/worldgen-finish/flat/<preset>/` (items 7–13; feature chunk files are gzip-compressed,
+terrain copies removed).
 
 Reproduce (Java 25, `server.jar` and `reference/server-26.3.jar` required):
 
@@ -157,6 +228,18 @@ WG_RUN=run/worldgen-features crates/mc-worldgen/oracle/oracle.sh campaign carver
 WG_RUN=run/worldgen-features crates/mc-worldgen/oracle/oracle.sh pipeline 12345 \
     $PWD/run/worldgen-features/dumps/pipeline $PWD/run/worldgen-features/specs/features_12345_rest.txt
 cargo run -p mc-worldgen --release --example features_diff -- run/worldgen-features/dumps/pipeline/*
+# items 7-12 (WG_RUN=run/worldgen-finish; spec suffixes: `structures`, `void`)
+O=crates/mc-worldgen/oracle; D=$PWD/run/worldgen-finish/dumps; export WG_RUN=$PWD/run/worldgen-finish
+$O/oracle.sh pipeline 12345 $D/pipeline_templates $PWD/$O/templates_12345.txt
+$O/oracle.sh pipeline 12345 $D/pipeline_structures_12345 $PWD/$O/structures_12345.txt structures
+$O/oracle.sh pipeline 987654321 $D/pipeline_structures_987654321 $PWD/$O/structures_987654321.txt structures
+$O/oracle.sh pipeline 12345 $D/bonus_12345 $PWD/$O/bonus_12345.txt structures
+$O/oracle.sh pipeline 12345 $D/locate_maps_12345 $PWD/$O/locate_maps_12345.txt structures
+$O/oracle.sh pipeline 12345 $D/updateshape $PWD/$O/updateshape_void.txt void
+python3 -I $O/spawn_oracle.py crates/mc-worldgen/tests/data/vanilla_spawns.txt 12345 987654321 ...
+python3 -I $O/flat_oracle.py              # -> run/worldgen-finish/flat/<preset>/
+# spawn chunks of the order-dependent seeds: one-chunk regions "minecraft:overworld X Z X Z spawn_<seed>"
+#   at the spawn chunk -> $D/spawn_check_<seed> (structures)
 ```
 
 A pipeline spec lists `dimension x0 z0 x1 z1 name` per line; regions of one dimension must be at
@@ -180,8 +263,9 @@ The generator never depends on `crate::structure` directly; it calls the object-
 `crate::hooks::StructureHooks` (defined by the features agent, implemented by the structure
 module) that the server installs with `NoiseChunkGenerator::with_structure_hooks(Arc<dyn
 StructureHooks>)`. **No hooks installed = vanilla `generate-structures=false`** (no starts, empty
-Beardifier, `structureManager.shouldGenerateStructures() == false` in decoration). This is the
-configuration all carver/feature differential tests run in until the structure module lands.
+Beardifier, `structureManager.shouldGenerateStructures() == false` in decoration); the
+features-only differential tests run in this configuration, `features_structures_diff` with the
+hooks installed.
 
 | Status (vanilla order) | Who | Call |
 |---|---|---|
@@ -210,14 +294,13 @@ like vanilla. Shared helpers the structure module may reuse instead of duplicati
 `crate::feature::rule_test::RuleTest` (vanilla `RuleTest`, needed by `RuleProcessor`),
 `crate::bbox::BoundingBox`, `crate::random::WorldgenRandom`.
 
-Templates: the `fossil` and `template` features need `StructureTemplate` + processors, which
-belong to the structure module (`structure::template`). Requested (STATUS.md cross-team): an
-additive hook `place_template_feature(region, feature_json, origin, random) -> bool`; until it
-exists those two feature types log `unimplemented`, place nothing, and are counted in
-`RegionStats::unimplemented_attempts`. Conversely the features side exports
-`feature::shape::{update_shape, update_shape_at_edge}` (vanilla `BlockState.updateShape` over the
-Java class chain, `StructureTemplate.updateShapeAtEdge`) and `feature::jcoll::JavaPosSet`
-(`HashSet<BlockPos>` order) for reuse in template placement.
+Templates: the `fossil` and `template` features (`feature::f_template`) load their templates
+and processor lists at parse time and place them with `structure::place::place_in_world` through
+`structure::integration::RegionLevel::for_features` (the region adapter without a structure
+manager). `PlaceSettings::explicit_random` models vanilla `setRandom(random)`: palette choice and
+`block_rot` draw from the feature's own random (`template::SettingsRng`). Shape updates for every
+caller go through `feature::shape::update_shape`, which tries `structure::shape` (stairs, fences,
+bars/panes, walls, chests) first and then the class-chain dispatch.
 
 Wiring status: `generate_proto` calls `create_starts` / `create_references` for the chunk,
 `fill_noise` installs `StructureHooks::beardifier(pos)` into the noise chunk's sampler context
@@ -251,9 +334,8 @@ features of that step.
   `extra`). `FeaturePoolElement`s place the named placed feature through `feature::PlacedFeature`.
 - **Shape updates** (templates without a known shape): `structure::shape` implements
   `updateShape` for `StairBlock`, `FenceBlock`, `IronBarsBlock` (bars + panes), `WallBlock` and
-  `ChestBlock`; every other class is delegated to `feature::shape::update_shape`.
-- Requested template placement for the `fossil`/`template` features is not provided yet
-  (STATUS.md cross-team requests).
+  `ChestBlock`; `feature::shape::update_shape` is the single entry point and dispatches to it.
+- Template placement for the `fossil`/`template` features: done (`feature::f_template`).
 
 ## Structures
 
@@ -283,11 +365,12 @@ their reference dumps are missing, skip only without Mojang data):
 | `/locate structure` | `struct_locate.py` (real server), `tests/structure_locate.rs` | **100 / 100** answers equal (30 overworld structures from 3 origins, nether, end) |
 | Block-state rotate/mirror + shape predicates | `struct_oracle.sh blocks`, `tests/structure_blocks.rs` | all 35,723 states exact |
 
-Remaining placement differences: 179 blocks + 4 sculk sensors of one ancient city come from the
-`sculk_patch` placed feature of a feature pool element (features stage implementation or
-neighbour order); 10 blocks in one mineshaft corridor that crosses a stronghold (random-sequence
-divergence, not yet explained); 1 hay block where a desert village street overlaps a desert pyramid
-(decoration order dependent in vanilla).
+Remaining differences of the structures-only comparison (179 blocks + 4 sculk sensors of one
+ancient city's `sculk_patch` feature pool element, 10 blocks in a mineshaft corridor crossing a
+stronghold, 1 hay block where a desert village street overlaps a desert pyramid) are decoration
+order effects of that real-server world (vanilla's scheduler decides which neighbouring chunk is
+decorated first): the same three areas are exact in the fixed-order features + structures
+pipeline comparison (Verification 8). `tests/structure_place.rs` keeps them as budgets.
 
 Performance (shared 16-core box): starts for 256×256 overworld chunks 11.5 s on one thread (vanilla
 oracle 14.3 s), 5 s on 8 threads; nether 1.3 s (vanilla 3.1 s). Beardifier construction 0.02–0.03
@@ -341,20 +424,28 @@ down. The compiled graph is an enum arena with pooled buffers (no per-sample all
 
 ## Not implemented
 
-* Feature types `minecraft:fossil` and `minecraft:template` (desert well, sulfur spring, fossils):
-  they need `StructureTemplate` loading/placement with processors, owned by the structure module.
-  They log `unimplemented` and place nothing; decoration counts such placements
-  (`RegionStats::unimplemented_attempts`). In the campaign this affects 3 of 1784 chunks.
-* `minecraft:bonus_chest` (only used by the spawn bonus chest, not by biome decoration).
-* `BlockState.updateShape` overrides of blocks that never touch trees in natural generation
-  without structures (signs, rails, stairs, walls, fences, doors, ...): logged once if reached.
+* Flat worlds: only terrain. Vanilla `FlatLevelSource` also decorates when `features: true`
+  (biome features on flat terrain), adds lava lakes with `lakes: true` and places
+  `structure_overrides`; `FlatSettings::unimplemented()` reports these for a given setting.
+* `updateShape` overrides that vanilla worldgen never reaches (logged once as
+  `unimplemented: updateShape <Class>` if they are): `NoteBlock` (instrument from the block
+  below/above), `RepeaterBlock` (`locked` from side inputs), `NetherPortalBlock` (portal frame
+  search), `ChorusPlantBlock`, `ChorusFlowerBlock`, `PitcherCropBlock`, `ConcretePowderBlock`,
+  and `CopperChestBlock`'s re-blocking to the neighbour's oxidation stage. They are gameplay
+  behaviour and belong in the server's block framework (`crates/mc-server/src/block`); the
+  ported classes there can reuse `feature::shape::update_shape`.
+* FULL-status `LevelChunk.postProcessGeneration` (shape updates and fluid ticks at the
+  post-processing marks, bubble columns) is the server's step; worldgen hands over the marks.
+* Mobs placed by structures: `Mob.finalizeSpawn` (level-random draws, equipment, variants) is not
+  run; end city sentry shulkers get no yaw (vanilla: unseeded per-entity random).
 * `HugeFungusFeature` with `planted = true` (bone meal growth; `destroyBlock` drops) is logged.
 * Equal-hash tie-breaks inside Java tree bins use `System.identityHashCode` in vanilla (not
   reproducible); counted in `JavaPosSet::tie_breaks`, none observed.
 * Transcendental `Math.sin/cos/pow/log` in a few features (fancy oak branches, icebergs,
-  dripstone heights) use Rust's libm; Java may differ by an ulp (no mismatch observed).
-* Structures (the beardifier hook is wired as `ContextBound(Beardifier)` with vanilla's empty
-  fallback until the structure module provides it), old-chunk blending (`Blender` is always empty — correct for new
-worlds), `BelowZeroRetrogen`, the `checkerboard` biome source, spawn-point search
-(`NoiseSpawnFinder`), the `pow`/`log` functions are implemented but use Rust's libm where Java
-may differ by an ulp before narrowing to float (unused by vanilla data).
+  dripstone heights) and `NoiseSpawnFinder`'s radial search use Rust's libm; Java may differ by an
+  ulp (no mismatch observed); the `pow`/`log` density functions (unused by vanilla data) likewise.
+* Old-chunk blending (`Blender` is always empty — correct for new worlds), `BelowZeroRetrogen`,
+  the `checkerboard` biome source.
+* Vanilla nondeterminism that a fixed order cannot remove: neighbour decoration order (scheduler
+  dependent; two official runs of one seed agree on ~99.8 % of blocks), biome R-tree ties
+  resolved by per-thread history, spawn y at decoration-order-dependent chunk corners.

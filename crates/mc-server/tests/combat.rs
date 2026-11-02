@@ -299,6 +299,49 @@ fn combat_end_to_end() {
         ann.1.packets.iter().any(|p| matches!(p, Cb::AddEntity(e) if e.entity_type == item_type)),
         "destroyed blocks drop items"
     );
+
+    // ---- a skeleton draws its bow and shoots the player -----------------------------------------
+    srv.console("effect give Ann minecraft:resistance 120 2");
+    run(&mut ann, 300);
+    let arrow_type = entity_type("minecraft:arrow");
+    let skeleton_type = entity_type("minecraft:skeleton");
+    let before = last_health(&ann.1).unwrap().0;
+    srv.console("summon minecraft:skeleton 0.5 -60 9.5");
+    let end = Instant::now() + Duration::from_secs(25);
+    while Instant::now() < end && last_health(&ann.1).unwrap().0 >= before {
+        move_to(&mut ann.0, 0.5, -60.0, 0.5, true);
+        run(&mut ann, 200);
+    }
+    let skeleton = ann.1.packets.iter().find_map(|p| match p {
+        Cb::AddEntity(e) if e.entity_type == skeleton_type => Some(e.id),
+        _ => None,
+    });
+    assert!(skeleton.is_some(), "the skeleton is tracked");
+    let arrow = ann.1.packets.iter().find_map(|p| match p {
+        Cb::AddEntity(e) if e.entity_type == arrow_type => Some((e.id, e.data)),
+        _ => None,
+    });
+    let (_, owner) = arrow.expect("the skeleton shot an arrow");
+    // ClientboundAddEntityPacket data of a projectile = its owner's id
+    assert_eq!(Some(owner), skeleton, "the arrow is owned by the skeleton");
+    let after = last_health(&ann.1).unwrap().0;
+    assert!(after < before, "the arrow hit the player ({before} → {after})");
+    srv.console("kill @e[type=minecraft:skeleton]");
+    run(&mut ann, 300);
+
+    // ---- primed TNT explodes and primes the TNT block next to it (chain reaction) -------------
+    let explodes = count(&ann.1, "explode");
+    let tnt_type = entity_type("minecraft:tnt");
+    srv.console("setblock 2 -61 16 minecraft:tnt");
+    srv.console("summon minecraft:tnt 0.5 -60 16.5 {fuse:10s}");
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end && count(&ann.1, "explode") < explodes + 2 {
+        move_to(&mut ann.0, 0.5, -60.0, 0.5, true);
+        run(&mut ann, 200);
+    }
+    let tnts = ann.1.packets.iter().filter(|p| matches!(p, Cb::AddEntity(e) if e.entity_type == tnt_type)).count();
+    assert!(tnts >= 2, "the summoned TNT and the chain-primed block are tracked ({tnts})");
+    assert_eq!(count(&ann.1, "explode"), explodes + 2, "both TNT exploded");
     let _ = ann_id;
     srv.stop();
 }

@@ -105,8 +105,10 @@ rayon I/O pool (io-threads): chunk NBT serialization + region writes (async, tra
   order, `initialize_light`/`light`, `full`, eviction), `jobs.rs` (pool jobs, mc-datafix
   upgrades), `proto_io.rs` (proto chunk ⇄ vanilla NBT), `serve.rs` (ticking-ready chunks,
   `postProcessGeneration`, light updates to clients), `bonus.rs` (vanilla spawn search and bonus
-  chest on the pipeline), `tests.rs` (differential and determinism tests). Rules and the
-  determinism argument are in `src/chunk/mod.rs`.
+  chest on the pipeline), `hash.rs` (the fast hasher of every chunk-position map, `PosMap` /
+  `PosSet`), `tests.rs` (differential and determinism tests). Rules and the determinism
+  argument are in `src/chunk/mod.rs`; `initialize_light`/`light` and post-processing run on the
+  tick thread under per-tick time budgets.
 * `src/light/` — mc-light glue (chunk getter, saved light incl. the sections outside the world,
   packet form).
 * `src/mgmt.rs` — Management Protocol server; `src/metrics.rs`; `src/data.rs` (vanilla data via
@@ -167,10 +169,13 @@ with positional params.
   pregen, keep-alive, duplicate login, restart persistence). Needs `server.jar` at the repo root.
 * `tests/world_pipeline.rs` — noise world end to end (vanilla spawn search, lit chunks, a village
   bell in the chunk packets, a torch's light update reaching the second client); `--ignored`:
-  10,201-chunk pre-generation reporting chunks/s, MSPT p99, TPS, RSS. Ports 25860–25869.
+  10,201-chunk pre-generation and a view-distance-64 client (13,881 chunks), each reporting
+  chunks/s, MSPT p99, TPS, RSS (`MCRS_LOG=info,mc_server=debug` logs per-phase times of slow
+  ticks). Ports 25860–25869.
 * `cargo test -p mc-server --lib chunk::` — proto chunk round trip, pre-generation through the
   real `Game`; `-- --ignored` adds `vanilla_pipeline_diff` (region files vs the official server's
-  `WgPipeline` dumps, `MCRS_ORACLE_DUMPS=<dump dir>`), `determinism_1_vs_8_threads`,
+  `WgPipeline` dumps, `MCRS_ORACLE_DUMPS=<absolute dump dir>`), `determinism_1_vs_8_threads`
+  (`MCRS_DET_RADIUS`, default 6),
   `memory_per_full_chunk`, and the light comparison (`make_light_world`,
   `tools/vanilla_relight.py`, `compare_light_worlds`) — see docs/STATUS.md "World pipeline".
 * Blocks / redstone / fluids (agent B): `cargo test -p mc-server --lib -- fluid:: redstone::

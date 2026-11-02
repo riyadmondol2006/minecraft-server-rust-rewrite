@@ -1,0 +1,12 @@
+# features + structures (generate-structures=true), seed 987654321; boxes from examples/find_structures.rs
+minecraft:overworld 24 24 33 33 sow_987654321_ancient_city
+minecraft:overworld -98 -114 -89 -102 sow_987654321_stronghold_mineshafts
+minecraft:overworld 1 1 9 8 sow_987654321_trial_chambers
+minecraft:overworld -124 99 -115 105 sow_987654321_desert_village_pyramid
+minecraft:overworld -108 -90 -105 -87 sow_987654321_monument
+minecraft:overworld -39 94 -34 98 sow_987654321_mansion
+minecraft:overworld 41 -101 49 -92 sow_987654321_village_savanna
+minecraft:the_nether -41 -15 -37 -10 snether_987654321_bastion
+minecraft:the_nether -24 32 -17 39 snether_987654321_fortress
+minecraft:the_end 62 0 65 3 send_987654321_end_city
+minecraft:the_end -36 -81 -33 -77 send_987654321_end_city_b

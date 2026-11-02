@@ -2,7 +2,7 @@
 //!
 //! Not simulated here (explicit): drowned (amphibious navigation, tridents), zombie villagers
 //! (villager data, curing) — those types stay inert; the zombie → drowned conversion therefore
-//! stops at "converting" (logged once). Chicken jockeys need chickens (not simulated yet: the
+//! stops at "converting" (logged once). Chicken jockeys need riding (not simulated yet: the
 //! 5 % rolls are drawn like vanilla, the jockey is skipped and logged).
 //!
 //! OWNERSHIP: agent A (entities / mob AI / physics / combat).
@@ -173,6 +173,7 @@ impl Zombie {
         }
     }
     /// vanilla Zombie.hurtServer reinforcement part (hard difficulty)
+    #[allow(clippy::neg_cmp_op_on_partial_ord)] // NaN semantics of vanilla's `random < chance`
     fn try_reinforcements(&mut self, e: &mut EntityBase, ctx: &mut Ctx, src: &DamageSource) {
         let target = self.mob.target.or_else(|| src.causing.as_ref().filter(|a| a.is_living).map(|a| a.id));
         let Some(target) = target else { return };
@@ -369,10 +370,8 @@ impl MobLike for Zombie {
         let (baby, jockey) = group.zombie.unwrap_or((false, false));
         if baby {
             Self::set_baby(e, true);
-            if !jockey {
-            } else if ctx.level.random.next_float() < 0.05 {
-                log_jockey();
-            } else if ctx.level.random.next_float() < 0.05 {
+            // existing chicken (5 %) or a new one (5 % of the rest): rolls drawn like vanilla
+            if jockey && (ctx.level.random.next_float() < 0.05 || ctx.level.random.next_float() < 0.05) {
                 log_jockey();
             }
         }
@@ -444,7 +443,7 @@ fn husk_finalize(&mut self, e: &mut EntityBase, ctx: &mut Ctx, d: &DifficultyIns
 
 fn log_jockey() {
     static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| tracing::warn!("unimplemented: chicken jockeys (chickens are not simulated yet)"));
+    ONCE.call_once(|| tracing::warn!("unimplemented: chicken jockeys (riding / passengers are not simulated yet)"));
 }
 
 /// vanilla SpecialDates.isHalloween: Oct 20 – Nov 3 (system clock)

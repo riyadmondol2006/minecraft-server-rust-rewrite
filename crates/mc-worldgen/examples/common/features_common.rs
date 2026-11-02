@@ -1,15 +1,65 @@
 //! Features differential harness: the Rust pipeline in the oracle's fixed order (terrain for the
 //! region plus a 2-chunk margin, decoration of the region plus a 1-chunk margin one chunk at a time
 //! in z-then-x order) compared with `oracle.sh pipeline` dumps (`<region>/features`).
+#![allow(dead_code)]
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+use std::sync::Arc;
+
 use mc_nbt::{read_named, CompoundExt, ReadLimits, Tag};
-use mc_registry::DirSource;
+use mc_registry::{DirSource, JarSource, ResourceSource};
 use mc_world::ChunkPos;
 use mc_worldgen::proto::{Hm, ProtoChunk};
 use mc_worldgen::NoiseChunkGenerator;
+
+/// The extracted vanilla data (`reference/generated`, worldgen JSON and tags) with everything it
+/// lacks — structure templates (`data/*/structure/*.nbt`) — read from the user's `server.jar`.
+pub struct DataWithJar {
+    dir: DirSource,
+    jar: Option<JarSource>,
+}
+
+impl ResourceSource for DataWithJar {
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        self.dir.read(path).or_else(|| self.jar.as_ref()?.read(path))
+    }
+    fn list(&self, prefix: &str) -> Vec<String> {
+        let mut v = self.dir.list(prefix);
+        if v.is_empty()
+            && let Some(j) = &self.jar
+        {
+            v = j.list(prefix);
+        }
+        v
+    }
+}
+
+/// `generated` plus `<repo>/server.jar` next to it (`generated/../../server.jar`), if present.
+pub fn data_source(generated: &Path) -> Arc<dyn ResourceSource> {
+    let jar = generated.join("../../server.jar");
+    let jar = if jar.exists() { JarSource::new(&jar).ok() } else { None };
+    Arc::new(DataWithJar { dir: DirSource::new(generated), jar })
+}
+
+/// `true` when the dump directory was produced with structures enabled (`structures.txt`).
+pub fn dump_has_structures(dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join("structures.txt")).map(|s| s.trim() == "true").unwrap_or(false)
+}
+
+/// The generator of `dim`, with the structure module installed when `structures` is set
+/// (vanilla `generate-structures`).
+pub fn pipeline_generator(src: &Arc<dyn ResourceSource>, dim: &str, seed: i64, structures: bool) -> NoiseChunkGenerator {
+    let make = || NoiseChunkGenerator::new(&**src, dim, seed, |_| Some(0)).unwrap_or_else(|e| panic!("generator {dim}: {}", e.0));
+    if !structures {
+        return make();
+    }
+    let reg = mc_worldgen::structure::StructureRegistry::load(src.clone()).unwrap_or_else(|e| panic!("structures: {}", e.0));
+    let sg = mc_worldgen::structure::StructureGenerator::new(reg, make()).unwrap_or_else(|e| panic!("structures {dim}: {}", e.0));
+    let hooks = Arc::new(mc_worldgen::structure::integration::StructureManager::new(sg));
+    make().with_structure_hooks(hooks).unwrap_or_else(|_| panic!("generator shared"))
+}
 
 pub struct JavaChunk {
     pub x: i32,
@@ -72,6 +122,16 @@ pub fn rust_be(p: (i32, i32, i32), be: &mc_worldgen::proto::BlockEntity) -> Stri
     out
 }
 
+/// Canonical entity string. End city sentry shulkers get their yaw from the `LivingEntity`
+/// constructor's unseeded per-entity random in vanilla (not reproducible), so it is not compared.
+fn entity_key(id: &str, pos: &[f64], yaw: f32) -> String {
+    if id == "minecraft:shulker" {
+        format!("{id} {pos:?} yaw=*")
+    } else {
+        format!("{id} {pos:?} yaw={yaw}")
+    }
+}
+
 fn java_ticks(root: &mc_nbt::Compound, key: &str) -> Vec<String> {
     let mut v: Vec<String> = root
         .get_list(key)
@@ -85,8 +145,26 @@ fn java_ticks(root: &mc_nbt::Compound, key: &str) -> Vec<String> {
     v
 }
 
+/// A dump chunk file `c.X.Z.nbt`, or its gzip-compressed form `c.X.Z.nbt.gz` (either may exist).
+pub fn read_dump_bytes(path: &Path) -> Vec<u8> {
+    use std::io::Read;
+    if let Ok(b) = std::fs::read(path) {
+        return b;
+    }
+    let gz = path.with_extension("nbt.gz");
+    let raw = std::fs::read(&gz).unwrap_or_else(|e| panic!("read {} / {}: {e}", path.display(), gz.display()));
+    let mut out = Vec::new();
+    flate2::read::GzDecoder::new(&raw[..]).take(256 << 20).read_to_end(&mut out).expect("gzip dump");
+    out
+}
+
+/// Whether the dump chunk `c.X.Z.nbt` exists (raw or gzip-compressed).
+pub fn dump_exists(path: &Path) -> bool {
+    path.exists() || path.with_extension("nbt.gz").exists()
+}
+
 pub fn read_chunk(path: &Path) -> JavaChunk {
-    let bytes = std::fs::read(path).unwrap();
+    let bytes = read_dump_bytes(path);
     let (_, root, _) = read_named(&bytes, ReadLimits::UNLIMITED).unwrap();
     let Tag::Compound(root) = root else { panic!("root not a compound") };
     let names: Vec<String> = root.get_list("biome_names").map(|l| l.iter().map(|t| t.as_str().unwrap().to_string()).collect()).unwrap_or_default();
@@ -117,7 +195,7 @@ pub fn read_chunk(path: &Path) -> JavaChunk {
                 .map(|e| {
                     let pos: Vec<f64> = e.get_list("Pos").map(|p| p.iter().filter_map(|t| if let Tag::Double(d) = t { Some(d) } else { None }).collect()).unwrap_or_default();
                     let yaw = e.get_list("Rotation").and_then(|r| r.iter().next().and_then(|t| if let Tag::Float(f) = t { Some(f) } else { None })).unwrap_or(0.0);
-                    format!("{} {:?} yaw={yaw}", e.get_str("id").unwrap_or("?"), pos)
+                    entity_key(e.get_str("id").unwrap_or("?"), &pos, yaw)
                 })
                 .collect()
         })
@@ -159,6 +237,8 @@ pub struct FStats {
     pub extra_diff: u64,
     pub far_reads: u64,
     pub far_writes: u64,
+    /// Successful fossil / template feature placements while decorating.
+    pub template_features: u64,
     /// Chunks whose 3x3 decoration neighbourhood ran an unimplemented feature type, and how many
     /// of those differ (known gaps, reported separately).
     pub tainted_chunks: usize,
@@ -183,6 +263,7 @@ impl FStats {
         self.extra_diff += o.extra_diff;
         self.far_reads += o.far_reads;
         self.far_writes += o.far_writes;
+        self.template_features += o.template_features;
         self.tainted_chunks += o.tainted_chunks;
         self.tainted_diff_chunks += o.tainted_diff_chunks;
         for (k, v) in &o.pairs {
@@ -199,7 +280,7 @@ impl FStats {
     }
     pub fn report(&self, label: &str) -> String {
         format!(
-            "{label}: {} chunks ({} exact) | blocks {:.5}% ({} / {} differ) | heightmaps {:.5}% ({} differ) | biomes {} differ | block entities {} / {} differ | entities+ticks+post-processing {} / {} differ | far reads {} writes {} | known-gap chunks {} ({} differ)",
+            "{label}: {} chunks ({} exact) | blocks {:.5}% ({} / {} differ) | heightmaps {:.5}% ({} differ) | biomes {} differ | block entities {} / {} differ | entities+ticks+post-processing {} / {} differ | far reads {} writes {} | template features {} | known-gap chunks {} ({} differ)",
             self.chunks,
             self.exact_chunks,
             Self::rate(self.blocks, self.block_diff),
@@ -214,6 +295,7 @@ impl FStats {
             self.extra,
             self.far_reads,
             self.far_writes,
+            self.template_features,
             self.tainted_chunks,
             self.tainted_diff_chunks
         )
@@ -251,7 +333,16 @@ pub fn read_region(dir: &Path) -> Option<(String, i32, i32, i32, i32)> {
 }
 
 /// Terrain for every chunk of the box, using a few threads (each chunk is independent).
+///
+/// Chunk biomes (box + 1) are computed first, on this thread in z-then-x order: the biome R-tree
+/// resolves exact distance ties with the calling thread's previous result (vanilla `ThreadLocal`),
+/// so letting racing worker threads compute them would make ties timing-dependent.
 pub fn terrain_box(g: &NoiseChunkGenerator, x0: i32, z0: i32, x1: i32, z1: i32) -> HashMap<(i32, i32), ProtoChunk> {
+    for z in z0 - 1..=z1 + 1 {
+        for x in x0 - 1..=x1 + 1 {
+            g.chunk_biomes(ChunkPos::new(x, z));
+        }
+    }
     let positions: Vec<(i32, i32)> = (z0..=z1).flat_map(|z| (x0..=x1).map(move |x| (x, z))).collect();
     let threads = 4usize;
     let chunk_size = positions.len().div_ceil(threads).max(1);
@@ -290,8 +381,8 @@ pub fn decorate_at(g: &NoiseChunkGenerator, map: &mut HashMap<(i32, i32), ProtoC
 
 pub fn compare_features(generated: &Path, dir: &Path, seed: i64) -> FStats {
     let (dim, x0, z0, x1, z1) = read_region(dir).expect("region.txt");
-    let src = DirSource::new(generated);
-    let g = NoiseChunkGenerator::new(&src, &dim, seed, |_| Some(0)).unwrap();
+    let src = data_source(generated);
+    let g = pipeline_generator(&src, &dim, seed, dump_has_structures(dir));
     mc_worldgen::climate::ParameterList::reset_thread_state();
     let mut map = terrain_box(&g, x0 - 2, z0 - 2, x1 + 2, z1 + 2);
     let mut total = FStats::default();
@@ -301,6 +392,7 @@ pub fn compare_features(generated: &Path, dir: &Path, seed: i64) -> FStats {
             let st = decorate_at(&g, &mut map, x, z);
             total.far_reads += st.far_reads as u64;
             total.far_writes += st.far_writes as u64;
+            total.template_features += st.template_features as u64;
             if st.unimplemented_attempts > 0 {
                 for dz in -1..=1 {
                     for dx in -1..=1 {
@@ -314,7 +406,7 @@ pub fn compare_features(generated: &Path, dir: &Path, seed: i64) -> FStats {
     for z in z0..=z1 {
         for x in x0..=x1 {
             let path = dir.join("features").join(format!("c.{x}.{z}.nbt"));
-            if !path.exists() {
+            if !dump_exists(&path) {
                 continue;
             }
             let jc = read_chunk(&path);
@@ -374,8 +466,15 @@ pub fn compare_features(generated: &Path, dir: &Path, seed: i64) -> FStats {
                 .entities
                 .iter()
                 .map(|e| {
-                    let yaw = e.extra.iter().find(|(k, _)| k == "yaw").and_then(|(_, v)| v.parse::<f32>().ok()).unwrap_or(0.0);
-                    format!("{} {:?} yaw={yaw}", e.id, vec![e.pos.0, e.pos.1, e.pos.2])
+                    // features store `yaw`; structure entities carry their NBT `Rotation` as SNBT
+                    let rotation = e.extra.iter().find(|(k, _)| k == "Rotation").and_then(|(_, v)| match mc_nbt::parse_snbt(v) {
+                        Ok(Tag::List(mc_nbt::List::Float(r))) => r.first().copied(),
+                        _ => None,
+                    });
+                    let yaw = rotation
+                        .or_else(|| e.extra.iter().find(|(k, _)| k == "yaw").and_then(|(_, v)| v.parse::<f32>().ok()))
+                        .unwrap_or(0.0);
+                    entity_key(e.id, &[e.pos.0, e.pos.1, e.pos.2], yaw)
                 })
                 .collect();
             rent.sort();
@@ -409,4 +508,75 @@ pub fn compare_features(generated: &Path, dir: &Path, seed: i64) -> FStats {
         }
     }
     total
+}
+
+/// Bonus chest check of a pipeline region with `bonus.txt` (`WgPipeline` `bonus=<seed>`):
+/// decorate like [`compare_features`], place `BonusChestFeature` at the same origin with
+/// `RandomSource.create(seed)`, and compare the chest/torch positions and the chest's loot table +
+/// seed with vanilla's FULL dump (`bonus/`). Returns a description of the placement.
+pub fn compare_bonus(generated: &Path, dir: &Path, seed: i64) -> Result<String, String> {
+    let line = std::fs::read_to_string(dir.join("bonus.txt")).map_err(|e| format!("bonus.txt: {e}"))?;
+    let f: Vec<&str> = line.split_whitespace().collect();
+    let bseed: i64 = f[0].parse().map_err(|_| "bad bonus seed")?;
+    let origin = (f[1].parse::<i32>().unwrap(), f[2].parse::<i32>().unwrap(), f[3].parse::<i32>().unwrap());
+    let java_placed = f[4] == "true";
+    let (dim, x0, z0, x1, z1) = read_region(dir).expect("region.txt");
+    let src = data_source(generated);
+    let g = pipeline_generator(&src, &dim, seed, dump_has_structures(dir));
+    let mut map = terrain_box(&g, x0 - 2, z0 - 2, x1 + 2, z1 + 2);
+    for z in z0 - 1..=z1 + 1 {
+        for x in x0 - 1..=x1 + 1 {
+            decorate_at(&g, &mut map, x, z);
+        }
+    }
+    let (cx, cz) = (origin.0 >> 4, origin.2 >> 4);
+    let mut taken: Vec<ProtoChunk> = (-1..=1).flat_map(|dz| (-1..=1).map(move |dx| (dx, dz))).map(|(dx, dz)| map.remove(&(cx + dx, cz + dz)).unwrap()).collect();
+    let placed = {
+        let mut it = taken.iter_mut();
+        let refs: [&mut ProtoChunk; 9] = std::array::from_fn(|_| it.next().unwrap());
+        let mut region = mc_worldgen::region::WorldGenRegion::new(&g.core, refs);
+        let mut rnd = mc_worldgen::structure::rand::legacy(bseed);
+        mc_worldgen::feature::f_bonus::place_bonus_chest(&mut region, &mut rnd, origin)
+    };
+    for (i, c) in taken.into_iter().enumerate() {
+        map.insert((cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1), c);
+    }
+    if placed != java_placed {
+        return Err(format!("placed: rust {placed} java {java_placed}"));
+    }
+    let is_bonus_block = |s: &str| s.starts_with("minecraft:chest") || s.starts_with("minecraft:torch");
+    let (mut rust_set, mut java_set) = (Vec::new(), Vec::new());
+    let (mut rust_bes, mut java_bes) = (Vec::new(), Vec::new());
+    for z in z0..=z1 {
+        for x in x0..=x1 {
+            let before = read_chunk(&dir.join("features").join(format!("c.{x}.{z}.nbt")));
+            let after = read_chunk(&dir.join("bonus").join(format!("c.{x}.{z}.nbt")));
+            let chunk = &map[&(x, z)];
+            let min_y = before.min_section * 16;
+            for (si, sec) in before.blocks.iter().enumerate() {
+                for (i, &bv) in sec.iter().enumerate() {
+                    let (ly, lz, lx) = (i >> 8, (i >> 4) & 15, i & 15);
+                    let y = min_y + (si * 16 + ly) as i32;
+                    let p = (x * 16 + lx as i32, y, z * 16 + lz as i32);
+                    let b = mc_data::BlockState(bv as u16).to_string();
+                    let a = mc_data::BlockState(after.blocks[si][i] as u16).to_string();
+                    let rv = chunk.get(lx as i32, y, lz as i32).to_string();
+                    if a != b && is_bonus_block(&a) {
+                        java_set.push(format!("{p:?} {a}"));
+                    }
+                    if rv != b && is_bonus_block(&rv) {
+                        rust_set.push(format!("{p:?} {rv}"));
+                    }
+                }
+            }
+            java_bes.extend(after.block_entities.iter().filter(|e| e.contains("spawn_bonus_chest")).cloned());
+            rust_bes.extend(chunk.block_entities.iter().map(|(p, be)| rust_be(*p, be)).filter(|e| e.contains("spawn_bonus_chest")));
+        }
+    }
+    rust_set.sort();
+    java_set.sort();
+    if rust_set != java_set || rust_bes != java_bes {
+        return Err(format!("rust {rust_set:?} {rust_bes:?}\n    java {java_set:?} {java_bes:?}"));
+    }
+    Ok(format!("{} blocks {:?}, {:?}", rust_set.len(), rust_set, rust_bes))
 }

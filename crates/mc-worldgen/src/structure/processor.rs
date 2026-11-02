@@ -15,7 +15,7 @@ use super::data;
 use super::geom::{Axis, BlockPos};
 use super::level::StructureLevel;
 use super::rand::{Rng, legacy};
-use super::template::{BlockInfo, PlaceSettings, transform};
+use super::template::{BlockInfo, PlaceSettings, SettingsRng, transform};
 use crate::density::DfError;
 use crate::density::parse::{Loader, PResult, normalize_id};
 
@@ -410,7 +410,8 @@ impl Processor {
         matches!(self, Processor::Capped { .. })
     }
 
-    /// vanilla: `StructureProcessor.processBlock`.
+    /// vanilla: `StructureProcessor.processBlock` (`rng` = `settings.getRandom(pos)`).
+    #[allow(clippy::too_many_arguments)]
     pub fn process_block(
         &self,
         level: &mut dyn StructureLevel,
@@ -419,6 +420,7 @@ impl Processor {
         template_relative: BlockPos,
         info: BlockInfo,
         settings: &PlaceSettings,
+        rng: &mut SettingsRng<'_>,
     ) -> Option<BlockInfo> {
         match self {
             Processor::BlockIgnore(bl) => {
@@ -429,8 +431,8 @@ impl Processor {
                 }
             }
             Processor::BlockRot { rottable, integrity } => {
-                let mut r = settings.palette_random(info.pos);
-                if rottable.as_ref().is_some_and(|t| !t.contains(info.state.block())) || r.next_float() <= *integrity {
+                // `nextFloat` is short-circuited by the rottable test (matters for explicit randoms)
+                if rottable.as_ref().is_some_and(|t| !t.contains(info.state.block())) || rng.with(info.pos, |r| r.next_float()) <= *integrity {
                     Some(info)
                 } else {
                     None
@@ -458,7 +460,7 @@ impl Processor {
                 Some(info)
             }
             Processor::Nop => Some(info),
-            Processor::BlockAge { mossiness } => block_age(info, *mossiness, settings),
+            Processor::BlockAge { mossiness } => block_age(info, *mossiness, settings, rng),
             Processor::BlackstoneReplace => blackstone_replace(info),
             Processor::JigsawReplacement => {
                 if !block::is(info.state, "minecraft:jigsaw") {
@@ -506,8 +508,12 @@ fn random_facing_stairs(r: &mut dyn Rng, stairs: &str) -> BlockState {
 }
 
 /// vanilla: `BlockAgeProcessor.processBlock`.
-fn block_age(info: BlockInfo, mossiness: f32, settings: &PlaceSettings) -> Option<BlockInfo> {
-    let mut r = settings.palette_random(info.pos);
+fn block_age(info: BlockInfo, mossiness: f32, _settings: &PlaceSettings, rng: &mut SettingsRng<'_>) -> Option<BlockInfo> {
+    let pos = info.pos;
+    rng.with(pos, |r| block_age_with(info, mossiness, r))
+}
+
+fn block_age_with(info: BlockInfo, mossiness: f32, r: &mut dyn Rng) -> Option<BlockInfo> {
     let s = info.state;
     let pick = |r: &mut dyn Rng, mossy: &[BlockState], non: &[BlockState]| -> BlockState {
         if r.next_float() < mossiness {
@@ -522,10 +528,10 @@ fn block_age(info: BlockInfo, mossiness: f32, settings: &PlaceSettings) -> Optio
             None
         } else {
             let non =
-                [block::default_state("minecraft:cracked_stone_bricks"), random_facing_stairs(&mut r, "minecraft:stone_brick_stairs")];
+                [block::default_state("minecraft:cracked_stone_bricks"), random_facing_stairs(&mut *r, "minecraft:stone_brick_stairs")];
             let mossy =
-                [block::default_state("minecraft:mossy_stone_bricks"), random_facing_stairs(&mut r, "minecraft:mossy_stone_brick_stairs")];
-            Some(pick(&mut r, &mossy, &non))
+                [block::default_state("minecraft:mossy_stone_bricks"), random_facing_stairs(&mut *r, "minecraft:mossy_stone_brick_stairs")];
+            Some(pick(&mut *r, &mossy, &non))
         }
     } else if tag_contains("minecraft:stairs", s) {
         if r.next_float() >= 0.5 {
@@ -536,7 +542,7 @@ fn block_age(info: BlockInfo, mossiness: f32, settings: &PlaceSettings) -> Optio
                 block::default_state("minecraft:mossy_stone_brick_slab"),
             ];
             let non = [block::default_state("minecraft:stone_slab"), block::default_state("minecraft:stone_brick_slab")];
-            Some(pick(&mut r, &mossy, &non))
+            Some(pick(&mut *r, &mossy, &non))
         }
     } else if tag_contains("minecraft:slabs", s) {
         if r.next_float() < mossiness { Some(block::with_properties_of(block::block("minecraft:mossy_stone_brick_slab"), s)) } else { None }
@@ -622,6 +628,7 @@ pub fn process_block_infos(
     reference: BlockPos,
     settings: &PlaceSettings,
     infos: &[BlockInfo],
+    rng: &mut SettingsRng<'_>,
 ) -> Vec<BlockInfo> {
     let only_current_chunk = !settings.processors.iter().any(|p| p.evaluates_entire_piece());
     let mut original = Vec::new();
@@ -634,7 +641,7 @@ pub fn process_block_infos(
         let mut cur = Some(BlockInfo { pos, state: info.state, nbt: info.nbt.clone() });
         for p in &settings.processors {
             let Some(c) = cur else { break };
-            cur = p.process_block(level, position, reference, info.pos, c, settings);
+            cur = p.process_block(level, position, reference, info.pos, c, settings, rng);
         }
         if let Some(c) = cur {
             processed.push(c);
@@ -643,7 +650,7 @@ pub fn process_block_infos(
     }
     for p in &settings.processors {
         if let Processor::Capped { delegate, limit } = &**p {
-            capped_finalize(level, position, reference, &original, &mut processed, settings, delegate, limit);
+            capped_finalize(level, position, reference, &original, &mut processed, settings, delegate, limit, rng);
         }
     }
     processed
@@ -660,6 +667,7 @@ fn capped_finalize(
     settings: &PlaceSettings,
     delegate: &Processor,
     limit: &IntProvider,
+    rng: &mut SettingsRng<'_>,
 ) {
     if limit.max_inclusive() == 0 || processed.is_empty() || original.len() != processed.len() {
         return;
@@ -677,7 +685,7 @@ fn capped_finalize(
             break;
         }
         let cur = processed[i].clone();
-        if let Some(alt) = delegate.process_block(level, position, reference, original[i].pos, cur.clone(), settings)
+        if let Some(alt) = delegate.process_block(level, position, reference, original[i].pos, cur.clone(), settings, rng)
             && alt != cur
         {
             replaced += 1;

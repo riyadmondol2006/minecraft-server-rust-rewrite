@@ -269,7 +269,7 @@ impl Animal {
             }
         }
         // stable sort, highest priority first, then vanilla's filter
-        entries.sort_by(|a, b| b.0.cmp(&a.0));
+        entries.sort_by_key(|e| std::cmp::Reverse(e.0));
         let mut highest = i32::MIN;
         let mut kept: Vec<&str> = Vec::new();
         for (p, ok, n) in entries {
@@ -314,7 +314,7 @@ impl Animal {
             "death" => "death_sound",
             _ => "step_sound",
         };
-        j.get(key).and_then(|v| v.as_str()).map(|s| mc_registry::qualified(s))
+        j.get(key).and_then(|v| v.as_str()).map(mc_registry::qualified)
     }
     /// vanilla Animal.spawnChildFromBreeding + finalizeSpawnChildFromBreeding
     fn spawn_child(&mut self, e: &mut EntityBase, ctx: &mut Ctx, partner_h: crate::entity::Handle) {
@@ -860,10 +860,11 @@ impl Goal<Animal> for BreedGoal {
         m.mob.nav.move_to_path(e, ctx, path, self.speed);
         self.love_time += 1;
         let (dx, dy, dz) = (t.pos.x - e.pos.x, t.pos.y - e.pos.y, t.pos.z - e.pos.z);
-        if self.love_time >= adjusted_tick_delay(true, 60) && dx * dx + dy * dy + dz * dz < 9.0 {
-            if let Some(h) = ctx.level.entities.handle_of_id(t.id) {
-                m.spawn_child(e, ctx, h);
-            }
+        if self.love_time >= adjusted_tick_delay(true, 60)
+            && dx * dx + dy * dy + dz * dz < 9.0
+            && let Some(h) = ctx.level.entities.handle_of_id(t.id)
+        {
+            m.spawn_child(e, ctx, h);
         }
     }
     fn requires_update_every_tick(&self) -> bool {

@@ -72,6 +72,10 @@ pub fn dispatch(g: &mut Game, c: &ParsedContext, path: &[&'static str], s: &CmdS
         "recipe" => recipe(g, c, path, s),
         "weather" => weather(g, path, c, s),
         "enchant" => enchant(g, c, s),
+        "function" => super::functions::function(g, c, path, s),
+        "advancement" => super::cmds_misc::advancement(g, c, path, s),
+        "title" => super::cmds_misc::title(g, c, path, s),
+        "playsound" => super::cmds_misc::playsound(g, c, path, s),
         // agent A: combat/commands.rs
         "kill" => crate::combat::commands::kill(g, c, s),
         "effect" => crate::combat::commands::effect(g, c, path, s),
@@ -349,12 +353,15 @@ fn clear(g: &mut Game, c: &ParsedContext, s: &CmdSource) -> Res {
             if st.is_empty() || !pred.as_ref().is_none_or(|pr| pr.test(st)) {
                 continue;
             }
+            // vanilla ContainerHelper.clearOrCountMatchingItems: maxCount 0 only counts
+            if max == 0 {
+                removed += st.count;
+                continue;
+            }
             let take = if max < 0 { st.count } else { st.count.min(max - removed) };
             removed += take;
-            if max != 0 {
-                st.shrink(take);
-            }
-            if max >= 0 && removed >= max {
+            st.shrink(take);
+            if max > 0 && removed >= max {
                 break;
             }
         }
@@ -393,7 +400,7 @@ fn experience(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> 
             Ok(v)
         }
         Some(&op @ ("add" | "set")) => {
-            let targets = players(g, c, s, "targets")?;
+            let targets = players(g, c, s, "target")?;
             let amount = int(c, "amount")?;
             for &i in &targets {
                 let p = &mut g.players[i];

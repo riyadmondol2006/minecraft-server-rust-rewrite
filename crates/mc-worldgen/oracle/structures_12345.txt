@@ -1,0 +1,21 @@
+# features + structures (generate-structures=true), seed 12345; boxes from struct_place_campaign.txt
+minecraft:overworld 27 30 38 43 sow_12345_ancient_city
+minecraft:overworld -40 -110 -33 -102 sow_12345_stronghold_mineshaft
+minecraft:overworld -106 -71 -101 -65 sow_12345_trial_chambers
+minecraft:overworld -12 -56 -9 -50 sow_12345_village_plains
+minecraft:overworld 86 74 94 77 sow_12345_village_snowy
+minecraft:overworld 75 -121 78 -118 sow_12345_monument
+minecraft:overworld 84 -91 93 -84 sow_12345_mineshaft_trail_ruins
+minecraft:overworld 16 -61 18 -59 sow_12345_pillager_outpost
+minecraft:overworld 96 -13 98 -11 sow_12345_igloo
+minecraft:overworld 52 81 54 83 sow_12345_shipwreck
+minecraft:overworld -112 -57 -110 -55 sow_12345_jungle_pyramid
+minecraft:overworld -127 -107 -125 -105 sow_12345_swamp_hut
+minecraft:overworld 44 -107 46 -105 sow_12345_ruined_portal
+minecraft:overworld -32 -118 -30 -116 sow_12345_buried_treasure
+minecraft:overworld -17 4 -15 6 sow_12345_ocean_ruin_cold
+minecraft:overworld -97 -31 -94 -28 sow_12345_abandoned_camp
+minecraft:the_nether 39 -82 41 -79 snether_12345_bastion
+minecraft:the_nether -87 39 -85 46 snether_12345_fortress
+minecraft:the_nether -123 -129 -121 -127 snether_12345_nether_fossil
+minecraft:the_end -17 -78 -14 -75 send_12345_end_city

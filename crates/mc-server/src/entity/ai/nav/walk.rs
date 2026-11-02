@@ -25,7 +25,7 @@ pub fn is_pathfindable(state: BlockState, ty: u8) -> bool {
         return false;
     }
     let b = crate::entity::generated::PATHFINDABLE[i / 2];
-    let bits = if i % 2 == 0 { b & 15 } else { b >> 4 };
+    let bits = if i.is_multiple_of(2) { b & 15 } else { b >> 4 };
     bits & ty != 0
 }
 

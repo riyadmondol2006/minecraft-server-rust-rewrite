@@ -2,8 +2,6 @@
 //! getter over a level's chunks, saved light ⇄ chunk records (including the light-only sections
 //! one below and one above the world), and the packet form.
 
-use std::collections::HashMap;
-
 use mc_anvil::ChunkData;
 use mc_light::{DataLayer, LevelLight, LightPacketData, SavedSection};
 use mc_nbt::{Compound, List, Tag};
@@ -17,7 +15,7 @@ use crate::game::level::LoadedChunk;
 /// Chunks the light engine may read: full chunks of the level and pipeline chunks at
 /// `initialize_light` or later (vanilla: status ≥ `features` with the light engine attached).
 pub struct LightView<'a> {
-    pub full: &'a HashMap<ChunkPos, LoadedChunk>,
+    pub full: &'a crate::chunk::PosMap<LoadedChunk>,
     pub entries: &'a crate::chunk::PosMap<Entry>,
 }
 

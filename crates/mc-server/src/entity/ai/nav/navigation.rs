@@ -221,6 +221,7 @@ impl Navigation {
         self.create_path_to(e, ctx, malus, target, reach_range)
     }
     /// vanilla moveTo(x, y, z, speed)
+    #[allow(clippy::too_many_arguments)] // vanilla's parameters + the split-out mob state
     pub fn move_to_pos(&mut self, e: &EntityBase, ctx: &Ctx, malus: &super::Malus, x: f64, y: f64, z: f64, reach: i32, speed: f64) -> bool {
         let p = self.create_path_to(e, ctx, malus, BlockPos::new(floor(x), floor(y), floor(z)), reach);
         self.move_to_path(e, ctx, p, speed)
@@ -290,7 +291,7 @@ impl Navigation {
             self.follow_the_path(e, ctx);
         } else if self.path.as_ref().is_some_and(|p| !p.is_done()) {
             let mp = self.temp_mob_pos(e, ctx);
-            let Some(p) = self.path.as_mut() else { return None };
+            let p = self.path.as_mut()?;
             let pos = p.next_entity_pos(width);
             if mp.y > pos.y && !e.on_ground && floor(mp.x) == floor(pos.x) && floor(mp.z) == floor(pos.z) {
                 p.advance();
@@ -315,10 +316,10 @@ impl Navigation {
         let zd = (e.pos.z - (cur.z as f64 + 0.5)).abs();
         let close = xd < self.max_distance_to_waypoint as f64 && zd < self.max_distance_to_waypoint as f64 && yd < 1.0;
         let cut = can_cut_corner(p.next_node().ty) && self.should_target_next_node_in_direction(e, mob_pos);
-        if close || cut {
-            if let Some(p) = self.path.as_mut() {
-                p.advance();
-            }
+        if (close || cut)
+            && let Some(p) = self.path.as_mut()
+        {
+            p.advance();
         }
         self.do_stuck_detection(e, ctx, mob_pos);
     }

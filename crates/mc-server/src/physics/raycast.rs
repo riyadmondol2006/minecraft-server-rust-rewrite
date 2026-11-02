@@ -25,6 +25,18 @@ pub enum Dir {
 }
 
 impl Dir {
+    /// The protocol `Direction` with the same data value.
+    pub fn to_direction(self) -> mc_protocol::types::Direction {
+        use mc_protocol::types::Direction as D;
+        match self {
+            Dir::Down => D::Down,
+            Dir::Up => D::Up,
+            Dir::North => D::North,
+            Dir::South => D::South,
+            Dir::West => D::West,
+            Dir::East => D::East,
+        }
+    }
     pub fn opposite(self) -> Dir {
         match self {
             Dir::Down => Dir::Up,

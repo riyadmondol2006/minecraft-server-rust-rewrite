@@ -342,6 +342,8 @@ pub fn player_do_tick(ctx: &mut Ctx, i: usize) {
         p.last_sent_exp = p.total_experience;
         p.send(&play::SetExperience { progress: p.experience_progress, level: p.experience_level, total: p.total_experience });
     }
+    // agent C hook: location trigger (every 20 ticks) + PlayerAdvancements.flushDirty
+    crate::advancement::progress::flush(ctx, i);
 }
 
 /// vanilla `LivingEntity.detectEquipmentUpdates`: changed equipment goes to the trackers

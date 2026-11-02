@@ -3,12 +3,14 @@
 
 pub mod block_classes;
 pub mod blocks;
+pub mod f_bonus;
 pub mod f_misc;
 pub mod f_more;
 pub mod f_nether_end;
 pub mod f_patch;
 pub mod f_sculk;
 pub mod f_simple;
+pub mod f_template;
 pub mod fire;
 pub mod jcoll;
 pub mod kinds;
@@ -347,6 +349,8 @@ pub struct FeatureData {
 
 impl FeatureData {
     pub fn load(loader: &Loader, biomes: &BiomeRegistry, possible_biomes: &[u16]) -> PResult<FeatureData> {
+        // block tags used by template placement's shape updates (stairs, walls, fences, ...)
+        crate::structure::processor::register_builtin_tags(loader)?;
         let fl = FeatureLoader::new(loader, biomes);
         let mut biome_steps = Vec::with_capacity(biomes.len());
         let mut biome_keys = Vec::with_capacity(biomes.len());

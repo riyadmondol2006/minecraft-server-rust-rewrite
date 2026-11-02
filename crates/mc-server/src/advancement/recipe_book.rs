@@ -118,8 +118,10 @@ pub fn award_used_recipe(ctx: &mut Ctx, player: usize, recipe: &str, _ingredient
     let uuid = ctx.players[player].profile.id;
     let res = crate::item::resources::get();
     let Some(r) = res.recipes.by_id(recipe) else { return };
+    let _ = uuid;
+    super::triggers::recipe_crafted(ctx, player, recipe, _ingredients);
     if !r.is_special() {
-        add_recipes(&uuid, &[recipe.to_owned()]);
+        award_recipes(ctx, player, &[recipe.to_owned()]);
     }
 }
 
@@ -127,5 +129,113 @@ pub fn award_used_recipe(ctx: &mut Ctx, player: usize, recipe: &str, _ingredient
 /// `recipe_unlocked` trigger are sent by the recipe book sync)
 pub fn award_recipes(ctx: &mut Ctx, player: usize, recipes: &[String]) -> Vec<String> {
     let uuid = ctx.players[player].profile.id;
-    add_recipes(&uuid, recipes)
+    let added = add_recipes(&uuid, recipes);
+    for r in &added {
+        super::triggers::recipe_unlocked(ctx, player, r);
+    }
+    added
+}
+
+// ---- packets -------------------------------------------------------------------------------------
+
+/// vanilla `ClientboundUpdateRecipesPacket` payload: the recipe property sets and the stonecutter
+/// recipe list (ingredients sent as direct item lists; vanilla sends tag-based ingredients as
+/// tag references, which the client resolves to the same items).
+pub fn update_recipes_payload() -> Vec<u8> {
+    use mc_protocol::WriteExt;
+    let res = crate::item::resources::get();
+    let reg = crate::data::installed();
+    let mut w = Vec::new();
+    w.put_varint(mc_data::packets::play::clientbound::UPDATE_RECIPES);
+    let sets = &res.recipes.property_sets;
+    w.put_varint(sets.len() as i32);
+    for (k, items) in sets {
+        w.put_str(k);
+        w.put_varint(items.len() as i32);
+        for it in items {
+            w.put_varint(*it as i32);
+        }
+    }
+    let stonecutting: Vec<&crate::recipe::Recipe> = res.recipes.of_type(crate::recipe::RecipeType::Stonecutting).collect();
+    let item_stack = mc_data::registries::SLOT_DISPLAY.id_of("minecraft:item_stack").unwrap_or(0) as i32;
+    w.put_varint(stonecutting.len() as i32);
+    for r in stonecutting {
+        let crate::recipe::RecipeKind::Stonecutting { ingredient, result } = &r.kind else { continue };
+        // HolderSet<Item>: count + 1, then direct ids
+        w.put_varint(ingredient.0.len() as i32 + 1);
+        for id in ingredient.iter() {
+            w.put_varint(id as i32);
+        }
+        // SlotDisplay.ItemStackSlotDisplay(ItemStackTemplate): item, count, component patch
+        w.put_varint(item_stack);
+        let stack = result.create();
+        let net = match reg {
+            Some(r) => stack.to_network(r),
+            None => mc_protocol::types::ItemStack::new(stack.item, stack.count),
+        };
+        w.put_varint(net.item);
+        w.put_varint(net.count);
+        w.put_varint(net.added.len() as i32);
+        w.put_varint(net.removed.len() as i32);
+        for c in &net.added {
+            w.put_varint(c.type_id);
+            w.extend_from_slice(&c.data);
+        }
+        for c in &net.removed {
+            w.put_varint(*c);
+        }
+    }
+    w
+}
+
+/// vanilla `RecipeBookSettings` network form (crafting, furnace, blast furnace, smoker: open,
+/// filtering) from the player's `recipeBook` NBT keys.
+pub fn settings_payload(id: &Uuid) -> Vec<u8> {
+    use mc_protocol::WriteExt;
+    let keys = [
+        ("isGuiOpen", "isFilteringCraftable"),
+        ("isFurnaceGuiOpen", "isFurnaceFilteringCraftable"),
+        ("isBlastingFurnaceGuiOpen", "isBlastingFurnaceFilteringCraftable"),
+        ("isSmokerGuiOpen", "isSmokerFilteringCraftable"),
+    ];
+    let mut w = Vec::new();
+    w.put_varint(mc_data::packets::play::clientbound::RECIPE_BOOK_SETTINGS);
+    with(id, |b| {
+        for (o, f) in keys {
+            let flag = |k: &str| b.settings.get(k).and_then(|t| t.as_i32()).unwrap_or(0) != 0;
+            w.put_bool(flag(o));
+            w.put_bool(flag(f));
+        }
+    });
+    w
+}
+
+/// vanilla `PlayerList.placeNewPlayer` recipe part: `ClientboundUpdateRecipesPacket` and
+/// `ServerRecipeBook.sendInitialRecipeBook` (settings; the `RecipeBookAdd` entries need recipe
+/// displays, which are not implemented: an empty replacing list is sent).
+pub fn send_on_join(p: &crate::game::player::Player) {
+    use mc_protocol::WriteExt;
+    p.out.send_payload(update_recipes_payload());
+    p.out.send_payload(settings_payload(&p.profile.id));
+    let mut w = Vec::new();
+    w.put_varint(mc_data::packets::play::clientbound::RECIPE_BOOK_ADD);
+    w.put_varint(0);
+    w.put_bool(true);
+    p.out.send_payload(w);
+}
+
+#[cfg(test)]
+mod tests {
+    /// Writes the UpdateRecipes body for `tools/oracle-c/run.sh decode-recipes
+    /// run/gameplay-c/update_recipes.bin run/gameplay-c/update_recipes_check.json`.
+    #[test]
+    #[ignore]
+    fn update_recipes_write_payload() {
+        crate::item::resources::install_vanilla_for_tests().expect("vanilla data");
+        let p = super::update_recipes_payload();
+        let (_, body) = mc_protocol::packets::split_id(&p).unwrap();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../run/gameplay-c");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("update_recipes.bin"), body).unwrap();
+    }
 }

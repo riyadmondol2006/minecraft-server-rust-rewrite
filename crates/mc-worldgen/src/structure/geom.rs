@@ -174,6 +174,10 @@ impl Direction {
     pub fn from_2d(data: i32) -> Direction {
         [Direction::South, Direction::West, Direction::North, Direction::East][(data % 4).unsigned_abs() as usize]
     }
+    /// vanilla: `Direction.from3DDataValue` (`BY_3D_DATA[abs(data % 6)]`).
+    pub fn from_3d(data: i32) -> Direction {
+        Self::from_ordinal((data % 6).unsigned_abs() as usize)
+    }
     /// vanilla: `Direction.get3DDataValue` (= ordinal).
     pub fn data_3d(self) -> i32 {
         self as i32

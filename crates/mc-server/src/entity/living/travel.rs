@@ -283,9 +283,8 @@ pub fn ai_step_jump(e: &mut EntityBase, ctx: &Ctx, logic: &dyn EntityLogic, spri
         let h = if lava { livr(e).fluid.height(Fluid::Lava) } else { livr(e).fluid.height(Fluid::Water) };
         let in_water_h = e.in_water() && h > 0.0;
         let thr = fluid_jump_threshold(e);
-        if in_water_h && (!e.on_ground || h > thr) {
-            e.delta = vec::add(e.delta, Vec3::new(0.0, 0.03999999910593033, 0.0));
-        } else if lava && (!e.on_ground || livr(e).fluid.height(Fluid::Lava) > thr) {
+        // jumpInLiquid(WATER) / jumpInLiquid(LAVA): the same +0.04 impulse
+        if (in_water_h && (!e.on_ground || h > thr)) || (lava && (!e.on_ground || livr(e).fluid.height(Fluid::Lava) > thr)) {
             e.delta = vec::add(e.delta, Vec3::new(0.0, 0.03999999910593033, 0.0));
         } else if (e.on_ground || (in_water_h && h <= thr)) && livr(e).no_jump_delay == 0 {
             jump_from_ground(e, ctx, sprinting);
@@ -399,22 +398,28 @@ pub fn apply_effects_from_blocks(e: &mut EntityBase, logic: &mut dyn EntityLogic
         behaviour(s.block()).step_on(ctx, p, s, EntityRef::Entity(e));
         super::tick::apply_pending(e, logic, ctx);
     }
-    let was_on_fire = e.remaining_fire_ticks > 0;
+    // vanilla isOnFire (server): !fireImmune && remainingFireTicks > 0; isFreezing: ticksFrozen > 0
+    let fire_immune = e.kind.properties().fire_immune;
+    let on_fire = |e: &EntityBase| !fire_immune && e.remaining_fire_ticks > 0;
+    let was_on_fire = on_fire(e);
+    let freezing = |e: &EntityBase| e.data.int(crate::entity::data::base::TICKS_FROZEN) > 0;
+    let was_freezing = freezing(e);
     let prev_fire = e.remaining_fire_ticks;
     check_inside_blocks(e, logic, ctx, e.old_pos, e.pos);
     if is_in_rain(e, ctx) {
         e.remaining_fire_ticks = e.remaining_fire_ticks.min(0);
     }
-    if was_on_fire && e.remaining_fire_ticks <= 0 {
+    if (was_on_fire && !on_fire(e)) || (was_freezing && !freezing(e)) {
         // vanilla playEntityOnFireExtinguishedSound
         let r = e.living.as_deref_mut().map(|l| (l.random.next_float(), l.random.next_float())).unwrap_or((0.0, 0.0));
         let src = super::hurt::sound_source(e.kind);
         ctx.play_sound(None, e.pos, "minecraft:entity.generic.extinguish_fire", src, 0.7, 1.6 + (r.0 - r.1) * 0.4);
     }
     let ignited = e.remaining_fire_ticks > prev_fire;
-    if e.remaining_fire_ticks <= 0 && !ignited {
-        // vanilla setRemainingFireTicks(-getFireImmuneTicks()) (1 for mobs)
-        e.remaining_fire_ticks = -1;
+    if !on_fire(e) && !ignited {
+        // vanilla setRemainingFireTicks(-getFireImmuneTicks()): Entity.getFireImmuneTicks is 0
+        // (only players override it, with 20)
+        e.remaining_fire_ticks = 0;
     }
 }
 

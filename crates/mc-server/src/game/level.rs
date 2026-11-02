@@ -28,7 +28,7 @@ use crate::block::neighbor::NeighborUpdater;
 use crate::block_entity::BlockEntity;
 use crate::chunk::jobs::{JobCtx, PendingEntitySaves, PendingSave, PendingSaves};
 use crate::chunk::tickets::{Owner, Ticket};
-use crate::chunk::{Pipeline, Status, WorldGen};
+use crate::chunk::{Pipeline, PosMap, PosSet, Status, WorldGen};
 use crate::data::DimensionType;
 use crate::entity::EntityStore;
 use crate::metrics::Metrics;
@@ -58,7 +58,7 @@ pub struct LoadedChunk {
     /// Tick at which the chunk stopped being viewed (kept for callers; unloading uses levels).
     pub unviewed_since: Option<u64>,
     /// Typed block entities (the `data.block_entities` list is only filled when saving).
-    pub block_entities: HashMap<BlockPos, BlockEntity>,
+    pub block_entities: BlockEntities,
     /// vanilla ChunkHolder.changedBlocksPerSection (`(x << 8) | (z << 4) | y` local positions)
     pub section_changes: Option<Vec<Option<Vec<u16>>>>,
     /// cache of [`Level::randomly_ticking_sections`] (cleared on block changes)
@@ -84,6 +84,9 @@ pub struct BlockEventData {
     pub b1: i32,
 }
 
+/// Typed block entities of a chunk (randomized aHash: positions come from players).
+pub type BlockEntities = HashMap<BlockPos, BlockEntity, ahash::RandomState>;
+
 /// Records that must be written with `write_replacing` (upgraded by mc-datafix).
 pub type ReplaceSet = Arc<Mutex<HashSet<ChunkPos>>>;
 
@@ -97,7 +100,7 @@ pub struct Level {
     /// `entities/` region storage (vanilla EntityStorage).
     pub entity_storage: Option<Arc<RegionStorage>>,
     /// Full chunks (vanilla `LevelChunk`s); gameplay sees only these.
-    pub chunks: HashMap<ChunkPos, LoadedChunk>,
+    pub chunks: PosMap<LoadedChunk>,
     /// Chunks below `full` (`crate::chunk`).
     pub pipeline: Pipeline,
     /// vanilla `ThreadedLevelLightEngine` (mc-light; owns all light data).
@@ -117,9 +120,9 @@ pub struct Level {
     pub(crate) replace: ReplaceSet,
     pub(crate) replace_entities: ReplaceSet,
     /// Chunks known to have no entity record on disk (vanilla EntityStorage.emptyChunks).
-    empty_entity_chunks: HashSet<ChunkPos>,
+    empty_entity_chunks: PosSet,
     /// Full chunks that are not `ready` yet.
-    pub(crate) not_ready: HashSet<ChunkPos>,
+    pub(crate) not_ready: PosSet,
     /// `force_area` tickets (tests, tools).
     pub forced: Vec<Ticket>,
     /// The write-protection check before saves (`SessionLock::check`); `false` = saving refused.
@@ -141,10 +144,10 @@ pub struct Level {
     pub sub_tick_count: i64,
     pub neighbors: NeighborUpdater,
     changed_chunks: Vec<ChunkPos>,
-    changed_set: HashSet<ChunkPos>,
+    changed_set: PosSet,
     /// Chunks within simulation distance of a player (entity ticking / block ticking).
-    entity_ticking: HashSet<ChunkPos>,
-    block_ticking: HashSet<ChunkPos>,
+    entity_ticking: PosSet,
+    block_ticking: PosSet,
     /// Server view distance (for entity tracking ranges).
     pub view_distance: i32,
     pub border: BorderBox,
@@ -185,7 +188,7 @@ impl Level {
             generator_name,
             storage,
             entity_storage,
-            chunks: HashMap::new(),
+            chunks: PosMap::default(),
             pipeline: Pipeline::default(),
             light,
             biomes,
@@ -197,8 +200,8 @@ impl Level {
             write_lock: Arc::new(Mutex::new(())),
             replace: Arc::new(Mutex::new(HashSet::new())),
             replace_entities: Arc::new(Mutex::new(HashSet::new())),
-            empty_entity_chunks: HashSet::new(),
-            not_ready: HashSet::new(),
+            empty_entity_chunks: PosSet::default(),
+            not_ready: PosSet::default(),
             forced: Vec::new(),
             save_allowed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             entities: EntityStore::new(),
@@ -215,9 +218,9 @@ impl Level {
             sub_tick_count: 0,
             neighbors: NeighborUpdater::new(max_chained_neighbor_updates),
             changed_chunks: Vec::new(),
-            changed_set: HashSet::new(),
-            entity_ticking: HashSet::new(),
-            block_ticking: HashSet::new(),
+            changed_set: PosSet::default(),
+            entity_ticking: PosSet::default(),
+            block_ticking: PosSet::default(),
             view_distance,
             // vanilla WorldBorder defaults: centre 0,0, size 5.9999968E7
             border: BorderBox { min_x: -29_999_984.0, min_z: -29_999_984.0, max_x: 29_999_984.0, max_z: 29_999_984.0 },
@@ -505,7 +508,7 @@ impl Level {
         }
     }
     /// The entity-ticking chunk set (vanilla `isPositionTickingWithEntitiesLoaded`).
-    pub fn entity_ticking_set(&self) -> &HashSet<ChunkPos> {
+    pub fn entity_ticking_set(&self) -> &PosSet {
         &self.entity_ticking
     }
     /// Per-section `LevelChunkSection.isRandomlyTicking` (a randomly ticking block or fluid in
@@ -653,7 +656,7 @@ impl Level {
     }
 
     /// [`Level::snapshot`] from the chunk's data (moved out when the chunk is unloaded).
-    fn snapshot_of(&self, pos: ChunkPos, mut d: ChunkData, block_entities: &HashMap<BlockPos, BlockEntity>, light: ChunkLight, game_time: i64) -> ChunkData {
+    fn snapshot_of(&self, pos: ChunkPos, mut d: ChunkData, block_entities: &BlockEntities, light: ChunkLight, game_time: i64) -> ChunkData {
         let mut bes: Vec<&BlockEntity> = block_entities.values().collect();
         bes.sort_by_key(|b| (b.pos.y, b.pos.z, b.pos.x));
         if !block_entities.is_empty() || d.block_entities.is_empty() {
@@ -1003,7 +1006,7 @@ impl Level {
                 packet_used: tick,
                 viewers: 0,
                 unviewed_since: Some(tick),
-                block_entities: HashMap::new(),
+                block_entities: BlockEntities::default(),
                 section_changes: None,
                 ticking_sections: None,
                 entities_loaded: false,
@@ -1089,7 +1092,7 @@ fn update_heightmaps(chunk: &mut Chunk, x: u32, y: i32, z: u32, s: BlockState, p
 }
 
 /// vanilla: ClientboundLevelChunkWithLightPacket(LevelChunk, LightEngine, null, null)
-pub fn encode_chunk(data: &ChunkData, block_entities: &HashMap<BlockPos, BlockEntity>, light: LightData) -> Vec<u8> {
+pub fn encode_chunk(data: &ChunkData, block_entities: &BlockEntities, light: LightData) -> Vec<u8> {
     let chunk = &data.chunk;
     let height = chunk.height();
     let mut sections = Vec::with_capacity(chunk.sections.len() * 64);
@@ -1157,7 +1160,7 @@ mod tests {
         light.initialize_light(&list, &map);
         light.light_chunks(&[(ChunkPos::new(0, 0), false)], &map);
         let data = ChunkData { chunk, block_entities: Vec::new(), block_ticks: List::Empty, fluid_ticks: List::Empty, raw_extra: Compound::new() };
-        let payload = encode_chunk(&data, &HashMap::new(), crate::light::packet_light(light.packet_data(ChunkPos::new(0, 0), None, None)));
+        let payload = encode_chunk(&data, &BlockEntities::default(), crate::light::packet_light(light.packet_data(ChunkPos::new(0, 0), None, None)));
         let (id, body) = mc_protocol::packets::split_id(&payload).unwrap();
         assert_eq!(id, mc_data::packets::play::clientbound::LEVEL_CHUNK_WITH_LIGHT);
         let p: LevelChunkWithLight = mc_protocol::packets::decode_body(body).unwrap();

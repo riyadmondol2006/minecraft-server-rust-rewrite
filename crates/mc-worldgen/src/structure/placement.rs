@@ -35,8 +35,12 @@ pub fn potential_structure_chunk(
 /// vanilla: `StructurePlacement.isStructureChunk` for structure set `set`.
 pub fn is_structure_chunk(g: &StructureGenerator, set: usize, x: i32, z: i32) -> bool {
     match &g.reg.sets[set].placement {
-        // `ChunkGenerator.getOrigin` is `ChunkPos.ZERO` for noise generators.
-        PlacementDef::DimensionOrigin => x == 0 && z == 0,
+        // vanilla `getDimensionOrigin` = `ChunkGenerator.getOrigin` (the `NoiseSpawnFinder` chunk
+        // for noise settings with a `spawn_target`, `ChunkPos.ZERO` otherwise)
+        PlacementDef::DimensionOrigin => {
+            let o = g.noise.spawn_origin();
+            x == o.x && z == o.z
+        }
         PlacementDef::Spreading(sp, kind) => {
             let placement = match kind {
                 PlacementKind::RandomSpread { spacing, separation, spread } => {

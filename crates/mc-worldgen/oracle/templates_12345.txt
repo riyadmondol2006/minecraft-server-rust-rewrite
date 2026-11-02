@@ -1,0 +1,7 @@
+# template features (desert well, sulfur springs) found by examples/find_template_features.rs
+minecraft:overworld -234 -277 -231 -274 ow_12345_desert_well
+minecraft:overworld -226 -279 -223 -276 ow_12345_sulfur_spring_small_1
+minecraft:overworld -260 -170 -257 -167 ow_12345_sulfur_spring_small_4
+minecraft:overworld -145 64 -142 67 ow_12345_sulfur_spring_large_1
+minecraft:overworld -164 76 -161 79 ow_12345_sulfur_spring_small_4b
+minecraft:overworld -110 76 -107 79 ow_12345_sulfur_spring_small_3

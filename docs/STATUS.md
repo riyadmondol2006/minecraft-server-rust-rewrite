@@ -515,8 +515,8 @@ Code: `crates/mc-server/src/chunk/` (rules and determinism argument in `chunk/mo
   worlds are not generated (logged).
 
 **Lighting**
-- ✅🔬 mc-light per dimension: `initialize_light`/`light` statuses (sequential batches of 16 with an
-  8 ms per-tick budget on the tick thread), every `Level::raw_set_block` → `block_changed`,
+- ✅🔬 mc-light per dimension: `initialize_light`/`light` statuses (sequential sub-batches of 16 in
+  (z, x) order under per-tick budgets of 6 ms / 8 ms on the tick thread; the rest waits a tick), every `Level::raw_set_block` → `block_changed`,
   `run_updates` + `take_changed_filters` each tick → `light_update` packets to the players that have
   the chunk (and cached chunk packets dropped), chunk packets with `packet_data` (exact masks),
   saved light incl. the sections one below/above the world (`level.dat`-compatible records),
@@ -566,12 +566,13 @@ Code: `crates/mc-server/src/chunk/` (rules and determinism argument in `chunk/mo
   33.6 M, all within 15 blocks of that ring) and 224 chunks within one chunk of a block vanilla
   changed by its own FULL post-processing on load (1,014 water → bubble column, fence shapes,
   17 fluid spreads in 67 chunks).
-- 🔬 Determinism (`determinism_1_vs_8_threads`, seed 12345, 17×17 pre-generation then grown to
-  23×23): 1 worker vs 8 workers → phase 1 578/578 region records byte-identical (`LastUpdate`
-  aside); phase 2 888/890 identical, the 2 others differ only in the *partial* sky light of ring
-  chunks saved at `initialize_light` (they hold light that lit neighbours pushed in; which
-  neighbour batches ran before the save depends on timing, as in vanilla). Every lit chunk,
-  including phase 1's former ring after it was lit, is identical.
+- 🔬 Determinism (`determinism_1_vs_8_threads`, seed 12345, `MCRS_DET_RADIUS=8`: 17×17
+  pre-generation then grown to 23×23): 1 worker vs 8 workers → **phase 1 578/578, phase 2 890/890
+  region records byte-identical** (`LastUpdate` aside; default radius 6: 410/410 and 674/674).
+  The test still tolerates one residual case seen in an earlier run (2 of 890): ring chunks
+  saved at `initialize_light` can hold *partial* sky light pushed in by lit neighbours, and
+  which neighbour batches ran before the save depends on timing (as in vanilla); every lit
+  chunk must be identical.
 - ✅ Proto chunk persistence: `proto_round_trip_is_exact` (terrain + decorated 3x3, saved,
   reloaded, saved again: identical record, blocks/biomes/all six heightmaps/ticks/marks equal);
   `pregen_makes_full_lit_chunks` (records `full` + `isLightOn` + sky light + `structures`, rings at
@@ -590,19 +591,33 @@ Code: `crates/mc-server/src/chunk/` (rules and determinism argument in `chunk/mo
   LTO, shared 16-core box at load 3–8): **54.9 s = 186 chunks/s**, TPS 20.00 throughout, MSPT avg
   13.3 ms, the only ticks > 50 ms were two at the player's join (first chunk packets, max 72.9 ms);
   peak RSS 854 MiB. (Before pumping finished jobs between ticks: 56 chunks/s — the z-then-x order
-  advanced one decoration wave per tick.) 1 worker: ≈ 33 chunks/s (determinism run).
+  advanced one decoration wave per tick.) 1 worker: ≈ 33 chunks/s (determinism run). Rerun after
+  the light budgets and the fast hasher (load 3.7–6.5): 63.2 s = 161 chunks/s, TPS 20.00, MSPT
+  p99 of the worst minute 54.6 ms (player join), peak RSS 771 MiB.
 - 📊 Memory (`memory_per_full_chunk`, 21×21 forced area): per full chunk ≈ 21 KiB block/biome
   palettes + 13 KiB light layers in the engine, + 33 KiB while its encoded packet is cached (LRU,
   128 MiB per level); RSS +186 MiB for 441 full + 288 pipeline chunks (incl. generation buffers).
 - 📊 View distance 64 (`view_distance_64`, mcrs.toml cap 64, client requests 64): the whole tracking
-  view (13,881 chunks) arrived in 100 s, TPS 20.0, MSPT p99 of the worst minute 76 ms (initial
-  load); 17,689 full chunks loaded, RSS 2.5 GB after the load (peak 4.9 GB) ≈ 145 KiB per loaded
-  chunk for the whole process. glibc's dynamic mmap threshold kept freed proto chunks (≈ 200 KB
-  each) in its arenas (5 GB end RSS before); mcrs sets a fixed threshold at startup
-  (`lib.rs::tune_allocator`). A stop with ~18k loaded chunks takes well over a minute (all saved).
+  view (**13,881 chunks) arrived in 101 s, TPS 20.0, MSPT p99 of the worst minute 51.4 ms**;
+  17,537 full chunks loaded, **RSS 3.4 GB (= peak)** ≈ 197 KiB per loaded chunk for the whole
+  process (incl. ~4.5k pipeline entries and the 128 MiB packet cache). glibc's dynamic mmap
+  threshold kept freed proto chunks (≈ 200 KB each) in its arenas (5 GB RSS, TPS 18.3, ticks up
+  to 869 ms); mcrs sets a fixed 128 KiB threshold at startup (`lib.rs::tune_allocator`; a
+  periodic `malloc_trim` instead gave 2.5 GB but 158 ms stalls). Single-tick spikes that remain:
+  12 ticks > 50 ms in the run, max 263 ms near the end of the load, while every tick phase was
+  slow at once (another agent's server test was running). Fixed on the way: the
+  structure-start window scan (689 ms ticks, now stops once the start jobs of the pass are
+  full), `initialize_light` of a burst of conversions (130 ms ticks, now budgeted), a `Vec`
+  membership test in the conversion scan. A stop with ~18k loaded chunks takes well over a
+  minute (all saved).
+- 📊 Chunk-position maps (`Level.chunks`, the pipeline maps, ticket levels, ticking/changed
+  sets, per-player pending sets) use a fixed multiplicative hasher (`chunk/hash.rs`, keys are
+  server-chosen); block-entity maps use randomized aHash (positions come from players).
+  gameplay-B's `block::bench::mspt_redstone_10k`: **mean 67.0 ms** (p50 125, p99 146 ms) vs
+  116.7 ms with SipHash in B's run and vanilla 65.9 ms (P50 120, P99 148 ms).
 - Known gaps: `spawn` status, dragon fight, blending/`UpgradeData`, structures in superflat,
-  FileFixerUpper (see above); scheduling scans all pipeline entries each tick (fine to ~25k
-  entries, the view-64 case); the cross-team items (structure manager deadlock workaround, mc-data
+  FileFixerUpper (see above); scheduling scans all pipeline entries each tick (≈ 10–30 ms per
+  tick at ~19k entries in the view-64 load, within budget but the main remaining tick cost); the cross-team items (structure manager deadlock workaround, mc-data
   `use_shape_for_light_occlusion`) are listed under "Cross-team requests".
 
 ## World generation
@@ -1273,6 +1288,9 @@ Crate `mc-datafix` (new; API, coverage table, quirks and reproduction in `crates
 - [gameplay-B → gameplay-C / architect] Full-suite run 2026-11-02: lib tests 173 passed / 1 failed (`entity::living::tests::effect_ticking_regeneration_and_expiry`, A's) / 20 ignored in 15 s, all block / redstone / fluid world tests green under full parallelism; `tests/e2e.rs` 3/3; `tests/gameplay.rs` fails at its last step (`/execute in minecraft:the_nether run tp …` produces no `Respawn` with the new command engine) — every block / drop step before it passes.
 
 - [gameplay-C2 → B, architect] Small hooks added (please keep): `block_entity/mod.rs` `logic_for` first asks `crate::menu::container::logic_for(type)` (furnace / blast_furnace / smoker, brewing_stand, beacon, barrel, shulker_box, hopper, dispenser, dropper, crafter, lectern now have typed logic with `container()`); `pre_remove_side_effects` calls `crate::menu::container::pre_remove(ctx, pos)` after the piston case (furnace XP pop; shulker boxes keep their contents — they leave with the item via the loot table). `block/behaviours/mod.rs` `bindings()` appends `crate::menu::blocks::bindings()` (AnvilBlock delegates falling to your `gravity::FALLING`; HopperBlock/DispenserBlock/CrafterBlock/LecternBlock/BarrelBlock/ShulkerBoxBlock: placement + menu + comparator only — your transfer/dispense/craft logic can replace or wrap them, keep the `use_without_item` menu opening). `game/handlers.rs`: one arm routes ContainerButtonClick/RenameItem/SelectTrade/SetBeacon/PlaceRecipe/RecipeBook*/ContainerSlotStateChanged/SelectBundleItem/SeenAdvancements/EditBook to `crate::menu::packets::handle`. mc-protocol play.rs: those serverbound packets added to `Serverbound`. Comparator helper for you: `crate::menu::redstone_signal_from_container(items, 99)` / `redstone_signal_from_block_entity(ctx, pos)`.
+- [gameplay-D → gameplay-B] Done: fast `ChunkPos` hasher for `Level.chunks` and the other chunk-keyed maps in D's files (`crate::chunk::{PosMap, PosSet}`, `chunk/hash.rs`); `mspt_redstone_10k` now 67.0 ms mean (vanilla 65.9). `ticks.rs` `LevelTicks.containers` / `raw_unknown` (yours) can switch to `crate::chunk::PosMap` the same way. Light hook: `Level::raw_set_block` already calls `LevelLight::block_changed` (after heightmaps, before your block-entity side effects), so the no-op `Level::light_block_changed` in `block/update.rs` is redundant and can be deleted. `Level.blocks: LevelBlocks` not added: no such type exists yet. Define it in `block/` and the field is a one-line addition in `game/level.rs`.
+- [gameplay-D → gameplay-C2] Full-suite run 2026-11-02 11:40, new dispatcher: `tests/gameplay.rs` fails at "alice respawns into the nether": `execute in minecraft:the_nether run tp @s …` moves the player inside the current level. Call `Game::change_dimension(i, level, pos, y_rot, x_rot)` (`game/dimension.rs`) when the execution level differs from the target's level, as `game::dimension::execute_command` does. `tests/skins_admin.rs::players_rpc_methods` expects `/tell` as `DisguisedChat` with the `msg_command_incoming` chat type (`game::admin::whisper`), while `command/cmds.rs::msg` sends system messages. `tests/menus.rs` fails with "not implemented yet in mcrs: execute xp".
+
 ## Known issues
 - ~~[review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`~~ **Resolved** (storage fix): `players/data/<uuid>.dat`, see storage-review.md C1.
 - ~~[review-storage, critical] mc-anvil `atomic_write` fixed temp name~~ **Resolved** (storage fix): unique temp names + stale-temp cleanup, see storage-review.md C2.

@@ -30,6 +30,7 @@
 
 mod drive;
 pub mod bonus;
+pub mod hash;
 pub mod serve;
 pub mod jobs;
 pub mod proto_io;
@@ -46,10 +47,10 @@ use mc_worldgen::{ChunkGenerator, NoiseChunkGenerator};
 use proto_io::{BiomeMap, GenChunk};
 pub use tickets::{Ticket, TicketSet};
 
-/// Position-keyed maps of the pipeline (aHash: the per-tick scans do ~10^5..10^6 lookups at
-/// view distance 64).
-pub type PosMap<V> = HashMap<ChunkPos, V, ahash::RandomState>;
-pub type PosSet = HashSet<ChunkPos, ahash::RandomState>;
+/// Chunk-position maps of the pipeline and the level ([`hash::PosHasher`]: the per-tick scans
+/// and block reads do ~10^5..10^6 lookups per tick).
+pub type PosMap<V> = HashMap<ChunkPos, V, hash::BuildPosHasher>;
+pub type PosSet = HashSet<ChunkPos, hash::BuildPosHasher>;
 
 /// vanilla `ChunkLevel` values as used by mcrs (see the module docs).
 pub mod level {

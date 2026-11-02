@@ -289,6 +289,8 @@ pub struct Menu {
     remote_slots: RefCell<Vec<Remote>>,
     remote_carried: RefCell<Remote>,
     remote_data: RefCell<Vec<i32>>,
+    /// vanilla `lastSlots` (slot listeners: the `inventory_changed` trigger)
+    last_slots: RefCell<Vec<ItemStack>>,
     suppress_remote_updates: Cell<bool>,
     /// menu-owned containers ([`Source::Local`])
     pub local: RefCell<Vec<ItemStack>>,
@@ -333,6 +335,7 @@ impl Menu {
             remote_slots: RefCell::new(vec![Remote::Unknown; n]),
             remote_carried: RefCell::new(Remote::Unknown),
             remote_data: RefCell::new(vec![0; kind.data_count()]),
+            last_slots: RefCell::new(vec![ItemStack::EMPTY; n]),
             suppress_remote_updates: Cell::new(false),
             local: RefCell::new(vec![ItemStack::EMPTY; locals]),
             recipe_used: RefCell::new(None),
@@ -654,6 +657,19 @@ impl Menu {
     }
 
     fn broadcast_items(&self, items: Vec<ItemStack>, p: &Player, r: &crate::data::GameData) {
+        // vanilla triggerSlotListeners (runs even while remote updates are suppressed):
+        // ServerPlayer.containerListener → INVENTORY_CHANGED for the player's Inventory slots
+        {
+            let mut last = self.last_slots.borrow_mut();
+            for (i, cur) in items.iter().enumerate() {
+                if last.get(i).is_some_and(|l| l != cur) {
+                    last[i] = cur.clone();
+                    if matches!(self.slots[i].source, Source::Player(s) if s >= 5) {
+                        crate::advancement::progress::queue_inventory_change(&p.profile.id, cur.clone());
+                    }
+                }
+            }
+        }
         if self.suppress_remote_updates.get() {
             return;
         }

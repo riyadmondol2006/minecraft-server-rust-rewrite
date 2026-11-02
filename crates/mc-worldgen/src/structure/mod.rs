@@ -383,6 +383,16 @@ impl StructureGenerator {
         let n = self.core().settings.noise;
         GenContext { min_y: self.min_y().max(n.min_y), height: self.height().min(n.height), sea_level: self.sea_level() }
     }
+    /// vanilla `HolderSet<Structure>` from a string: `#tag` (entries in tag order, nested tags
+    /// expanded in place) or a single structure id; unknown entries are skipped.
+    pub fn structure_set(&self, v: &str) -> PResult<Vec<usize>> {
+        let names = match v.strip_prefix('#') {
+            Some(tag) => crate::tags::resolve_tag(&self.reg.loader(), "worldgen/structure", tag)?,
+            None => vec![normalize_id(v)],
+        };
+        Ok(names.iter().filter_map(|n| self.reg.by_name.get(n).copied()).collect())
+    }
+
     pub fn structure_index(&self, name: &str) -> Option<usize> {
         self.reg.by_name.get(&normalize_id(name)).copied()
     }

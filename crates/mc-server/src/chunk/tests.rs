@@ -478,7 +478,7 @@ fn vanilla_pipeline_diff() {
             for z in *z0..=*z1 {
                 let d = read_dump(&rdir.join(format!("c.{x}.{z}.nbt")));
                 let rec = recs.get(&(x, z)).unwrap_or_else(|| panic!("{name}: chunk {x},{z} not saved"));
-                let mut e: Vec<Compound> = ents.get(&(x, z)).map(|c| crate::entity::persist::chunk_entities(c)).unwrap_or_default();
+                let mut e: Vec<Compound> = ents.get(&(x, z)).map(crate::entity::persist::chunk_entities).unwrap_or_default();
                 if let Some(l) = rec.get("entities").and_then(|t| t.as_list()) {
                     e.extend(l.as_compounds().iter().cloned());
                 }

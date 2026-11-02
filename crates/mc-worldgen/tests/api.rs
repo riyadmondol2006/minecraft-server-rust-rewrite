@@ -30,8 +30,8 @@ fn generate_matches_proto_and_maps_biome_ids() {
     names.sort();
     let id_of = |n: &str| names.iter().position(|x| x == n).map(|i| 100 + i as u16);
     let generator = NoiseChunkGenerator::new(&src, "minecraft:overworld", 42, id_of).unwrap();
-    assert_eq!(generator.implemented_stages(), &[ChunkStatus::Empty, ChunkStatus::Biomes]);
-    assert_eq!(generator.partial_stages()[0].0, ChunkStatus::Terrain);
+    assert_eq!(generator.implemented_stages(), &[ChunkStatus::Empty, ChunkStatus::Biomes, ChunkStatus::Terrain]);
+    assert_eq!(generator.partial_stages()[0].0, ChunkStatus::StructureStarts);
     assert_eq!(generator.partial_stages()[1].0, ChunkStatus::Features);
     for pos in [ChunkPos::new(0, 0), ChunkPos::new(-37, 912)] {
         let chunk = generator.generate(pos);

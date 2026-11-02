@@ -229,13 +229,19 @@ impl Template {
         }
     }
 
-    /// vanilla: `StructurePlaceSettings.getRandomPalette` with no explicit random.
+    /// vanilla: `StructurePlaceSettings.getRandomPalette` (positional random).
     pub fn palette_for(&self, settings: &PlaceSettings, pos: BlockPos) -> Option<&Palette> {
+        self.palette_with(pos, &mut SettingsRng::Positional, settings)
+    }
+
+    /// vanilla: `StructurePlaceSettings.getRandomPalette` with the settings' random (`nextInt`
+    /// is drawn even for a single palette).
+    pub fn palette_with(&self, pos: BlockPos, rng: &mut SettingsRng<'_>, _settings: &PlaceSettings) -> Option<&Palette> {
         let n = self.palettes.len();
         if n == 0 {
             return None;
         }
-        let i = settings.palette_random(pos).next_int_bound(n as i32) as usize;
+        let i = rng.with(pos, |r| r.next_int_bound(n as i32)) as usize;
         self.palettes.get(i)
     }
 
@@ -367,8 +373,10 @@ pub struct PlaceSettings {
     pub pivot: BlockPos,
     pub ignore_entities: bool,
     pub bounding_box: Option<BoundingBox>,
-    /// An explicit random (vanilla `setRandom`); `None` = positional `RandomSource.create(getSeed(pos))`.
-    pub random_seed: Option<i64>,
+    /// vanilla `setRandom(random)` with the random later passed to `placeInWorld` (the only use in
+    /// 26.3: `FossilFeature`, `TemplateFeature`): palette choice and processors draw from that
+    /// shared random. `false` = positional `RandomSource.create(getSeed(pos))` per call.
+    pub explicit_random: bool,
     pub known_shape: bool,
     pub finalize_entities: bool,
     pub liquid: LiquidSettings,
@@ -383,7 +391,7 @@ impl Default for PlaceSettings {
             pivot: BlockPos::ZERO,
             ignore_entities: false,
             bounding_box: None,
-            random_seed: None,
+            explicit_random: false,
             known_shape: false,
             finalize_entities: false,
             liquid: LiquidSettings::ApplyWaterlogging,
@@ -392,14 +400,26 @@ impl Default for PlaceSettings {
     }
 }
 
-impl PlaceSettings {
-    /// vanilla: `getRandom(pos)` as used for palette choice and processors.
-    pub fn palette_random(&self, pos: BlockPos) -> crate::random::RandomSource {
-        match self.random_seed {
-            Some(s) => super::rand::legacy(s),
-            None => super::rand::legacy(crate::mth::get_seed(pos.x, pos.y, pos.z)),
+/// vanilla: `StructurePlaceSettings.getRandom(pos)` — the explicit random of `setRandom` (shared,
+/// stateful), or a fresh `RandomSource.create(Mth.getSeed(pos))` per call.
+pub enum SettingsRng<'a> {
+    Positional,
+    Explicit(&'a mut dyn super::rand::Rng),
+}
+
+impl SettingsRng<'_> {
+    pub fn with<T>(&mut self, pos: BlockPos, f: impl FnOnce(&mut dyn super::rand::Rng) -> T) -> T {
+        match self {
+            SettingsRng::Positional => {
+                let mut r = super::rand::legacy(crate::mth::get_seed(pos.x, pos.y, pos.z));
+                f(&mut r)
+            }
+            SettingsRng::Explicit(r) => f(&mut **r),
         }
     }
+}
+
+impl PlaceSettings {
     pub fn should_apply_waterlogging(&self) -> bool {
         self.liquid == LiquidSettings::ApplyWaterlogging
     }
@@ -440,19 +460,26 @@ impl TemplateManager {
     }
 
     fn load(&self, id: &str) -> Result<Template, String> {
-        let (ns, path) = id.split_once(':').unwrap_or(("minecraft", id));
-        let file = format!("data/{ns}/structure/{path}.nbt");
-        let raw = self.source.read(&file).ok_or_else(|| format!("missing {file}"))?;
-        let mut data = Vec::new();
-        flate2::read::GzDecoder::new(&raw[..]).take(MAX_TEMPLATE_BYTES + 1).read_to_end(&mut data).map_err(|e| format!("{file}: {e}"))?;
-        if data.len() as u64 > MAX_TEMPLATE_BYTES {
-            return Err(format!("{file}: too large"));
-        }
-        let limits = mc_nbt::ReadLimits { max_depth: 512, max_bytes: 512 * 1024 * 1024 };
-        let (_, tag, _) = mc_nbt::read_named(&data, limits).map_err(|e| format!("{file}: {e}"))?;
-        let root = tag.as_compound().ok_or_else(|| format!("{file}: root is not a compound"))?;
-        Ok(Template::load(id, root))
+        load_template(&*self.source, id)
     }
+}
+
+/// Read and parse `data/<ns>/structure/<path>.nbt` (gzip NBT) from `source` (vanilla
+/// `StructureTemplateManager.loadFromResource`), bounded in size.
+pub fn load_template(source: &dyn ResourceSource, id: &str) -> Result<Template, String> {
+    let id = normalize_id(id);
+    let (ns, path) = id.split_once(':').unwrap_or(("minecraft", &id));
+    let file = format!("data/{ns}/structure/{path}.nbt");
+    let raw = source.read(&file).ok_or_else(|| format!("missing {file}"))?;
+    let mut data = Vec::new();
+    flate2::read::GzDecoder::new(&raw[..]).take(MAX_TEMPLATE_BYTES + 1).read_to_end(&mut data).map_err(|e| format!("{file}: {e}"))?;
+    if data.len() as u64 > MAX_TEMPLATE_BYTES {
+        return Err(format!("{file}: too large"));
+    }
+    let limits = mc_nbt::ReadLimits { max_depth: 512, max_bytes: 512 * 1024 * 1024 };
+    let (_, tag, _) = mc_nbt::read_named(&data, limits).map_err(|e| format!("{file}: {e}"))?;
+    let root = tag.as_compound().ok_or_else(|| format!("{file}: root is not a compound"))?;
+    Ok(Template::load(&id, root))
 }
 
 /// vanilla: `TemplateStructurePiece` fields (template name, position, place settings) plus the

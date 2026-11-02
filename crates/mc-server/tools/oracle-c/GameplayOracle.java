@@ -8,6 +8,7 @@
 //   GameplayOracle commands <lines.json> <out.json>   (parse + finishParsing validation as console)
 //   GameplayOracle tree <out.json>   (the live dispatcher tree in Brigadier child order)
 //   GameplayOracle menus <spec.json> <out.json>   (anvil / enchanting table / grindstone results)
+//   GameplayOracle decode-recipes <payload.bin> <out.json>   (decode mcrs's UpdateRecipes, compare)
 import java.nio.file.*;
 import java.util.*;
 import java.net.Proxy;
@@ -99,6 +100,8 @@ public final class GameplayOracle {
       case "craft" -> craft(server, Path.of(args[1]), Path.of(args[2]));
       case "commands" -> commands(server, Path.of(args[1]), Path.of(args[2]));
       case "menus" -> menus(server, Path.of(args[1]), Path.of(args[2]));
+      case "decode-recipes" -> decodeRecipes(server, Path.of(args[1]), Path.of(args[2]));
+      case "decode-advancements" -> decodeAdvancements(server, Path.of(args[1]), Path.of(args[2]));
       case "tree" -> Files.writeString(Path.of(args[1]), GSON.toJson(net.minecraft.commands.synchronization.ArgumentUtils.serializeNodeToJson(server.getCommands().getDispatcher(), server.getCommands().getDispatcher().getRoot())));
       default -> throw new IllegalArgumentException("unknown command " + args[0]);
     }
@@ -342,5 +345,91 @@ public final class GameplayOracle {
       result.add(o);
     }
     Files.writeString(out, GSON.toJson(result));
+  }
+
+  /** Decode an mcrs ClientboundUpdateRecipesPacket body with the vanilla codec and compare it
+   *  with the server's synchronized property sets and stonecutter list. */
+  static void decodeRecipes(MinecraftServer server, Path in, Path out) throws Exception {
+    byte[] bytes = Files.readAllBytes(in);
+    var buf = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.wrappedBuffer(bytes), server.registryAccess());
+    var pkt = net.minecraft.network.protocol.game.ClientboundUpdateRecipesPacket.STREAM_CODEC.decode(buf);
+    var o = new JsonObject();
+    o.addProperty("trailing_bytes", buf.readableBytes());
+    var rm = server.getRecipeManager();
+    var want = rm.getSynchronizedItemProperties();
+    o.addProperty("sets_got", pkt.itemSets().size());
+    o.addProperty("sets_want", want.size());
+    int setsEqual = 0;
+    var setDiffs = new JsonArray();
+    for (var e : want.entrySet()) {
+      var got = pkt.itemSets().get(e.getKey());
+      boolean eq = true;
+      for (var it : BuiltInRegistries.ITEM) { var st = new ItemStack(it); if (got == null || got.test(st) != e.getValue().test(st)) { eq = false; break; } }
+      if (eq) setsEqual++; else setDiffs.add(e.getKey().identifier().toString());
+    }
+    o.addProperty("sets_equal", setsEqual);
+    o.add("set_diffs", setDiffs);
+    var wantSc = rm.getSynchronizedStonecutterRecipes().entries();
+    var gotSc = pkt.stonecutterRecipes().entries();
+    o.addProperty("stonecutter_got", gotSc.size());
+    o.addProperty("stonecutter_want", wantSc.size());
+    int scEqual = 0;
+    var ctx = net.minecraft.world.item.crafting.display.SlotDisplayContext.fromLevel(server.overworld());
+    for (int i = 0; i < Math.min(gotSc.size(), wantSc.size()); i++) {
+      var g = gotSc.get(i); var w = wantSc.get(i);
+      boolean eq = g.input().items().map(h -> h.value()).toList().equals(w.input().items().map(h -> h.value()).toList());
+      var gr = g.recipe().optionDisplay().resolveForFirstStack(ctx);
+      var wr = w.recipe().optionDisplay().resolveForFirstStack(ctx);
+      eq &= ItemStack.matches(gr, wr);
+      if (eq) scEqual++;
+    }
+    o.addProperty("stonecutter_equal", scEqual);
+    Files.writeString(out, GSON.toJson(o));
+  }
+
+  /** Decode an mcrs ClientboundUpdateAdvancementsPacket body and compare each advancement with
+   *  the server's (parent, requirements, display, telemetry) and the visibility of a new player. */
+  static void decodeAdvancements(MinecraftServer server, Path in, Path out) throws Exception {
+    byte[] bytes = Files.readAllBytes(in);
+    var buf = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.wrappedBuffer(bytes), server.registryAccess());
+    var pkt = net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket.STREAM_CODEC.decode(buf);
+    var o = new JsonObject();
+    o.addProperty("trailing_bytes", buf.readableBytes());
+    var mgr = server.getAdvancements();
+    int equal = 0, xEqual = 0, yEqual = 0;
+    var diffs = new JsonArray();
+    var got = new HashSet<String>();
+    for (var pa : pkt.added()) {
+      var h = pa.advancement();
+      got.add(h.id().toString());
+      var want = mgr.get(h.id());
+      boolean eq = want != null && want.value().parent().equals(h.value().parent())
+        && want.value().requirements().equals(h.value().requirements())
+        && want.value().sendsTelemetryEvent() == h.value().sendsTelemetryEvent();
+      if (eq && want.value().display().isPresent()) {
+        var a = want.value().display().get(); var b = h.value().display().orElse(null);
+        eq = b != null && a.title().equals(b.title()) && a.description().equals(b.description())
+          && a.icon().item().equals(b.icon().item()) && a.type() == b.type() && a.showToast() == b.showToast()
+          && a.hidden() == b.hidden() && a.background().map(x -> x.id()).equals(b.background().map(x -> x.id()));
+      }
+      if (eq) equal++; else if (diffs.size() < 10) diffs.add(h.id().toString());
+      var node = mgr.tree().get(h.id());
+      var ref = net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket.PositionedAdvancement.fromNode(node);
+      if (ref.x() == pa.x()) xEqual++;
+      if (ref.y() == pa.y()) yEqual++;
+    }
+    // vanilla visibility for a player without progress
+    var visible = new HashSet<String>();
+    for (var root : mgr.tree().roots()) {
+      net.minecraft.server.advancements.AdvancementVisibilityEvaluator.evaluateVisibility(root, n -> false, (n, v) -> { if (v) visible.add(n.holder().id().toString()); });
+    }
+    o.addProperty("added", pkt.added().size());
+    o.addProperty("equal", equal);
+    o.add("diffs", diffs);
+    o.addProperty("x_equal", xEqual);
+    o.addProperty("y_equal", yEqual);
+    o.addProperty("vanilla_visible", visible.size());
+    o.addProperty("server_total", mgr.getAllAdvancements().size());
+    Files.writeString(out, GSON.toJson(o));
   }
 }

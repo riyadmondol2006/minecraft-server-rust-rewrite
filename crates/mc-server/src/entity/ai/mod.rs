@@ -482,6 +482,7 @@ fn burn_undead<M: MobLike>(m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) {
 }
 
 /// vanilla Mob.isSunBurnTick (MONSTERS_BURN: overworld daytime with sky darkening below 4)
+#[allow(clippy::neg_cmp_op_on_partial_ord)] // NaN semantics of vanilla's float comparisons
 pub fn is_sun_burn_tick(e: &mut EntityBase, ctx: &Ctx) -> bool {
     if !sensing::monsters_burn(ctx) {
         return false;

@@ -7,10 +7,12 @@
 //! Order-exactness: the exploded positions are collected like vanilla's `HashSet<BlockPos>`
 //! (emulated `java.util.HashMap` bucket order) before `Util.shuffle(level.random)`.
 //!
-//! Not modelled (explicit): per-block `onExplosionHit` overrides other than TNT's
-//! `dropFromExplosion = false` (bells/doors/levers only react to wind charges; beehives anger
-//! bees; creaking hearts), `spawnAfterBreak` (ore experience, infested blocks' silverfish), the
-//! primed TNT that `TntBlock.wasExploded` spawns (logged), scoreboard teams
+//! TNT blocks in the blast are not dropped and become primed TNT with a short fuse (vanilla
+//! `TntBlock.dropFromExplosion` / `wasExploded`).
+//!
+//! Not modelled (explicit): the other per-block `onExplosionHit` overrides (bells/doors/levers
+//! only react to wind charges; beehives anger bees; creaking hearts), `spawnAfterBreak` (ore
+//! experience, infested blocks' silverfish), scoreboard teams
 //! (`doTeamsAllowDamage`), the loot `this_entity` parameter. Victims are visited stored entities
 //! first, then players (vanilla: one section-ordered list).
 //!
@@ -423,9 +425,20 @@ fn interact_with_blocks(ctx: &mut Ctx, to_blow: &mut [BlockPos], radius: f32, bi
             }
         }
         ctx.set_block(pos, BlockState::AIR, 3);
+        // vanilla TntBlock.wasExploded: a primed TNT with a short random fuse, owned by the
+        // explosion's indirect source
         if state.block() == tnt && ctx.rule_bool("minecraft:tnt_explodes") {
-            static ONCE: std::sync::Once = std::sync::Once::new();
-            ONCE.call_once(|| tracing::warn!("unimplemented: TNT hit by an explosion is removed without priming (PrimedTnt is not simulated)"));
+            let owner = src.and_then(|s| s.indirect.as_ref()).map(|a| a.uuid);
+            let p = mc_protocol::types::Vec3::new(pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5);
+            let logic = crate::entity::types::primed_tnt::PrimedTnt { owner, explosion_power: 4.0 };
+            let id = ctx.ids.allocate();
+            let mut e = crate::entity::Entity::new(kind("minecraft:tnt"), id, p, Box::new(logic));
+            let rot = ctx.level.random.next_double() * 6.2831854820251465;
+            e.base.delta = Vec3::new(-rot.sin() * 0.02, 0.20000000298023224, -rot.cos() * 0.02);
+            e.base.old_pos = p;
+            let fuse = crate::entity::types::primed_tnt::PrimedTnt::random_short_fuse(crate::entity::types::primed_tnt::DEFAULT_FUSE, &mut ctx.level.random);
+            crate::entity::types::primed_tnt::PrimedTnt::set_fuse(&mut e.base, fuse);
+            ctx.add_fresh_entity(e);
         }
     }
     for (pos, stack) in stacks {

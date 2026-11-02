@@ -316,34 +316,6 @@ pub fn has_tag(stack: &ItemStack, tag: &str) -> bool {
     d.registries.all_tags().get("minecraft:item").and_then(|m| m.get(&t)).is_some_and(|v| v.contains(&(stack.item as u32)))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn default_components_of_combat_items() {
-        let sword = ItemStack::of("minecraft:diamond_sword", 1).unwrap();
-        let m = modifiers_for_slot(&sword, Slot::MainHand);
-        assert_eq!(m.len(), 2);
-        assert_eq!(m[0].0, attributes::attr::ATTACK_DAMAGE);
-        assert_eq!(m[0].1.amount, 6.0);
-        assert!(modifiers_for_slot(&sword, Slot::OffHand).is_empty());
-        assert_eq!(weapon(&sword), Some((1, 0.0)));
-        let chest = ItemStack::of("minecraft:iron_chestplate", 1).unwrap();
-        assert_eq!(equippable_slot(&chest), Some(Slot::Chest));
-        assert_eq!(modifiers_for_slot(&chest, Slot::Chest)[0].1.amount, 6.0);
-        let shield = ItemStack::of("minecraft:shield", 1).unwrap();
-        let b = blocks_attacks(&shield).unwrap();
-        assert_eq!(b.block_delay_ticks(), 5);
-        assert_eq!(b.item_damage, (3.0, 1.0, 1.0));
-        assert_eq!(b.damage_reductions.len(), 1);
-        let totem = ItemStack::of("minecraft:totem_of_undying", 1).unwrap();
-        let effects = death_protection(&totem).unwrap();
-        assert!(matches!(effects[0], ConsumeEffect::ClearAllEffects));
-        assert!(matches!(&effects[1], ConsumeEffect::ApplyEffects { effects, .. } if effects.len() == 3));
-    }
-}
-
 /// vanilla ItemStack.getAttackAnimation: the `minecraft:swing_animation` component or
 /// SwingAnimation.DEFAULT (whack, 6). Returns (type id: 0 none / 1 whack / 2 stab, duration).
 pub fn swing_animation(stack: &ItemStack) -> (i32, i32) {
@@ -421,5 +393,33 @@ pub fn hurt_held_item(ctx: &mut crate::game::ctx::Ctx, i: usize, main_hand: bool
         let ev = if main_hand { 47 } else { 48 };
         let eid = ctx.players[i].entity_id;
         crate::combat::player::broadcast_and_send(ctx, i, &mc_protocol::packets::play::EntityEvent { entity_id: eid, event: ev });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_components_of_combat_items() {
+        let sword = ItemStack::of("minecraft:diamond_sword", 1).unwrap();
+        let m = modifiers_for_slot(&sword, Slot::MainHand);
+        assert_eq!(m.len(), 2);
+        assert_eq!(m[0].0, attributes::attr::ATTACK_DAMAGE);
+        assert_eq!(m[0].1.amount, 6.0);
+        assert!(modifiers_for_slot(&sword, Slot::OffHand).is_empty());
+        assert_eq!(weapon(&sword), Some((1, 0.0)));
+        let chest = ItemStack::of("minecraft:iron_chestplate", 1).unwrap();
+        assert_eq!(equippable_slot(&chest), Some(Slot::Chest));
+        assert_eq!(modifiers_for_slot(&chest, Slot::Chest)[0].1.amount, 6.0);
+        let shield = ItemStack::of("minecraft:shield", 1).unwrap();
+        let b = blocks_attacks(&shield).unwrap();
+        assert_eq!(b.block_delay_ticks(), 5);
+        assert_eq!(b.item_damage, (3.0, 1.0, 1.0));
+        assert_eq!(b.damage_reductions.len(), 1);
+        let totem = ItemStack::of("minecraft:totem_of_undying", 1).unwrap();
+        let effects = death_protection(&totem).unwrap();
+        assert!(matches!(effects[0], ConsumeEffect::ClearAllEffects));
+        assert!(matches!(&effects[1], ConsumeEffect::ApplyEffects { effects, .. } if effects.len() == 3));
     }
 }

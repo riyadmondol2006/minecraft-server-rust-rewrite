@@ -1,6 +1,6 @@
-//! vanilla `updateShape` of block classes that structure templates placed without a known shape
-//! depend on and that the features stage's port (`feature::shape`) does not cover: `StairBlock`,
-//! `FenceBlock`, `IronBarsBlock` (bars and panes), `WallBlock` and `ChestBlock`.
+//! vanilla `updateShape` of `StairBlock`, `FenceBlock`, `IronBarsBlock` (bars and panes),
+//! `WallBlock` and `ChestBlock`, written against [`StructureLevel`]; `feature::shape::update_shape`
+//! (the single entry point for every class) tries these first.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -85,6 +85,10 @@ pub fn update_shape(
     ns: BlockState,
 ) -> Option<BlockState> {
     let class = class_of(s)?;
+    if class == Class::Chest && s.block().name().contains("copper_chest") {
+        // CopperChestBlock connects by the copper_chests tag and re-blocks the result
+        crate::feature::unimplemented_dyn("updateShape", "CopperChestBlock");
+    }
     waterlog_tick(level, s, pos);
     let horizontal = d.axis() != Axis::Y;
     Some(match class {

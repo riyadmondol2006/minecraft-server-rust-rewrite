@@ -411,9 +411,10 @@ impl ArrowEntity {
                                 o.base.data.set(crate::entity::living::data::ARROW_COUNT, DataValue::Int(n + 1));
                             }
                         }
-                        Target::Player(_) => {
-                            static ONCE: std::sync::Once = std::sync::Once::new();
-                            ONCE.call_once(|| tracing::warn!("unimplemented: stuck-arrow count of players"));
+                        Target::Player(i) => {
+                            if let Some(p) = ctx.players.get_mut(i) {
+                                p.combat.arrow_count += 1;
+                            }
                         }
                     }
                 }
@@ -479,9 +480,14 @@ impl ArrowEntity {
     fn on_hit_block(&mut self, e: &mut EntityBase, ctx: &mut Ctx, hit: &BlockHit) {
         let state = ctx.block_state(hit.pos);
         self.last_state = Some(state);
-        // Projectile.onHitBlock → state.onProjectileHit (block reactions are agent B's)
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| tracing::info!("unimplemented: block onProjectileHit reactions (target blocks, TNT, bells, …)"));
+        // Projectile.onHitBlock → state.onProjectileHit (block reactions are agent B's): target
+        // blocks; the others are logged
+        if state.block() == crate::block::block("minecraft:target") {
+            crate::redstone::misc::target_hit(ctx, hit.pos, hit.direction.to_direction(), hit.location, true);
+        } else {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            ONCE.call_once(|| tracing::info!("unimplemented: block onProjectileHit reactions other than target blocks (TNT by fire arrows, bells, chorus flowers, …)"));
+        }
         let m = e.delta;
         let off = Vec3::new(signum(m.x) * 0.05000000074505806, signum(m.y) * 0.05000000074505806, signum(m.z) * 0.05000000074505806);
         e.pos = Vec3::new(e.pos.x - off.x, e.pos.y - off.y, e.pos.z - off.z);

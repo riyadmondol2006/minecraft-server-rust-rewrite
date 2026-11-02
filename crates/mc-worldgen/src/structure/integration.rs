@@ -226,7 +226,9 @@ impl StructureHooks for StructureManager {
 /// entity map to `proto::BlockEntity` fields, every other key goes to `extra` as SNBT.
 pub struct RegionLevel<'r, 'a> {
     pub r: &'r mut WorldGenRegion<'a>,
-    m: &'r StructureManager,
+    /// `None` for template features (`FossilFeature`, `TemplateFeature`), which never place
+    /// feature pool elements.
+    m: Option<&'r StructureManager>,
     nbt: HashMap<BlockPos, Compound>,
 }
 
@@ -255,7 +257,12 @@ fn dir(d: Direction) -> crate::feature::blocks::Dir {
 
 impl<'r, 'a> RegionLevel<'r, 'a> {
     pub fn new(r: &'r mut WorldGenRegion<'a>, m: &'r StructureManager) -> Self {
-        RegionLevel { r, m, nbt: HashMap::new() }
+        RegionLevel { r, m: Some(m), nbt: HashMap::new() }
+    }
+
+    /// Adapter for template features run by the features stage (no structure manager).
+    pub fn for_features(r: &'r mut WorldGenRegion<'a>) -> Self {
+        RegionLevel { r, m: None, nbt: HashMap::new() }
     }
 
     /// Write edited block entity NBT back into the region's chunks.
@@ -353,12 +360,13 @@ impl StructureLevel for RegionLevel<'_, '_> {
         self.r.mark_post_processing(p.x, p.y, p.z);
     }
     fn place_feature(&mut self, feature: &str, rng: &mut dyn Rng, origin: BlockPos) -> Result<bool, String> {
-        let f = self.m.placed_feature(feature).ok_or_else(|| format!("unknown placed feature {feature}"))?;
+        let m = self.m.ok_or_else(|| format!("feature pool element {feature} outside structure placement"))?;
+        let f = m.placed_feature(feature).ok_or_else(|| format!("unknown placed feature {feature}"))?;
         Ok(f.place(self.r, rng, (origin.x, origin.y, origin.z)))
     }
     fn biome(&mut self, p: BlockPos) -> String {
         let b = self.r.biome(p.x, p.y, p.z);
-        self.m.g.noise.core.biomes.name(b).to_string()
+        self.r.core.biomes.name(b).to_string()
     }
     fn is_empty_block(&self, p: BlockPos) -> bool {
         self.r.is_empty_block(p.x, p.y, p.z)
@@ -367,9 +375,7 @@ impl StructureLevel for RegionLevel<'_, '_> {
         self.r.level_random_dyn()
     }
     fn update_shape(&mut self, s: BlockState, pos: BlockPos, d: Direction, npos: BlockPos, ns: BlockState) -> BlockState {
-        if let Some(r) = super::shape::update_shape(self, s, pos, d, npos, ns) {
-            return r;
-        }
+        // `feature::shape` dispatches every class (incl. `structure::shape`'s)
         crate::feature::shape::update_shape(self.r, s, (pos.x, pos.y, pos.z), dir(d), (npos.x, npos.y, npos.z), ns)
     }
 }

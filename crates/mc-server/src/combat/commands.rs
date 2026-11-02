@@ -117,11 +117,10 @@ pub fn effect(g: &mut Game, c: &ParsedContext, path: &[&'static str], s: &CmdSou
                     (super::Target::Entity(h), sp) => match ctx.level.entities.get_mut(h) {
                         Some(en) => {
                             let Some(st) = en.base.living.as_deref_mut() else { continue };
-                            let removed = match sp {
+                            match sp {
                                 Some(e) => st.remove_effect(e),
                                 None => !st.remove_all_effects().is_empty(),
-                            };
-                            removed
+                            }
                         }
                         None => false,
                     },

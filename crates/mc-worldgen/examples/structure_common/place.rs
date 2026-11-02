@@ -39,7 +39,7 @@ impl ResourceSource for StripSource {
 }
 
 /// One chunk of a vanilla region file (`r.X.Z.mca`, zlib), or `None`.
-fn read_region_chunk(dir: &Path, x: i32, z: i32) -> Option<Compound> {
+pub fn read_region_chunk(dir: &Path, x: i32, z: i32) -> Option<Compound> {
     let path = dir.join(format!("r.{}.{}.mca", x >> 5, z >> 5));
     let data = std::fs::read(path).ok()?;
     let i = (((x & 31) + (z & 31) * 32) * 4) as usize;
@@ -68,7 +68,7 @@ fn read_region_chunk(dir: &Path, x: i32, z: i32) -> Option<Compound> {
 }
 
 /// Block states of a vanilla chunk compound by (section y, index y<<8|z<<4|x).
-fn chunk_states(c: &Compound) -> HashMap<i32, Vec<BlockState>> {
+pub fn chunk_states(c: &Compound) -> HashMap<i32, Vec<BlockState>> {
     let mut out = HashMap::new();
     let Some(Tag::List(sections)) = c.get("sections") else { return out };
     for s in sections.as_compounds() {

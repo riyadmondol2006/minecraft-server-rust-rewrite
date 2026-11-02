@@ -786,58 +786,6 @@ pub const LIVING_KEYS: &[&str] = &[
     "equipment",
 ];
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn armor_math_matches_vanilla() {
-        // 20 armor, 0 toughness, 10 damage: realArmor = clamp(20 - 10/2, 4, 20) = 15 → 40%
-        assert_eq!(damage_after_armor(10.0, 20.0, 0.0), 10.0 * (1.0 - 15.0 / 25.0));
-        // diamond armor (20, 8 toughness), 20 damage: t = 4, realArmor = clamp(20 - 5, 4, 20) = 15
-        assert_eq!(damage_after_armor(20.0, 20.0, 8.0), 20.0 * (1.0 - 15.0f32 / 25.0));
-        assert_eq!(damage_after_magic_absorb(10.0, 40.0), 10.0 * (1.0 - 20.0 / 25.0));
-    }
-
-    #[test]
-    fn effects_apply_attribute_modifiers() {
-        let kind = mc_data::EntityKind::from_name("minecraft:zombie").unwrap();
-        let mut st = LivingState::new(kind, 1);
-        let base = st.attributes.value(attr::MOVEMENT_SPEED);
-        assert_eq!(st.add_effect(kind, EffectInstance::simple(effects::id::SPEED, 100, 1)), (true, true));
-        assert_eq!(st.attributes.value(attr::MOVEMENT_SPEED), base * (1.0 + 0.20000000298023224 * 2.0));
-        assert!(st.remove_effect(effects::id::SPEED));
-        assert_eq!(st.attributes.value(attr::MOVEMENT_SPEED), base);
-        st.add_effect(kind, EffectInstance::simple(effects::id::HEALTH_BOOST, 100, 0));
-        assert_eq!(st.max_health(), 24.0);
-        assert!(st.take_health_clamp() || true);
-    }
-
-    #[test]
-    fn effect_ticking_regeneration_and_expiry() {
-        let kind = mc_data::EntityKind::from_name("minecraft:zombie").unwrap();
-        let mut st = LivingState::new(kind, 1);
-        st.add_effect(kind, EffectInstance::simple(effects::id::REGENERATION, 51, 0));
-        // duration 51 → tick count used is the remaining duration; 50 % 50 == 0 on the 2nd tick
-        let a1 = st.tick_effects(0, 10.0, false);
-        assert!(a1.is_empty(), "{a1:?}");
-        let a2 = st.tick_effects(1, 10.0, false);
-        assert_eq!(a2, vec![EffectAction::Heal(1.0)]);
-        for t in 0..60 {
-            st.tick_effects(2 + t, 10.0, false);
-        }
-        assert!(st.effects.is_empty());
-    }
-
-    #[test]
-    fn knockback_vanilla_vector() {
-        let kind = mc_data::EntityKind::from_name("minecraft:zombie").unwrap();
-        let mut st = LivingState::new(kind, 1);
-        let d = knockback(&mut st, Vec3::ZERO, true, 0.4000000059604645, 1.0, 0.0).unwrap();
-        assert_eq!(d, Vec3::new(-0.4000000059604645, 0.4, 0.0));
-    }
-}
-
 /// vanilla Mob.swingForAttack / LivingEntity.swing(hand, item attack animation, false): starts a
 /// swing (SwingState gate, haste / mining fatigue duration) and sends it to the trackers.
 pub fn swing(e: &mut super::EntityBase, main_hand: bool) {
@@ -961,5 +909,57 @@ pub fn updating_using_item(e: &mut EntityBase) {
         }
     } else {
         stop_using_item(e);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn armor_math_matches_vanilla() {
+        // 20 armor, 0 toughness, 10 damage: realArmor = clamp(20 - 10/2, 4, 20) = 15 → 40%
+        assert_eq!(damage_after_armor(10.0, 20.0, 0.0), 10.0 * (1.0 - 15.0 / 25.0));
+        // diamond armor (20, 8 toughness), 20 damage: t = 4, realArmor = clamp(20 - 5, 4, 20) = 15
+        assert_eq!(damage_after_armor(20.0, 20.0, 8.0), 20.0 * (1.0 - 15.0f32 / 25.0));
+        assert_eq!(damage_after_magic_absorb(10.0, 40.0), 10.0 * (1.0 - 20.0 / 25.0));
+    }
+
+    #[test]
+    fn effects_apply_attribute_modifiers() {
+        let kind = mc_data::EntityKind::from_name("minecraft:zombie").unwrap();
+        let mut st = LivingState::new(kind, 1);
+        let base = st.attributes.value(attr::MOVEMENT_SPEED);
+        assert_eq!(st.add_effect(kind, EffectInstance::simple(effects::id::SPEED, 100, 1)), (true, true));
+        assert_eq!(st.attributes.value(attr::MOVEMENT_SPEED), base * (1.0 + 0.20000000298023224 * 2.0));
+        assert!(st.remove_effect(effects::id::SPEED));
+        assert_eq!(st.attributes.value(attr::MOVEMENT_SPEED), base);
+        st.add_effect(kind, EffectInstance::simple(effects::id::HEALTH_BOOST, 100, 0));
+        assert_eq!(st.max_health(), 24.0);
+        assert!(st.take_health_clamp() || true);
+    }
+
+    #[test]
+    fn effect_ticking_regeneration_and_expiry() {
+        let kind = mc_data::EntityKind::from_name("minecraft:zombie").unwrap();
+        let mut st = LivingState::new(kind, 1);
+        st.add_effect(kind, EffectInstance::simple(effects::id::REGENERATION, 51, 0));
+        // duration 51 → tick count used is the remaining duration; 50 % 50 == 0 on the 2nd tick
+        let a1 = st.tick_effects(0, 10.0, false);
+        assert!(a1.is_empty(), "{a1:?}");
+        let a2 = st.tick_effects(1, 10.0, false);
+        assert_eq!(a2, vec![EffectAction::Heal(1.0)]);
+        for t in 0..60 {
+            st.tick_effects(2 + t, 10.0, false);
+        }
+        assert!(st.effects.is_empty());
+    }
+
+    #[test]
+    fn knockback_vanilla_vector() {
+        let kind = mc_data::EntityKind::from_name("minecraft:zombie").unwrap();
+        let mut st = LivingState::new(kind, 1);
+        let d = knockback(&mut st, Vec3::ZERO, true, 0.4000000059604645, 1.0, 0.0).unwrap();
+        assert_eq!(d, Vec3::new(-0.4000000059604645, 0.4, 0.0));
     }
 }

@@ -6,6 +6,7 @@ pub mod arrow;
 pub mod experience_orb;
 pub mod falling_block;
 pub mod item;
+pub mod primed_tnt;
 pub mod unknown;
 
 use mc_data::EntityKind;
@@ -19,6 +20,7 @@ pub fn create(kind: EntityKind, seed: i64) -> Option<Box<dyn EntityLogic>> {
     Some(match name {
         "minecraft:item" => Box::new(item::ItemEntity::new(seed)),
         "minecraft:arrow" => Box::new(arrow::ArrowEntity::new(seed)),
+        "minecraft:tnt" => Box::new(primed_tnt::PrimedTnt::default()),
         "minecraft:experience_orb" => Box::new(experience_orb::ExperienceOrb::new(seed)),
         "minecraft:falling_block" => Box::new(falling_block::FallingBlockEntity::default()),
         other => return crate::entity::mobs::create(other, seed),

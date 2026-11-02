@@ -70,6 +70,10 @@ impl BlockSet {
         }
         Ok(BlockSet { bits })
     }
+    /// The set of blocks for which `f` holds.
+    pub fn from_fn(f: impl Fn(Block) -> bool) -> BlockSet {
+        BlockSet { bits: (0..Block::COUNT).map(|i| f(Block(i as u16))).collect() }
+    }
     #[inline]
     pub fn contains(&self, b: Block) -> bool {
         self.bits.get(b.0 as usize).copied().unwrap_or(false)

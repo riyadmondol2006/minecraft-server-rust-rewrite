@@ -264,13 +264,8 @@ impl Goal<Creeper> for SwellGoal {
         let t = self.target.and_then(|id| crate::entity::ai::sensing::info(ctx, id));
         let dir = match t {
             Some(t) if t.health > 0.0 && t.alive => {
-                if dist_sqr(e, t.pos) > 49.0 {
-                    -1
-                } else if !m.mob.sensing.has_line_of_sight(e, ctx, &t) {
-                    -1
-                } else {
-                    1
-                }
+                // too far, or not in sight (short-circuit like vanilla: no sight check when far)
+                if dist_sqr(e, t.pos) > 49.0 || !m.mob.sensing.has_line_of_sight(e, ctx, &t) { -1 } else { 1 }
             }
             _ => -1,
         };

@@ -26,6 +26,10 @@ pub struct Resources {
     pub enchantment_tags: HashMap<String, Vec<String>>,
     pub loot: LootData,
     pub recipes: crate::recipe::RecipeManager,
+    /// advancements (`data/*/advancement/**.json`)
+    pub advancements: crate::advancement::tree::Manager,
+    /// data-pack functions and function tags
+    pub functions: crate::command::functions::Functions,
     /// all tags of all registries (registry → qualified tag name → ids), for command arguments
     pub tags: mc_registry::TagPayload,
     /// entry names of the dynamic registries (registry order)
@@ -77,6 +81,12 @@ pub fn load(source: &dyn mc_registry::ResourceSource, regs: &mc_registry::DataRe
     r.errors.extend(errs);
     let (recipes, errs) = crate::recipe::RecipeManager::load(source, &paths, &tags);
     r.recipes = recipes;
+    r.errors.extend(errs);
+    let (adv, errs) = crate::advancement::tree::Manager::load(source, &paths, &tags);
+    r.advancements = adv;
+    r.errors.extend(errs);
+    let (functions, errs) = crate::command::functions::Functions::load(source, &paths);
+    r.functions = functions;
     r.errors.extend(errs);
     for e in &r.errors {
         tracing::error!("data pack: {e}");
@@ -154,6 +164,7 @@ pub fn save_all(sync: bool, online: &[uuid::Uuid]) {
     crate::command::storage::save(sync);
     for id in online {
         crate::advancement::stats::save(id);
+        crate::advancement::progress::save(id);
     }
 }
 
@@ -162,4 +173,5 @@ pub fn player_left(id: &uuid::Uuid) {
     crate::advancement::stats::unload(id);
     crate::advancement::recipe_book::unload(id);
     crate::item::use_item::player_left(id);
+    crate::advancement::progress::unload(id);
 }

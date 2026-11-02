@@ -116,6 +116,8 @@ impl EntityLogic for FallingBlockEntity {
                                 e.tracked.broadcast(&mc_protocol::packets::play::BlockUpdate { pos, state: now.0 as i32 });
                                 e.tracked.broadcast(&mc_protocol::packets::play::AddTransientBlock { pos, state: now.0 as i32 });
                                 e.discard();
+                                // vanilla Fallable.onLand(level, pos, blockState, replaced, this)
+                                crate::block::behaviours::gravity::on_land(ctx, pos, s, current);
                                 if let Some(bd) = &self.block_data {
                                     crate::block_entity::merge_falling_data(ctx, pos, bd);
                                 }

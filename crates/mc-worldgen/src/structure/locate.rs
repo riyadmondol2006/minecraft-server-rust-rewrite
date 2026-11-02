@@ -1,7 +1,10 @@
-//! vanilla: `ChunkGenerator.findNearestMapStructure` (`/locate structure`, explorer maps, eyes
-//! of ender) with `createReference = false`. Candidate chunks are checked with real starts from
-//! the [`StructureManager`] (vanilla first asks `StructureCheck`, whose answers agree with the
-//! starts for new chunks).
+//! vanilla: `ChunkGenerator.findNearestMapStructure`: `/locate structure`, eyes of ender and
+//! dolphins (`createReference = false`), and exploration maps (`ExplorationMapFunction` with
+//! `skip_existing_chunks`/`skipKnownStructures` = `createReference = true`: starts that were
+//! already referenced (`references >= getMaxReferences() = 1`) are skipped, the start found gets a
+//! reference, which [`StructureManager::chunk_structures_nbt`] persists as `references`).
+//! Candidate chunks are checked with real starts from the [`StructureManager`] (vanilla first asks
+//! `StructureCheck`, whose answers agree with the starts and their reference counts).
 
 use mc_world::ChunkPos;
 
@@ -10,28 +13,49 @@ use super::geom::BlockPos;
 use super::integration::StructureManager;
 use super::placement::{locate_pos, potential_structure_chunk};
 
-/// vanilla: `getStructureGeneratingAt` (first wanted structure with a valid start in `chunk`).
-fn generating_at(m: &StructureManager, structures: &[usize], def: &PlacementDef, chunk: ChunkPos) -> Option<(BlockPos, usize)> {
+/// vanilla `StructureStart.getMaxReferences`.
+pub const MAX_REFERENCES: i32 = 1;
+
+/// vanilla: `getStructureGeneratingAt` (first wanted structure with a valid start in `chunk`;
+/// with `create_reference` only an unreferenced start counts, and it is referenced —
+/// `tryAddReference`).
+fn generating_at(m: &StructureManager, structures: &[usize], def: &PlacementDef, chunk: ChunkPos, create_reference: bool) -> Option<(BlockPos, usize)> {
     let starts = m.starts_at(chunk);
     for &s in structures {
-        let found = starts.iter().any(|st| {
-            let st = st.lock().unwrap_or_else(|e| e.into_inner());
-            st.structure == s && st.is_valid()
-        });
-        if found {
+        for st in starts.iter() {
+            let mut st = st.lock().unwrap_or_else(|e| e.into_inner());
+            if st.structure != s || !st.is_valid() {
+                continue;
+            }
+            if create_reference {
+                if st.references >= MAX_REFERENCES {
+                    continue;
+                }
+                st.references += 1;
+            }
             return Some((locate_pos(def, chunk), s));
         }
     }
     None
 }
 
-/// vanilla: `findNearestMapStructure(level, wanted, pos, maxSearchRadius, false)`; `wanted` are
-/// structure registry indices. Returns the locate position and the structure found.
-pub fn find_nearest_map_structure(
+/// vanilla: `findNearestMapStructure(level, wanted, pos, maxSearchRadius, false)` (`/locate`,
+/// eyes of ender, dolphins); `wanted` are structure registry indices in holder-set order. Returns
+/// the locate position and the structure found.
+pub fn find_nearest_map_structure(m: &StructureManager, wanted: &[usize], pos: BlockPos, max_search_radius: i32) -> Option<(BlockPos, usize)> {
+    find_nearest_map_structure_with(m, wanted, pos, max_search_radius, false)
+}
+
+/// vanilla: `findNearestMapStructure(level, wanted, pos, maxSearchRadius, createReference)`.
+/// `create_reference = true` is the exploration-map variant (`skipKnownStructures`): it skips
+/// referenced starts and records a reference on the start it returns (mutating the manager's
+/// memoized start; save the chunk's `structures` NBT afterwards).
+pub fn find_nearest_map_structure_with(
     m: &StructureManager,
     wanted: &[usize],
     pos: BlockPos,
     max_search_radius: i32,
+    create_reference: bool,
 ) -> Option<(BlockPos, usize)> {
     let g = &m.g;
     if !g.generate_structures {
@@ -65,7 +89,7 @@ pub fn find_nearest_map_structure(
                     let p = BlockPos::new((c.x << 4) + 8, 32, (c.z << 4) + 8);
                     let d = p.dist_sqr(pos);
                     if (closest.is_none() || d < closest_d)
-                        && let Some(found) = generating_at(m, structures, def, *c)
+                        && let Some(found) = generating_at(m, structures, def, *c, create_reference)
                     {
                         closest = Some(found);
                         closest_d = d;
@@ -102,7 +126,7 @@ pub fn find_nearest_map_structure(
                     }
                     let (sx, sz) = (ox.wrapping_add(spacing.wrapping_mul(x)), oz.wrapping_add(spacing.wrapping_mul(z)));
                     let target = potential_structure_chunk(g.seed, sp.salt, *spacing, *separation, *spread, sx, sz);
-                    if let Some(found) = generating_at(m, structures, def, target) {
+                    if let Some(found) = generating_at(m, structures, def, target, create_reference) {
                         hit = Some(found);
                         break 'ring;
                     }
