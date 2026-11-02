@@ -544,7 +544,7 @@ pub fn perform_shooting(ctx: &mut Ctx, i: usize, main_hand: bool, power: f32, un
         if projectile.is_empty() {
             continue;
         }
-        let angle = offset + direction * ((index + 1) / 2) as f32 * step;
+        let angle = offset + direction * index.div_ceil(2) as f32 * step;
         direction = -direction;
         let p = &ctx.players[i];
         let (pos, eye_y, x_rot, y_rot) = (p.pos, p.eye_pos().y, p.x_rot, p.y_rot);

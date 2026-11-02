@@ -336,7 +336,7 @@ fn frozen_sun_burn_probe() {
             ));
         }
         std::thread::sleep(Duration::from_millis(500));
-        let mut report = |s: &mut Server, phase: &str| {
+        let report = |s: &mut Server, phase: &str| {
             let mut burning = 0;
             for i in 0..6 {
                 for t in ["n", "m"] {

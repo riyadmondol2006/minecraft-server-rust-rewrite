@@ -46,6 +46,8 @@ impl EntityIds {
 
 /// Work that needs the whole `Game` (other dimensions, the player list); queued by gameplay code
 /// and applied by `Game` right after the code that queued it returns.
+// A short-lived queue of a few entries per tick; boxing the large variant buys nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 pub enum Deferred {
     /// vanilla `ServerPlayer.teleport(TeleportTransition)` to another dimension.

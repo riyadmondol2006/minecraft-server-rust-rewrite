@@ -80,7 +80,8 @@ pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
                 2 => crate::combat::player::set_sprinting(p, false),
                 // vanilla START_FALL_FLYING: tryToStartFallFlying, else stopFallFlying
                 6 => {
-                    if !crate::combat::player::try_start_fall_flying(p) {
+                    let started = crate::combat::player::try_start_fall_flying(p);
+                    if !started {
                         p.combat.fall_flying = false;
                     }
                 }
