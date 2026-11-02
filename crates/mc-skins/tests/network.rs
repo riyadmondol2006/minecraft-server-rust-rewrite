@@ -2,10 +2,10 @@
 //! `cargo test -p mc-skins --test network -- --ignored --nocapture`
 
 use base64::Engine as _;
+use mc_skins::SkinError;
 use mc_skins::config::SkinsConfig;
 use mc_skins::property::decode_textures;
 use mc_skins::provider::{ProviderEnv, ProviderRegistry};
-use mc_skins::SkinError;
 
 fn registry() -> ProviderRegistry {
     let dir = std::env::temp_dir();

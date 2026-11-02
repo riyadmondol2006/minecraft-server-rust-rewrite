@@ -33,12 +33,12 @@
 //! Every position is read from disk before anything is generated there; records that cannot be
 //! read or upgraded are never generated over or written (`failed`).
 
-mod drive;
 pub mod bonus;
+mod drive;
 pub mod hash;
-pub mod serve;
 pub mod jobs;
 pub mod proto_io;
+pub mod serve;
 pub mod tickets;
 
 use std::collections::{HashMap, HashSet};

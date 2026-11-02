@@ -136,8 +136,7 @@ impl EngineConfig {
     }
 
     pub fn gen_threads(&self, cores: usize) -> usize {
-        if self.threads.chunk_gen_threads == 0 { cores.saturating_sub(1).max(1) } else { self.threads.chunk_gen_threads }
-            .clamp(1, 256)
+        if self.threads.chunk_gen_threads == 0 { cores.saturating_sub(1).max(1) } else { self.threads.chunk_gen_threads }.clamp(1, 256)
     }
 }
 

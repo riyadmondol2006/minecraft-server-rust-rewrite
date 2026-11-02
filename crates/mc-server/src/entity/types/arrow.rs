@@ -202,7 +202,13 @@ impl ArrowEntity {
     /// vanilla `ThrownTrident.getLoyaltyFromItem` (`trident_return_acceleration`, 0..127)
     pub fn loyalty_from_item(item: &ItemStack) -> i8 {
         let mut r = LegacyRandom::new(0);
-        let v = crate::enchant::effects::modify(item, "minecraft:trident_return_acceleration", 0.0, &mut r, crate::enchant::effects::Requirements::Unchecked);
+        let v = crate::enchant::effects::modify(
+            item,
+            "minecraft:trident_return_acceleration",
+            0.0,
+            &mut r,
+            crate::enchant::effects::Requirements::Unchecked,
+        );
         (v as i32).clamp(0, 127) as i8
     }
 
@@ -210,7 +216,12 @@ impl ArrowEntity {
     pub fn set_trident_item(&mut self, e: &mut EntityBase, item: &ItemStack) {
         self.pickup_item = item.copy_with_count(1);
         e.data.set(trident_data::LOYALTY, DataValue::Byte(Self::loyalty_from_item(item)));
-        e.data.set(trident_data::FOIL, DataValue::Bool(item.is_enchanted() || item.component("minecraft:enchantment_glint_override").and_then(|t| t.as_bool()).unwrap_or(false)));
+        e.data.set(
+            trident_data::FOIL,
+            DataValue::Bool(
+                item.is_enchanted() || item.component("minecraft:enchantment_glint_override").and_then(|t| t.as_bool()).unwrap_or(false),
+            ),
+        );
     }
 
     fn owned_by(&self, uuid: &Uuid) -> bool {
@@ -678,7 +689,11 @@ impl ArrowEntity {
             crate::redstone::misc::target_hit(ctx, hit.pos, hit.direction.to_direction(), hit.location, true);
         } else {
             static ONCE: std::sync::Once = std::sync::Once::new();
-            ONCE.call_once(|| tracing::info!("unimplemented: block onProjectileHit reactions other than target blocks (TNT by fire arrows, bells, chorus flowers, …)"));
+            ONCE.call_once(|| {
+                tracing::info!(
+                    "unimplemented: block onProjectileHit reactions other than target blocks (TNT by fire arrows, bells, chorus flowers, …)"
+                )
+            });
         }
         let m = e.delta;
         let off = Vec3::new(signum(m.x) * 0.05000000074505806, signum(m.y) * 0.05000000074505806, signum(m.z) * 0.05000000074505806);
@@ -706,7 +721,11 @@ impl ArrowEntity {
         while e.removed.is_none() && guard < 64 {
             guard += 1;
             let initial = e.pos;
-            let mut hits = if self.trident.is_some() { self.find_hit_entity(e, ctx, initial, block_hit.location) } else { self.find_hit_entities(e, ctx, initial, block_hit.location) };
+            let mut hits = if self.trident.is_some() {
+                self.find_hit_entity(e, ctx, initial, block_hit.location)
+            } else {
+                self.find_hit_entities(e, ctx, initial, block_hit.location)
+            };
             // stable sort by the distance to the entities' positions
             hits.sort_by(|a, b| {
                 let da = vec::length_sqr(vec::sub(a.3, initial));
@@ -733,7 +752,11 @@ impl ArrowEntity {
             for (t, id, _, _) in hits {
                 // Entity.deflection: #deflects_projectiles (breezes) → REVERSE
                 let deflects = match t {
-                    Target::Entity(h) => ctx.level.entities.get(h).is_some_and(|o| crate::entity::living::entity_has_tag(o.base.kind, "minecraft:deflects_projectiles")),
+                    Target::Entity(h) => ctx
+                        .level
+                        .entities
+                        .get(h)
+                        .is_some_and(|o| crate::entity::living::entity_has_tag(o.base.kind, "minecraft:deflects_projectiles")),
                     Target::Player(_) => false,
                 };
                 if deflects {
@@ -808,7 +831,14 @@ fn spawn_at_location(ctx: &mut Ctx, e: &EntityBase, stack: ItemStack, y_offset: 
 
 /// A new arrow at the shooter's eye height − 0.1 (vanilla `new Arrow(level, owner, pickup,
 /// weapon)`), owned by the shooter.
-pub fn new_from_shooter(ctx: &mut Ctx, pos: Vec3, eye_y: f64, owner: (Uuid, i32, bool), pickup: ItemStack, weapon: Option<ItemStack>) -> Entity {
+pub fn new_from_shooter(
+    ctx: &mut Ctx,
+    pos: Vec3,
+    eye_y: f64,
+    owner: (Uuid, i32, bool),
+    pickup: ItemStack,
+    weapon: Option<ItemStack>,
+) -> Entity {
     let seed: i64 = rand::random();
     let mut logic = ArrowEntity::new(seed);
     if !pickup.is_empty() {
@@ -995,7 +1025,9 @@ impl EntityLogic for ArrowEntity {
         Self::set_crit(e, nbt.get("crit").and_then(|v| v.as_bool()).unwrap_or(false));
         Self::set_pierce_level(e, nbt.get("PierceLevel").and_then(|v| v.as_i32()).unwrap_or(0) as u8);
         self.sound_event = match nbt.get("SoundEvent") {
-            Some(Tag::String(s)) if mc_data::registries::SOUND_EVENT.id_of(&mc_registry::qualified(s)).is_some() => mc_registry::qualified(s),
+            Some(Tag::String(s)) if mc_data::registries::SOUND_EVENT.id_of(&mc_registry::qualified(s)).is_some() => {
+                mc_registry::qualified(s)
+            }
             _ => HIT_SOUND.into(),
         };
         let item = nbt.get("item").and_then(|v| v.as_compound()).and_then(ItemStack::from_nbt).unwrap_or(ItemStack::EMPTY);
@@ -1011,9 +1043,40 @@ impl EntityLogic for ArrowEntity {
     }
     fn owned_keys(&self) -> &'static [&'static str] {
         if self.trident.is_some() {
-            return &["Owner", "LeftOwner", "HasBeenShot", "life", "inBlockState", "shake", "inGround", "pickup", "damage", "crit", "PierceLevel", "SoundEvent", "item", "weapon", "DealtDamage"];
+            return &[
+                "Owner",
+                "LeftOwner",
+                "HasBeenShot",
+                "life",
+                "inBlockState",
+                "shake",
+                "inGround",
+                "pickup",
+                "damage",
+                "crit",
+                "PierceLevel",
+                "SoundEvent",
+                "item",
+                "weapon",
+                "DealtDamage",
+            ];
         }
-        &["Owner", "LeftOwner", "HasBeenShot", "life", "inBlockState", "shake", "inGround", "pickup", "damage", "crit", "PierceLevel", "SoundEvent", "item", "weapon"]
+        &[
+            "Owner",
+            "LeftOwner",
+            "HasBeenShot",
+            "life",
+            "inBlockState",
+            "shake",
+            "inGround",
+            "pickup",
+            "damage",
+            "crit",
+            "PierceLevel",
+            "SoundEvent",
+            "item",
+            "weapon",
+        ]
     }
     fn as_any(&self) -> &dyn Any {
         self

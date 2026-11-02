@@ -39,7 +39,8 @@ impl Server {
         std::fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
         std::fs::write(dir.join("server.properties"), format!("{PROPS}server-port={port}\n")).unwrap();
         std::fs::write(dir.join("mcrs.toml"), "[skins]\nenabled = false\n").unwrap();
-        let mut child = cmd.current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().expect("spawn server");
+        let mut child =
+            cmd.current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().expect("spawn server");
         let stdin = child.stdin.take().unwrap();
         let out = child.stdout.take().unwrap();
         let (tx, rx) = mpsc::channel();
@@ -203,7 +204,19 @@ fn scenario(s: &mut Server) -> Vec<(String, Vec<f64>)> {
     s.console("weather query");
     std::thread::sleep(Duration::from_millis(300));
     s.drain();
-    for (tag, key) in [("a", "Health"), ("a", "Fire"), ("a", "HurtTime"), ("a", "OnGround"), ("b", "Health"), ("b", "Fire"), ("b", "HurtTime"), ("e", "Health"), ("e", "OnGround"), ("e", "fall_distance"), ("e", "HurtTime")] {
+    for (tag, key) in [
+        ("a", "Health"),
+        ("a", "Fire"),
+        ("a", "HurtTime"),
+        ("a", "OnGround"),
+        ("b", "Health"),
+        ("b", "Fire"),
+        ("b", "HurtTime"),
+        ("e", "Health"),
+        ("e", "OnGround"),
+        ("e", "fall_distance"),
+        ("e", "HurtTime"),
+    ] {
         let r = s.query(&format!("data get entity @e[tag={tag},limit=1] {key}"));
         out.push((format!("end {tag} {key} {r}"), numbers(&r)));
     }
@@ -317,7 +330,10 @@ fn frozen_sun_burn_probe() {
         }
         for i in 0..6 {
             s.console(&format!("summon minecraft:zombie {}.5 -60.0 40.5 {{NoAI:1b,Tags:[\"n{i}\"]}}", 20 + i * 2));
-            s.console(&format!("summon minecraft:zombie {}.5 -60.0 44.5 {{Tags:[\"m{i}\"],attributes:[{{id:\"minecraft:movement_speed\",base:0.0d}}]}}", 20 + i * 2));
+            s.console(&format!(
+                "summon minecraft:zombie {}.5 -60.0 44.5 {{Tags:[\"m{i}\"],attributes:[{{id:\"minecraft:movement_speed\",base:0.0d}}]}}",
+                20 + i * 2
+            ));
         }
         std::thread::sleep(Duration::from_millis(500));
         let mut report = |s: &mut Server, phase: &str| {

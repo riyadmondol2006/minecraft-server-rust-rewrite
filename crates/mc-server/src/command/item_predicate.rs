@@ -369,7 +369,8 @@ impl P<'_> {
             if matches!(&v, Tag::Compound(c) if c.is_empty()) {
                 return Some(ItemTest::Has(p.to_owned()));
             }
-            let e = CmdError::tr("arguments.item.predicate.malformed", vec![Component::text(p), Component::text("Not a map")]).with_context(self.r);
+            let e = CmdError::tr("arguments.item.predicate.malformed", vec![Component::text(p), Component::text("Not a map")])
+                .with_context(self.r);
             self.errs.store(self.r.cursor, e);
             return None;
         }
@@ -379,7 +380,8 @@ impl P<'_> {
         match ComponentPredicate::parse(p, &json, &tags) {
             Ok(cp) => Some(ItemTest::Predicate(Box::new(cp))),
             Err(m) => {
-                let e = CmdError::tr("arguments.item.predicate.malformed", vec![Component::text(p), Component::text(m)]).with_context(self.r);
+                let e =
+                    CmdError::tr("arguments.item.predicate.malformed", vec![Component::text(p), Component::text(m)]).with_context(self.r);
                 self.errs.store(self.r.cursor, e);
                 None
             }

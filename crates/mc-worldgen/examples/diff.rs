@@ -11,7 +11,7 @@ mod diff_common;
 
 use std::path::PathBuf;
 
-use diff_common::{compare_dir, Mode, Stats};
+use diff_common::{Mode, Stats, compare_dir};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

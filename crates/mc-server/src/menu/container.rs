@@ -200,7 +200,11 @@ pub fn quick_move(m: &mut Menu, ctx: &mut Ctx, player: usize, s: usize, ty: Cont
         ContainerType::Dispenser => 9,
     };
     let len = m.slots.len();
-    let moved = if s < n { move_item_stack_to(m, ctx, player, &mut stack, n, len, true) } else { move_item_stack_to(m, ctx, player, &mut stack, 0, n, false) };
+    let moved = if s < n {
+        move_item_stack_to(m, ctx, player, &mut stack, n, len, true)
+    } else {
+        move_item_stack_to(m, ctx, player, &mut stack, 0, n, false)
+    };
     if !moved {
         return ItemStack::EMPTY;
     }

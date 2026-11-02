@@ -137,22 +137,61 @@ fn select_item(b: &mut Bot, id: i32) -> bool {
 // ------------------------------------------------------------------ persona
 
 const PHRASES: &[&str] = &[
-    "hi all", "anyone want to trade?", "lag?", "nice build", "where is the village", "brb", "gg", "who has iron",
-    "going mining", "night is coming", "watch out creeper", "lol", "I found diamonds!", "need food", "tp me pls",
-    "server feels smooth today", "how do I craft a piston", "back", "afk 5 min", "anyone seen my dog",
+    "hi all",
+    "anyone want to trade?",
+    "lag?",
+    "nice build",
+    "where is the village",
+    "brb",
+    "gg",
+    "who has iron",
+    "going mining",
+    "night is coming",
+    "watch out creeper",
+    "lol",
+    "I found diamonds!",
+    "need food",
+    "tp me pls",
+    "server feels smooth today",
+    "how do I craft a piston",
+    "back",
+    "afk 5 min",
+    "anyone seen my dog",
 ];
 
 #[derive(Clone, Debug)]
 enum Plan {
     /// Wait for spawn/inventory, request the kit, pick a site.
     Setup,
-    Explore { heading: f32, until: u64 },
-    Mine { dir: (i32, i32), descending: bool, steps_left: u32, steps: u32 },
+    Explore {
+        heading: f32,
+        until: u64,
+    },
+    Mine {
+        dir: (i32, i32),
+        descending: bool,
+        steps_left: u32,
+        steps: u32,
+    },
     Build(Box<BuildState>),
-    Fight { next_summon: u64 },
-    Red { built: bool, base: (i32, i32, i32), next_action: u64, lever_next: bool, check: Option<(u64, u8)> },
-    Chat { next: u64, heading: f32, until_turn: u64 },
-    Idle { next_look: u64 },
+    Fight {
+        next_summon: u64,
+    },
+    Red {
+        built: bool,
+        base: (i32, i32, i32),
+        next_action: u64,
+        lever_next: bool,
+        check: Option<(u64, u8)>,
+    },
+    Chat {
+        next: u64,
+        heading: f32,
+        until_turn: u64,
+    },
+    Idle {
+        next_look: u64,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -203,7 +242,18 @@ pub struct Persona {
 impl Persona {
     pub fn new(kind: Kind, rng: &mut Rng) -> Persona {
         let target_y = -10 - rng.below(44) as i32;
-        Persona { kind, plan: Plan::Setup, site: None, site_requested_at: 0, kit_requested_at: None, eating_until: 0, stuck: 0, last_feet: (0, 0, 0), sessions: 0, target_y }
+        Persona {
+            kind,
+            plan: Plan::Setup,
+            site: None,
+            site_requested_at: 0,
+            kit_requested_at: None,
+            eating_until: 0,
+            stuck: 0,
+            last_feet: (0, 0, 0),
+            sessions: 0,
+            target_y,
+        }
     }
 
     pub fn on_session_start(&mut self, b: &mut Bot) {
@@ -237,7 +287,14 @@ impl Persona {
             Kind::Explorer | Kind::Churn => &[("bread", 32)],
             Kind::Miner => &[("iron_pickaxe", 2), ("iron_shovel", 1), ("torch", 64), ("bread", 32)],
             Kind::Builder => &[
-                ("oak_planks", 192), ("iron_axe", 1), ("chest", 1), ("crafting_table", 1), ("furnace", 1), ("coal", 8), ("raw_iron", 8), ("bread", 16),
+                ("oak_planks", 192),
+                ("iron_axe", 1),
+                ("chest", 1),
+                ("crafting_table", 1),
+                ("furnace", 1),
+                ("coal", 8),
+                ("raw_iron", 8),
+                ("bread", 16),
             ],
             Kind::Fighter => &[("iron_sword", 1), ("cooked_beef", 32)],
             _ => &[],
@@ -320,10 +377,15 @@ impl Persona {
             return Input::default();
         }
         // kit
-        let missing: Vec<(&str, u32)> = self.kit().iter().copied().filter(|(n, c)| {
-            let have = b.count_item(item_id(n));
-            have < (*c as i32).clamp(1, 8)
-        }).collect();
+        let missing: Vec<(&str, u32)> = self
+            .kit()
+            .iter()
+            .copied()
+            .filter(|(n, c)| {
+                let have = b.count_item(item_id(n));
+                have < (*c as i32).clamp(1, 8)
+            })
+            .collect();
         if !missing.is_empty() {
             let due = self.kit_requested_at.is_none_or(|t| b.tick - t > 400);
             if due {
@@ -438,7 +500,13 @@ impl Persona {
         b.body.yaw = physics::yaw_to(p, t);
         b.body.pitch = 0.0;
         let d = ((t[0] - p[0]).powi(2) + (t[2] - p[2]).powi(2)).sqrt();
-        let fw = if d < 0.4 { 0.0 } else if d < 1.0 { 0.3 } else { 1.0 };
+        let fw = if d < 0.4 {
+            0.0
+        } else if d < 1.0 {
+            0.3
+        } else {
+            1.0
+        };
         let jump = b.body.horizontal_collision && b.body.on_ground || b.body.in_water;
         Input { forward: fw, jump, sprint: sprint && d > 4.0, ..Default::default() }
     }
@@ -514,7 +582,8 @@ impl Persona {
         }
         let (nx, nz) = (bx + dir.0, bz + dir.1);
         let ny = if descending { by - 1 } else { by };
-        let cells: Vec<(i32, i32, i32)> = if descending { vec![(nx, by + 1, nz), (nx, by, nz), (nx, by - 1, nz)] } else { vec![(nx, by + 1, nz), (nx, by, nz)] };
+        let cells: Vec<(i32, i32, i32)> =
+            if descending { vec![(nx, by + 1, nz), (nx, by, nz), (nx, by - 1, nz)] } else { vec![(nx, by + 1, nz), (nx, by, nz)] };
         let floor = (nx, ny - 1, nz);
         let mut turn = false;
         for c in cells.iter().chain(std::iter::once(&floor)) {
@@ -729,8 +798,15 @@ impl Persona {
                     if b.tick % 200 == 100 && b.dig.is_none() {
                         let f = b.feet();
                         let cell = (f.0 + 1, f.1, f.2 + 1);
-                        if b.exact(cell).is_some_and(|c| c.is_air()) && b.exact((cell.0, cell.1 - 1, cell.2)).is_some_and(|c| !c.collision_shapes().is_empty()) && select_item(b, planks) {
-                            b.place((cell.0, cell.1 - 1, cell.2), Direction::Up, BlockState::parse("minecraft:oak_planks").unwrap_or(BlockState::AIR));
+                        if b.exact(cell).is_some_and(|c| c.is_air())
+                            && b.exact((cell.0, cell.1 - 1, cell.2)).is_some_and(|c| !c.collision_shapes().is_empty())
+                            && select_item(b, planks)
+                        {
+                            b.place(
+                                (cell.0, cell.1 - 1, cell.2),
+                                Direction::Up,
+                                BlockState::parse("minecraft:oak_planks").unwrap_or(BlockState::AIR),
+                            );
                             s.placed.push(cell);
                         }
                     }
@@ -740,7 +816,12 @@ impl Persona {
                 let f = (cx + 4, y0, cz - 1);
                 let stand = [cx as f64 + 3.5, y0 as f64, cz as f64 + 0.5];
                 let p = b.pos();
-                if k == 0 && b.menu.is_none() && b.menu_opened_at.is_none() && ((p[0] - stand[0]).powi(2) + (p[2] - stand[2]).powi(2)).sqrt() > 0.8 && self.stuck < 4 {
+                if k == 0
+                    && b.menu.is_none()
+                    && b.menu_opened_at.is_none()
+                    && ((p[0] - stand[0]).powi(2) + (p[2] - stand[2]).powi(2)).sqrt() > 0.8
+                    && self.stuck < 4
+                {
                     inp = self.walk_to(b, stand, false);
                 } else {
                     s = self.furnace_take(b, s, f, k);
@@ -777,7 +858,8 @@ impl Persona {
                 }
             }
             BStep::Collect(k) => {
-                let pts = [(2.5, 0.5), (2.5, 2.5), (0.5, 2.5), (-1.5, 2.5), (-1.5, 0.5), (-1.5, -1.5), (0.5, -1.5), (2.5, -1.5), (4.5, 0.5)];
+                let pts =
+                    [(2.5, 0.5), (2.5, 2.5), (0.5, 2.5), (-1.5, 2.5), (-1.5, 0.5), (-1.5, -1.5), (0.5, -1.5), (2.5, -1.5), (4.5, 0.5)];
                 if (k as usize) < pts.len() {
                     let t = [cx as f64 + pts[k as usize].0, y0 as f64, cz as f64 + pts[k as usize].1];
                     let p = b.pos();
@@ -820,7 +902,17 @@ impl Persona {
                 match found {
                     Some(c) => {
                         self.site = Some(c);
-                        s = BuildState { c, step: BStep::GotoCenter, queue: vec![], placed: vec![], wait: 0, furnace_loaded_at: 0, slot_memo: 0, count_before: 0, leveled: false };
+                        s = BuildState {
+                            c,
+                            step: BStep::GotoCenter,
+                            queue: vec![],
+                            placed: vec![],
+                            wait: 0,
+                            furnace_loaded_at: 0,
+                            slot_memo: 0,
+                            count_before: 0,
+                            leveled: false,
+                        };
                     }
                     None => {
                         self.plan = Plan::Setup;
@@ -842,7 +934,10 @@ impl Persona {
             return None;
         }
         if b.menu_opened_at.is_none() {
-            if b.exact(pos).is_some_and(|st| st.block().name().ends_with(kind_suffix.trim_start_matches("generic_9x3").trim_start_matches(':')) || kind_suffix == "generic_9x3") {
+            if b.exact(pos).is_some_and(|st| {
+                st.block().name().ends_with(kind_suffix.trim_start_matches("generic_9x3").trim_start_matches(':'))
+                    || kind_suffix == "generic_9x3"
+            }) {
                 b.open_container(pos);
                 s.wait = b.tick + 4;
                 return None;
@@ -941,7 +1036,10 @@ impl Persona {
                     s.step = BStep::Craft(2);
                     s.wait = b.tick + 6;
                 } else if b.tick > s.wait + 40 {
-                    b.st().crafts_failed.add(format!("crafting result slot holds {} after placing 2 planks", if result.is_empty() { "nothing".into() } else { result.name().to_owned() }));
+                    b.st().crafts_failed.add(format!(
+                        "crafting result slot holds {} after placing 2 planks",
+                        if result.is_empty() { "nothing".into() } else { result.name().to_owned() }
+                    ));
                     // take the planks back out of the grid
                     for g in [1usize, 4] {
                         b.click(g, 0);
@@ -1102,7 +1200,15 @@ impl Persona {
 
     // ---------------------------------------------------------------- redstoner
 
-    fn redstone(&mut self, b: &mut Bot, mut built: bool, base: (i32, i32, i32), mut next_action: u64, mut lever_next: bool, mut check: Option<(u64, u8)>) -> Input {
+    fn redstone(
+        &mut self,
+        b: &mut Bot,
+        mut built: bool,
+        base: (i32, i32, i32),
+        mut next_action: u64,
+        mut lever_next: bool,
+        mut check: Option<(u64, u8)>,
+    ) -> Input {
         let (x0, y0, z0) = base;
         let lever = (x0 + 2, y0, z0);
         let lamp = (x0 + 11, y0, z0);
@@ -1178,7 +1284,11 @@ impl Persona {
 
     fn chatter(&mut self, b: &mut Bot, mut next: u64, mut heading: f32, mut until_turn: u64) -> Input {
         if b.tick >= next {
-            let peer = if b.cfg.peers.is_empty() { b.cfg.name.clone() } else { b.cfg.peers[b.rng.below(b.cfg.peers.len() as u64) as usize].clone() };
+            let peer = if b.cfg.peers.is_empty() {
+                b.cfg.name.clone()
+            } else {
+                b.cfg.peers[b.rng.below(b.cfg.peers.len() as u64) as usize].clone()
+            };
             let phrase = PHRASES[b.rng.below(PHRASES.len() as u64) as usize];
             if self.kind == Kind::Churn || b.rng.chance(0.45) {
                 b.chat(phrase);
@@ -1240,7 +1350,6 @@ impl Persona {
     }
 }
 
-
 /// Nominal site of persona (kind, index) around the world spawn.
 pub fn nominal_site_of(kind: Kind, index: u32, spawn: (i32, i32, i32)) -> Option<(i32, i32)> {
     let (sx, _, sz) = spawn;
@@ -1262,7 +1371,9 @@ pub fn nominal_site_of(kind: Kind, index: u32, spawn: (i32, i32, i32)) -> Option
 /// 7×7 area around is level (±1, solid) for a hut or a contraption. Returns the feet y.
 fn good_ground(w: &ClientWorld, x: i32, z: i32, flat: bool) -> Option<i32> {
     let (ty, ts) = w.top(x, z)?;
-    let ok_top = |s: BlockState| !s.has_fluid() && !s.collision_shapes().is_empty() && !w.in_tag("minecraft:leaves", s) && !w.in_tag("minecraft:logs", s);
+    let ok_top = |s: BlockState| {
+        !s.has_fluid() && !s.collision_shapes().is_empty() && !w.in_tag("minecraft:leaves", s) && !w.in_tag("minecraft:logs", s)
+    };
     if !ok_top(ts) {
         return None;
     }
@@ -1305,7 +1416,9 @@ fn hut_plan(b: &Bot, c: (i32, i32, i32)) -> Vec<(i32, i32, i32)> {
             if layer == 0 {
                 // fill a missing support first
                 let below = (cell.0, cell.1 - 1, cell.2);
-                if b.exact(below).is_some_and(|s| s.collision_shapes().is_empty()) && b.exact((below.0, below.1 - 1, below.2)).is_some_and(|s| !s.collision_shapes().is_empty()) {
+                if b.exact(below).is_some_and(|s| s.collision_shapes().is_empty())
+                    && b.exact((below.0, below.1 - 1, below.2)).is_some_and(|s| !s.collision_shapes().is_empty())
+                {
                     q.push(below);
                 }
             }

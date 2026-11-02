@@ -193,7 +193,13 @@ impl Ctx<'_> {
     /// vanilla `LevelAccessor.scheduleTick(pos, fluid, delay)`
     pub fn schedule_fluid_tick(&mut self, pos: BlockPos, fluid: FluidType, delay: i32) {
         let sub = self.next_sub_tick_count();
-        let t = ScheduledTick { kind: fluid, pos, trigger_tick: self.game_time() + delay as i64, priority: TickPriority::Normal, sub_tick_order: sub };
+        let t = ScheduledTick {
+            kind: fluid,
+            pos,
+            trigger_tick: self.game_time() + delay as i64,
+            priority: TickPriority::Normal,
+            sub_tick_order: sub,
+        };
         self.level.fluid_ticks.schedule(t);
     }
     pub fn has_scheduled_tick(&self, pos: BlockPos, block: Block) -> bool {
@@ -235,7 +241,11 @@ impl Ctx<'_> {
                 let mut be_positions = Vec::new();
                 let payload = if changes.len() == 1 {
                     let rel = changes[0];
-                    let pos = BlockPos::new(cp.x * 16 + ((rel >> 8) & 15) as i32, sy * 16 + (rel & 15) as i32, cp.z * 16 + ((rel >> 4) & 15) as i32);
+                    let pos = BlockPos::new(
+                        cp.x * 16 + ((rel >> 8) & 15) as i32,
+                        sy * 16 + (rel & 15) as i32,
+                        cp.z * 16 + ((rel >> 4) & 15) as i32,
+                    );
                     let state = self.block_state(pos);
                     if state.physical().block_entity {
                         be_positions.push(pos);
@@ -244,7 +254,11 @@ impl Ctx<'_> {
                 } else {
                     let mut list = Vec::with_capacity(changes.len());
                     for rel in &changes {
-                        let pos = BlockPos::new(cp.x * 16 + ((rel >> 8) & 15) as i32, sy * 16 + (rel & 15) as i32, cp.z * 16 + ((rel >> 4) & 15) as i32);
+                        let pos = BlockPos::new(
+                            cp.x * 16 + ((rel >> 8) & 15) as i32,
+                            sy * 16 + (rel & 15) as i32,
+                            cp.z * 16 + ((rel >> 4) & 15) as i32,
+                        );
                         let state = self.block_state(pos);
                         if state.physical().block_entity {
                             be_positions.push(pos);

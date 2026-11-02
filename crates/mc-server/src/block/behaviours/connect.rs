@@ -26,8 +26,7 @@ fn prop(d: Direction) -> &'static str {
 
 /// vanilla `FenceGateBlock.connectsToDirection`
 fn gate_connects(state: BlockState, dir: Direction) -> bool {
-    registry::is_instance(state.block(), "FenceGateBlock")
-        && super::facing(state).is_some_and(|f| f.axis() == dir.clock_wise().axis())
+    registry::is_instance(state.block(), "FenceGateBlock") && super::facing(state).is_some_and(|f| f.axis() == dir.clock_wise().axis())
 }
 
 // ---- fences -------------------------------------------------------------------------------
@@ -35,8 +34,8 @@ fn gate_connects(state: BlockState, dir: Direction) -> bool {
 /// vanilla `FenceBlock.connectsTo(state, faceSolid, direction)` for a fence of block `me`.
 fn fence_connects(me: Block, state: BlockState, face_solid: bool, dir: Direction) -> bool {
     // isSameFence: fences, and wooden-ness must match
-    let same = tag(state, "minecraft:fences")
-        && tag(state, "minecraft:wooden_fences") == super::super::tags::has(me, "minecraft:wooden_fences");
+    let same =
+        tag(state, "minecraft:fences") && tag(state, "minecraft:wooden_fences") == super::super::tags::has(me, "minecraft:wooden_fences");
     (!is_exception_for_connection(state) && face_solid) || same || gate_connects(state, dir)
 }
 
@@ -47,7 +46,12 @@ impl BlockBehaviour for Fence {
     fn state_for_placement(&self, ctx: &Ctx, place: &PlaceContext, b: Block) -> Option<BlockState> {
         let pos = place.clicked_pos();
         let mut s = b.default_state();
-        for (d, from) in [(Direction::North, Direction::South), (Direction::East, Direction::West), (Direction::South, Direction::North), (Direction::West, Direction::East)] {
+        for (d, from) in [
+            (Direction::North, Direction::South),
+            (Direction::East, Direction::West),
+            (Direction::South, Direction::North),
+            (Direction::West, Direction::East),
+        ] {
             let np = pos.relative(d);
             let ns = ctx.block_state(np);
             s = s.with_bool(prop(d), fence_connects(b, ns, is_face_sturdy(ns, np, from), from));
@@ -68,7 +72,9 @@ impl BlockBehaviour for Fence {
 
 /// vanilla `IronBarsBlock.attachsTo`
 fn bars_attach(state: BlockState, face_solid: bool) -> bool {
-    (!is_exception_for_connection(state) && face_solid) || registry::is_instance(state.block(), "IronBarsBlock") || tag(state, "minecraft:walls")
+    (!is_exception_for_connection(state) && face_solid)
+        || registry::is_instance(state.block(), "IronBarsBlock")
+        || tag(state, "minecraft:walls")
 }
 
 impl BlockBehaviour for Bars {
@@ -78,7 +84,12 @@ impl BlockBehaviour for Bars {
     fn state_for_placement(&self, ctx: &Ctx, place: &PlaceContext, b: Block) -> Option<BlockState> {
         let pos = place.clicked_pos();
         let mut s = b.default_state();
-        for (d, from) in [(Direction::North, Direction::South), (Direction::South, Direction::North), (Direction::West, Direction::East), (Direction::East, Direction::West)] {
+        for (d, from) in [
+            (Direction::North, Direction::South),
+            (Direction::South, Direction::North),
+            (Direction::West, Direction::East),
+            (Direction::East, Direction::West),
+        ] {
             let np = pos.relative(d);
             let ns = ctx.block_state(np);
             s = s.with_bool(prop(d), bars_attach(ns, is_face_sturdy(ns, np, from)));
@@ -98,7 +109,10 @@ impl BlockBehaviour for Bars {
 
 /// vanilla `WallBlock.connectsTo`
 fn wall_connects(state: BlockState, face_solid: bool, dir: Direction) -> bool {
-    tag(state, "minecraft:walls") || (!is_exception_for_connection(state) && face_solid) || registry::is_instance(state.block(), "IronBarsBlock") || gate_connects(state, dir)
+    tag(state, "minecraft:walls")
+        || (!is_exception_for_connection(state) && face_solid)
+        || registry::is_instance(state.block(), "IronBarsBlock")
+        || gate_connects(state, dir)
 }
 
 /// The XZ rectangle of vanilla's `TEST_SHAPES_WALL.get(dir)` (rotations of box(7,0,0,9,16,9)).
@@ -213,7 +227,8 @@ fn can_take_shape(state: BlockState, ctx: &Ctx, pos: BlockPos, neighbour: Direct
 fn stairs_shape(state: BlockState, ctx: &Ctx, pos: BlockPos) -> &'static str {
     let Some(facing) = super::facing(state) else { return "straight" };
     let behind = ctx.block_state(pos.relative(facing));
-    if is_stairs(behind) && state.get("half") == behind.get("half")
+    if is_stairs(behind)
+        && state.get("half") == behind.get("half")
         && let Some(bf) = super::facing(behind)
         && bf.axis() != facing.axis()
         && can_take_shape(state, ctx, pos, bf.opposite())
@@ -221,7 +236,8 @@ fn stairs_shape(state: BlockState, ctx: &Ctx, pos: BlockPos) -> &'static str {
         return if bf == facing.counter_clock_wise() { "outer_left" } else { "outer_right" };
     }
     let front = ctx.block_state(pos.relative(facing.opposite()));
-    if is_stairs(front) && state.get("half") == front.get("half")
+    if is_stairs(front)
+        && state.get("half") == front.get("half")
         && let Some(ff) = super::facing(front)
         && ff.axis() != facing.axis()
         && can_take_shape(state, ctx, pos, ff)

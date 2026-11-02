@@ -180,11 +180,7 @@ impl LevelLight {
     pub fn saved_sections(&self, pos: ChunkPos) -> Vec<SavedSection> {
         let mut out = Vec::new();
         for sy in self.min_light_section()..self.max_light_section() {
-            let get = |l| {
-                self.data_layer(l, pos.x, sy, pos.z)
-                    .filter(|d| !d.is_empty())
-                    .map(|d| d.to_bytes())
-            };
+            let get = |l| self.data_layer(l, pos.x, sy, pos.z).filter(|d| !d.is_empty()).map(|d| d.to_bytes());
             let (block_light, sky_light) = (get(LightLayer::Block), get(LightLayer::Sky));
             if block_light.is_some() || sky_light.is_some() {
                 out.push(SavedSection { y: sy, block_light, sky_light });

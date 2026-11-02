@@ -12,7 +12,10 @@
 //! OWNERSHIP: agent A (entities / mob AI / physics / combat).
 
 use crate::entity::ai::goal::{Goal, GoalSelector};
-use crate::entity::ai::goals::{AvoidEntityGoal, FloatGoal, HurtByTargetGoal, LeapAtTargetGoal, LookAtPlayerGoal, MeleeAttackGoal, NearestAttackableTargetGoal, RandomLookAroundGoal, RandomStrollGoal, TargetKind};
+use crate::entity::ai::goals::{
+    AvoidEntityGoal, FloatGoal, HurtByTargetGoal, LeapAtTargetGoal, LookAtPlayerGoal, MeleeAttackGoal, NearestAttackableTargetGoal,
+    RandomLookAroundGoal, RandomStrollGoal, TargetKind,
+};
 use crate::entity::ai::nav::navigation::NavKind;
 use crate::entity::ai::{Mob, MobLike, random_pos, sensing};
 use crate::entity::damage::DamageSource;
@@ -103,7 +106,12 @@ impl MobLike for Spider {
         self.goals.add(6, RandomLookAroundGoal::new());
         self.targets.add(1, HurtByTargetGoal::new(Vec::new()));
         self.targets.add(2, Box::new(SpiderTargetGoal { inner: NearestAttackableTargetGoal::players(true) }));
-        self.targets.add(3, Box::new(SpiderTargetGoal { inner: NearestAttackableTargetGoal::new(TargetKind::Kinds(vec![kind("minecraft:iron_golem")]), true) }));
+        self.targets.add(
+            3,
+            Box::new(SpiderTargetGoal {
+                inner: NearestAttackableTargetGoal::new(TargetKind::Kinds(vec![kind("minecraft:iron_golem")]), true),
+            }),
+        );
     }
     fn ambient_sound(&self, _e: &EntityBase) -> Option<String> {
         Some("minecraft:entity.spider.ambient".into())

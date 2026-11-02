@@ -54,7 +54,13 @@ pub enum Deferred {
     Kick { player: uuid::Uuid, reason: mc_protocol::Component },
     /// vanilla `Entity.handlePortal` → `teleportToPortalDestination` (`entity::portal`): a player
     /// or an entity (by UUID) of level `level` went through a portal entered at `entry`.
-    Portal { player: Option<uuid::Uuid>, entity: Option<uuid::Uuid>, level: usize, kind: crate::entity::portal::PortalKind, entry: mc_protocol::types::BlockPos },
+    Portal {
+        player: Option<uuid::Uuid>,
+        entity: Option<uuid::Uuid>,
+        level: usize,
+        kind: crate::entity::portal::PortalKind,
+        entry: mc_protocol::types::BlockPos,
+    },
 }
 
 /// vanilla `SoundSource` ordinals (network enum).
@@ -120,12 +126,7 @@ impl Ctx<'_> {
     /// Players (indices) whose client has the chunk (vanilla `ChunkMap.getPlayers(pos, false)`).
     pub fn chunk_viewers(&self, pos: ChunkPos) -> Vec<usize> {
         let li = self.li;
-        self.players
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.level == li && p.sees_chunk(pos))
-            .map(|(i, _)| i)
-            .collect()
+        self.players.iter().enumerate().filter(|(_, p)| p.level == li && p.sees_chunk(pos)).map(|(i, _)| i).collect()
     }
     /// vanilla `PlayerList.broadcast(except, x, y, z, radius, dimension, packet)`.
     pub fn broadcast_near<P: Packet>(&self, except: Option<usize>, pos: Vec3, radius: f64, p: &P) {

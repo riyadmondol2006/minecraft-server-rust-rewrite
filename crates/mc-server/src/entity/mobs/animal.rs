@@ -14,8 +14,8 @@ use mc_protocol::types::{BlockPos, Vec3};
 use crate::block::InteractionResult;
 use crate::entity::ai::goal::{Goal, GoalSelector, adjusted_tick_delay, flag, reduced_tick_delay};
 use crate::entity::ai::goals::{FloatGoal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, RandomStrollGoal};
-use crate::entity::ai::nav::navigation::NavKind;
 use crate::entity::ai::nav::PathType;
+use crate::entity::ai::nav::navigation::NavKind;
 use crate::entity::ai::sensing::{self, TargetInfo, TargetingConditions};
 use crate::entity::ai::{Mob, MobLike, random_pos};
 use crate::entity::damage::DamageSource;
@@ -111,7 +111,19 @@ pub struct Animal {
     pub eat_animation_tick: i32,
 }
 
-pub const KEYS: &[&str] = &["Age", "ForcedAge", "AgeLocked", "InLove", "LoveCause", "variant", "sound_variant", "EggLayTime", "IsChickenJockey", "Sheared", "Color"];
+pub const KEYS: &[&str] = &[
+    "Age",
+    "ForcedAge",
+    "AgeLocked",
+    "InLove",
+    "LoveCause",
+    "variant",
+    "sound_variant",
+    "EggLayTime",
+    "IsChickenJockey",
+    "Sheared",
+    "Color",
+];
 
 impl Animal {
     pub fn new(species: Species) -> Animal {
@@ -250,7 +262,8 @@ impl Animal {
     /// random among those (level random); `None` if nothing matches.
     fn select_variant(ctx: &mut Ctx, registry: &str, pos: BlockPos) -> Option<String> {
         let data = crate::data::installed()?;
-        let mut names: Vec<(u32, &str)> = data.registries.entry_names(registry)?.into_iter().filter_map(|n| data.registries.id_of(registry, n).map(|i| (i, n))).collect();
+        let mut names: Vec<(u32, &str)> =
+            data.registries.entry_names(registry)?.into_iter().filter_map(|n| data.registries.id_of(registry, n).map(|i| (i, n))).collect();
         names.sort();
         let biome = ctx.biome_at(pos);
         let mut entries: Vec<(i32, bool, &str)> = Vec::new();
@@ -295,7 +308,8 @@ impl Animal {
     /// vanilla *SoundVariants.pickRandomSoundVariant: Registry.getRandom (level random)
     fn random_sound_variant(ctx: &mut Ctx, registry: &str) -> Option<String> {
         let data = crate::data::installed()?;
-        let mut names: Vec<(u32, &str)> = data.registries.entry_names(registry)?.into_iter().filter_map(|n| data.registries.id_of(registry, n).map(|i| (i, n))).collect();
+        let mut names: Vec<(u32, &str)> =
+            data.registries.entry_names(registry)?.into_iter().filter_map(|n| data.registries.id_of(registry, n).map(|i| (i, n))).collect();
         names.sort();
         if names.is_empty() {
             return None;
@@ -324,7 +338,12 @@ impl Animal {
     /// vanilla Animal.spawnChildFromBreeding + finalizeSpawnChildFromBreeding
     fn spawn_child(&mut self, e: &mut EntityBase, ctx: &mut Ctx, partner_h: crate::entity::Handle) {
         let Some(mut child) = crate::entity::mobs::new_mob(ctx, e.kind, e.pos) else { return };
-        let (pv, pc) = match ctx.level.entities.get(partner_h).and_then(|p| p.logic_as::<Animal>().map(|a| (a.variant.clone(), Animal::color_of(&p.base)))) {
+        let (pv, pc) = match ctx
+            .level
+            .entities
+            .get(partner_h)
+            .and_then(|p| p.logic_as::<Animal>().map(|a| (a.variant.clone(), Animal::color_of(&p.base))))
+        {
             Some(x) => x,
             None => return,
         };
@@ -371,7 +390,8 @@ impl Animal {
 fn mix_dye(a: i8, b: i8, r: &mut mc_worldgen::random::LegacyRandom) -> i8 {
     // white 0, orange 1, magenta 2, light_blue 3, yellow 4, lime 5, pink 6, gray 7,
     // light_gray 8, cyan 9, purple 10, blue 11, brown 12, green 13, red 14, black 15
-    const PAIRS: [(i8, i8, i8); 9] = [(11, 13, 9), (15, 0, 7), (11, 0, 3), (7, 0, 8), (13, 0, 5), (10, 6, 2), (14, 4, 1), (14, 0, 6), (11, 14, 10)];
+    const PAIRS: [(i8, i8, i8); 9] =
+        [(11, 13, 9), (15, 0, 7), (11, 0, 3), (7, 0, 8), (13, 0, 5), (10, 6, 2), (14, 4, 1), (14, 0, 6), (11, 14, 10)];
     for (x, y, out) in PAIRS {
         if (a == x && b == y) || (a == y && b == x) {
             return out;
@@ -387,7 +407,9 @@ fn biome_matches(ctx: &Ctx, biome: u16, v: &serde_json::Value) -> bool {
         if let Some(tag) = s.strip_prefix('#') {
             let tags = data.registries.all_tags();
             let q = mc_registry::qualified(tag);
-            tags.get("minecraft:worldgen/biome").and_then(|m| m.get(&q).or_else(|| m.get(tag))).is_some_and(|ids| ids.contains(&(biome as u32)))
+            tags.get("minecraft:worldgen/biome")
+                .and_then(|m| m.get(&q).or_else(|| m.get(tag)))
+                .is_some_and(|ids| ids.contains(&(biome as u32)))
         } else {
             mc_registry::qualified(s) == name
         }
@@ -758,7 +780,15 @@ impl Animal {
     /// vanilla Sheep.shear: sound, the `shearing/sheep` loot table (1 entity per item with a
     /// random push), sheared flag
     fn shear(&mut self, e: &mut EntityBase, ctx: &mut Ctx, tool: &ItemStack) {
-        crate::combat::packets::sound_entity(ctx, None, e, "minecraft:entity.sheep.shear", crate::game::ctx::sound_source::PLAYERS, 1.0, 1.0);
+        crate::combat::packets::sound_entity(
+            ctx,
+            None,
+            e,
+            "minecraft:entity.sheep.shear",
+            crate::game::ctx::sound_source::PLAYERS,
+            1.0,
+            1.0,
+        );
         let drops = run_entity_table(ctx, e, self, "minecraft:shearing/sheep", Some(tool.clone()));
         for d in drops {
             for _ in 0..d.count {
@@ -1001,7 +1031,8 @@ impl Goal<Animal> for FollowParentGoal {
         let area = e.bb().inflate(8.0, 4.0, 8.0);
         let mut best: Option<(i32, f64)> = None;
         ctx.level.entities.query(&area, |_, o| {
-            if o.base.kind == e.kind && o.base.bb().intersects(&area)
+            if o.base.kind == e.kind
+                && o.base.bb().intersects(&area)
                 && let Some(a) = o.logic_as::<Animal>()
                 && a.age >= 0
             {
@@ -1076,7 +1107,8 @@ impl Goal<Animal> for EatBlockGoal {
             return false;
         }
         let p = e.block_position();
-        ctx.block_in_tag("minecraft:edible_for_sheep", ctx.block_state(p).block()) || ctx.block_state(BlockPos::new(p.x, p.y - 1, p.z)).block() == crate::block::ids::GRASS_BLOCK
+        ctx.block_in_tag("minecraft:edible_for_sheep", ctx.block_state(p).block())
+            || ctx.block_state(BlockPos::new(p.x, p.y - 1, p.z)).block() == crate::block::ids::GRASS_BLOCK
     }
     fn start(&mut self, m: &mut Animal, e: &mut EntityBase, _ctx: &mut Ctx) {
         self.tick = adjusted_tick_delay(false, 40);

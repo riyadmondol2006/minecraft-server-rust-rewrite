@@ -49,10 +49,7 @@ pub struct Heightmap {
 
 impl Heightmap {
     pub fn new(kind: HeightmapType) -> Self {
-        Heightmap {
-            kind,
-            heights: [0; 256],
-        }
+        Heightmap { kind, heights: [0; 256] }
     }
     #[inline]
     pub fn get_relative(&self, x: usize, z: usize) -> u16 {
@@ -85,8 +82,7 @@ impl Heightmap {
         }
         let mut hm = Heightmap::new(kind);
         for i in 0..256 {
-            hm.heights[i] =
-                ((data[i / per] as u64 >> ((i % per) * bits)) & ((1 << bits) - 1)) as u16;
+            hm.heights[i] = ((data[i / per] as u64 >> ((i % per) * bits)) & ((1 << bits) - 1)) as u16;
         }
         Some(hm)
     }

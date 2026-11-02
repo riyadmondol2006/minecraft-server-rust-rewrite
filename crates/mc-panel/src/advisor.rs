@@ -181,16 +181,27 @@ pub fn analyze(inp: &Inputs) -> Value {
                 "cpu-steal",
                 "cpu",
                 "Move to a host / plan with dedicated CPU".into(),
-                "Steal time is CPU time other tenants of the physical machine take away from this VM. No server setting can recover it.".into(),
+                "Steal time is CPU time other tenants of the physical machine take away from this VM. No server setting can recover it."
+                    .into(),
                 format!("Up to {:.0} % more CPU time for the tick thread.", h.steal_pct),
                 None,
             );
         }
         if h.busy_pct >= 90.0 {
-            o.bottleneck(Sev::Critical, "cpu", format!("Host CPU saturated ({:.0} % busy)", h.busy_pct), vec![format!("{} cores, busy {:.1} %", inp.cores, h.busy_pct)]);
+            o.bottleneck(
+                Sev::Critical,
+                "cpu",
+                format!("Host CPU saturated ({:.0} % busy)", h.busy_pct),
+                vec![format!("{} cores, busy {:.1} %", inp.cores, h.busy_pct)],
+            );
         }
         if h.iowait_pct >= 20.0 {
-            o.bottleneck(Sev::Warning, "disk", format!("Host spends {:.0} % of CPU time waiting for disk I/O", h.iowait_pct), vec![format!("iowait {:.1} %", h.iowait_pct)]);
+            o.bottleneck(
+                Sev::Warning,
+                "disk",
+                format!("Host spends {:.0} % of CPU time waiting for disk I/O", h.iowait_pct),
+                vec![format!("iowait {:.1} %", h.iowait_pct)],
+            );
         }
     } else {
         unavailable.push("host CPU split (steal/iowait): /proc/stat not readable".into());
@@ -251,7 +262,12 @@ pub fn analyze(inp: &Inputs) -> Value {
     if let Some(free) = f(&s["disk_free_bytes"]) {
         let total = inp.disk_total_bytes.unwrap_or(0) as f64;
         if free < 2.0 * 1073741824.0 || (total > 0.0 && free < 0.05 * total) {
-            o.bottleneck(Sev::Critical, "disk", format!("Only {} free on the instance's disk", mib(free)), vec!["saves and backups fail when the disk is full".into()]);
+            o.bottleneck(
+                Sev::Critical,
+                "disk",
+                format!("Only {} free on the instance's disk", mib(free)),
+                vec!["saves and backups fail when the disk is full".into()],
+            );
         } else if free < 10.0 * 1073741824.0 || (total > 0.0 && free < 0.1 * total) {
             o.bottleneck(Sev::Warning, "disk", format!("Low free disk space ({})", mib(free)), vec![]);
         }
@@ -303,7 +319,17 @@ fn mcrs_rules(inp: &Inputs, p: &Value, mspt: f64, o: &mut Out) {
     // dominant phase over the last minute
     let mut phases: Vec<(String, String, f64)> = p["tick"]["phases"]
         .as_array()
-        .map(|a| a.iter().map(|x| (x["key"].as_str().unwrap_or("").to_string(), x["label"].as_str().unwrap_or("").to_string(), x["avg_ms_1m"].as_f64().unwrap_or(0.0))).collect())
+        .map(|a| {
+            a.iter()
+                .map(|x| {
+                    (
+                        x["key"].as_str().unwrap_or("").to_string(),
+                        x["label"].as_str().unwrap_or("").to_string(),
+                        x["avg_ms_1m"].as_f64().unwrap_or(0.0),
+                    )
+                })
+                .collect()
+        })
         .unwrap_or_default();
     phases.sort_by(|a, b| b.2.total_cmp(&a.2));
     if overloaded && let Some((k, label, v)) = phases.first() {
@@ -311,7 +337,13 @@ fn mcrs_rules(inp: &Inputs, p: &Value, mspt: f64, o: &mut Out) {
             Sev::Warning,
             "tick",
             format!("Most tick time goes to: {label}"),
-            phases.iter().take(4).filter(|x| x.2 > 0.0).map(|x| format!("{}: {:.1} ms", x.0, x.2)).chain([format!("dominant phase `{k}` = {v:.1} ms of {mspt:.1} ms")]).collect(),
+            phases
+                .iter()
+                .take(4)
+                .filter(|x| x.2 > 0.0)
+                .map(|x| format!("{}: {:.1} ms", x.0, x.2))
+                .chain([format!("dominant phase `{k}` = {v:.1} ms of {mspt:.1} ms")])
+                .collect(),
         );
     }
 
@@ -327,7 +359,15 @@ fn mcrs_rules(inp: &Inputs, p: &Value, mspt: f64, o: &mut Out) {
         let ev: Vec<String> = worst
             .iter()
             .take(3)
-            .map(|w| format!("tick {}: {:.0} ms, {:.0} % in {}", w["tick"], w["total_ms"].as_f64().unwrap_or(0.0), w["dominant_share"].as_f64().unwrap_or(0.0) * 100.0, w["dominant"].as_str().unwrap_or("?")))
+            .map(|w| {
+                format!(
+                    "tick {}: {:.0} ms, {:.0} % in {}",
+                    w["tick"],
+                    w["total_ms"].as_f64().unwrap_or(0.0),
+                    w["dominant_share"].as_f64().unwrap_or(0.0) * 100.0,
+                    w["dominant"].as_str().unwrap_or("?")
+                )
+            })
             .collect();
         let main = by.iter().max_by(|a, b| a.1.total_cmp(b.1)).map(|x| x.0.clone()).unwrap_or_default();
         o.bottleneck(
@@ -358,13 +398,26 @@ fn mcrs_rules(inp: &Inputs, p: &Value, mspt: f64, o: &mut Out) {
         let top = h["top_types"][0]["type"].as_str().unwrap_or("?").trim_start_matches("minecraft:").to_string();
         let top_n = h["top_types"][0]["count"].as_u64().unwrap_or(0);
         if n >= 100 || (n >= 40 && ent_ms > 10.0) {
-            let profiled = p["tick"]["entity_profile"]["by_chunk"].as_array().and_then(|a| a.iter().find(|c| c["chunk_x"] == h["chunk_x"] && c["chunk_z"] == h["chunk_z"])).and_then(|c| c["avg_ms"].as_f64());
-            let mut ev = vec![format!("{n} entities in chunk ({}, {}) of {} — {top_n} × {top}", h["chunk_x"], h["chunk_z"], h["dimension"].as_str().unwrap_or(""))];
+            let profiled = p["tick"]["entity_profile"]["by_chunk"]
+                .as_array()
+                .and_then(|a| a.iter().find(|c| c["chunk_x"] == h["chunk_x"] && c["chunk_z"] == h["chunk_z"]))
+                .and_then(|c| c["avg_ms"].as_f64());
+            let mut ev = vec![format!(
+                "{n} entities in chunk ({}, {}) of {} — {top_n} × {top}",
+                h["chunk_x"],
+                h["chunk_z"],
+                h["dimension"].as_str().unwrap_or("")
+            )];
             if let Some(ms) = profiled {
                 ev.push(format!("they cost {ms:.1} ms per tick (measured)"));
             }
             ev.push(format!("{total_entities} entities in total; entity ticking {ent_ms:.1} ms per tick"));
-            o.bottleneck(if ent_ms > 20.0 { Sev::Critical } else { Sev::Warning }, "entities", format!("Entity hotspot at x={} z={} ({n} entities)", h["block_x"], h["block_z"]), ev);
+            o.bottleneck(
+                if ent_ms > 20.0 { Sev::Critical } else { Sev::Warning },
+                "entities",
+                format!("Entity hotspot at x={} z={} ({n} entities)", h["block_x"], h["block_z"]),
+                ev,
+            );
             o.rec(
                 Sev::Warning,
                 "entity-hotspot",
@@ -396,7 +449,8 @@ fn mcrs_rules(inp: &Inputs, p: &Value, mspt: f64, o: &mut Out) {
     }
 
     // ---- simulation distance (entities, random ticks, spawning scale with the ticking area) ----
-    let sim_cost = ent_ms + phase_ms(p, "chunk_ticks") + phase_ms(p, "block_ticks") + phase_ms(p, "fluid_ticks") + phase_ms(p, "block_entities");
+    let sim_cost =
+        ent_ms + phase_ms(p, "chunk_ticks") + phase_ms(p, "block_ticks") + phase_ms(p, "fluid_ticks") + phase_ms(p, "block_entities");
     if overloaded && sim > 4 && sim_cost > 0.3 * mspt {
         let frac = (1.0 - excess / sim_cost).clamp(0.25, 0.95);
         let to = distance_for_fraction(sim, frac, 4).min(sim - 1);
@@ -413,7 +467,8 @@ fn mcrs_rules(inp: &Inputs, p: &Value, mspt: f64, o: &mut Out) {
     }
 
     // ---- view distance (chunk loading/sending/tracking/light scale with the view area) ----
-    let view_cost = phase_ms(p, "send_chunks") + phase_ms(p, "tracking") + phase_ms(p, "chunk_pipeline") + phase_ms(p, "light") + phase_ms(p, "unload");
+    let view_cost =
+        phase_ms(p, "send_chunks") + phase_ms(p, "tracking") + phase_ms(p, "chunk_pipeline") + phase_ms(p, "light") + phase_ms(p, "unload");
     let loaded: u64 = p["chunks"]["loaded"].as_object().map(|m| m.values().filter_map(Value::as_u64).sum()).unwrap_or(0);
     if overloaded && view > 6 && view_cost > 0.3 * mspt {
         let frac = (1.0 - excess / view_cost).clamp(0.25, 0.95);
@@ -433,7 +488,8 @@ fn mcrs_rules(inp: &Inputs, p: &Value, mspt: f64, o: &mut Out) {
     // ---- chunk generation ----
     let in_flight: u64 = p["chunk_gen"]["in_flight"].as_object().map(|m| m.values().filter_map(Value::as_u64).sum()).unwrap_or(0);
     let rate = p["chunk_gen"]["per_second"].as_f64().unwrap_or(0.0);
-    let waiting: u64 = p["chunks"]["per_player"].as_array().map(|a| a.iter().filter_map(|x| x["chunks_waiting_to_send"].as_u64()).sum()).unwrap_or(0);
+    let waiting: u64 =
+        p["chunks"]["per_player"].as_array().map(|a| a.iter().filter_map(|x| x["chunks_waiting_to_send"].as_u64()).sum()).unwrap_or(0);
     let pregen_running = p["chunk_gen"]["pregen_tasks"].as_array().is_some_and(|a| a.iter().any(|t| t["state"] == "running"));
     let gen_hist: Vec<f64> = inp.history.iter().filter_map(|(_, v)| v["chunk_gen_per_sec"].as_f64()).collect();
     let gen_busy_samples = gen_hist.iter().filter(|r| **r > 1.0).count();
@@ -446,17 +502,34 @@ fn mcrs_rules(inp: &Inputs, p: &Value, mspt: f64, o: &mut Out) {
             ev.push(format!("{waiting} chunks waiting to be sent to players"));
         }
         ev.push(format!("{gen_threads} generation worker thread(s) on {} cores", inp.cores));
-        o.bottleneck(if in_flight > 1000 { Sev::Warning } else { Sev::Info }, "chunk_generation", "Players are exploring new terrain faster than it is generated".into(), ev);
+        o.bottleneck(
+            if in_flight > 1000 { Sev::Warning } else { Sev::Info },
+            "chunk_generation",
+            "Players are exploring new terrain faster than it is generated".into(),
+            ev,
+        );
         // radius: the farthest player from spawn + their view distance, rounded up
         let (sx, sz) = inp.spawn.unwrap_or((0, 0));
         let far = p["chunks"]["per_player"]
             .as_array()
-            .map(|a| a.iter().filter(|x| x["dimension"] == "minecraft:overworld").filter_map(|x| Some(((x["chunk_x"].as_i64()? - (sx as i64 >> 4)).abs()).max((x["chunk_z"].as_i64()? - (sz as i64 >> 4)).abs()))).max().unwrap_or(0))
+            .map(|a| {
+                a.iter()
+                    .filter(|x| x["dimension"] == "minecraft:overworld")
+                    .filter_map(|x| {
+                        Some(((x["chunk_x"].as_i64()? - (sx as i64 >> 4)).abs()).max((x["chunk_z"].as_i64()? - (sz as i64 >> 4)).abs()))
+                    })
+                    .max()
+                    .unwrap_or(0)
+            })
             .unwrap_or(0);
         let max_r = cfg["max_pregen_radius"].as_i64().unwrap_or(4000);
         let radius = ((far + view + 16 + 15) / 16 * 16).clamp(32, max_r);
         let chunks = (2 * radius + 1).pow(2);
-        let eta = if rate > 1.0 { format!(" (≈ {:.0} min at the current {rate:.0} chunks/s)", chunks as f64 / rate / 60.0) } else { String::new() };
+        let eta = if rate > 1.0 {
+            format!(" (≈ {:.0} min at the current {rate:.0} chunks/s)", chunks as f64 / rate / 60.0)
+        } else {
+            String::new()
+        };
         // the pregen centre is in chunk coordinates (mcrs:pregen/start)
         o.rec(
             Sev::Warning,
@@ -535,7 +608,12 @@ fn mcrs_rules(inp: &Inputs, p: &Value, mspt: f64, o: &mut Out) {
     // ---- disk backlog ----
     let pending = p["io"]["pending_chunk_saves"].as_u64().unwrap_or(0) + p["io"]["pending_entity_saves"].as_u64().unwrap_or(0);
     if pending > 2000 {
-        o.bottleneck(Sev::Warning, "disk", format!("{pending} chunk saves are waiting to be written"), vec![format!("io-threads = {}", cfg["threads"]["io_threads"])]);
+        o.bottleneck(
+            Sev::Warning,
+            "disk",
+            format!("{pending} chunk saves are waiting to be written"),
+            vec![format!("io-threads = {}", cfg["threads"]["io_threads"])],
+        );
     }
 
     // ---- block entities ----
@@ -546,21 +624,34 @@ fn mcrs_rules(inp: &Inputs, p: &Value, mspt: f64, o: &mut Out) {
             Sev::Info,
             "block_entities",
             format!("Block-entity hotspot at x={} z={} ({} block entities)", h["block_x"], h["block_z"], h["count"]),
-            vec![format!("block entities {:.1} ms per tick; most common there: {}", phase_ms(p, "block_entities"), h["top_types"][0]["type"].as_str().unwrap_or("?"))],
+            vec![format!(
+                "block entities {:.1} ms per tick; most common there: {}",
+                phase_ms(p, "block_entities"),
+                h["top_types"][0]["type"].as_str().unwrap_or("?")
+            )],
         );
     }
 }
 
 /// Markdown version of a full advisor result (downloadable report).
 pub fn markdown(name: &str, at: &str, a: &Value, perf: Option<&Value>, sample: &Value) -> String {
-    let mut m = format!("# Performance report — {name}\n\nGenerated {at} by mcrs-panel.\n\n**Status:** {} — {}\n\n", a["status"].as_str().unwrap_or("?"), a["summary"].as_str().unwrap_or(""));
+    let mut m = format!(
+        "# Performance report — {name}\n\nGenerated {at} by mcrs-panel.\n\n**Status:** {} — {}\n\n",
+        a["status"].as_str().unwrap_or("?"),
+        a["summary"].as_str().unwrap_or("")
+    );
     m += "## Bottlenecks\n\n";
     let b = a["bottlenecks"].as_array().cloned().unwrap_or_default();
     if b.is_empty() {
         m += "None detected.\n\n";
     }
     for x in &b {
-        m += &format!("- **[{}] {}** ({})\n", x["severity"].as_str().unwrap_or(""), x["title"].as_str().unwrap_or(""), x["area"].as_str().unwrap_or(""));
+        m += &format!(
+            "- **[{}] {}** ({})\n",
+            x["severity"].as_str().unwrap_or(""),
+            x["title"].as_str().unwrap_or(""),
+            x["area"].as_str().unwrap_or("")
+        );
         for e in x["evidence"].as_array().into_iter().flatten() {
             m += &format!("  - {}\n", e.as_str().unwrap_or(""));
         }
@@ -581,7 +672,11 @@ pub fn markdown(name: &str, at: &str, a: &Value, perf: Option<&Value>, sample: &
         if let Some(c) = x["change"].as_object()
             && let (Some(f), Some(k)) = (c.get("file").and_then(Value::as_str), c.get("key").and_then(Value::as_str))
         {
-            m += &format!("   - Change: `{k}` in {f}: {} → {}\n", c.get("current").cloned().unwrap_or(Value::Null), c.get("proposed").cloned().unwrap_or(Value::Null));
+            m += &format!(
+                "   - Change: `{k}` in {f}: {} → {}\n",
+                c.get("current").cloned().unwrap_or(Value::Null),
+                c.get("proposed").cloned().unwrap_or(Value::Null)
+            );
         }
     }
     if let Some(p) = perf {
@@ -601,12 +696,31 @@ pub fn markdown(name: &str, at: &str, a: &Value, perf: Option<&Value>, sample: &
         }
         m += "\n## Worst ticks (15 min)\n\n| Tick | ms | dominant | entities |\n|---|---:|---|---:|\n";
         for w in p["tick"]["slow_ticks"]["worst_15m"].as_array().into_iter().flatten() {
-            m += &format!("| {} | {} | {} ({:.0} %) | {} |\n", w["tick"], w["total_ms"], w["dominant"].as_str().unwrap_or(""), w["dominant_share"].as_f64().unwrap_or(0.0) * 100.0, w["entities"]);
+            m += &format!(
+                "| {} | {} | {} ({:.0} %) | {} |\n",
+                w["tick"],
+                w["total_ms"],
+                w["dominant"].as_str().unwrap_or(""),
+                w["dominant_share"].as_f64().unwrap_or(0.0) * 100.0,
+                w["entities"]
+            );
         }
         m += "\n## Entity hotspots\n\n| Dimension | x | z | entities | top types |\n|---|---:|---:|---:|---|\n";
         for h in p["entities"]["hotspots"].as_array().into_iter().flatten() {
-            let tops: Vec<String> = h["top_types"].as_array().into_iter().flatten().map(|t| format!("{} × {}", t["count"], t["type"].as_str().unwrap_or(""))).collect();
-            m += &format!("| {} | {} | {} | {} | {} |\n", h["dimension"].as_str().unwrap_or(""), h["block_x"], h["block_z"], h["count"], tops.join(", "));
+            let tops: Vec<String> = h["top_types"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|t| format!("{} × {}", t["count"], t["type"].as_str().unwrap_or("")))
+                .collect();
+            m += &format!(
+                "| {} | {} | {} | {} | {} |\n",
+                h["dimension"].as_str().unwrap_or(""),
+                h["block_x"],
+                h["block_z"],
+                h["count"],
+                tops.join(", ")
+            );
         }
         m += "\n## Players\n\n| Player | dimension | chunk | view | loaded in view | waiting to send | ping |\n|---|---|---|---:|---:|---:|---:|\n";
         for pl in p["chunks"]["per_player"].as_array().into_iter().flatten() {
@@ -669,7 +783,13 @@ pub async fn collect(app: &Arc<App>, inst: &Arc<Instance>) -> Inputs {
         (c.id.clone(), c.kind, c.dir.clone(), c.memory_limit_mb, c.xmx_mb)
     };
     let running = inst.status() == Status::Running;
-    let mut inp = Inputs { kind: Some(kind), running, sample: inst.last_sample.lock().clone(), cores: crate::procfs::num_cpus(), ..Default::default() };
+    let mut inp = Inputs {
+        kind: Some(kind),
+        running,
+        sample: inst.last_sample.lock().clone(),
+        cores: crate::procfs::num_cpus(),
+        ..Default::default()
+    };
     if let Some(m) = mem_limit {
         inp.mem_limit_bytes = Some(m * 1048576);
         inp.mem_limit_source = "memory limit (cgroup)";
@@ -687,7 +807,8 @@ pub async fn collect(app: &Arc<App>, inst: &Arc<Instance>) -> Inputs {
     if let (Some(ts), Some(series)) = (q["ts"].as_array(), q["series"].as_object()) {
         for (i, t) in ts.iter().enumerate() {
             let Some(t) = t.as_i64() else { continue };
-            let row: serde_json::Map<String, Value> = series.iter().filter_map(|(k, col)| col.get(i).filter(|v| !v.is_null()).map(|v| (k.clone(), v.clone()))).collect();
+            let row: serde_json::Map<String, Value> =
+                series.iter().filter_map(|(k, col)| col.get(i).filter(|v| !v.is_null()).map(|v| (k.clone(), v.clone()))).collect();
             if !row.is_empty() {
                 inp.history.push((t, Value::Object(row)));
             }
@@ -826,7 +947,8 @@ mod tests {
         i.sample = json!({"cpu_pct": 50.0, "rss_bytes": 3.8 * 1073741824.0, "disk_free_bytes": 1.0e9});
         i.history = (0..60).map(|k| (k * 15, json!({"rss_bytes": 2.0e9 + k as f64 * 3.0e7}))).collect();
         let a = analyze(&i);
-        let areas: Vec<(&str, &str)> = a["bottlenecks"].as_array().unwrap().iter().map(|b| (b["area"].as_str().unwrap(), b["severity"].as_str().unwrap())).collect();
+        let areas: Vec<(&str, &str)> =
+            a["bottlenecks"].as_array().unwrap().iter().map(|b| (b["area"].as_str().unwrap(), b["severity"].as_str().unwrap())).collect();
         assert!(areas.contains(&("cpu", "critical")), "{areas:?}");
         assert!(areas.contains(&("memory", "critical")));
         assert!(areas.contains(&("disk", "critical")));
@@ -847,7 +969,13 @@ mod tests {
 
     #[test]
     fn java_reports_unavailable_data_honestly() {
-        let i = Inputs { kind: Some(Kind::Java), running: true, java_tick: Some((Some(14.0), Some(71.0), Some(90.0))), sample: json!({"cpu_pct": 98.0}), ..Default::default() };
+        let i = Inputs {
+            kind: Some(Kind::Java),
+            running: true,
+            java_tick: Some((Some(14.0), Some(71.0), Some(90.0))),
+            sample: json!({"cpu_pct": 98.0}),
+            ..Default::default()
+        };
         let a = analyze(&i);
         assert_eq!(a["status"], "critical");
         assert!(a["unavailable"].as_array().unwrap().iter().any(|u| u.as_str().unwrap().contains("tick phase breakdown")));

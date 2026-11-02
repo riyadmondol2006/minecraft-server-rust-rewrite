@@ -5,11 +5,11 @@ use std::sync::Arc;
 use mc_data::{Block, BlockState};
 use serde_json::Value;
 
+use super::FeatureLoader;
 use super::blocks::{self, Dir, FluidKind, Support};
 use super::survive::can_survive;
-use super::FeatureLoader;
-use crate::density::parse::PResult;
 use crate::density::DfError;
+use crate::density::parse::PResult;
 use crate::material::Anchor;
 use crate::region::WorldGenRegion;
 use crate::valueprov::{get, type_name};

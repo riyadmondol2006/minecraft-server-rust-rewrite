@@ -129,7 +129,11 @@ pub fn drop_from_player(ctx: &mut Ctx, player: usize, stack: ItemStack, randomly
     e.base.delta = if randomly {
         let pow = r.next_float() * 0.5;
         let dir = r.next_float() * std::f32::consts::TAU;
-        Vec3::new((-crate::physics::mth_sin(dir as f64) * pow) as f64, 0.20000000298023224, (crate::physics::mth_cos(dir as f64) * pow) as f64)
+        Vec3::new(
+            (-crate::physics::mth_sin(dir as f64) * pow) as f64,
+            0.20000000298023224,
+            (crate::physics::mth_cos(dir as f64) * pow) as f64,
+        )
     } else {
         let d2r = 0.017453292f32;
         let sin_x = crate::physics::mth_sin((x_rot * d2r) as f64);

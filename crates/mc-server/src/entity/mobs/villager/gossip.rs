@@ -19,7 +19,8 @@ pub enum GossipType {
 }
 
 impl GossipType {
-    pub const ALL: [GossipType; 5] = [GossipType::MajorNegative, GossipType::MinorNegative, GossipType::MinorPositive, GossipType::MajorPositive, GossipType::Trading];
+    pub const ALL: [GossipType; 5] =
+        [GossipType::MajorNegative, GossipType::MinorNegative, GossipType::MinorPositive, GossipType::MajorPositive, GossipType::Trading];
     pub fn id(self) -> &'static str {
         match self {
             GossipType::MajorNegative => "major_negative",
@@ -151,11 +152,18 @@ impl GossipContainer {
     }
     /// vanilla getReputation(uuid, types)
     pub fn reputation(&self, target: Uuid, filter: impl Fn(GossipType) -> bool) -> i32 {
-        self.gossips.iter().find(|(u, _)| *u == target).map(|(_, v)| v.iter().filter(|(t, _)| filter(*t)).map(|(t, val)| val * t.weight()).sum()).unwrap_or(0)
+        self.gossips
+            .iter()
+            .find(|(u, _)| *u == target)
+            .map(|(_, v)| v.iter().filter(|(t, _)| filter(*t)).map(|(t, val)| val * t.weight()).sum())
+            .unwrap_or(0)
     }
     /// vanilla getCountForType(type, valueTest)
     pub fn count_for_type(&self, t: GossipType, test: impl Fn(f64) -> bool) -> usize {
-        self.gossips.iter().filter(|(_, v)| test((v.iter().find(|(k, _)| *k == t).map(|(_, x)| *x).unwrap_or(0) * t.weight()) as f64)).count()
+        self.gossips
+            .iter()
+            .filter(|(_, v)| test((v.iter().find(|(k, _)| *k == t).map(|(_, x)| *x).unwrap_or(0) * t.weight()) as f64))
+            .count()
     }
     /// vanilla add(target, type, amount)
     pub fn add(&mut self, target: Uuid, t: GossipType, amount: i32) {
@@ -223,7 +231,13 @@ impl GossipContainer {
         if let Tag::List(l) = t {
             for e in l.iter() {
                 let Some(c) = e.as_compound() else { continue };
-                let (Some(u), Some(ty), Some(v)) = (c.get("Target").and_then(crate::entity::persist::uuid_from_tag), c.get("Type").and_then(|x| x.as_str()).and_then(GossipType::from_id), c.get("Value").and_then(|x| x.as_i32())) else { continue };
+                let (Some(u), Some(ty), Some(v)) = (
+                    c.get("Target").and_then(crate::entity::persist::uuid_from_tag),
+                    c.get("Type").and_then(|x| x.as_str()).and_then(GossipType::from_id),
+                    c.get("Value").and_then(|x| x.as_i32()),
+                ) else {
+                    continue;
+                };
                 if v <= 0 {
                     continue;
                 }

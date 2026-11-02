@@ -19,7 +19,13 @@ pub const MAX_REFERENCES: i32 = 1;
 /// vanilla: `getStructureGeneratingAt` (first wanted structure with a valid start in `chunk`;
 /// with `create_reference` only an unreferenced start counts, and it is referenced —
 /// `tryAddReference`).
-fn generating_at(m: &StructureManager, structures: &[usize], def: &PlacementDef, chunk: ChunkPos, create_reference: bool) -> Option<(BlockPos, usize)> {
+fn generating_at(
+    m: &StructureManager,
+    structures: &[usize],
+    def: &PlacementDef,
+    chunk: ChunkPos,
+    create_reference: bool,
+) -> Option<(BlockPos, usize)> {
     let starts = m.starts_at(chunk);
     for &s in structures {
         for st in starts.iter() {
@@ -42,7 +48,12 @@ fn generating_at(m: &StructureManager, structures: &[usize], def: &PlacementDef,
 /// vanilla: `findNearestMapStructure(level, wanted, pos, maxSearchRadius, false)` (`/locate`,
 /// eyes of ender, dolphins); `wanted` are structure registry indices in holder-set order. Returns
 /// the locate position and the structure found.
-pub fn find_nearest_map_structure(m: &StructureManager, wanted: &[usize], pos: BlockPos, max_search_radius: i32) -> Option<(BlockPos, usize)> {
+pub fn find_nearest_map_structure(
+    m: &StructureManager,
+    wanted: &[usize],
+    pos: BlockPos,
+    max_search_radius: i32,
+) -> Option<(BlockPos, usize)> {
     find_nearest_map_structure_with(m, wanted, pos, max_search_radius, false)
 }
 

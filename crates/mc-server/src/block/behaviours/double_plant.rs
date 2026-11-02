@@ -88,7 +88,10 @@ fn can_survive(ctx: &Ctx, state: BlockState, pos: BlockPos) -> bool {
 /// vanilla `DoublePlantBlock.updateShape`
 fn double_update_shape(ctx: &Ctx, state: BlockState, pos: BlockPos, dir: Direction, n: BlockState) -> BlockState {
     let upper = is_upper(state);
-    if matches!(dir, Direction::Up | Direction::Down) && (!upper) == (dir == Direction::Up) && (n.block() != state.block() || is_upper(n) == upper) {
+    if matches!(dir, Direction::Up | Direction::Down)
+        && (!upper) == (dir == Direction::Up)
+        && (n.block() != state.block() || is_upper(n) == upper)
+    {
         return BlockState::AIR;
     }
     if !upper && dir == Direction::Down && !can_survive(ctx, state, pos) {
@@ -157,7 +160,9 @@ impl BlockBehaviour for DoublePlant {
                 let f = ctx.fluid_state(pos.above());
                 (f.is_water() && f.is_full()).then_some(s)
             }
-            Kind::SmallDripleaf => Some(copy_waterlogged_from(ctx, pos, props::FACING.with_dir(s, place.horizontal_direction().opposite()))),
+            Kind::SmallDripleaf => {
+                Some(copy_waterlogged_from(ctx, pos, props::FACING.with_dir(s, place.horizontal_direction().opposite())))
+            }
             _ => Some(s),
         }
     }
@@ -192,7 +197,11 @@ impl BlockBehaviour for DoublePlant {
     fn update_shape(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, dir: Direction, _np: BlockPos, n: BlockState) -> BlockState {
         match vegetation::kind(state.block()) {
             Kind::PitcherCrop if props::AGE.int(state) < 3 => {
-                if can_survive(ctx, state, pos) { state } else { BlockState::AIR }
+                if can_survive(ctx, state, pos) {
+                    state
+                } else {
+                    BlockState::AIR
+                }
             }
             Kind::SmallDripleaf => {
                 if props::WATERLOGGED.bool(state) {
@@ -225,7 +234,9 @@ impl BlockBehaviour for DoublePlant {
     }
     fn is_valid_bonemeal_target(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, _source: Source) -> bool {
         match vegetation::kind(state.block()) {
-            Kind::PitcherCrop => pitcher_lower_half(ctx, pos, state).is_some_and(|(lp, ls)| pitcher_can_grow(ctx, lp, ls, props::AGE.int(ls) + 1)),
+            Kind::PitcherCrop => {
+                pitcher_lower_half(ctx, pos, state).is_some_and(|(lp, ls)| pitcher_can_grow(ctx, lp, ls, props::AGE.int(ls) + 1))
+            }
             Kind::SmallDripleaf => true,
             _ => false,
         }
@@ -249,7 +260,16 @@ impl BlockBehaviour for DoublePlant {
     }
     /// vanilla `DoublePlantBlock.playerDestroy` passes AIR: the drops happened in
     /// `player_will_destroy`.
-    fn player_destroy(&self, _ctx: &mut Ctx, _player: usize, _pos: BlockPos, _state: BlockState, _be: Option<(String, mc_nbt::Compound)>, _tool: &crate::item::ItemStack) {}
+    fn player_destroy(
+        &self,
+        _ctx: &mut Ctx,
+        _player: usize,
+        _pos: BlockPos,
+        _state: BlockState,
+        _be: Option<(String, mc_nbt::Compound)>,
+        _tool: &crate::item::ItemStack,
+    ) {
+    }
     fn player_will_destroy(&self, ctx: &mut Ctx, pos: BlockPos, state: BlockState, player: usize) -> BlockState {
         if ctx.players[player].prevents_block_drops() {
             prevent_drop_from_bottom_part(ctx, pos, state, player);

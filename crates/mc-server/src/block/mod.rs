@@ -19,9 +19,9 @@ pub mod bonemeal;
 pub mod classes;
 pub mod commands;
 pub mod crafter;
-pub mod dispenser;
 #[cfg(test)]
 pub mod difftest;
+pub mod dispenser;
 pub mod game_event;
 pub mod ids;
 pub mod neighbor;
@@ -35,9 +35,9 @@ pub mod registry;
 pub mod shapes;
 pub mod signal;
 pub mod tags;
-pub mod tree;
 #[cfg(test)]
 pub mod testkit;
+pub mod tree;
 pub mod update;
 pub mod vanilla;
 pub mod weather;
@@ -141,13 +141,30 @@ pub trait BlockBehaviour: Send + Sync {
     // ---- updates -----------------------------------------------------------------------------
     /// vanilla: BlockBehaviour.updateShape — the new state given a neighbour change in `dir`.
     #[allow(clippy::too_many_arguments)]
-    fn update_shape(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, dir: Direction, neighbor_pos: BlockPos, neighbor: BlockState) -> BlockState {
+    fn update_shape(
+        &self,
+        state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        dir: Direction,
+        neighbor_pos: BlockPos,
+        neighbor: BlockState,
+    ) -> BlockState {
         state
     }
     /// vanilla: BlockBehaviour.updateIndirectNeighbourShapes (redstone wire, ...)
     fn update_indirect_neighbour_shapes(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, flags: i32, limit: i32) {}
     /// vanilla: BlockBehaviour.neighborChanged
-    fn neighbor_changed(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, changed: Block, orientation: Option<Orientation>, moved_by_piston: bool) {}
+    fn neighbor_changed(
+        &self,
+        state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        changed: Block,
+        orientation: Option<Orientation>,
+        moved_by_piston: bool,
+    ) {
+    }
     /// vanilla: BlockBehaviour.onPlace
     fn on_place(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, old: BlockState, moved_by_piston: bool) {}
     /// vanilla: BlockBehaviour.affectNeighborsAfterRemoval (26.3 replacement of onRemove)
@@ -174,7 +191,16 @@ pub trait BlockBehaviour: Send + Sync {
     }
     /// vanilla: BlockBehaviour.useItemOn
     #[allow(clippy::too_many_arguments)]
-    fn use_item_on(&self, item: &crate::item::ItemStack, state: BlockState, ctx: &mut Ctx, pos: BlockPos, player: usize, main_hand: bool, hit: &BlockHit) -> InteractionResult {
+    fn use_item_on(
+        &self,
+        item: &crate::item::ItemStack,
+        state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        player: usize,
+        main_hand: bool,
+        hit: &BlockHit,
+    ) -> InteractionResult {
         InteractionResult::TryEmptyHandInteraction
     }
     /// vanilla: BlockBehaviour.attack (left click start)

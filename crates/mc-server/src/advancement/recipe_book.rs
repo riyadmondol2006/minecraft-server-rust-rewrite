@@ -248,7 +248,10 @@ pub fn send_on_join(p: &crate::game::player::Player) {
     p.out.send_payload(settings_payload(&p.profile.id));
     let d = super::recipe_display::displays();
     let entries: Vec<(usize, bool, bool)> = with(&p.profile.id, |b| {
-        b.known.iter().flat_map(|r| d.by_recipe.get(r).cloned().unwrap_or_default().into_iter().map(|i| (i, false, b.highlight.contains(r)))).collect()
+        b.known
+            .iter()
+            .flat_map(|r| d.by_recipe.get(r).cloned().unwrap_or_default().into_iter().map(|i| (i, false, b.highlight.contains(r))))
+            .collect()
     });
     p.out.send_payload(super::recipe_display::add_packet(&entries, true));
 }

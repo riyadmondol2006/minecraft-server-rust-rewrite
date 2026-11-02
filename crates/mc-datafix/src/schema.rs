@@ -4,7 +4,9 @@
 //! up to `V2842` applied; [`DELTAS`] holds the schemas after that (`V3076` ... `V5000`).
 //! `SAME_NAMESPACED` schemas add no delta.
 
-use crate::types::{ALL_TYPES, ChoiceMap, HookKind, T, TypeRef, and, compound_list, field, fields, hook, list, ofields, ofields_rest, opt, or, r};
+use crate::types::{
+    ALL_TYPES, ChoiceMap, HookKind, T, TypeRef, and, compound_list, field, fields, hook, list, ofields, ofields_rest, opt, or, r,
+};
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
@@ -174,10 +176,7 @@ fn criterion_types() -> Vec<(&'static str, T)> {
     ]
 }
 fn world_gen_settings_2551(multi_noise: T) -> T {
-    let flat = of(vec![(
-        "settings",
-        of(vec![("biome", r(R::Biome)), ("layers", list(of(vec![("block", r(R::BlockName))])))]),
-    )]);
+    let flat = of(vec![("settings", of(vec![("biome", r(R::Biome)), ("layers", list(of(vec![("block", r(R::BlockName))])))]))]);
     let mut sources = vec![
         ("minecraft:fixed", fields(vec![("biome", r(R::Biome))])),
         ("minecraft:multi_noise", multi_noise),
@@ -186,25 +185,15 @@ fn world_gen_settings_2551(multi_noise: T) -> T {
     sources.push(("minecraft:the_end", T::Remainder));
     let noise = of(vec![
         ("biome_source", T::StrChoice("type", Arc::new(sources))),
-        (
-            "settings",
-            or(T::Str, of(vec![("default_block", r(R::BlockName)), ("default_fluid", r(R::BlockName))])),
-        ),
+        ("settings", or(T::Str, of(vec![("default_block", r(R::BlockName)), ("default_fluid", r(R::BlockName))]))),
     ]);
-    let generator = T::StrChoice(
-        "type",
-        Arc::new(vec![("minecraft:debug", T::Remainder), ("minecraft:flat", flat), ("minecraft:noise", noise)]),
-    );
+    let generator =
+        T::StrChoice("type", Arc::new(vec![("minecraft:debug", T::Remainder), ("minecraft:flat", flat), ("minecraft:noise", noise)]));
     fields(vec![("dimensions", compound_list(T::NsString, fields(vec![("generator", generator)])))])
 }
 
 fn components_3818_3() -> Vec<(&'static str, T)> {
-    let block_predicates = || {
-        of(vec![(
-            "predicates",
-            list(of(vec![("blocks", or(r(R::BlockName), list(r(R::BlockName))))])),
-        )])
-    };
+    let block_predicates = || of(vec![("predicates", list(of(vec![("blocks", or(r(R::BlockName), list(r(R::BlockName))))])))]);
     vec![
         ("minecraft:bees", list(of(vec![("entity_data", r(R::EntityTree))]))),
         ("minecraft:block_entity_data", r(R::BlockEntity)),
@@ -221,13 +210,7 @@ fn components_3818_3() -> Vec<(&'static str, T)> {
         ("minecraft:lore", list(r(R::TextComponent))),
         (
             "minecraft:written_book_content",
-            of(vec![(
-                "pages",
-                list(or(
-                    of(vec![("raw", r(R::TextComponent)), ("filtered", r(R::TextComponent))]),
-                    r(R::TextComponent),
-                )),
-            )]),
+            of(vec![("pages", list(or(of(vec![("raw", r(R::TextComponent)), ("filtered", r(R::TextComponent))]), r(R::TextComponent))))]),
         ),
     ]
 }
@@ -263,12 +246,7 @@ fn components_4996() -> Vec<(&'static str, T)> {
     c
 }
 fn pot_sides() -> T {
-    of(vec![
-        ("back", r(R::ItemStack)),
-        ("left", r(R::ItemStack)),
-        ("right", r(R::ItemStack)),
-        ("front", r(R::ItemStack)),
-    ])
+    of(vec![("back", r(R::ItemStack)), ("left", r(R::ItemStack)), ("right", r(R::ItemStack)), ("front", r(R::ItemStack))])
 }
 fn text_component_4290() -> T {
     let tc = || r(R::TextComponent);
@@ -324,10 +302,7 @@ fn player_fields() -> Vec<(&'static str, T)> {
     ]
 }
 fn chunk_sections_2832() -> T {
-    list(of(vec![
-        ("biomes", of(vec![("palette", list(r(R::Biome)))])),
-        ("block_states", of(vec![("palette", list(r(R::BlockState)))])),
-    ]))
+    list(of(vec![("biomes", of(vec![("palette", list(r(R::Biome)))])), ("block_states", of(vec![("palette", list(r(R::BlockState)))]))]))
 }
 
 // ------------------------------------------------------------------------ base (V1460..V2842)
@@ -346,14 +321,65 @@ fn base() -> Schema {
     // V1460.registerEntities
     s.ent("minecraft:area_effect_cloud", of(vec![("Particle", r(R::Particle))]));
     for m in [
-        "armor_stand", "bat", "blaze", "boat", "cave_spider", "chicken", "cow", "creeper", "dragon_fireball", "egg",
-        "elder_guardian", "ender_crystal", "ender_dragon", "endermite", "ender_pearl", "evocation_fangs",
-        "evocation_illager", "eye_of_ender_signal", "fireball", "ghast", "giant", "guardian", "husk",
-        "illusion_illager", "leash_knot", "llama_spit", "magma_cube", "mooshroom", "ocelot", "painting", "parrot",
-        "pig", "polar_bear", "rabbit", "sheep", "shulker", "shulker_bullet", "silverfish", "skeleton", "slime",
-        "small_fireball", "snowball", "snowman", "spider", "squid", "stray", "tnt", "vex", "villager_golem",
-        "vindication_illager", "witch", "wither", "wither_skeleton", "wither_skull", "wolf", "xp_bottle", "xp_orb",
-        "zombie", "zombie_pigman",
+        "armor_stand",
+        "bat",
+        "blaze",
+        "boat",
+        "cave_spider",
+        "chicken",
+        "cow",
+        "creeper",
+        "dragon_fireball",
+        "egg",
+        "elder_guardian",
+        "ender_crystal",
+        "ender_dragon",
+        "endermite",
+        "ender_pearl",
+        "evocation_fangs",
+        "evocation_illager",
+        "eye_of_ender_signal",
+        "fireball",
+        "ghast",
+        "giant",
+        "guardian",
+        "husk",
+        "illusion_illager",
+        "leash_knot",
+        "llama_spit",
+        "magma_cube",
+        "mooshroom",
+        "ocelot",
+        "painting",
+        "parrot",
+        "pig",
+        "polar_bear",
+        "rabbit",
+        "sheep",
+        "shulker",
+        "shulker_bullet",
+        "silverfish",
+        "skeleton",
+        "slime",
+        "small_fireball",
+        "snowball",
+        "snowman",
+        "spider",
+        "squid",
+        "stray",
+        "tnt",
+        "vex",
+        "villager_golem",
+        "vindication_illager",
+        "witch",
+        "wither",
+        "wither_skeleton",
+        "wither_skull",
+        "wolf",
+        "xp_bottle",
+        "xp_orb",
+        "zombie",
+        "zombie_pigman",
     ] {
         s.simple(&format!("minecraft:{m}"));
     }
@@ -398,86 +424,116 @@ fn base() -> Schema {
     s.be("minecraft:skull", of(vec![("custom_name", tc())]));
     s.be("minecraft:command_block", of(vec![("LastOutput", tc())]));
     // V1460.registerTypes
-    s.reg(false, R::Level, ofields_rest(
-        vec![("CustomBossEvents", compound_list(T::Str, of(vec![("Name", tc())])))],
-        r(R::LightweightLevel),
-    ));
+    s.reg(
+        false,
+        R::Level,
+        ofields_rest(vec![("CustomBossEvents", compound_list(T::Str, of(vec![("Name", tc())])))], r(R::LightweightLevel)),
+    );
     s.reg(false, R::LightweightLevel, T::Remainder);
     s.reg(false, R::Recipe, T::NsString);
     s.reg(false, R::Player, of(player_fields()));
     s.reg(true, R::BlockEntity, ofields_rest(vec![("components", r(R::DataComponents))], T::Choice(ChoiceMap::BlockEntities)));
     s.reg(true, R::EntityTree, ofields_rest(vec![("Passengers", list(r(R::EntityTree)))], r(R::Entity)));
-    s.reg(true, R::Entity, and(vec![
-        r(R::EntityEquipment),
-        ofields_rest(vec![("CustomName", tc())], T::Choice(ChoiceMap::Entities)),
-    ]));
+    s.reg(true, R::Entity, and(vec![r(R::EntityEquipment), ofields_rest(vec![("CustomName", tc())], T::Choice(ChoiceMap::Entities))]));
     s.reg(true, R::ItemStack, hook(of(vec![("id", r(R::ItemName)), ("tag", item_stack_tag())]), HookKind::AddNames));
     s.reg(false, R::Hotbar, compound_list(T::Str, list(is())));
     s.reg(false, R::Options, T::Remainder);
-    s.reg(false, R::Structure, of(vec![
-        ("entities", list(of(vec![("nbt", r(R::EntityTree))]))),
-        ("blocks", list(of(vec![("nbt", r(R::BlockEntity))]))),
-        ("palette", list(bs())),
-        ("palettes", list(list(bs()))),
-    ]));
+    s.reg(
+        false,
+        R::Structure,
+        of(vec![
+            ("entities", list(of(vec![("nbt", r(R::EntityTree))]))),
+            ("blocks", list(of(vec![("nbt", r(R::BlockEntity))]))),
+            ("palette", list(bs())),
+            ("palettes", list(list(bs()))),
+        ]),
+    );
     s.reg(false, R::BlockName, T::NsString);
     s.reg(false, R::ItemName, T::NsString);
     s.reg(false, R::BlockState, T::Remainder);
     s.reg(false, R::FlatBlockState, T::Remainder);
     let item_stats = || compound_list(r(R::ItemName), T::Int);
-    s.reg(false, R::Stats, of(vec![(
-        "stats",
-        of(vec![
-            ("minecraft:mined", compound_list(r(R::BlockName), T::Int)),
-            ("minecraft:crafted", item_stats()),
-            ("minecraft:used", item_stats()),
-            ("minecraft:broken", item_stats()),
-            ("minecraft:picked_up", item_stats()),
-            ("minecraft:dropped", item_stats()),
-            ("minecraft:killed", compound_list(r(R::EntityName), T::Int)),
-            ("minecraft:killed_by", compound_list(r(R::EntityName), T::Int)),
-            ("minecraft:custom", compound_list(T::NsString, T::Int)),
-        ]),
-    )]));
+    s.reg(
+        false,
+        R::Stats,
+        of(vec![(
+            "stats",
+            of(vec![
+                ("minecraft:mined", compound_list(r(R::BlockName), T::Int)),
+                ("minecraft:crafted", item_stats()),
+                ("minecraft:used", item_stats()),
+                ("minecraft:broken", item_stats()),
+                ("minecraft:picked_up", item_stats()),
+                ("minecraft:dropped", item_stats()),
+                ("minecraft:killed", compound_list(r(R::EntityName), T::Int)),
+                ("minecraft:killed_by", compound_list(r(R::EntityName), T::Int)),
+                ("minecraft:custom", compound_list(T::NsString, T::Int)),
+            ]),
+        )]),
+    );
     for t in [
-        R::SavedDataCommandStorage, R::SavedDataEnderDragonFight, R::SavedDataGameRules, R::SavedDataTickets,
-        R::SavedDataMapIndex, R::SavedDataRaids, R::SavedDataRandomSequences, R::SavedDataScheduledEvents,
-        R::SavedDataStopwatches, R::SavedDataWanderingTrader, R::SavedDataWeather, R::SavedDataWorldBorder,
-        R::SavedDataWorldClocks, R::DebugProfile, R::StructureFeature, R::PoiChunk, R::WorldGenSettings,
+        R::SavedDataCommandStorage,
+        R::SavedDataEnderDragonFight,
+        R::SavedDataGameRules,
+        R::SavedDataTickets,
+        R::SavedDataMapIndex,
+        R::SavedDataRaids,
+        R::SavedDataRandomSequences,
+        R::SavedDataScheduledEvents,
+        R::SavedDataStopwatches,
+        R::SavedDataWanderingTrader,
+        R::SavedDataWeather,
+        R::SavedDataWorldBorder,
+        R::SavedDataWorldClocks,
+        R::DebugProfile,
+        R::StructureFeature,
+        R::PoiChunk,
+        R::WorldGenSettings,
     ] {
         s.reg(false, t, T::Remainder);
     }
     s.reg(false, R::SavedDataCustomBossEvents, of(vec![("data", compound_list(T::Str, of(vec![("Name", tc())])))]));
     s.reg(false, R::SavedDataMapData, of(vec![("data", of(vec![("banners", list(of(vec![("Name", tc())])))]))]));
-    s.reg(false, R::SavedDataScoreboard, of(vec![(
-        "data",
-        of(vec![
-            ("Objectives", list(r(R::Objective))),
-            ("Teams", list(r(R::Team))),
-            ("PlayerScores", list(of(vec![("display", tc())]))),
-        ]),
-    )]));
-    s.reg(false, R::SavedDataStructureFeatureIndices, of(vec![(
-        "data",
-        of(vec![("Features", compound_list(T::Str, r(R::StructureFeature)))]),
-    )]));
+    s.reg(
+        false,
+        R::SavedDataScoreboard,
+        of(vec![(
+            "data",
+            of(vec![
+                ("Objectives", list(r(R::Objective))),
+                ("Teams", list(r(R::Team))),
+                ("PlayerScores", list(of(vec![("display", tc())]))),
+            ]),
+        )]),
+    );
+    s.reg(
+        false,
+        R::SavedDataStructureFeatureIndices,
+        of(vec![("data", of(vec![("Features", compound_list(T::Str, r(R::StructureFeature)))]))]),
+    );
     s.reg(false, R::SavedDataWorldGenSettings, fields(vec![("data", r(R::WorldGenSettings))]));
-    s.reg(false, R::Objective, hook(
-        of(vec![("CriteriaType", T::StrChoice("type", Arc::new(criterion_types()))), ("DisplayName", tc())]),
-        HookKind::Objective,
-    ));
+    s.reg(
+        false,
+        R::Objective,
+        hook(of(vec![("CriteriaType", T::StrChoice("type", Arc::new(criterion_types()))), ("DisplayName", tc())]), HookKind::Objective),
+    );
     s.reg(false, R::Team, of(vec![("MemberNamePrefix", tc()), ("MemberNameSuffix", tc()), ("DisplayName", tc())]));
-    s.reg(true, R::UntaggedSpawner, of(vec![
-        ("SpawnPotentials", list(fields(vec![("Entity", r(R::EntityTree))]))),
-        ("SpawnData", r(R::EntityTree)),
-    ]));
+    s.reg(
+        true,
+        R::UntaggedSpawner,
+        of(vec![("SpawnPotentials", list(fields(vec![("Entity", r(R::EntityTree))]))), ("SpawnData", r(R::EntityTree))]),
+    );
     let crit = |k: T| of(vec![("criteria", compound_list(k, T::Str))]);
-    s.reg(false, R::Advancements, of(vec![
-        ("minecraft:adventure/adventuring_time", crit(r(R::Biome))),
-        ("minecraft:adventure/kill_a_mob", crit(r(R::EntityName))),
-        ("minecraft:adventure/kill_all_mobs", crit(r(R::EntityName))),
-        ("minecraft:husbandry/bred_all_animals", crit(r(R::EntityName))),
-    ]));
+    s.reg(
+        false,
+        R::Advancements,
+        of(vec![
+            ("minecraft:adventure/adventuring_time", crit(r(R::Biome))),
+            ("minecraft:adventure/kill_a_mob", crit(r(R::EntityName))),
+            ("minecraft:adventure/kill_all_mobs", crit(r(R::EntityName))),
+            ("minecraft:husbandry/bred_all_animals", crit(r(R::EntityName))),
+        ]),
+    );
     s.reg(false, R::Biome, T::NsString);
     s.reg(false, R::EntityName, T::NsString);
     s.reg(false, R::EntityChunk, of(vec![("Entities", list(r(R::EntityTree)))]));
@@ -485,12 +541,11 @@ fn base() -> Schema {
     s.reg(true, R::VillagerTrade, of(vec![("buy", is()), ("buyB", is()), ("sell", is())]));
     s.reg(true, R::Particle, T::Str);
     s.reg(true, R::TextComponent, T::Str);
-    s.reg(true, R::EntityEquipment, and(vec![
-        opt("ArmorItems", list(is())),
-        opt("HandItems", list(is())),
-        opt("body_armor_item", is()),
-        opt("saddle", is()),
-    ]));
+    s.reg(
+        true,
+        R::EntityEquipment,
+        and(vec![opt("ArmorItems", list(is())), opt("HandItems", list(is())), opt("body_armor_item", is()), opt("saddle", is())]),
+    );
     // V1466
     s.be("DUMMY", T::Remainder);
     // V1470
@@ -508,10 +563,17 @@ fn base() -> Schema {
     s.be("minecraft:command_block", of(vec![("CustomName", tc()), ("LastOutput", tc())]));
     // V1510
     for (a, b) in [
-        ("commandblock_minecart", "command_block_minecart"), ("ender_crystal", "end_crystal"),
-        ("snowman", "snow_golem"), ("evocation_illager", "evoker"), ("evocation_fangs", "evoker_fangs"),
-        ("illusion_illager", "illusioner"), ("vindication_illager", "vindicator"), ("villager_golem", "iron_golem"),
-        ("xp_orb", "experience_orb"), ("xp_bottle", "experience_bottle"), ("eye_of_ender_signal", "eye_of_ender"),
+        ("commandblock_minecart", "command_block_minecart"),
+        ("ender_crystal", "end_crystal"),
+        ("snowman", "snow_golem"),
+        ("evocation_illager", "evoker"),
+        ("evocation_fangs", "evoker_fangs"),
+        ("illusion_illager", "illusioner"),
+        ("vindication_illager", "vindicator"),
+        ("villager_golem", "iron_golem"),
+        ("xp_orb", "experience_orb"),
+        ("xp_bottle", "experience_bottle"),
+        ("eye_of_ender_signal", "eye_of_ender"),
         ("fireworks_rocket", "firework_rocket"),
     ] {
         s.rename_ent(&format!("minecraft:{a}"), &format!("minecraft:{b}"));
@@ -542,11 +604,10 @@ fn base() -> Schema {
     s.be("minecraft:beehive", of(vec![("Bees", list(of(vec![("EntityData", r(R::EntityTree))])))]));
     // V2501
     for n in ["furnace", "smoker", "blast_furnace"] {
-        s.be(&format!("minecraft:{n}"), of(vec![
-            ("Items", list(is())),
-            ("CustomName", tc()),
-            ("RecipesUsed", compound_list(r(R::Recipe), T::Int)),
-        ]));
+        s.be(
+            &format!("minecraft:{n}"),
+            of(vec![("Items", list(is())), ("CustomName", tc()), ("RecipesUsed", compound_list(r(R::Recipe), T::Int))]),
+        );
     }
     // V2502 .. V2522
     s.simple("minecraft:hoglin");
@@ -568,24 +629,33 @@ fn base() -> Schema {
     s.ent("minecraft:glow_item_frame", of(vec![("Item", is())]));
     s.simple("minecraft:marker");
     // V2831
-    s.reg(true, R::UntaggedSpawner, of(vec![
-        ("SpawnPotentials", list(fields(vec![("data", spawn_data_entity())]))),
-        ("SpawnData", spawn_data_entity()),
-    ]));
+    s.reg(
+        true,
+        R::UntaggedSpawner,
+        of(vec![("SpawnPotentials", list(fields(vec![("data", spawn_data_entity())]))), ("SpawnData", spawn_data_entity())]),
+    );
     // V2832
     s.reg(false, R::MultiNoiseBiomeSourceParameterList, T::NsString);
-    s.reg(false, R::WorldGenSettings, world_gen_settings_2551(or(
-        fields(vec![("preset", r(R::MultiNoiseBiomeSourceParameterList))]),
-        list(fields(vec![("biome", r(R::Biome))])),
-    )));
+    s.reg(
+        false,
+        R::WorldGenSettings,
+        world_gen_settings_2551(or(
+            fields(vec![("preset", r(R::MultiNoiseBiomeSourceParameterList))]),
+            list(fields(vec![("biome", r(R::Biome))])),
+        )),
+    );
     // V2842
-    s.reg(false, R::Chunk, of(vec![
-        ("entities", list(r(R::EntityTree))),
-        ("block_entities", list(or(r(R::BlockEntity), T::Remainder))),
-        ("block_ticks", list(fields(vec![("i", r(R::BlockName))]))),
-        ("sections", chunk_sections_2832()),
-        ("structures", of(vec![("starts", compound_list(T::Str, r(R::StructureFeature)))])),
-    ]));
+    s.reg(
+        false,
+        R::Chunk,
+        of(vec![
+            ("entities", list(r(R::EntityTree))),
+            ("block_entities", list(or(r(R::BlockEntity), T::Remainder))),
+            ("block_ticks", list(fields(vec![("i", r(R::BlockName))]))),
+            ("sections", chunk_sections_2832()),
+            ("structures", of(vec![("starts", compound_list(T::Str, r(R::StructureFeature)))])),
+        ]),
+    );
     let _ = field;
     s
 }
@@ -602,10 +672,15 @@ pub const DELTAS: &[(u32, Delta)] = &[
     }),
     (30810, |s| s.ent("minecraft:warden", vibration_listener())),
     (30820, |s| s.ent("minecraft:chest_boat", inventory())),
-    (30830, |s| s.ent("minecraft:allay", of(vec![
-        ("Inventory", list(r(R::ItemStack))),
-        ("listener", of(vec![("event", of(vec![("game_event", r(R::GameEventName))]))])),
-    ]))),
+    (30830, |s| {
+        s.ent(
+            "minecraft:allay",
+            of(vec![
+                ("Inventory", list(r(R::ItemStack))),
+                ("listener", of(vec![("event", of(vec![("game_event", r(R::GameEventName))]))])),
+            ]),
+        )
+    }),
     (32020, |s| s.be("minecraft:hanging_sign", sign_v99())),
     (32030, |s| s.simple("minecraft:camel")),
     (32040, |s| s.be("minecraft:chiseled_bookshelf", inventory())),
@@ -641,32 +716,35 @@ pub const DELTAS: &[(u32, Delta)] = &[
         s.simple("minecraft:breeze");
         s.simple("minecraft:wind_charge");
         s.simple("minecraft:breeze_wind_charge");
-        s.be("minecraft:trial_spawner", of(vec![
-            ("spawn_potentials", list(fields(vec![("data", spawn_data_entity())]))),
-            ("spawn_data", spawn_data_entity()),
-        ]));
+        s.be(
+            "minecraft:trial_spawner",
+            of(vec![("spawn_potentials", list(fields(vec![("data", spawn_data_entity())]))), ("spawn_data", spawn_data_entity())]),
+        );
     }),
     (37990, |s| s.simple("minecraft:armadillo")),
-    (38070, |s| s.be("minecraft:vault", of(vec![
-        ("config", of(vec![("key_item", r(R::ItemStack))])),
-        ("server_data", of(vec![("items_to_eject", list(r(R::ItemStack)))])),
-        ("shared_data", of(vec![("display_item", r(R::ItemStack))])),
-    ]))),
+    (38070, |s| {
+        s.be(
+            "minecraft:vault",
+            of(vec![
+                ("config", of(vec![("key_item", r(R::ItemStack))])),
+                ("server_data", of(vec![("items_to_eject", list(r(R::ItemStack)))])),
+                ("shared_data", of(vec![("display_item", r(R::ItemStack))])),
+            ]),
+        )
+    }),
     (38080, |s| s.ent("minecraft:horse", of(vec![("SaddleItem", r(R::ItemStack))]))),
     (38081, |s| s.ent("minecraft:llama", of(vec![("Items", list(r(R::ItemStack))), ("SaddleItem", r(R::ItemStack))]))),
     (38082, |s| s.ent("minecraft:trader_llama", of(vec![("Items", list(r(R::ItemStack))), ("SaddleItem", r(R::ItemStack))]))),
-    (38130, |s| s.reg(false, R::SavedDataMapData, of(vec![(
-        "data",
-        of(vec![("banners", list(of(vec![("name", r(R::TextComponent))])))]),
-    )]))),
+    (38130, |s| {
+        s.reg(false, R::SavedDataMapData, of(vec![("data", of(vec![("banners", list(of(vec![("name", r(R::TextComponent))])))]))]))
+    }),
     (38160, |s| s.simple("minecraft:bogged")),
     (38180, |s| s.be("minecraft:beehive", of(vec![("bees", list(of(vec![("entity_data", r(R::EntityTree))])))]))),
     (38183, |s| s.reg(true, R::DataComponents, of(components_3818_3()))),
     (38184, |s| s.reg(true, R::Particle, of(vec![("item", r(R::ItemStack)), ("block_state", r(R::BlockState))]))),
-    (38185, |s| s.reg(true, R::ItemStack, hook(
-        of(vec![("id", r(R::ItemName)), ("components", r(R::DataComponents))]),
-        HookKind::UnpackPlainId,
-    ))),
+    (38185, |s| {
+        s.reg(true, R::ItemStack, hook(of(vec![("id", r(R::ItemName)), ("components", r(R::DataComponents))]), HookKind::UnpackPlainId))
+    }),
     (38250, |s| s.ent("minecraft:ominous_item_spawner", of(vec![("item", r(R::ItemStack))]))),
     (39380, |s| {
         let arrow = || of(vec![("inBlockState", r(R::BlockState)), ("item", r(R::ItemStack)), ("weapon", r(R::ItemStack))]);
@@ -677,10 +755,30 @@ pub const DELTAS: &[(u32, Delta)] = &[
     (40670, |s| {
         s.entities.remove("minecraft:boat");
         s.entities.remove("minecraft:chest_boat");
-        for b in ["oak_boat", "spruce_boat", "birch_boat", "jungle_boat", "acacia_boat", "cherry_boat", "dark_oak_boat", "mangrove_boat", "bamboo_raft"] {
+        for b in [
+            "oak_boat",
+            "spruce_boat",
+            "birch_boat",
+            "jungle_boat",
+            "acacia_boat",
+            "cherry_boat",
+            "dark_oak_boat",
+            "mangrove_boat",
+            "bamboo_raft",
+        ] {
             s.simple(&format!("minecraft:{b}"));
         }
-        for b in ["oak_chest_boat", "spruce_chest_boat", "birch_chest_boat", "jungle_chest_boat", "acacia_chest_boat", "cherry_chest_boat", "dark_oak_chest_boat", "mangrove_chest_boat", "bamboo_chest_raft"] {
+        for b in [
+            "oak_chest_boat",
+            "spruce_chest_boat",
+            "birch_chest_boat",
+            "jungle_chest_boat",
+            "acacia_chest_boat",
+            "cherry_chest_boat",
+            "dark_oak_chest_boat",
+            "mangrove_chest_boat",
+            "bamboo_chest_raft",
+        ] {
             s.ent(&format!("minecraft:{b}"), inventory());
         }
     }),
@@ -710,10 +808,10 @@ pub const DELTAS: &[(u32, Delta)] = &[
     }),
     (43020, |s| {
         s.be("minecraft:test_block", T::Remainder);
-        s.be("minecraft:test_instance_block", of(vec![
-            ("data", of(vec![("error_message", r(R::TextComponent))])),
-            ("errors", list(of(vec![("text", r(R::TextComponent))]))),
-        ]));
+        s.be(
+            "minecraft:test_instance_block",
+            of(vec![("data", of(vec![("error_message", r(R::TextComponent))])), ("errors", list(of(vec![("text", r(R::TextComponent))])))]),
+        );
     }),
     (43060, |s| {
         s.entities.remove("minecraft:potion");

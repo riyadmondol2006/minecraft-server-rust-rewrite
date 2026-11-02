@@ -3,9 +3,9 @@
 
 use serde_json::Value;
 
-use crate::density::parse::{float_value, int_value, PResult};
 use crate::density::DfError;
-use crate::material::{parse_anchor, Anchor};
+use crate::density::parse::{PResult, float_value, int_value};
+use crate::material::{Anchor, parse_anchor};
 use crate::random::Rng;
 
 fn err<T>(m: impl Into<String>) -> PResult<T> {
@@ -286,11 +286,7 @@ pub fn java_f2i(f: f32) -> i32 {
 /// vanilla: `Mth.clamp(float, float, float)`.
 #[inline]
 pub fn clamp_f(v: f32, min: f32, max: f32) -> f32 {
-    if v < min {
-        min
-    } else {
-        crate::mth::min_f(v, max)
-    }
+    if v < min { min } else { crate::mth::min_f(v, max) }
 }
 
 /// vanilla: `Mth.normal`.
@@ -519,13 +515,16 @@ mod tests {
     #[test]
     fn parses_vanilla_forms() {
         assert!(matches!(IntProvider::parse(&json!(5)).unwrap(), IntProvider::Constant(5)));
-        let w = IntProvider::parse(&json!({"type":"minecraft:weighted_list","distribution":[{"data":0,"weight":19},{"data":1,"weight":1}]})).unwrap();
+        let w =
+            IntProvider::parse(&json!({"type":"minecraft:weighted_list","distribution":[{"data":0,"weight":19},{"data":1,"weight":1}]}))
+                .unwrap();
         assert_eq!((w.min_inclusive(), w.max_inclusive()), (0, 1));
         assert!(IntProvider::parse(&json!({"type":"minecraft:uniform","min_inclusive":3,"max_inclusive":1})).is_err());
         let h = HeightProvider::parse(&json!({"above_bottom": 8})).unwrap();
         let ctx = GenContext { min_y: -64, height: 384, sea_level: 63 };
         assert_eq!(h.sample(&mut LegacyRandom::new(1), &ctx), -56);
-        let h = HeightProvider::parse(&json!({"type":"minecraft:uniform","min_inclusive":{"absolute":0},"max_inclusive":{"below_top":1}})).unwrap();
+        let h = HeightProvider::parse(&json!({"type":"minecraft:uniform","min_inclusive":{"absolute":0},"max_inclusive":{"below_top":1}}))
+            .unwrap();
         let mut r = LegacyRandom::new(7);
         for _ in 0..100 {
             let y = h.sample(&mut r, &ctx);

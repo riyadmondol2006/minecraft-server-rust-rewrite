@@ -1,7 +1,7 @@
 //! HTTPS: user-provided PEM files or a persisted self-signed certificate (rcgen).
 
-use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
 
 use crate::config::{PanelConfig, TlsMode};
 

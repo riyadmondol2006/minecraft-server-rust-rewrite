@@ -11,14 +11,8 @@ pub struct ReadLimits {
 }
 
 impl ReadLimits {
-    pub const UNLIMITED: ReadLimits = ReadLimits {
-        max_depth: 512,
-        max_bytes: usize::MAX,
-    };
-    pub const NETWORK: ReadLimits = ReadLimits {
-        max_depth: 512,
-        max_bytes: 2 * 1024 * 1024,
-    };
+    pub const UNLIMITED: ReadLimits = ReadLimits { max_depth: 512, max_bytes: usize::MAX };
+    pub const NETWORK: ReadLimits = ReadLimits { max_depth: 512, max_bytes: 2 * 1024 * 1024 };
 }
 
 impl Default for ReadLimits {
@@ -47,12 +41,7 @@ macro_rules! read_be {
 
 impl<'a> NbtReader<'a> {
     pub fn new(buf: &'a [u8], limits: ReadLimits) -> Self {
-        NbtReader {
-            buf,
-            pos: 0,
-            limits,
-            used: 0,
-        }
+        NbtReader { buf, pos: 0, limits, used: 0 }
     }
 
     #[inline]
@@ -92,9 +81,7 @@ impl<'a> NbtReader<'a> {
         let n = self.u16_()? as usize;
         self.account(36 + 2 * n)?;
         let b = self.take(n)?;
-        decode_mutf8(b)
-            .map(|c| c.into_owned())
-            .ok_or(NbtError::InvalidString)
+        decode_mutf8(b).map(|c| c.into_owned()).ok_or(NbtError::InvalidString)
     }
 
     pub fn tag_type(&mut self) -> Result<TagType> {

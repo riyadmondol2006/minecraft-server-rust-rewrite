@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use mc_data::Block;
 use serde_json::Value;
 
-use crate::density::parse::{normalize_id, Loader, PResult};
 use crate::density::DfError;
+use crate::density::parse::{Loader, PResult, normalize_id};
 
 /// Resolve a tag to the set of element ids (recursively, with cycle protection).
 pub fn resolve_tag(loader: &Loader, registry_dir: &str, tag: &str) -> PResult<Vec<String>> {
@@ -16,14 +16,7 @@ pub fn resolve_tag(loader: &Loader, registry_dir: &str, tag: &str) -> PResult<Ve
     Ok(out)
 }
 
-fn resolve_into(
-    loader: &Loader,
-    dir: &str,
-    tag: &str,
-    out: &mut Vec<String>,
-    seen: &mut HashSet<String>,
-    depth: u32,
-) -> PResult<()> {
+fn resolve_into(loader: &Loader, dir: &str, tag: &str, out: &mut Vec<String>, seen: &mut HashSet<String>, depth: u32) -> PResult<()> {
     if depth > 64 || !seen.insert(tag.to_string()) {
         return Ok(());
     }
@@ -32,10 +25,9 @@ fn resolve_into(
     for e in values {
         let (id, required) = match e {
             Value::String(s) => (s.as_str(), true),
-            Value::Object(o) => (
-                o.get("id").and_then(|x| x.as_str()).unwrap_or(""),
-                o.get("required").and_then(|x| x.as_bool()).unwrap_or(true),
-            ),
+            Value::Object(o) => {
+                (o.get("id").and_then(|x| x.as_str()).unwrap_or(""), o.get("required").and_then(|x| x.as_bool()).unwrap_or(true))
+            }
             _ => continue,
         };
         if let Some(t) = id.strip_prefix('#') {

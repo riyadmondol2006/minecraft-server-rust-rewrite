@@ -94,7 +94,15 @@ pub fn prune(db: &Db) {
 /// Columnar series for charts. Picks the tier from the span unless given.
 pub fn query(db: &Db, instance: &str, from: i64, to: i64, tier: Option<i64>, max_points: usize) -> Value {
     let span = (to - from).max(1);
-    let tier = tier.unwrap_or(if span <= TIERS[0].1 { 0 } else if span <= TIERS[1].1 { 1 } else { 2 }).clamp(0, 2);
+    let tier = tier
+        .unwrap_or(if span <= TIERS[0].1 {
+            0
+        } else if span <= TIERS[1].1 {
+            1
+        } else {
+            2
+        })
+        .clamp(0, 2);
     let mut r = rows(db, instance, tier, from, to);
     // Bucket further on the server if needed.
     if r.len() > max_points && max_points > 0 {
@@ -231,7 +239,11 @@ pub async fn run_sampler_every(app: Arc<App>, interval: Duration) {
                 let since = *rolled.entry(key.clone()).or_insert_with(|| {
                     let last: Option<i64> = app
                         .db
-                        .with(|c| c.query_row("SELECT MAX(ts) FROM metrics WHERE instance_id=?1 AND tier=?2", params![id, tier as i64], |r| r.get(0)))
+                        .with(|c| {
+                            c.query_row("SELECT MAX(ts) FROM metrics WHERE instance_id=?1 AND tier=?2", params![id, tier as i64], |r| {
+                                r.get(0)
+                            })
+                        })
                         .ok()
                         .flatten();
                     last.map(|l| l + TIERS[tier].0).unwrap_or(ts - TIERS[tier].0 * 2)
@@ -277,16 +289,17 @@ async fn sample_instance(app: &Arc<App>, inst: &Arc<Instance>, prev: &mut Prev, 
             s["rss_bytes"] = json!(r.rss_bytes);
             s["threads"] = json!(r.threads);
             if prev.pid == Some(pid)
-                && let Some(at) = prev.at {
-                    let secs = at.elapsed().as_secs_f64();
-                    s["cpu_pct"] = json!((procfs::cpu_percent(prev.cpu_ticks, r.cpu_ticks, secs) * 10.0).round() / 10.0);
-                    if let (Some(a), Some(b)) = (prev.read, r.read_bytes) {
-                        s["io_read_bps"] = json!((b.saturating_sub(a) as f64 / secs).round());
-                    }
-                    if let (Some(a), Some(b)) = (prev.write, r.write_bytes) {
-                        s["io_write_bps"] = json!((b.saturating_sub(a) as f64 / secs).round());
-                    }
+                && let Some(at) = prev.at
+            {
+                let secs = at.elapsed().as_secs_f64();
+                s["cpu_pct"] = json!((procfs::cpu_percent(prev.cpu_ticks, r.cpu_ticks, secs) * 10.0).round() / 10.0);
+                if let (Some(a), Some(b)) = (prev.read, r.read_bytes) {
+                    s["io_read_bps"] = json!((b.saturating_sub(a) as f64 / secs).round());
                 }
+                if let (Some(a), Some(b)) = (prev.write, r.write_bytes) {
+                    s["io_write_bps"] = json!((b.saturating_sub(a) as f64 / secs).round());
+                }
+            }
             *prev = Prev { at: Some(Instant::now()), cpu_ticks: r.cpu_ticks, read: r.read_bytes, write: r.write_bytes, pid: Some(pid) };
         }
     } else {
@@ -296,30 +309,33 @@ async fn sample_instance(app: &Arc<App>, inst: &Arc<Instance>, prev: &mut Prev, 
         return s;
     }
     let Some(client) = inst.rpc_client() else { return s };
-    if kind == Kind::Rust && extensions != Some(false)
-        && let Ok(m) = client.call("mcrs:metrics", Value::Null).await {
-            let mut g = inst.game.lock();
-            g.source = "mcrs:metrics".into();
-            g.at = crate::db::now_ms();
-            g.tps = m["tps"].as_f64();
-            g.mspt_avg = m["mspt"]["avg"].as_f64();
-            g.mspt_p50 = m["mspt"]["p50"].as_f64();
-            g.mspt_p95 = m["mspt"]["p95"].as_f64();
-            g.mspt_p99 = m["mspt"]["p99"].as_f64();
-            g.mspt_max = m["mspt"]["max"].as_f64();
-            g.players = m["players"].as_u64();
-            g.loaded_chunks = Some(m["loaded_chunks"].clone()).filter(|v| !v.is_null());
-            g.entities = m["entities"].as_u64();
-            g.chunk_gen = Some(m["chunk_gen"].clone()).filter(|v| !v.is_null());
-            g.net = Some(m["net"].clone()).filter(|v| !v.is_null());
-            g.uptime_s = m["uptime_s"].as_f64();
-            g.memory_rss_bytes = m["memory_rss_bytes"].as_u64();
-            inst.rt.lock().extensions = Some(true);
-        }
+    if kind == Kind::Rust
+        && extensions != Some(false)
+        && let Ok(m) = client.call("mcrs:metrics", Value::Null).await
+    {
+        let mut g = inst.game.lock();
+        g.source = "mcrs:metrics".into();
+        g.at = crate::db::now_ms();
+        g.tps = m["tps"].as_f64();
+        g.mspt_avg = m["mspt"]["avg"].as_f64();
+        g.mspt_p50 = m["mspt"]["p50"].as_f64();
+        g.mspt_p95 = m["mspt"]["p95"].as_f64();
+        g.mspt_p99 = m["mspt"]["p99"].as_f64();
+        g.mspt_max = m["mspt"]["max"].as_f64();
+        g.players = m["players"].as_u64();
+        g.loaded_chunks = Some(m["loaded_chunks"].clone()).filter(|v| !v.is_null());
+        g.entities = m["entities"].as_u64();
+        g.chunk_gen = Some(m["chunk_gen"].clone()).filter(|v| !v.is_null());
+        g.net = Some(m["net"].clone()).filter(|v| !v.is_null());
+        g.uptime_s = m["uptime_s"].as_f64();
+        g.memory_rss_bytes = m["memory_rss_bytes"].as_u64();
+        inst.rt.lock().extensions = Some(true);
+    }
     if (kind == Kind::Java || inst.game.lock().players.is_none())
-        && let Ok(p) = client.call("minecraft:players", Value::Null).await {
-            inst.game.lock().players = p.as_array().map(|a| a.len() as u64);
-        }
+        && let Ok(p) = client.call("minecraft:players", Value::Null).await
+    {
+        inst.game.lock().players = p.as_array().map(|a| a.len() as u64);
+    }
     let g = inst.game.lock().clone();
     // Only report game metrics that are fresh (probe answered within 3 intervals).
     let fresh = crate::db::now_ms() - g.at < (app.cfg.metrics_interval_secs.max(5) as i64 * 1000 * 6).max(60_000);

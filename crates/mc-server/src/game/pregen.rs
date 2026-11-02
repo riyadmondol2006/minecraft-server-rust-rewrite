@@ -263,10 +263,8 @@ pub fn rpc(g: &mut Game, method: &str, params: &Value) -> Result<Value, RpcError
                 .ok_or_else(|| RpcError::invalid_params(format!("dimension {dim} is not loaded")))?;
             let cx = params.get("center_x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
             let cz = params.get("center_z").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let r = params
-                .get("radius_chunks")
-                .and_then(|v| v.as_i64())
-                .ok_or_else(|| RpcError::invalid_params("missing radius_chunks"))?;
+            let r =
+                params.get("radius_chunks").and_then(|v| v.as_i64()).ok_or_else(|| RpcError::invalid_params("missing radius_chunks"))?;
             let max = g.shared.engine.limits.max_pregen_radius;
             if !(0..=max).contains(&r) {
                 return Err(RpcError::invalid_params(format!("radius_chunks must be 0..={max} (mcrs.toml limits.max-pregen-radius)")));

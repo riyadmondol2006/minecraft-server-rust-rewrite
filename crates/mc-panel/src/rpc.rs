@@ -66,10 +66,8 @@ impl RpcClient {
         cfg.max_message_size = Some(MAX_MESSAGE);
         cfg.max_frame_size = Some(MAX_MESSAGE);
         let fut = tokio_tungstenite::connect_async_with_config(req, Some(cfg), false);
-        let (ws, _) = tokio::time::timeout(timeout, fut)
-            .await
-            .map_err(|_| RpcError::Timeout)?
-            .map_err(|e| RpcError::Connect(e.to_string()))?;
+        let (ws, _) =
+            tokio::time::timeout(timeout, fut).await.map_err(|_| RpcError::Timeout)?.map_err(|e| RpcError::Connect(e.to_string()))?;
         let (mut sink, mut stream) = ws.split();
         let (out_tx, mut out_rx) = mpsc::channel::<Message>(256);
         let pending: Pending = Arc::default();
@@ -115,14 +113,7 @@ impl RpcClient {
             }
         });
 
-        Ok(Arc::new(RpcClient {
-            out: out_tx,
-            pending,
-            next_id: AtomicU64::new(1),
-            closed,
-            notifications: ntx,
-            timeout,
-        }))
+        Ok(Arc::new(RpcClient { out: out_tx, pending, next_id: AtomicU64::new(1), closed, notifications: ntx, timeout }))
     }
 
     pub fn is_closed(&self) -> bool {
@@ -225,8 +216,7 @@ mod tests {
                 tokio::spawn(async move {
                     let cb = |req: &tokio_tungstenite::tungstenite::handshake::server::Request,
                               resp: tokio_tungstenite::tungstenite::handshake::server::Response| {
-                        let ok = req.headers().get("Authorization").and_then(|v| v.to_str().ok())
-                            == Some(&format!("Bearer {secret}"));
+                        let ok = req.headers().get("Authorization").and_then(|v| v.to_str().ok()) == Some(&format!("Bearer {secret}"));
                         if ok {
                             Ok(resp)
                         } else {
@@ -242,7 +232,9 @@ mod tests {
                         let v: Value = serde_json::from_str(&t).unwrap();
                         let id = v["id"].clone();
                         let reply = match v["method"].as_str().unwrap() {
-                            "minecraft:players" => json!({"jsonrpc":"2.0","id":id,"result":[{"id":"853c80ef-3c37-49fd-aa49-938b674adae6","name":"jeb_"}]}),
+                            "minecraft:players" => {
+                                json!({"jsonrpc":"2.0","id":id,"result":[{"id":"853c80ef-3c37-49fd-aa49-938b674adae6","name":"jeb_"}]})
+                            }
                             "minecraft:allowlist/add" => json!({"jsonrpc":"2.0","id":id,"result":v["params"]["add"]}),
                             _ => json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Method not found"}}),
                         };

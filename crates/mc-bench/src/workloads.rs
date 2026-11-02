@@ -451,7 +451,11 @@ async fn kernel(ctx: &mut Ctx, k: &crate::scenario::Kernel) -> Result<()> {
             let tname = format!("kernel_{n}_t{t}_mcrs_terrain_chunks_per_s");
             ctx.rec.def(&tname, &format!("mcrs generate() as the server uses it, {n} chunks, {t} thread(s)"), "chunks/s", true, "generation-kernel",
                 Some("mcrs `ChunkGenerator::generate` as the server calls it: the stage-equivalent steps + conversion to a final chunk (+ carvers only in mc-worldgen builds that have them; the git-HEAD build measured by tools/bench/run.sh does not). Rust-only row."));
-            ctx.rec.na(&tname, Impl::Java, "GenBench runs no vanilla carvers in isolation (they need a WorldGenRegion); compare the stage-equivalent row above");
+            ctx.rec.na(
+                &tname,
+                Impl::Java,
+                "GenBench runs no vanilla carvers in isolation (they need a WorldGenRegion); compare the stage-equivalent row above",
+            );
             let mut runs: Vec<(Impl, &str)> = ctx.sc.implementations.iter().map(|i| (*i, "noise-surface")).collect();
             if ctx.sc.implementations.contains(&Impl::Rust) {
                 runs.push((Impl::Rust, "terrain"));
@@ -480,7 +484,8 @@ async fn kernel(ctx: &mut Ctx, k: &crate::scenario::Kernel) -> Result<()> {
                 }
                 let tag = format!("kernel-{n}-t{t}-{}-{stages}", imp.name());
                 ctx.log(&format!("run {tag}"));
-                let short: Vec<String> = cmd.iter().map(|a| if a.len() > 200 { "<genbench classpath>".into() } else { a.clone() }).collect();
+                let short: Vec<String> =
+                    cmd.iter().map(|a| if a.len() > 200 { "<genbench classpath>".into() } else { a.clone() }).collect();
                 ctx.commands.push(format!("[{tag}] cwd={} :: {}", work.display(), server::shell_join(&short)));
                 let mut child = Command::new(&cmd[0])
                     .args(&cmd[1..])
@@ -512,7 +517,11 @@ async fn kernel(ctx: &mut Ctx, k: &crate::scenario::Kernel) -> Result<()> {
                     }
                 }
                 if got == 0 {
-                    ctx.rec.fail(&name, imp, &format!("no results (exit {:?}); see raw logs/{tag}.out", out.1.as_ref().ok().and_then(|s| s.code())));
+                    ctx.rec.fail(
+                        &name,
+                        imp,
+                        &format!("no results (exit {:?}); see raw logs/{tag}.out", out.1.as_ref().ok().and_then(|s| s.code())),
+                    );
                 }
                 if let Some(u) = procmon::usage(&samples, 0.0, f64::MAX) {
                     if !cpu_name.is_empty() {
@@ -532,15 +541,28 @@ async fn kernel(ctx: &mut Ctx, k: &crate::scenario::Kernel) -> Result<()> {
 
 async fn lifecycle(ctx: &mut Ctx, l: &crate::scenario::Lifecycle) -> Result<()> {
     let g = "lifecycle";
-    ctx.rec.def("startup_fresh_s", "Startup, new world (spawn → management `started`)", "s", false, g,
-        Some("Java prepares its spawn area with the full pipeline; mcrs generates terrain only"));
+    ctx.rec.def(
+        "startup_fresh_s",
+        "Startup, new world (spawn → management `started`)",
+        "s",
+        false,
+        g,
+        Some("Java prepares its spawn area with the full pipeline; mcrs generates terrain only"),
+    );
     ctx.rec.def("startup_existing_s", "Startup, existing world", "s", false, g, None);
     ctx.rec.def("startup_rss_mb", "RSS 5 s after startup (new world)", "MiB", false, g, None);
     ctx.rec.def("startup_threads", "Threads after startup", "threads", false, g, None);
     ctx.rec.def("save_flush_fresh_s", "`save-all flush` after startup + idle", "s", false, g, None);
     ctx.rec.def("stop_s", "Stop (console `stop` → process exit)", "s", false, g, None);
     let t = "tick-idle";
-    ctx.rec.def("idle_tps", "Idle TPS (no players)", "ticks/s", true, t, Some("Δ`time query gametime` / Δwall time over the window; the two command round-trips limit resolution to roughly ±0.05 TPS"));
+    ctx.rec.def(
+        "idle_tps",
+        "Idle TPS (no players)",
+        "ticks/s",
+        true,
+        t,
+        Some("Δ`time query gametime` / Δwall time over the window; the two command round-trips limit resolution to roughly ±0.05 TPS"),
+    );
     ctx.rec.def("idle_mspt_avg", "Idle MSPT avg", "ms", false, t, Some("Java: `tick query`; mcrs: `mcrs:metrics`"));
     ctx.rec.def("idle_mspt_p95", "Idle MSPT p95", "ms", false, t, Some("Java: mean of 100-tick window P95s; mcrs: 1200-tick window"));
     ctx.rec.def("idle_mspt_p99", "Idle MSPT p99", "ms", false, t, Some("Java: mean of 100-tick window P99s; mcrs: 1200-tick window"));
@@ -617,7 +639,8 @@ async fn lifecycle(ctx: &mut Ctx, l: &crate::scenario::Lifecycle) -> Result<()> 
 async fn join(ctx: &mut Ctx, j: &crate::scenario::Join) -> Result<()> {
     let g = "join";
     for &v in &j.view_distances {
-        let clamp_note = if v > 32 { format!("Java clamps view-distance to 32 (requested {v}); see effective radius metric") } else { String::new() };
+        let clamp_note =
+            if v > 32 { format!("Java clamps view-distance to 32 (requested {v}); see effective radius metric") } else { String::new() };
         let n = |s: &str| format!("join_v{v}_{s}");
         let from = "All join timings start when the bot opens the TCP connection: vanilla 26.3 already loads spawn chunks during the configuration phase (PrepareSpawnTask), so timing from the play Login packet would hide part of Java's work.";
         ctx.rec.def(&n("login_ms"), &format!("View {v}: connect → play Login (cold)"), "ms", false, g, Some(from));
@@ -625,13 +648,33 @@ async fn join(ctx: &mut Ctx, j: &crate::scenario::Join) -> Result<()> {
         ctx.rec.def(&n("half_view_s"), &format!("View {v}: connect → 50 % of tracked view (cold)"), "s", false, g, Some(from));
         ctx.rec.def(&n("inner_view_s"), &format!("View {v}: connect → inner view (cold)"), "s", false, g,
             Some("Inner view = vanilla isInViewDistance circle; full view = every chunk the server tracks for the player (ChunkTrackingView.forEach, one ring larger)"));
-        ctx.rec.def(&n("full_view_s"), &format!("View {v}: connect → full view (cold, new world)"), "s", false, g,
-            Some(&format!("Chunks generated on demand. Java: full pipeline (structures, carvers, features, light); mcrs: terrain only. {clamp_note}")));
+        ctx.rec.def(
+            &n("full_view_s"),
+            &format!("View {v}: connect → full view (cold, new world)"),
+            "s",
+            false,
+            g,
+            Some(&format!(
+                "Chunks generated on demand. Java: full pipeline (structures, carvers, features, light); mcrs: terrain only. {clamp_note}"
+            )),
+        );
         ctx.rec.def(&n("full_view_warm_s"), &format!("View {v}: connect → full view (warm rejoin)"), "s", false, g, Some(from));
-        ctx.rec.def(&n("chunks"), &format!("View {v}: chunks in the initial tracked view"), "chunks", true, g,
-            Some("Vanilla ChunkTrackingView geometry at the effective radius; the view is complete when all of them arrived"));
-        ctx.rec.def(&n("effective_radius"), &format!("View {v}: effective chunk radius sent"), "chunks", true, g,
-            Some("clamp(client view distance, 2, server view distance); Java max 32"));
+        ctx.rec.def(
+            &n("chunks"),
+            &format!("View {v}: chunks in the initial tracked view"),
+            "chunks",
+            true,
+            g,
+            Some("Vanilla ChunkTrackingView geometry at the effective radius; the view is complete when all of them arrived"),
+        );
+        ctx.rec.def(
+            &n("effective_radius"),
+            &format!("View {v}: effective chunk radius sent"),
+            "chunks",
+            true,
+            g,
+            Some("clamp(client view distance, 2, server view distance); Java max 32"),
+        );
         ctx.rec.def(&n("cold_mib"), &format!("View {v}: bytes received for the initial view"), "MiB", false, "network", None);
         ctx.rec.def(&n("cold_cpu_s"), &format!("View {v}: server CPU time during the cold join"), "cpu-s", false, g, None);
         for rep in 0..ctx.sc.repeats {
@@ -647,7 +690,12 @@ async fn join(ctx: &mut Ctx, j: &crate::scenario::Join) -> Result<()> {
                 tokio::time::sleep(Duration::from_secs(j.settle_s)).await;
                 let t0 = Instant::now();
                 let b = spawn_bot(ctx.sc.port, "BenchA", v, Plan::Idle, false);
-                let st = wait_state(&b.live, &[bot::STATE_VIEW_COMPLETE, bot::STATE_FAILED, bot::STATE_CLOSED], Duration::from_secs(j.timeout_s)).await;
+                let st = wait_state(
+                    &b.live,
+                    &[bot::STATE_VIEW_COMPLETE, bot::STATE_FAILED, bot::STATE_CLOSED],
+                    Duration::from_secs(j.timeout_s),
+                )
+                .await;
                 let t1 = Instant::now();
                 let ra = stop_bot(b).await;
                 ctx.save_raw(&format!("{name}-botA"), &ra);
@@ -665,7 +713,12 @@ async fn join(ctx: &mut Ctx, j: &crate::scenario::Join) -> Result<()> {
                 }
                 tokio::time::sleep(Duration::from_secs(2)).await;
                 let b2 = spawn_bot(ctx.sc.port, "BenchB", v, Plan::Idle, false);
-                let st2 = wait_state(&b2.live, &[bot::STATE_VIEW_COMPLETE, bot::STATE_FAILED, bot::STATE_CLOSED], Duration::from_secs(j.timeout_s)).await;
+                let st2 = wait_state(
+                    &b2.live,
+                    &[bot::STATE_VIEW_COMPLETE, bot::STATE_FAILED, bot::STATE_CLOSED],
+                    Duration::from_secs(j.timeout_s),
+                )
+                .await;
                 let rb = stop_bot(b2).await;
                 ctx.save_raw(&format!("{name}-botB"), &rb);
                 if st2 == Some(bot::STATE_VIEW_COMPLETE) {
@@ -679,8 +732,14 @@ async fn join(ctx: &mut Ctx, j: &crate::scenario::Join) -> Result<()> {
                     ctx.rec.add(&n("cold_cpu_s"), imp, u.cpu_seconds);
                     ctx.note_noise("join", &u);
                 }
-                ctx.log(&format!("join v{v} {}: cold {:?} ms, warm {:?} ms, chunks {:?}, radius {:?}",
-                    imp.name(), ra.view_complete_ms, rb.view_complete_ms, ra.initial_view_chunks, ra.effective_radius));
+                ctx.log(&format!(
+                    "join v{v} {}: cold {:?} ms, warm {:?} ms, chunks {:?}, radius {:?}",
+                    imp.name(),
+                    ra.view_complete_ms,
+                    rb.view_complete_ms,
+                    ra.initial_view_chunks,
+                    ra.effective_radius
+                ));
             }
         }
     }
@@ -695,15 +754,27 @@ async fn players(ctx: &mut Ctx, p: &crate::scenario::Players) -> Result<()> {
     for &count in &p.counts {
         let n = |s: &str| format!("players_{count}_{s}");
         ctx.rec.def(&n("tps"), &format!("{count} walking players: TPS"), "ticks/s", true, g, None);
-        ctx.rec.def(&n("mspt_avg"), &format!("{count} walking players: MSPT avg"), "ms", false, g,
-            Some("Java simulates mobs, block ticks, light etc.; mcrs has no mobs/redstone — not like-for-like"));
+        ctx.rec.def(
+            &n("mspt_avg"),
+            &format!("{count} walking players: MSPT avg"),
+            "ms",
+            false,
+            g,
+            Some("Java simulates mobs, block ticks, light etc.; mcrs has no mobs/redstone — not like-for-like"),
+        );
         ctx.rec.def(&n("mspt_p95"), &format!("{count} walking players: MSPT p95"), "ms", false, g, None);
         ctx.rec.def(&n("mspt_p99"), &format!("{count} walking players: MSPT p99"), "ms", false, g, None);
         ctx.rec.def(&n("cpu_cores"), &format!("{count} walking players: CPU (avg cores)"), "cores", false, g, None);
         ctx.rec.def(&n("rss_mb"), &format!("{count} walking players: RSS avg"), "MiB", false, g, None);
         ctx.rec.def(&n("failures"), &format!("{count} walking players: bots failed/disconnected"), "bots", false, g, None);
-        ctx.rec.def(&n("kib_s_per_player"), &format!("{count} walking players: downstream per player"), "KiB/s", false, "network",
-            Some("Wire bytes (compressed) received by each bot during the window"));
+        ctx.rec.def(
+            &n("kib_s_per_player"),
+            &format!("{count} walking players: downstream per player"),
+            "KiB/s",
+            false,
+            "network",
+            Some("Wire bytes (compressed) received by each bot during the window"),
+        );
         ctx.rec.def(&n("chunks_s_per_player"), &format!("{count} walking players: chunks/s per player"), "chunks/s", true, "network", None);
         for rep in 0..ctx.sc.repeats {
             for imp in ctx.order(rep) {
@@ -719,7 +790,8 @@ async fn players(ctx: &mut Ctx, p: &crate::scenario::Players) -> Result<()> {
                 let mut bots = Vec::new();
                 for i in 0..count {
                     let heading = 360.0 * i as f64 / count as f64;
-                    let plan = Plan::Walk { heading_deg: heading, speed: p.speed, y: p.fly_y, every_ticks: p.move_interval_ticks, climb: false };
+                    let plan =
+                        Plan::Walk { heading_deg: heading, speed: p.speed, y: p.fly_y, every_ticks: p.move_interval_ticks, climb: false };
                     bots.push(spawn_bot(ctx.sc.port, &format!("Bench{i}"), p.view_distance, plan, false));
                     tokio::time::sleep(Duration::from_millis(p.stagger_ms)).await;
                 }
@@ -752,7 +824,9 @@ async fn players(ctx: &mut Ctx, p: &crate::scenario::Players) -> Result<()> {
                 let ch1: Vec<u64> = bots.iter().map(|b| b.live.chunks.load(Ordering::Relaxed)).collect();
                 let failed = bots
                     .iter()
-                    .filter(|b| matches!(b.live.state.load(Ordering::Relaxed), bot::STATE_FAILED | bot::STATE_CLOSED | bot::STATE_CONNECTING))
+                    .filter(|b| {
+                        matches!(b.live.state.load(Ordering::Relaxed), bot::STATE_FAILED | bot::STATE_CLOSED | bot::STATE_CONNECTING)
+                    })
                     .count();
                 let mut reports = Vec::new();
                 for b in bots {
@@ -761,7 +835,9 @@ async fn players(ctx: &mut Ctx, p: &crate::scenario::Players) -> Result<()> {
                 ctx.save_raw(&format!("{name}-bots"), &reports);
                 let ok_tick = match w {
                     Ok(_) if failed * 2 > count => {
-                        let why = format!("{failed}/{count} bots disconnected (see raw {name}-bots.json); tick numbers of that repetition would describe a mostly empty server");
+                        let why = format!(
+                            "{failed}/{count} bots disconnected (see raw {name}-bots.json); tick numbers of that repetition would describe a mostly empty server"
+                        );
                         for m in ["tps", "mspt_avg", "mspt_p95", "mspt_p99"] {
                             ctx.rec.fail(&n(m), imp, &why);
                         }
@@ -799,9 +875,17 @@ async fn players(ctx: &mut Ctx, p: &crate::scenario::Players) -> Result<()> {
         }
     }
     let max_tested = p.counts.iter().copied().max().unwrap_or(0);
-    ctx.rec.def("players_max_sustainable", "Max sustainable walking players (tested counts)", "players", true, g,
-        Some(&format!("Largest tested count where every repetition kept TPS ≥ 19.5, MSPT p95 ≤ 50 ms and no bot failed. \
-        Equal to the largest tested count ({max_tested}) means the limit was not reached — a lower bound, not a maximum.")));
+    ctx.rec.def(
+        "players_max_sustainable",
+        "Max sustainable walking players (tested counts)",
+        "players",
+        true,
+        g,
+        Some(&format!(
+            "Largest tested count where every repetition kept TPS ≥ 19.5, MSPT p95 ≤ 50 ms and no bot failed. \
+        Equal to the largest tested count ({max_tested}) means the limit was not reached — a lower bound, not a maximum."
+        )),
+    );
     for (imp, runs) in sustain {
         let mut best = 0usize;
         for &c in &p.counts {
@@ -836,12 +920,22 @@ async fn explore(ctx: &mut Ctx, e: &crate::scenario::Explore) -> Result<()> {
              waits at each until every chunk of its view has arrived; measured from the first view complete to the last. \
              Java runs its full pipeline (structures, carvers, features, light); mcrs terrain only (noise, surface, \
              carvers). Not stage-equivalent.",
-            pts.len(), e.origin, r, e.view_distance, e.fly_y
+            pts.len(),
+            e.origin,
+            r,
+            e.view_distance,
+            e.fly_y
         );
         ctx.rec.def(&n("chunks_per_s"), &format!("Explore {required} required chunks: chunks/s"), "chunks/s", true, g, Some(&note));
         ctx.rec.def(&n("seconds"), &format!("Explore {required} required chunks: wall time"), "s", false, g, None);
-        ctx.rec.def(&n("chunks"), &format!("Explore {required} required chunks: new chunks actually received"), "chunks", true, g,
-            Some("Should equal the required count; more means the server also sent chunks outside the tracked views"));
+        ctx.rec.def(
+            &n("chunks"),
+            &format!("Explore {required} required chunks: new chunks actually received"),
+            "chunks",
+            true,
+            g,
+            Some("Should equal the required count; more means the server also sent chunks outside the tracked views"),
+        );
         ctx.rec.def(&n("cpu_s"), &format!("Explore ≈{target} chunks: server CPU time"), "cpu-s", false, g, None);
         ctx.rec.def(&n("peak_rss_mb"), &format!("Explore ≈{target} chunks: server peak RSS"), "MiB", false, g, None);
         ctx.rec.def(&n("save_s"), &format!("Explore ≈{target} chunks: `save-all flush` afterwards"), "s", false, "lifecycle", None);
@@ -870,7 +964,13 @@ async fn explore(ctx: &mut Ctx, e: &crate::scenario::Explore) -> Result<()> {
                 let b = spawn_bot(ctx.sc.port, "Explorer", e.view_distance, plan, true);
                 // wait for the spawn view, then teleport waypoint by waypoint (console `tp`)
                 let mut drive_err = None;
-                match wait_state(&b.live, &[bot::STATE_VIEW_COMPLETE, bot::STATE_FAILED, bot::STATE_CLOSED], Duration::from_secs(e.waypoint_timeout_s)).await {
+                match wait_state(
+                    &b.live,
+                    &[bot::STATE_VIEW_COMPLETE, bot::STATE_FAILED, bot::STATE_CLOSED],
+                    Duration::from_secs(e.waypoint_timeout_s),
+                )
+                .await
+                {
                     Some(bot::STATE_VIEW_COMPLETE) => {
                         for (i, (wx, wz)) in pts.iter().enumerate() {
                             let cmd = format!("tp Explorer {} {} {}", wx * 16 + 8, e.fly_y, wz * 16 + 8);
@@ -917,7 +1017,10 @@ async fn explore(ctx: &mut Ctx, e: &crate::scenario::Explore) -> Result<()> {
                     ctx.rec.add(&n("seconds"), imp, secs);
                     ctx.rec.add(&n("chunks"), imp, chunks);
                     window = Some((a.complete_s, z.complete_s));
-                    ctx.log(&format!("explore {target} {}: {chunks} new chunks received ({required} required) in {secs:.2}s (union {union})", imp.name()));
+                    ctx.log(&format!(
+                        "explore {target} {}: {chunks} new chunks received ({required} required) in {secs:.2}s (union {union})",
+                        imp.name()
+                    ));
                 } else {
                     ctx.rec.fail(&n("chunks_per_s"), imp, rep_bot.error.as_deref().unwrap_or("incomplete"));
                     ctx.log(&format!("explore {target} {} failed: {:?}", imp.name(), rep_bot.error));
@@ -986,7 +1089,10 @@ async fn pregen(ctx: &mut Ctx, p: &crate::scenario::Pregen) -> Result<()> {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 let t0 = Instant::now();
                 let start = s
-                    .rpc("mcrs:pregen/start", Some(json!({"dimension": "minecraft:overworld", "center_x": 0, "center_z": 0, "radius_chunks": r})))
+                    .rpc(
+                        "mcrs:pregen/start",
+                        Some(json!({"dimension": "minecraft:overworld", "center_x": 0, "center_z": 0, "radius_chunks": r})),
+                    )
                     .await;
                 let mut result = Err(anyhow!("pregen did not start"));
                 if let Ok(v) = &start {
@@ -1027,7 +1133,11 @@ async fn pregen(ctx: &mut Ctx, p: &crate::scenario::Pregen) -> Result<()> {
                         let done = st["done"].as_f64().unwrap_or(total as f64);
                         ctx.rec.add(&n("chunks_per_s"), Impl::Rust, done / secs);
                         ctx.save_raw(&format!("{name}-status"), &st);
-                        ctx.log(&format!("pregen {total} t{t}: {secs:.2}s ({:.1} chunks/s), server-reported {}", done / secs, st["chunks_per_sec"]));
+                        ctx.log(&format!(
+                            "pregen {total} t{t}: {secs:.2}s ({:.1} chunks/s), server-reported {}",
+                            done / secs,
+                            st["chunks_per_sec"]
+                        ));
                     }
                     Err(e) => ctx.rec.fail(&n("chunks_per_s"), Impl::Rust, &format!("{e:#}")),
                 }
@@ -1095,7 +1205,9 @@ async fn correctness(ctx: &mut Ctx, c: &crate::scenario::Correctness) -> Result<
         bail!("vanilla oracle failed (see raw correctness-oracle.log)");
     }
     let (mut s, sampler, _, name) = ctx.launch(Impl::Rust, "correctness", 2, None).await?;
-    let v = s.rpc("mcrs:pregen/start", Some(json!({"dimension": "minecraft:overworld", "center_x": 0, "center_z": 0, "radius_chunks": r}))).await?;
+    let v = s
+        .rpc("mcrs:pregen/start", Some(json!({"dimension": "minecraft:overworld", "center_x": 0, "center_z": 0, "radius_chunks": r})))
+        .await?;
     let id = v["id"].as_u64().unwrap_or(0);
     let deadline = Instant::now() + Duration::from_secs(1200);
     loop {

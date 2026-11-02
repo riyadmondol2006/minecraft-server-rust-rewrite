@@ -5,15 +5,11 @@ use std::collections::HashMap;
 
 use mc_worldgen::hash::sha256;
 use mc_worldgen::noise::{NormalNoiseDef, Normalization, PerlinNoise, SimplexNoise, SmearedPerlinNoise};
-use mc_worldgen::random::{mix_stafford13, LegacyRandom, RandomSource, Seed128, XoroshiroRandom};
+use mc_worldgen::random::{LegacyRandom, RandomSource, Seed128, XoroshiroRandom, mix_stafford13};
 use mc_worldgen::volume::DensityVolume;
 
 fn vectors() -> HashMap<String, String> {
-    include_str!("data/java_vectors.txt")
-        .lines()
-        .filter_map(|l| l.split_once(' '))
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect()
+    include_str!("data/java_vectors.txt").lines().filter_map(|l| l.split_once(' ')).map(|(k, v)| (k.to_string(), v.to_string())).collect()
 }
 
 fn v<T: std::str::FromStr>(m: &HashMap<String, String>, k: &str) -> T

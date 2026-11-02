@@ -152,7 +152,11 @@ pub fn under_spawn_protection(ctx: &Ctx, i: usize, pos: BlockPos) -> bool {
 pub fn may_interact(ctx: &Ctx, i: usize, pos: BlockPos) -> bool {
     // vanilla WorldBorder.isWithinBounds(pos): the block's column overlaps the border area
     let b = ctx.level.border;
-    !under_spawn_protection(ctx, i, pos) && ((pos.x + 1) as f64) > b.min_x && (pos.x as f64) < b.max_x && ((pos.z + 1) as f64) > b.min_z && (pos.z as f64) < b.max_z
+    !under_spawn_protection(ctx, i, pos)
+        && ((pos.x + 1) as f64) > b.min_x
+        && (pos.x as f64) < b.max_x
+        && ((pos.z + 1) as f64) > b.min_z
+        && (pos.z as f64) < b.max_z
 }
 
 /// vanilla `Player.blockActionRestricted`: spectators always; adventure players unless the held
@@ -217,7 +221,10 @@ pub fn handle_block_break_action(ctx: &mut Ctx, i: usize, pos: BlockPos, action:
     }
     if under_spawn_protection(ctx, i, pos) {
         // vanilla sendSpawnProtectionMessage
-        ctx.players[i].send(&play::SystemChat { content: mc_protocol::Component::translatable("build.spawn_protection", vec![]).color("red"), overlay: true });
+        ctx.players[i].send(&play::SystemChat {
+            content: mc_protocol::Component::translatable("build.spawn_protection", vec![]).color("red"),
+            overlay: true,
+        });
         return;
     }
     if !may_interact(ctx, i, pos) {
@@ -357,7 +364,8 @@ pub fn use_item_on(ctx: &mut Ctx, i: usize, main_hand: bool, hit: BlockHit) -> I
     let infinite = ctx.players[i].has_infinite_materials();
     let r = if crate::block::place::item_block(&item).is_some() {
         let place = PlaceContext::new(ctx, Some(i), main_hand, item.clone(), hit);
-        let r = if ctx.players[i].abilities.may_build { crate::block::place::place_block_item(ctx, place) } else { InteractionResult::Pass };
+        let r =
+            if ctx.players[i].abilities.may_build { crate::block::place::place_block_item(ctx, place) } else { InteractionResult::Pass };
         // vanilla SolidBucketItem.useOn: the hand becomes BucketItem.getEmptySuccessItem
         if r.consumes_action() && crate::block::registry::item_is_instance(item.item, "SolidBucketItem") && !infinite {
             let bucket = crate::item::ItemStack::of("minecraft:bucket", 1).unwrap_or(crate::item::ItemStack::EMPTY);

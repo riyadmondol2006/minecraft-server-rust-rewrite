@@ -17,7 +17,8 @@ use crate::recipe::furnace::FurnaceBlockEntity;
 
 /// vanilla `AbstractFurnaceMenu(menuType, ..., container, data)`
 pub fn furnace_menu(container_id: i32, kind: CookingKind, pos: BlockPos) -> Menu {
-    let mut slots = vec![Slot::be(pos, 0, SlotKind::Normal), Slot::be(pos, 1, SlotKind::FurnaceFuel), Slot::be(pos, 2, SlotKind::FurnaceResult)];
+    let mut slots =
+        vec![Slot::be(pos, 0, SlotKind::Normal), Slot::be(pos, 1, SlotKind::FurnaceFuel), Slot::be(pos, 2, SlotKind::FurnaceResult)];
     standard_inventory_slots(&mut slots);
     Menu::new(container_id, MenuKind::Furnace { kind, pos }, slots)
 }

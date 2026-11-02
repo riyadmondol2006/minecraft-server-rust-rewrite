@@ -17,9 +17,9 @@ use mc_worldgen::random::LegacyRandom;
 use uuid::Uuid;
 
 use crate::combat::Target;
+use crate::entity::EntityBase;
 use crate::entity::damage::Actor;
 use crate::entity::living::fluid::{self, Fluid, FluidInteraction};
-use crate::entity::EntityBase;
 use crate::game::ctx::Ctx;
 use crate::physics::raycast::{BlockHit, ClipBlock, clip, clip_box};
 use crate::physics::{Aabb, floor, vec};
@@ -219,7 +219,17 @@ impl ProjectileCore {
     /// vanilla `shootFromRotation(source, xRot, yRot, yOffset, pow, uncertainty)`; `known` and
     /// `on_ground` are the shooter's `getKnownMovement()` / `onGround()`.
     #[allow(clippy::too_many_arguments)]
-    pub fn shoot_from_rotation(&mut self, e: &mut EntityBase, x_rot: f32, y_rot: f32, y_offset: f32, pow: f32, uncertainty: f32, known: Vec3, on_ground: bool) {
+    pub fn shoot_from_rotation(
+        &mut self,
+        e: &mut EntityBase,
+        x_rot: f32,
+        y_rot: f32,
+        y_offset: f32,
+        pow: f32,
+        uncertainty: f32,
+        known: Vec3,
+        on_ground: bool,
+    ) {
         let d = 0.017453292f32;
         let xd = -crate::physics::mth_sin((y_rot * d) as f64) * crate::physics::mth_cos((x_rot * d) as f64);
         let yd = -crate::physics::mth_sin(((x_rot + y_offset) * d) as f64);
@@ -302,7 +312,11 @@ impl ProjectileCore {
         match &hit {
             Hit::Entity { target, id, .. } => {
                 let deflects = match target {
-                    Target::Entity(h) => ctx.level.entities.get(*h).is_some_and(|o| crate::entity::living::entity_has_tag(o.base.kind, "minecraft:deflects_projectiles")),
+                    Target::Entity(h) => ctx
+                        .level
+                        .entities
+                        .get(*h)
+                        .is_some_and(|o| crate::entity::living::entity_has_tag(o.base.kind, "minecraft:deflects_projectiles")),
                     Target::Player(_) => false,
                 };
                 if deflects {
@@ -375,7 +389,8 @@ impl ProjectileCore {
                 e.delta = self.fluid.apply_current(Fluid::Water, e.delta, fluid::WATER_FLOW_SCALE, false);
             }
             if in_lava {
-                let scale = if ctx.level.name == "minecraft:the_nether" { fluid::LAVA_FAST_FLOW_SCALE } else { fluid::LAVA_SLOW_FLOW_SCALE };
+                let scale =
+                    if ctx.level.name == "minecraft:the_nether" { fluid::LAVA_FAST_FLOW_SCALE } else { fluid::LAVA_SLOW_FLOW_SCALE };
                 e.delta = self.fluid.apply_current(Fluid::Lava, e.delta, scale, false);
             }
         }

@@ -17,11 +17,12 @@ pub static BUTTON: Button = Button;
 
 /// (ticksToStayPressed, arrows, click on, click off) of a button block (from the jar).
 fn button_type(b: Block) -> (i32, bool, &'static str, &'static str) {
-    crate::block::vanilla::BUTTONS
-        .iter()
-        .find(|e| e.0 == b.0)
-        .map(|e| (e.1 as i32, e.2, e.3, e.4))
-        .unwrap_or((20, false, "minecraft:block.stone_button.click_on", "minecraft:block.stone_button.click_off"))
+    crate::block::vanilla::BUTTONS.iter().find(|e| e.0 == b.0).map(|e| (e.1 as i32, e.2, e.3, e.4)).unwrap_or((
+        20,
+        false,
+        "minecraft:block.stone_button.click_on",
+        "minecraft:block.stone_button.click_off",
+    ))
 }
 
 /// vanilla `FaceAttachedHorizontalDirectionalBlock.getStateForPlacement`
@@ -149,8 +150,7 @@ impl BlockBehaviour for Button {
         let extra = match entity {
             EntityRef::Entity(e) => {
                 let kinds = ["minecraft:arrow", "minecraft:spectral_arrow", "minecraft:trident"].map(crate::entity::types::kind);
-                kinds.contains(&e.kind)
-                    && crate::block::shapes::outline_shape(state, pos).bounds().is_some_and(|bb| e.bb().intersects(&bb))
+                kinds.contains(&e.kind) && crate::block::shapes::outline_shape(state, pos).bounds().is_some_and(|bb| e.bb().intersects(&bb))
             }
             EntityRef::Player(_) => false,
         };

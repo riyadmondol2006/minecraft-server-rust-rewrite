@@ -140,20 +140,48 @@ pub enum Action {
     Heal,
     Feed,
     GameMode(&'static str),
-    Give { item: String, count: i64 },
-    Clear { item: Option<String>, max_count: Option<i64> },
+    Give {
+        item: String,
+        count: i64,
+    },
+    Clear {
+        item: Option<String>,
+        max_count: Option<i64>,
+    },
     /// `seconds = None` = infinite.
-    EffectGive { effect: String, seconds: Option<i64>, amplifier: i64, particles: bool },
+    EffectGive {
+        effect: String,
+        seconds: Option<i64>,
+        amplifier: i64,
+        particles: bool,
+    },
     EffectClear,
-    Xp { set: bool, amount: i64, levels: bool },
-    SpawnPoint { dimension: Option<String>, x: i64, y: i64, z: i64 },
+    Xp {
+        set: bool,
+        amount: i64,
+        levels: bool,
+    },
+    SpawnPoint {
+        dimension: Option<String>,
+        x: i64,
+        y: i64,
+        z: i64,
+    },
     Kill,
     Message(String),
     Kick(String),
-    Ban { reason: Option<String>, expires: Option<String> },
-    IpBan { reason: Option<String> },
+    Ban {
+        reason: Option<String>,
+        expires: Option<String>,
+    },
+    IpBan {
+        reason: Option<String>,
+    },
     Pardon,
-    Op { level: i64, bypass: bool },
+    Op {
+        level: i64,
+        bypass: bool,
+    },
     Deop,
     AllowlistAdd,
     AllowlistRemove,
@@ -203,7 +231,10 @@ impl Action {
             "feed" => Action::Feed,
             "gamemode" => {
                 let m = opt_str(p, "mode")?.ok_or("mode is required")?;
-                let mode = GAME_MODES.iter().find(|g| g.eq_ignore_ascii_case(m)).ok_or("mode must be survival, creative, adventure or spectator")?;
+                let mode = GAME_MODES
+                    .iter()
+                    .find(|g| g.eq_ignore_ascii_case(m))
+                    .ok_or("mode must be survival, creative, adventure or spectator")?;
                 Action::GameMode(mode)
             }
             "give" => {
@@ -266,7 +297,8 @@ impl Action {
                 let expires = match opt_str(p, "expires")? {
                     None => None,
                     Some(e) => {
-                        let t = chrono::DateTime::parse_from_rfc3339(e).map_err(|_| "expires must be an ISO-8601 instant, e.g. 2026-12-31T23:59:00Z")?;
+                        let t = chrono::DateTime::parse_from_rfc3339(e)
+                            .map_err(|_| "expires must be an ISO-8601 instant, e.g. 2026-12-31T23:59:00Z")?;
                         Some(t.to_rfc3339())
                     }
                 };
@@ -274,7 +306,10 @@ impl Action {
             }
             "ip_ban" => Action::IpBan { reason: opt_str(p, "reason")?.map(|r| clean_text(r, "reason", 256)).transpose()? },
             "pardon" => Action::Pardon,
-            "op" => Action::Op { level: opt_int(p, "level", 1, 4)?.unwrap_or(4), bypass: p.get("bypass_player_limit").and_then(Value::as_bool).unwrap_or(false) },
+            "op" => Action::Op {
+                level: opt_int(p, "level", 1, 4)?.unwrap_or(4),
+                bypass: p.get("bypass_player_limit").and_then(Value::as_bool).unwrap_or(false),
+            },
             "deop" => Action::Deop,
             "allowlist_add" => Action::AllowlistAdd,
             "allowlist_remove" => Action::AllowlistRemove,
@@ -314,9 +349,14 @@ impl Action {
 
     pub fn route(&self) -> Route {
         match self {
-            Action::Kick(_) | Action::Ban { .. } | Action::IpBan { .. } | Action::Pardon | Action::Op { .. } | Action::Deop | Action::AllowlistAdd | Action::AllowlistRemove => {
-                Route::Management
-            }
+            Action::Kick(_)
+            | Action::Ban { .. }
+            | Action::IpBan { .. }
+            | Action::Pardon
+            | Action::Op { .. }
+            | Action::Deop
+            | Action::AllowlistAdd
+            | Action::AllowlistRemove => Route::Management,
             _ => Route::Gameplay,
         }
     }
@@ -329,14 +369,20 @@ impl Action {
     /// Details recorded in the audit log.
     pub fn audit_details(&self) -> Value {
         match self {
-            Action::Teleport(Teleport::Coords { dimension, x, y, z, rot }) => json!({"dimension": dimension, "x": x, "y": y, "z": z, "rot": rot}),
+            Action::Teleport(Teleport::Coords { dimension, x, y, z, rot }) => {
+                json!({"dimension": dimension, "x": x, "y": y, "z": z, "rot": rot})
+            }
             Action::Teleport(Teleport::ToPlayer(t)) => json!({"to_player": t}),
             Action::Teleport(Teleport::Spawn) => json!({"to": "spawn"}),
             Action::GameMode(m) => json!({"mode": m}),
             Action::Give { item, count } => json!({"item": item, "count": count}),
             Action::Clear { item, max_count } => json!({"item": item, "max_count": max_count}),
-            Action::EffectGive { effect, seconds, amplifier, particles } => json!({"effect": effect, "seconds": seconds, "amplifier": amplifier, "particles": particles}),
-            Action::Xp { set, amount, levels } => json!({"mode": if *set {"set"} else {"add"}, "amount": amount, "unit": if *levels {"levels"} else {"points"}}),
+            Action::EffectGive { effect, seconds, amplifier, particles } => {
+                json!({"effect": effect, "seconds": seconds, "amplifier": amplifier, "particles": particles})
+            }
+            Action::Xp { set, amount, levels } => {
+                json!({"mode": if *set {"set"} else {"add"}, "amount": amount, "unit": if *levels {"levels"} else {"points"}})
+            }
             Action::SpawnPoint { dimension, x, y, z } => json!({"dimension": dimension, "x": x, "y": y, "z": z}),
             Action::Message(t) => json!({"text": t}),
             Action::Kick(m) => json!({"message": m}),
@@ -488,10 +534,20 @@ impl Action {
                 one(format!("execute in {dim} run tp {p} {} {y} {}", num(x as f64 + 0.5), num(z as f64 + 0.5)), teleported(p), vec![])
             }
             // vanilla HealOrHarmMobEffect: heals max(4 << amplifier, 0); amplifier 10 = 4096 HP.
-            Action::Heal => one(format!("effect give {p} minecraft:instant_health 1 10 true"), vec![Expect::Contains(format!(" to {p}"), "Applied effect ")], vec!["Unable to apply this effect"]),
-            Action::Feed => one(format!("effect give {p} minecraft:saturation 1 20 true"), vec![Expect::Contains(format!(" to {p}"), "Applied effect ")], vec!["Unable to apply this effect"]),
+            Action::Heal => one(
+                format!("effect give {p} minecraft:instant_health 1 10 true"),
+                vec![Expect::Contains(format!(" to {p}"), "Applied effect ")],
+                vec!["Unable to apply this effect"],
+            ),
+            Action::Feed => one(
+                format!("effect give {p} minecraft:saturation 1 20 true"),
+                vec![Expect::Contains(format!(" to {p}"), "Applied effect ")],
+                vec!["Unable to apply this effect"],
+            ),
             Action::GameMode(m) => one(format!("gamemode {m} {p}"), vec![Expect::Prefix(format!("Set {p}'s game mode to "))], vec![]),
-            Action::Give { item, count } => one(format!("give {p} {item} {count}"), vec![Expect::Contains(format!(" to {p}"), "Gave ")], vec!["Can't give more than"]),
+            Action::Give { item, count } => {
+                one(format!("give {p} {item} {count}"), vec![Expect::Contains(format!(" to {p}"), "Gave ")], vec!["Can't give more than"])
+            }
             Action::Clear { item, max_count } => {
                 let mut c = format!("clear {p}");
                 match (item, max_count) {
@@ -500,13 +556,25 @@ impl Action {
                     (None, Some(m)) => c.push_str(&format!(" * {m}")),
                     (None, None) => {}
                 }
-                one(c, vec![Expect::Contains(format!(" from player {p}"), "Removed "), Expect::Contains(format!(" on player {p}"), "Found ")], vec!["No items were found on player"])
+                one(
+                    c,
+                    vec![Expect::Contains(format!(" from player {p}"), "Removed "), Expect::Contains(format!(" on player {p}"), "Found ")],
+                    vec!["No items were found on player"],
+                )
             }
             Action::EffectGive { effect, seconds, amplifier, particles } => {
                 let secs = seconds.map(|s| s.to_string()).unwrap_or_else(|| "infinite".into());
-                one(format!("effect give {p} {effect} {secs} {amplifier} {}", !particles), vec![Expect::Contains(format!(" to {p}"), "Applied effect ")], vec!["Unable to apply this effect"])
+                one(
+                    format!("effect give {p} {effect} {secs} {amplifier} {}", !particles),
+                    vec![Expect::Contains(format!(" to {p}"), "Applied effect ")],
+                    vec!["Unable to apply this effect"],
+                )
             }
-            Action::EffectClear => one(format!("effect clear {p}"), vec![Expect::Prefix(format!("Removed every effect from {p}"))], vec!["Target has no effects to remove"]),
+            Action::EffectClear => one(
+                format!("effect clear {p}"),
+                vec![Expect::Prefix(format!("Removed every effect from {p}"))],
+                vec!["Target has no effects to remove"],
+            ),
             Action::Xp { set, amount, levels } => {
                 let c = format!("xp {} {p} {amount} {}", if *set { "set" } else { "add" }, if *levels { "levels" } else { "points" });
                 let ok = if *set { Expect::Contains(format!(" on {p}"), "Set ") } else { Expect::Contains(format!(" to {p}"), "Gave ") };
@@ -514,7 +582,11 @@ impl Action {
             }
             Action::SpawnPoint { dimension, x, y, z } => {
                 let dim = dimension.clone().unwrap_or_else(|| "minecraft:overworld".into());
-                one(format!("execute in {dim} run spawnpoint {p} {x} {y} {z}"), vec![Expect::Contains(format!(" for {p}"), "Set spawn point to ")], vec![])
+                one(
+                    format!("execute in {dim} run spawnpoint {p} {x} {y} {z}"),
+                    vec![Expect::Contains(format!(" for {p}"), "Set spawn point to ")],
+                    vec![],
+                )
             }
             Action::Kill => one(format!("kill {p}"), vec![Expect::Prefix(format!("Killed {p}"))], vec![]),
             Action::Message(t) => {
@@ -613,7 +685,14 @@ mod tests {
         let ok = parse("teleport", json!({"x": 1.5, "y": 64, "z": -3e7})).unwrap();
         assert_eq!(ok, Action::Teleport(Teleport::Coords { dimension: None, x: 1.5, y: 64.0, z: -3e7, rot: None }));
         // serde_json cannot carry NaN/inf as numbers; they arrive as strings or null.
-        for bad in [json!({"x": "NaN", "y": 0, "z": 0}), json!({"x": null, "y": 0, "z": 0}), json!({"x": 1, "y": 2.1e7, "z": 0}), json!({"x": 3.1e7, "y": 0, "z": 0}), json!({"x": "1; stop", "y": 0, "z": 0}), json!({"y": 0, "z": 0})] {
+        for bad in [
+            json!({"x": "NaN", "y": 0, "z": 0}),
+            json!({"x": null, "y": 0, "z": 0}),
+            json!({"x": 1, "y": 2.1e7, "z": 0}),
+            json!({"x": 3.1e7, "y": 0, "z": 0}),
+            json!({"x": "1; stop", "y": 0, "z": 0}),
+            json!({"y": 0, "z": 0}),
+        ] {
             assert!(parse("teleport", bad.clone()).is_err(), "{bad}");
         }
         assert!(parse("teleport", json!({"x": 0, "y": 0, "z": 0, "yaw": 10})).is_err(), "yaw without pitch");
@@ -657,20 +736,35 @@ mod tests {
         assert_eq!(cmd(parse("heal", json!({})).unwrap()), "effect give Steve minecraft:instant_health 1 10 true");
         assert_eq!(cmd(parse("feed", json!({})).unwrap()), "effect give Steve minecraft:saturation 1 20 true");
         assert_eq!(cmd(parse("gamemode", json!({"mode": "Creative"})).unwrap()), "gamemode creative Steve");
-        assert_eq!(cmd(parse("teleport", json!({"x": 1.5, "y": 64, "z": -0.25, "dimension": "the_nether"})).unwrap()), "execute in minecraft:the_nether run tp Steve 1.5 64 -0.25");
-        assert_eq!(cmd(parse("teleport", json!({"x": 0, "y": 0, "z": 0, "yaw": 90, "pitch": -45.5})).unwrap()), "execute in minecraft:overworld run tp Steve 0 0 0 90 -45.5");
+        assert_eq!(
+            cmd(parse("teleport", json!({"x": 1.5, "y": 64, "z": -0.25, "dimension": "the_nether"})).unwrap()),
+            "execute in minecraft:the_nether run tp Steve 1.5 64 -0.25"
+        );
+        assert_eq!(
+            cmd(parse("teleport", json!({"x": 0, "y": 0, "z": 0, "yaw": 90, "pitch": -45.5})).unwrap()),
+            "execute in minecraft:overworld run tp Steve 0 0 0 90 -45.5"
+        );
         assert_eq!(cmd(parse("teleport", json!({"mode": "player", "target": "Alex"})).unwrap()), "tp Steve Alex");
         assert_eq!(cmd(parse("teleport", json!({"mode": "spawn"})).unwrap()), "execute in minecraft:overworld run tp Steve 10.5 70 -4.5");
         assert_eq!(cmd(parse("give", json!({"item": "diamond", "count": 3})).unwrap()), "give Steve minecraft:diamond 3");
         assert_eq!(cmd(parse("clear", json!({})).unwrap()), "clear Steve");
         assert_eq!(cmd(parse("clear", json!({"max_count": 5})).unwrap()), "clear Steve * 5");
         assert_eq!(cmd(parse("clear", json!({"item": "minecraft:dirt"})).unwrap()), "clear Steve minecraft:dirt");
-        assert_eq!(cmd(parse("effect_give", json!({"effect": "speed", "seconds": 60, "amplifier": 1, "particles": false})).unwrap()), "effect give Steve minecraft:speed 60 1 true");
-        assert_eq!(cmd(parse("effect_give", json!({"effect": "speed", "infinite": true})).unwrap()), "effect give Steve minecraft:speed infinite 0 false");
+        assert_eq!(
+            cmd(parse("effect_give", json!({"effect": "speed", "seconds": 60, "amplifier": 1, "particles": false})).unwrap()),
+            "effect give Steve minecraft:speed 60 1 true"
+        );
+        assert_eq!(
+            cmd(parse("effect_give", json!({"effect": "speed", "infinite": true})).unwrap()),
+            "effect give Steve minecraft:speed infinite 0 false"
+        );
         assert_eq!(cmd(parse("effect_clear", json!({})).unwrap()), "effect clear Steve");
         assert_eq!(cmd(parse("xp", json!({"mode": "add", "amount": 5, "unit": "levels"})).unwrap()), "xp add Steve 5 levels");
         assert_eq!(cmd(parse("xp", json!({"mode": "set", "amount": 0, "unit": "points"})).unwrap()), "xp set Steve 0 points");
-        assert_eq!(cmd(parse("spawnpoint", json!({"x": 1, "y": 2, "z": 3})).unwrap()), "execute in minecraft:overworld run spawnpoint Steve 1 2 3");
+        assert_eq!(
+            cmd(parse("spawnpoint", json!({"x": 1, "y": 2, "z": 3})).unwrap()),
+            "execute in minecraft:overworld run spawnpoint Steve 1 2 3"
+        );
         assert_eq!(cmd(parse("kill", json!({})).unwrap()), "kill Steve");
         assert_eq!(cmd(parse("message", json!({"text": " hello there "})).unwrap()), "tell Steve hello there");
         // selectors in console messages and bad names are refused at command-building time
@@ -678,7 +772,10 @@ mod tests {
         assert!(parse("heal", json!({})).unwrap().java_commands("Steve\nstop", None).is_err());
         assert!(parse("teleport", json!({"mode": "spawn"})).unwrap().java_commands("Steve", None).is_err());
         assert!(parse("kick", json!({})).unwrap().java_commands("Steve", None).is_err());
-        for a in [parse("give", json!({"item": "stone", "count": 64})).unwrap(), parse("teleport", json!({"x": -29999999.999, "y": 1e-7, "z": 3e7})).unwrap()] {
+        for a in [
+            parse("give", json!({"item": "stone", "count": 64})).unwrap(),
+            parse("teleport", json!({"x": -29999999.999, "y": 1e-7, "z": 3e7})).unwrap(),
+        ] {
             let c = cmd(a);
             assert!(!c.contains(['\n', '\r', '§']) && !c.contains("e-") && !c.contains("e+"), "{c}");
         }
@@ -716,6 +813,8 @@ mod tests {
     fn humanized_names() {
         assert_eq!(humanize("minecraft:diamond_sword"), "Diamond Sword");
         assert_eq!(humanize("minecraft:tnt"), "Tnt");
-        assert!(max_give("minecraft:diamond_sword") == 100 && max_give("minecraft:dirt") == 6400 && max_give("minecraft:ender_pearl") == 1600);
+        assert!(
+            max_give("minecraft:diamond_sword") == 100 && max_give("minecraft:dirt") == 6400 && max_give("minecraft:ender_pearl") == 1600
+        );
     }
 }

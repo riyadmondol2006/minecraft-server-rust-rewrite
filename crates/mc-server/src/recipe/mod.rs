@@ -155,24 +155,104 @@ pub struct Shaped {
 #[derive(Clone, Debug)]
 pub enum RecipeKind {
     Shaped(Shaped),
-    Shapeless { ingredients: Vec<Ingredient>, result: Template },
-    Transmute { input: Ingredient, material: Ingredient, material_count: Ints, result_item: Option<i32>, result: Template, add_material_count: bool },
-    Dye { target: Ingredient, dye: Ingredient, result: Template },
-    Imbue { source: Ingredient, material: Ingredient, result: Template },
-    DecoratedPot { back: Ingredient, left: Ingredient, right: Ingredient, front: Ingredient, result: Template },
-    BannerDuplicate { banner: Ingredient, result: Template },
-    BookCloning { source: Ingredient, material: Ingredient, generations: Ints, result: Template },
+    Shapeless {
+        ingredients: Vec<Ingredient>,
+        result: Template,
+    },
+    Transmute {
+        input: Ingredient,
+        material: Ingredient,
+        material_count: Ints,
+        result_item: Option<i32>,
+        result: Template,
+        add_material_count: bool,
+    },
+    Dye {
+        target: Ingredient,
+        dye: Ingredient,
+        result: Template,
+    },
+    Imbue {
+        source: Ingredient,
+        material: Ingredient,
+        result: Template,
+    },
+    DecoratedPot {
+        back: Ingredient,
+        left: Ingredient,
+        right: Ingredient,
+        front: Ingredient,
+        result: Template,
+    },
+    BannerDuplicate {
+        banner: Ingredient,
+        result: Template,
+    },
+    BookCloning {
+        source: Ingredient,
+        material: Ingredient,
+        generations: Ints,
+        result: Template,
+    },
     RepairItem,
-    ShieldDecoration { banner: Ingredient, target: Ingredient, result: Template },
-    FireworkRocket { shell: Ingredient, fuel: Ingredient, star: Ingredient, result: Template },
-    FireworkStar { shapes: Vec<(String, Ingredient)>, fuel: Ingredient, dye: Ingredient, trail: Ingredient, twinkle: Ingredient, result: Template },
-    FireworkStarFade { target: Ingredient, dye: Ingredient, result: Template },
-    MapExtending { map: Ingredient, material: Ingredient, result_item: Option<i32>, result: Template },
-    Cooking { kind: CookingKind, ingredient: Ingredient, result: Template, experience: f32, cooking_time: i32 },
-    Stonecutting { ingredient: Ingredient, result: Template },
-    SmithingTransform { template: Option<Ingredient>, base: Ingredient, addition: Option<Ingredient>, result: Template },
-    SmithingTrim { template: Ingredient, base: Ingredient, addition: Ingredient, pattern: String },
-    Brewing { input: PotionIngredient, reagent: PotionIngredient, output: Template },
+    ShieldDecoration {
+        banner: Ingredient,
+        target: Ingredient,
+        result: Template,
+    },
+    FireworkRocket {
+        shell: Ingredient,
+        fuel: Ingredient,
+        star: Ingredient,
+        result: Template,
+    },
+    FireworkStar {
+        shapes: Vec<(String, Ingredient)>,
+        fuel: Ingredient,
+        dye: Ingredient,
+        trail: Ingredient,
+        twinkle: Ingredient,
+        result: Template,
+    },
+    FireworkStarFade {
+        target: Ingredient,
+        dye: Ingredient,
+        result: Template,
+    },
+    MapExtending {
+        map: Ingredient,
+        material: Ingredient,
+        result_item: Option<i32>,
+        result: Template,
+    },
+    Cooking {
+        kind: CookingKind,
+        ingredient: Ingredient,
+        result: Template,
+        experience: f32,
+        cooking_time: i32,
+    },
+    Stonecutting {
+        ingredient: Ingredient,
+        result: Template,
+    },
+    SmithingTransform {
+        template: Option<Ingredient>,
+        base: Ingredient,
+        addition: Option<Ingredient>,
+        result: Template,
+    },
+    SmithingTrim {
+        template: Ingredient,
+        base: Ingredient,
+        addition: Ingredient,
+        pattern: String,
+    },
+    Brewing {
+        input: PotionIngredient,
+        reagent: PotionIngredient,
+        output: Template,
+    },
 }
 
 /// vanilla `PotionIngredient` (item ingredient + optional `potion_contents` potions predicate)
@@ -387,7 +467,14 @@ fn can_match_all(ings: &[Ingredient], items: &[&ItemStack]) -> bool {
     let n = ings.len();
     let mut item_of_ing: Vec<Option<usize>> = vec![None; n];
     let mut ing_of_item: Vec<Option<usize>> = vec![None; n];
-    fn augment(i: usize, ings: &[Ingredient], items: &[&ItemStack], seen: &mut [bool], ing_of_item: &mut [Option<usize>], item_of_ing: &mut [Option<usize>]) -> bool {
+    fn augment(
+        i: usize,
+        ings: &[Ingredient],
+        items: &[&ItemStack],
+        seen: &mut [bool],
+        ing_of_item: &mut [Option<usize>],
+        item_of_ing: &mut [Option<usize>],
+    ) -> bool {
         for j in 0..items.len() {
             if seen[j] || !test(&ings[i], items[j]) {
                 continue;
@@ -488,9 +575,11 @@ fn parse_shaped(o: &serde_json::Map<String, Value>, tags: &Tags) -> PResult<Shap
             if c == ' ' {
                 ings.push(None);
             } else {
-                let i = key.iter().find(|(k, _)| *k == c).map(|(_, i)| i.clone()).ok_or_else(|| {
-                    format!("Pattern references symbol '{c}' but it's not defined in the key")
-                })?;
+                let i = key
+                    .iter()
+                    .find(|(k, _)| *k == c)
+                    .map(|(_, i)| i.clone())
+                    .ok_or_else(|| format!("Pattern references symbol '{c}' but it's not defined in the key"))?;
                 unused.retain(|u| *u != c);
                 ings.push(Some(i));
             }
@@ -576,16 +665,29 @@ pub fn parse_recipe(id: &str, v: &Value, tags: &Tags) -> PResult<Recipe> {
             result: result()?,
         },
         "minecraft:crafting_special_repairitem" => RecipeKind::RepairItem,
-        "minecraft:crafting_special_shielddecoration" => RecipeKind::ShieldDecoration { banner: ing("banner")?, target: ing("target")?, result: result()? },
-        "minecraft:crafting_special_firework_rocket" => RecipeKind::FireworkRocket { shell: ing("shell")?, fuel: ing("fuel")?, star: ing("star")?, result: result()? },
+        "minecraft:crafting_special_shielddecoration" => {
+            RecipeKind::ShieldDecoration { banner: ing("banner")?, target: ing("target")?, result: result()? }
+        }
+        "minecraft:crafting_special_firework_rocket" => {
+            RecipeKind::FireworkRocket { shell: ing("shell")?, fuel: ing("fuel")?, star: ing("star")?, result: result()? }
+        }
         "minecraft:crafting_special_firework_star" => {
             let mut shapes = Vec::new();
             for (k, v) in obj(need(o, "shapes")?)? {
                 shapes.push((k.clone(), ingredient(v, tags)?));
             }
-            RecipeKind::FireworkStar { shapes, fuel: ing("fuel")?, dye: ing("dye")?, trail: ing("trail")?, twinkle: ing("twinkle")?, result: result()? }
+            RecipeKind::FireworkStar {
+                shapes,
+                fuel: ing("fuel")?,
+                dye: ing("dye")?,
+                trail: ing("trail")?,
+                twinkle: ing("twinkle")?,
+                result: result()?,
+            }
         }
-        "minecraft:crafting_special_firework_star_fade" => RecipeKind::FireworkStarFade { target: ing("target")?, dye: ing("dye")?, result: result()? },
+        "minecraft:crafting_special_firework_star_fade" => {
+            RecipeKind::FireworkStarFade { target: ing("target")?, dye: ing("dye")?, result: result()? }
+        }
         "minecraft:crafting_special_mapextending" => {
             let (result_item, result) = transmute_result(need(o, "result")?)?;
             RecipeKind::MapExtending { map: ing("map")?, material: ing("material")?, result_item, result }
@@ -603,9 +705,12 @@ pub fn parse_recipe(id: &str, v: &Value, tags: &Tags) -> PResult<Recipe> {
             cooking_time: need(o, "cookingtime")?.as_number().map(crate::predicate::num_i32).ok_or("cookingtime must be a number")?,
         },
         "minecraft:stonecutting" => RecipeKind::Stonecutting { ingredient: ing("ingredient")?, result: result()? },
-        "minecraft:smithing_transform" => {
-            RecipeKind::SmithingTransform { template: opt_ing("template")?, base: ing("base")?, addition: opt_ing("addition")?, result: result()? }
-        }
+        "minecraft:smithing_transform" => RecipeKind::SmithingTransform {
+            template: opt_ing("template")?,
+            base: ing("base")?,
+            addition: opt_ing("addition")?,
+            result: result()?,
+        },
         "minecraft:smithing_trim" => RecipeKind::SmithingTrim {
             template: ing("template")?,
             base: ing("base")?,
@@ -678,7 +783,9 @@ impl RecipeManager {
         if input.is_empty() && reagent.is_empty() {
             return None;
         }
-        self.recipes.iter().find(|r| matches!(&r.kind, RecipeKind::Brewing { input: i, reagent: g, .. } if i.test(input) && g.test(reagent)))
+        self.recipes
+            .iter()
+            .find(|r| matches!(&r.kind, RecipeKind::Brewing { input: i, reagent: g, .. } if i.test(input) && g.test(reagent)))
     }
     pub fn len(&self) -> usize {
         self.recipes.len()
@@ -734,10 +841,7 @@ impl RecipeManager {
     }
     /// vanilla `SelectableRecipe` set for the stonecutter: matching recipes in id order
     pub fn stonecutting_for(&self, s: &ItemStack) -> Vec<&Recipe> {
-        self.recipes
-            .iter()
-            .filter(|r| matches!(&r.kind, RecipeKind::Stonecutting { ingredient, .. } if test(ingredient, s)))
-            .collect()
+        self.recipes.iter().filter(|r| matches!(&r.kind, RecipeKind::Stonecutting { ingredient, .. } if test(ingredient, s))).collect()
     }
     /// vanilla `getRecipeFor(SMITHING, input)`
     pub fn smithing_recipe_for(&self, template: &ItemStack, base: &ItemStack, addition: &ItemStack) -> Option<&Recipe> {
@@ -796,7 +900,9 @@ fn property_sets(recipes: &[Recipe]) -> std::collections::BTreeMap<String, Vec<u
 /// vanilla `SmithingRecipe.matches`
 pub fn smithing_matches(r: &Recipe, template: &ItemStack, base: &ItemStack, addition: &ItemStack) -> bool {
     match &r.kind {
-        RecipeKind::SmithingTransform { template: t, base: b, addition: a, .. } => test_opt(t, template) && test(b, base) && test_opt(a, addition),
+        RecipeKind::SmithingTransform { template: t, base: b, addition: a, .. } => {
+            test_opt(t, template) && test(b, base) && test_opt(a, addition)
+        }
         RecipeKind::SmithingTrim { template: t, base: b, addition: a, .. } => test(t, template) && test(b, base) && test(a, addition),
         _ => false,
     }

@@ -205,7 +205,12 @@ pub fn support_shape(state: BlockState, pos: BlockPos) -> Placed {
 pub fn outline_shape(state: BlockState, pos: BlockPos) -> Placed {
     let p = state.physical();
     let model_offset = if p.outline_offset { state.offset(pos.x, pos.y, pos.z) } else { [0.0; 3] };
-    Placed { grid: GridRef::Static(shape_grid(p.outline)), model_offset, pos: [pos.x as f64, pos.y as f64, pos.z as f64], is_full_block: false }
+    Placed {
+        grid: GridRef::Static(shape_grid(p.outline)),
+        model_offset,
+        pos: [pos.x as f64, pos.y as f64, pos.z as f64],
+        is_full_block: false,
+    }
 }
 
 /// vanilla `BlockStateBase.isFaceSturdy(level, pos, direction)` (SupportType.FULL).
@@ -454,7 +459,12 @@ pub fn light_dampening_into(from: BlockState, to: BlockState, dir: Direction) ->
     if fe && te {
         return simple;
     }
-    let none = Placed { grid: GridRef::Owned(std::sync::Arc::new(crate::physics::shape::Grid::empty())), model_offset: [0.0; 3], pos: [0.0; 3], is_full_block: false };
+    let none = Placed {
+        grid: GridRef::Owned(std::sync::Arc::new(crate::physics::shape::Grid::empty())),
+        model_offset: [0.0; 3],
+        pos: [0.0; 3],
+        is_full_block: false,
+    };
     let fs = if fe { none.clone() } else { occlusion_shape(from) };
     let ts = if te { none } else { occlusion_shape(to) };
     if merged_face_occludes(&fs, &ts, dir) { 16 } else { simple }

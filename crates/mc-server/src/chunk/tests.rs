@@ -170,11 +170,28 @@ fn describe_diff(a: &Compound, b: &Compound) -> String {
                 let list = |r: &Compound| -> Vec<String> {
                     r.get("block_entities")
                         .and_then(|t| t.as_list())
-                        .map(|l| l.as_compounds().iter().map(|c| format!("{}@{},{},{}", c.get("id").and_then(|t| t.as_str()).unwrap_or("?"), c.get("x").and_then(|t| t.as_i32()).unwrap_or(0), c.get("y").and_then(|t| t.as_i32()).unwrap_or(0), c.get("z").and_then(|t| t.as_i32()).unwrap_or(0))).collect())
+                        .map(|l| {
+                            l.as_compounds()
+                                .iter()
+                                .map(|c| {
+                                    format!(
+                                        "{}@{},{},{}",
+                                        c.get("id").and_then(|t| t.as_str()).unwrap_or("?"),
+                                        c.get("x").and_then(|t| t.as_i32()).unwrap_or(0),
+                                        c.get("y").and_then(|t| t.as_i32()).unwrap_or(0),
+                                        c.get("z").and_then(|t| t.as_i32()).unwrap_or(0)
+                                    )
+                                })
+                                .collect()
+                        })
                         .unwrap_or_default()
                 };
                 let (la, lb) = (list(a), list(b));
-                out.push_str(&format!(" (only a: {:?}; only b: {:?})", la.iter().filter(|x| !lb.contains(x)).collect::<Vec<_>>(), lb.iter().filter(|x| !la.contains(x)).collect::<Vec<_>>()));
+                out.push_str(&format!(
+                    " (only a: {:?}; only b: {:?})",
+                    la.iter().filter(|x| !lb.contains(x)).collect::<Vec<_>>(),
+                    lb.iter().filter(|x| !la.contains(x)).collect::<Vec<_>>()
+                ));
             }
         }
     }
@@ -183,7 +200,9 @@ fn describe_diff(a: &Compound, b: &Compound) -> String {
             out.push_str(&format!("; only-b {k}"));
         }
     }
-    if let (Some(Tag::List(mc_nbt::List::Compound(sa))), Some(Tag::List(mc_nbt::List::Compound(sb)))) = (a.get("sections"), b.get("sections")) {
+    if let (Some(Tag::List(mc_nbt::List::Compound(sa))), Some(Tag::List(mc_nbt::List::Compound(sb)))) =
+        (a.get("sections"), b.get("sections"))
+    {
         if sa.len() != sb.len() {
             out.push_str(&format!("; {} / {} sections", sa.len(), sb.len()));
         }
@@ -323,7 +342,12 @@ fn determinism_1_vs_8_threads() {
             let t = pregen_blocking(g, 0, center, r, Duration::from_secs(1800));
             g.save_all(true, false);
             let recs = region_records(&crate::game::world::region_dir(&g.world_dir, "minecraft:overworld"));
-            eprintln!("phase {phase}, {threads} thread(s): {} chunks in {:.1}s, {} records", (2 * r + 1).pow(2), t.as_secs_f64(), recs.len());
+            eprintln!(
+                "phase {phase}, {threads} thread(s): {} chunks in {:.1}s, {} records",
+                (2 * r + 1).pow(2),
+                t.as_secs_f64(),
+                recs.len()
+            );
             runs.push(recs);
         }
         let (exact, unlit, implied_sky, diff) = compare_runs(&runs[0], &runs[1]);
@@ -373,7 +397,11 @@ fn be_key(c: &Compound) -> String {
 }
 
 fn entity_key(c: &Compound) -> String {
-    let pos: Vec<String> = c.get("Pos").and_then(|t| t.as_list()).map(|l| l.iter().filter_map(|t| t.as_f64()).map(|v| format!("{v:.3}")).collect()).unwrap_or_default();
+    let pos: Vec<String> = c
+        .get("Pos")
+        .and_then(|t| t.as_list())
+        .map(|l| l.iter().filter_map(|t| t.as_f64()).map(|v| format!("{v:.3}")).collect())
+        .unwrap_or_default();
     format!("{} {}", c.get("id").and_then(|t| t.as_str()).unwrap_or("?"), pos.join(","))
 }
 
@@ -408,8 +436,11 @@ fn read_dump(path: &Path) -> Dump {
             mc_anvil::read_gzip_nbt_with(&gz, &limits).unwrap_or_else(|e| panic!("{}: {e}", gz.display()))
         }
     };
-    let names: Vec<String> =
-        root.get("biome_names").and_then(|t| t.as_list()).map(|l| l.iter().filter_map(|t| t.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    let names: Vec<String> = root
+        .get("biome_names")
+        .and_then(|t| t.as_list())
+        .map(|l| l.iter().filter_map(|t| t.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
     let mut d = Dump {
         min_section: i32::MAX,
         blocks: Vec::new(),
@@ -432,9 +463,11 @@ fn read_dump(path: &Path) -> Dump {
             d.heightmaps.insert(k.clone(), v.as_int_array().unwrap().to_vec());
         }
     }
-    d.block_entities = root.get("block_entities").and_then(|t| t.as_list()).map(|l| l.as_compounds().iter().map(be_key).collect()).unwrap_or_default();
+    d.block_entities =
+        root.get("block_entities").and_then(|t| t.as_list()).map(|l| l.as_compounds().iter().map(be_key).collect()).unwrap_or_default();
     d.block_entities.sort();
-    d.entities = root.get("entities").and_then(|t| t.as_list()).map(|l| l.as_compounds().iter().map(entity_key).collect()).unwrap_or_default();
+    d.entities =
+        root.get("entities").and_then(|t| t.as_list()).map(|l| l.as_compounds().iter().map(entity_key).collect()).unwrap_or_default();
     d.entities.sort();
     d.post_processing = root
         .get("post_processing")
@@ -516,7 +549,12 @@ fn diff_chunk(rec: &Compound, ents: &[Compound], d: &Dump, names: &Vec<String>, 
         s.entity_diff += 1;
         bad = true;
         if s.examples.len() < 6 {
-            s.examples.push(format!("ENT {:?}: mcrs-only {:?} vanilla-only {:?}", data.chunk.pos, only(&es, &d.entities), only(&d.entities, &es)));
+            s.examples.push(format!(
+                "ENT {:?}: mcrs-only {:?} vanilla-only {:?}",
+                data.chunk.pos,
+                only(&es, &d.entities),
+                only(&d.entities, &es)
+            ));
         }
     }
     if tick_keys(rec.get("block_ticks")) != d.block_ticks || tick_keys(rec.get("fluid_ticks")) != d.fluid_ticks {
@@ -528,7 +566,11 @@ fn diff_chunk(rec: &Compound, ents: &[Compound], d: &Dump, names: &Vec<String>, 
         let mut v = Vec::new();
         for (si, l) in super::proto_io::post_processing_from_nbt(&data.raw_extra, n).into_iter().enumerate() {
             for p in l {
-                v.push((data.chunk.pos.x * 16 + (p & 15) as i32, d.min_section * 16 + si as i32 * 16 + ((p >> 4) & 15) as i32, data.chunk.pos.z * 16 + ((p >> 8) & 15) as i32));
+                v.push((
+                    data.chunk.pos.x * 16 + (p & 15) as i32,
+                    d.min_section * 16 + si as i32 * 16 + ((p >> 4) & 15) as i32,
+                    data.chunk.pos.z * 16 + ((p >> 8) & 15) as i32,
+                ));
             }
         }
         v.sort();
@@ -698,8 +740,22 @@ fn memory_per_full_chunk() {
     let n = l.chunks.len();
     let pipeline = l.pipeline.len();
     let packets: usize = l.chunks.values().filter_map(|c| c.packet.as_ref()).map(|p| p.len()).sum();
-    let sections: usize = l.chunks.values().map(|c| c.data.chunk.sections.iter().map(|s| s.blocks.to_disk().1.map_or(0, |d| d.len() * 8) + 128).sum::<usize>()).sum();
-    let light: usize = l.chunks.keys().map(|p| l.light.saved_sections(*p).iter().map(|s| s.block_light.is_some() as usize * 2048 + s.sky_light.is_some() as usize * 2048).sum::<usize>()).sum();
+    let sections: usize = l
+        .chunks
+        .values()
+        .map(|c| c.data.chunk.sections.iter().map(|s| s.blocks.to_disk().1.map_or(0, |d| d.len() * 8) + 128).sum::<usize>())
+        .sum();
+    let light: usize = l
+        .chunks
+        .keys()
+        .map(|p| {
+            l.light
+                .saved_sections(*p)
+                .iter()
+                .map(|s| s.block_light.is_some() as usize * 2048 + s.sky_light.is_some() as usize * 2048)
+                .sum::<usize>()
+        })
+        .sum();
     eprintln!(
         "{n} full chunks (+{pipeline} pipeline chunks): RSS +{:.1} MiB = {:.1} KiB per full chunk; per chunk: block/biome data ~{:.1} KiB, \
          cached packet {:.1} KiB, light layers {:.1} KiB (in {:.1}s)",
@@ -762,10 +818,12 @@ fn compare_light_worlds() {
         }
     };
     let layer = |r: &Compound, y: i32, key: &str| -> Option<Vec<i8>> {
-        r.get("sections")?.as_list()?.as_compounds().iter().find(|s| s.get("Y").and_then(|v| v.as_i32()) == Some(y))?.get(key).and_then(|t| match t {
-            Tag::ByteArray(b) => Some(b.clone()),
-            _ => None,
-        })
+        r.get("sections")?.as_list()?.as_compounds().iter().find(|s| s.get("Y").and_then(|v| v.as_i32()) == Some(y))?.get(key).and_then(
+            |t| match t {
+                Tag::ByteArray(b) => Some(b.clone()),
+                _ => None,
+            },
+        )
     };
     let (mut chunks, mut skipped, mut nibbles, mut nib_diff, mut sections, mut presence_diff) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
     let mut examples = Vec::new();
@@ -889,7 +947,9 @@ fn upgrades_26_2_world_and_refuses_old_layout() {
     let before = region_records(&crate::game::world::region_dir(&g.world_dir, "minecraft:overworld"));
     let old: Vec<(i32, i32)> = before
         .iter()
-        .filter(|(k, r)| (k.0 - c.x).abs() <= 2 && (k.1 - c.z).abs() <= 2 && r.get("DataVersion") != Some(&Tag::Int(mc_data::WORLD_VERSION)))
+        .filter(|(k, r)| {
+            (k.0 - c.x).abs() <= 2 && (k.1 - c.z).abs() <= 2 && r.get("DataVersion") != Some(&Tag::Int(mc_data::WORLD_VERSION))
+        })
         .map(|(k, _)| *k)
         .collect();
     assert!(!old.is_empty(), "the 26.2 world has old records around its spawn");

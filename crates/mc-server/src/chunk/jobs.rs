@@ -10,8 +10,8 @@ use mc_nbt::{Compound, Tag};
 use mc_world::{ChunkPos, ChunkStatus};
 use parking_lot::Mutex;
 
-use super::proto_io::{self, GenChunk};
 use super::WorldGen;
+use super::proto_io::{self, GenChunk};
 
 /// A snapshot being written in the background (restored from here, never from stale disk data,
 /// when the chunk is needed again before the write finished).
@@ -38,11 +38,25 @@ pub struct JobCtx {
 
 pub enum Loaded {
     /// Nothing at `terrain` or later (structure data of the record, if any, was restored).
-    Missing { upgraded: bool },
-    Proto { wg: Box<GenChunk>, upgraded: bool },
+    Missing {
+        upgraded: bool,
+    },
+    Proto {
+        wg: Box<GenChunk>,
+        upgraded: bool,
+    },
     /// `initialize_light` / `light` / `spawn`.
-    Lit { data: Box<ChunkData>, lighted: bool, upgraded: bool },
-    Full { data: Box<ChunkData>, entities: Vec<Compound>, upgraded: bool, entities_upgraded: bool },
+    Lit {
+        data: Box<ChunkData>,
+        lighted: bool,
+        upgraded: bool,
+    },
+    Full {
+        data: Box<ChunkData>,
+        entities: Vec<Compound>,
+        upgraded: bool,
+        entities_upgraded: bool,
+    },
     Failed(String),
 }
 
@@ -53,8 +67,16 @@ pub enum JobResult {
     Terrain(ChunkPos, Box<GenChunk>, Option<Box<[super::PieceKey]>>),
     /// A whole chunk from a generator without decoration (superflat).
     Direct(ChunkPos, Box<ChunkData>),
-    Decorated { center: ChunkPos, chunks: Vec<(ChunkPos, Box<GenChunk>)>, unimplemented: u64 },
-    Converted { pos: ChunkPos, data: Box<ChunkData>, entities: Result<(Vec<Compound>, bool), String> },
+    Decorated {
+        center: ChunkPos,
+        chunks: Vec<(ChunkPos, Box<GenChunk>)>,
+        unimplemented: u64,
+    },
+    Converted {
+        pos: ChunkPos,
+        data: Box<ChunkData>,
+        entities: Result<(Vec<Compound>, bool), String>,
+    },
 }
 
 /// Upgrade a stored chunk record to 5023 with mc-datafix (vanilla `ChunkStorage.upgradeChunkTag`).

@@ -310,7 +310,13 @@ impl Placed {
         let iy = self.find_index(Axis::Y, y);
         let iz = self.find_index(Axis::Z, z);
         let g = &*self.grid;
-        ix >= 0 && iy >= 0 && iz >= 0 && (ix as usize) < g.size(Axis::X) && (iy as usize) < g.size(Axis::Y) && (iz as usize) < g.size(Axis::Z) && g.is_full(ix as usize, iy as usize, iz as usize)
+        ix >= 0
+            && iy >= 0
+            && iz >= 0
+            && (ix as usize) < g.size(Axis::X)
+            && (iy as usize) < g.size(Axis::Y)
+            && (iz as usize) < g.size(Axis::Z)
+            && g.is_full(ix as usize, iy as usize, iz as usize)
     }
     /// Full cells in world space (one box per cell).
     pub fn cells_world(&self) -> impl Iterator<Item = Aabb> + '_ {
@@ -319,7 +325,14 @@ impl Placed {
         (0..sx).flat_map(move |x| {
             (0..sy).flat_map(move |y| {
                 (0..sz).filter(move |&z| self.grid.is_full(x, y, z)).map(move |z| {
-                    Aabb::new(self.get(Axis::X, x), self.get(Axis::Y, y), self.get(Axis::Z, z), self.get(Axis::X, x + 1), self.get(Axis::Y, y + 1), self.get(Axis::Z, z + 1))
+                    Aabb::new(
+                        self.get(Axis::X, x),
+                        self.get(Axis::Y, y),
+                        self.get(Axis::Z, z),
+                        self.get(Axis::X, x + 1),
+                        self.get(Axis::Y, y + 1),
+                        self.get(Axis::Z, z + 1),
+                    )
                 })
             })
         })
@@ -402,7 +415,12 @@ mod tests {
     use super::*;
 
     fn placed(boxes: &[Aabb], pos: [f64; 3]) -> Placed {
-        Placed { grid: GridRef::Owned(Arc::new(Grid::from_boxes(boxes.iter().copied()))), model_offset: [0.0; 3], pos, is_full_block: false }
+        Placed {
+            grid: GridRef::Owned(Arc::new(Grid::from_boxes(boxes.iter().copied()))),
+            model_offset: [0.0; 3],
+            pos,
+            is_full_block: false,
+        }
     }
 
     #[test]

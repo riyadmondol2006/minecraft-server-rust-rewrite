@@ -25,7 +25,9 @@ pub fn message(line: &str) -> &str {
 /// Lines produced by an entity query (hidden like other probe output).
 pub fn is_entity_query_reply(msg: &str) -> bool {
     let msg = msg.strip_prefix("System chat: ").unwrap_or(msg);
-    (msg.contains(QUERY_MARK) && !msg.starts_with(['<', '[', '*'])) || msg.starts_with("No entity was found") || msg.starts_with("No player was found")
+    (msg.contains(QUERY_MARK) && !msg.starts_with(['<', '[', '*']))
+        || msg.starts_with("No entity was found")
+        || msg.starts_with("No player was found")
 }
 
 /// Parse the reply to `data get entity <name>` from one console line: `None` = not the reply.
@@ -129,7 +131,11 @@ mod tests {
         let c = parse_entity_reply(ok, "Steve").unwrap().unwrap();
         assert_eq!(c.get("Health").and_then(Tag::as_f64), Some(20.0));
         // 26.3 console feedback prefix
-        assert!(parse_entity_reply("[12:00:01] [Server thread/INFO]: System chat: Steve has the following entity data: {}", "Steve").unwrap().is_ok());
+        assert!(
+            parse_entity_reply("[12:00:01] [Server thread/INFO]: System chat: Steve has the following entity data: {}", "Steve")
+                .unwrap()
+                .is_ok()
+        );
         for spoof in [
             "[12:00:01] [Server thread/INFO]: <Alex> Steve has the following entity data: {Health: 1.0f}",
             "[12:00:01] [Server thread/INFO]: [Not Secure] <Alex> Steve has the following entity data: {Health: 1.0f}",
@@ -141,7 +147,9 @@ mod tests {
             assert!(parse_entity_reply(spoof, "Steve").is_none(), "{spoof}");
         }
         assert!(parse_entity_reply("[12:00:01] [Server thread/INFO]: No entity was found", "Steve").unwrap().is_err());
-        assert!(parse_entity_reply("[12:00:01] [Server thread/INFO]: Steve has the following entity data: {broken", "Steve").unwrap().is_err());
+        assert!(
+            parse_entity_reply("[12:00:01] [Server thread/INFO]: Steve has the following entity data: {broken", "Steve").unwrap().is_err()
+        );
         assert!(is_entity_query_reply("Steve has the following entity data: {}"));
         assert!(!is_entity_query_reply("<Alex> Steve has the following entity data: {}"));
     }
@@ -150,7 +158,10 @@ mod tests {
     fn feedback_classification() {
         let a = Action::parse("gamemode", &json!({"mode": "creative"})).unwrap();
         let c = &a.java_commands("Steve", None).unwrap()[0];
-        assert_eq!(classify(c, "Set Steve's game mode to Creative Mode"), Some(Outcome::Confirmed("Set Steve's game mode to Creative Mode".into())));
+        assert_eq!(
+            classify(c, "Set Steve's game mode to Creative Mode"),
+            Some(Outcome::Confirmed("Set Steve's game mode to Creative Mode".into()))
+        );
         assert!(matches!(classify(c, "No player was found"), Some(Outcome::Failed(_))));
         assert!(matches!(classify(c, "...mode creative Stev<--[HERE]"), Some(Outcome::Failed(_))));
         assert_eq!(classify(c, "<Alex> No player was found"), None, "chat cannot fake a failure");

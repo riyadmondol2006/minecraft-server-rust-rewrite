@@ -123,13 +123,22 @@ async fn worlds_packs_pregen_backups_on_mcrs() {
     let p = start_panel().await;
     let mut c = owner(&p).await;
     let (s, v) = c
-        .post("/instances", json!({"name": "E2E worlds", "id": "w", "kind": "rust", "binary": mcrs_bin(), "vanilla_jar": jar, "accept_eula": true,
-            "server_port": GAME, "rpc_port": MGMT, "online_mode": false}))
+        .post(
+            "/instances",
+            json!({"name": "E2E worlds", "id": "w", "kind": "rust", "binary": mcrs_bin(), "vanilla_jar": jar, "accept_eula": true,
+            "server_port": GAME, "rpc_port": MGMT, "online_mode": false}),
+        )
         .await;
     assert_eq!(s, 200, "{v}");
     let (s, v) = c.req("PATCH", "/instances/w", Some(json!({"engine_args": ["--threads", "4"]}))).await;
     assert_eq!(s, 200, "{v}");
-    let (s, v) = c.req("PUT", "/instances/w/properties", Some(json!({"changes": {"white-list": "false", "view-distance": "3", "simulation-distance": "3", "spawn-protection": "0"}}))).await;
+    let (s, v) = c
+        .req(
+            "PUT",
+            "/instances/w/properties",
+            Some(json!({"changes": {"white-list": "false", "view-distance": "3", "simulation-distance": "3", "spawn-protection": "0"}})),
+        )
+        .await;
     assert_eq!(s, 200, "{v}");
     let dir = p.dir.path().join("instances/w");
 
@@ -144,7 +153,14 @@ async fn worlds_packs_pregen_backups_on_mcrs() {
     assert_eq!(v["kind"], "random");
 
     // presets: every built-in preset is created with the right generator
-    for (name, lt) in [("p_flat", "flat"), ("p_large", "large_biomes"), ("p_amp", "amplified"), ("p_single", "single_biome_surface"), ("p_debug", "debug"), ("p_normal", "normal")] {
+    for (name, lt) in [
+        ("p_flat", "flat"),
+        ("p_large", "large_biomes"),
+        ("p_amp", "amplified"),
+        ("p_single", "single_biome_surface"),
+        ("p_debug", "debug"),
+        ("p_normal", "normal"),
+    ] {
         let (s, v) = c.post("/instances/w/worlds", json!({"name": name, "seed": "7", "level_type": lt})).await;
         assert_eq!(s, 200, "{name}: {v}");
         let ws = mc_anvil::WorldSettings::load(&dir.join(name)).unwrap();
@@ -153,7 +169,12 @@ async fn worlds_packs_pregen_backups_on_mcrs() {
         assert_eq!(ws.world_gen.dimensions.is_debug(), lt == "debug", "{name}");
     }
     // invalid flat settings are refused, nothing is left behind
-    let (s, v) = c.post("/instances/w/worlds", json!({"name": "badflat", "level_type": "flat", "generator_settings": {"layers": [{"block": "minecraft:nope", "height": 1}]}})).await;
+    let (s, v) = c
+        .post(
+            "/instances/w/worlds",
+            json!({"name": "badflat", "level_type": "flat", "generator_settings": {"layers": [{"block": "minecraft:nope", "height": 1}]}}),
+        )
+        .await;
     assert_eq!(s, 400, "{v}");
     assert!(!dir.join("badflat").exists());
     // bonus chest + fixed spawn is contradictory in vanilla; border is unsupported by mcrs
@@ -181,7 +202,8 @@ async fn worlds_packs_pregen_backups_on_mcrs() {
     // ---- data pack upload while stopped (new pack → enabled on start) -------------------------
     let (s, v) = c.raw("POST", "/instances/w/worlds/hw/datapacks?name=featb.zip", Some((pack_zip(), "application/octet-stream"))).await;
     assert_eq!(s, 200, "{v}");
-    let (s, v) = c.raw("POST", "/instances/w/worlds/hw/datapacks?name=bad.zip", Some((b"not a zip".to_vec(), "application/octet-stream"))).await;
+    let (s, v) =
+        c.raw("POST", "/instances/w/worlds/hw/datapacks?name=bad.zip", Some((b"not a zip".to_vec(), "application/octet-stream"))).await;
     assert_eq!(s, 400, "{v}");
 
     // ---- start mcrs on the created world --------------------------------------------------------
@@ -204,7 +226,8 @@ async fn worlds_packs_pregen_backups_on_mcrs() {
     assert_eq!(s, 501);
 
     // ---- pre-generation: radius 32, pause / resume / cancel ------------------------------------
-    let (s, v) = c.post("/instances/w/pregen", json!({"dimension": "minecraft:overworld", "center_x": 0, "center_z": 0, "radius_chunks": 32})).await;
+    let (s, v) =
+        c.post("/instances/w/pregen", json!({"dimension": "minecraft:overworld", "center_x": 0, "center_z": 0, "radius_chunks": 32})).await;
     assert_eq!(s, 200, "{v}");
     let tid = v["id"].as_u64().unwrap();
     assert_eq!(v["total"], 65 * 65);
@@ -232,9 +255,11 @@ async fn worlds_packs_pregen_backups_on_mcrs() {
     let (s, v) = c.post(&format!("/instances/w/pregen/{tid}/resume"), json!({})).await;
     assert!(s.is_client_error() || s.is_server_error(), "resume after cancel: {s} {v}");
     // second task runs to completion (radius 4)
-    let (_, v) = c.post("/instances/w/pregen", json!({"dimension": "minecraft:the_nether", "center_x": 0, "center_z": 0, "radius_chunks": 4})).await;
+    let (_, v) =
+        c.post("/instances/w/pregen", json!({"dimension": "minecraft:the_nether", "center_x": 0, "center_z": 0, "radius_chunks": 4})).await;
     let t2 = v["id"].as_u64().unwrap();
-    wait_for(&mut c, "/instances/w/pregen", 300, |v| v["tasks"].as_array().unwrap().iter().any(|t| t["id"] == t2 && t["state"] == "done")).await;
+    wait_for(&mut c, "/instances/w/pregen", 300, |v| v["tasks"].as_array().unwrap().iter().any(|t| t["id"] == t2 && t["state"] == "done"))
+        .await;
 
     // ---- hot backup (save-off / save-all flush / save-on) ---------------------------------------
     let (s, v) = c.post("/instances/w/backups", json!({"scope": "world", "note": "hot"})).await;
@@ -288,7 +313,8 @@ async fn worlds_packs_pregen_backups_on_mcrs() {
 
     // ---- export → re-import round trip -------------------------------------------------------------
     let url = format!("{}/api/v1/instances/w/worlds/hw/export", c.base);
-    let zip = reqwest::Client::new().get(&url).header("cookie", c.cookie.clone().unwrap()).send().await.unwrap().bytes().await.unwrap().to_vec();
+    let zip =
+        reqwest::Client::new().get(&url).header("cookie", c.cookie.clone().unwrap()).send().await.unwrap().bytes().await.unwrap().to_vec();
     let (s, v) = c.raw("POST", "/instances/w/worlds/import?name=hw_copy&deep=true", Some((zip, "application/octet-stream"))).await;
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["report"]["ok"], true);
@@ -320,7 +346,10 @@ async fn worlds_packs_pregen_backups_on_mcrs() {
     let before = std::fs::read(&reg).unwrap();
     let (s, v) = c.get("/instances/w/worlds/hw_renamed/validate?deep=true").await;
     assert_eq!(s, 200, "{v}");
-    println!("corrupted validate: corrupted={} deep={} warnings={}", v["report"]["corrupted"], v["report"]["deep_validation"], v["report"]["warnings"]);
+    println!(
+        "corrupted validate: corrupted={} deep={} warnings={}",
+        v["report"]["corrupted"], v["report"]["deep_validation"], v["report"]["warnings"]
+    );
     assert_eq!(v["report"]["corrupted"], true);
     assert!(v["report"]["deep"]["corrupt"].as_u64().unwrap() >= 1);
     assert_eq!(std::fs::read(&reg).unwrap(), before, "validation never repairs");
@@ -329,7 +358,12 @@ async fn worlds_packs_pregen_backups_on_mcrs() {
     assert!(v["backup"].is_string() && !dir.join("hw_renamed").exists());
 
     // ---- dimension reset ---------------------------------------------------------------------------
-    let (s, v) = c.post("/instances/w/worlds/hw_copy/reset-dimension", json!({"dimension": "minecraft:the_nether", "confirm": true, "backup_first": false})).await;
+    let (s, v) = c
+        .post(
+            "/instances/w/worlds/hw_copy/reset-dimension",
+            json!({"dimension": "minecraft:the_nether", "confirm": true, "backup_first": false}),
+        )
+        .await;
     assert_eq!(s, 200, "{v}");
     assert!(!dir.join("hw_copy/dimensions/minecraft/the_nether").exists());
     assert!(dir.join("hw_copy/dimensions/minecraft/overworld").exists());
@@ -337,16 +371,31 @@ async fn worlds_packs_pregen_backups_on_mcrs() {
     // ---- importing worlds of the official server ---------------------------------------------------
     let up = std::env::var("MCRS_UPGRADE_WORLDS").map(PathBuf::from).unwrap_or_else(|_| root().join("run/datafix/worlds"));
     if up.join("1.21.11/world/level.dat").is_file() {
-        let (s, v) = c.raw("POST", "/instances/w/worlds/import?name=old&deep=false", Some((zip_dir(&up.join("1.21.11/world"), "world/"), "application/octet-stream"))).await;
+        let (s, v) = c
+            .raw(
+                "POST",
+                "/instances/w/worlds/import?name=old&deep=false",
+                Some((zip_dir(&up.join("1.21.11/world"), "world/"), "application/octet-stream")),
+            )
+            .await;
         println!("1.21.11 import into mcrs -> {s} {}", v["message"]);
         assert_eq!(s, 422, "{v}");
         assert!(v["message"].as_str().unwrap().contains("mcrs cannot load this world"), "{v}");
         assert!(!dir.join("old").exists());
     }
     if up.join("26.2/world/level.dat").is_file() {
-        let (s, v) = c.raw("POST", "/instances/w/worlds/import?name=w262&activate=true&deep=true", Some((zip_dir(&up.join("26.2/world"), ""), "application/octet-stream"))).await;
+        let (s, v) = c
+            .raw(
+                "POST",
+                "/instances/w/worlds/import?name=w262&activate=true&deep=true",
+                Some((zip_dir(&up.join("26.2/world"), ""), "application/octet-stream")),
+            )
+            .await;
         assert_eq!(s, 200, "{v}");
-        println!("26.2 import: compat={} upgrade={} deep={}", v["report"]["compatibility"], v["report"]["upgrade"], v["report"]["deep_validation"]);
+        println!(
+            "26.2 import: compat={} upgrade={} deep={}",
+            v["report"]["compatibility"], v["report"]["upgrade"], v["report"]["deep_validation"]
+        );
         assert_eq!(v["report"]["compatibility"], "older");
         start(&mut c).await;
         let bot = tokio::task::spawn_blocking(|| Bot::join(GAME, "ImportBot")).await.unwrap();

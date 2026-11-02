@@ -87,7 +87,8 @@ fn merge_items(input: &ItemStack, additional: &ItemStack) -> ItemStack {
 /// vanilla `GrindstoneMenu.removeNonCursesFrom`
 fn remove_non_curses(mut item: ItemStack) -> ItemStack {
     let kept = enchant::update_enchantments_returning(&mut item, |list| list.retain(|(id, _)| enchant::is_curse(id)));
-    if item.is("minecraft:enchanted_book") && kept.is_empty()
+    if item.is("minecraft:enchanted_book")
+        && kept.is_empty()
         && let Some(book) = mc_data::registries::ITEM.id_of("minecraft:book")
     {
         item = item.transmute_copy(book as i32, item.count);
@@ -335,7 +336,9 @@ fn banner_pattern_tag(tag: &str) -> Vec<String> {
     let res = crate::item::resources::get();
     let t = mc_registry::qualified(tag.trim_start_matches('#'));
     let names = res.registry_names.get("minecraft:banner_pattern").cloned().unwrap_or_default();
-    res.tag_ids("minecraft:banner_pattern", &t).map(|ids| ids.iter().filter_map(|i| names.get(*i as usize).cloned()).collect()).unwrap_or_default()
+    res.tag_ids("minecraft:banner_pattern", &t)
+        .map(|ids| ids.iter().filter_map(|i| names.get(*i as usize).cloned()).collect())
+        .unwrap_or_default()
 }
 
 /// vanilla `getSelectablePatterns(patternStack)`
@@ -415,7 +418,8 @@ fn loom_setup_result(m: &Menu, pattern: &str) {
         && let Some(color) = dye.component("minecraft:dye").and_then(|t| t.as_str().map(str::to_owned))
     {
         out = banner.copy_with_count(1);
-        let mut layers: Vec<Compound> = out.component("minecraft:banner_patterns").and_then(|t| t.as_list().map(|l| l.as_compounds().to_vec())).unwrap_or_default();
+        let mut layers: Vec<Compound> =
+            out.component("minecraft:banner_patterns").and_then(|t| t.as_list().map(|l| l.as_compounds().to_vec())).unwrap_or_default();
         let mut layer = Compound::new();
         layer.insert("pattern".into(), Tag::String(pattern.to_owned()));
         layer.insert("color".into(), Tag::String(color));
@@ -522,21 +526,22 @@ pub fn cartography_slots_changed(m: &Menu, ctx: &mut Ctx, player: usize) {
 fn cartography_setup_result(m: &Menu, ctx: &mut Ctx, player: usize, map: &ItemStack, additional: &ItemStack, result: &ItemStack) {
     let Some(data) = crate::item::maps::saved_data(ctx, map) else { return };
     let res = crate::item::resources::get();
-    let out = if additional.is("minecraft:paper") && res.item_in_tag("minecraft:extendable_maps", map.item) && !data.locked && data.scale < 4 {
-        let mut r = map.copy_with_count(1);
-        r.set_component("minecraft:map_post_processing", Tag::String("scale".into()));
-        r
-    } else if additional.is("minecraft:glass_pane") && !data.locked {
-        let mut r = map.copy_with_count(1);
-        r.set_component("minecraft:map_post_processing", Tag::String("lock".into()));
-        r
-    } else if additional.is("minecraft:map") {
-        map.copy_with_count(2)
-    } else {
-        m.set_local_raw(2, ItemStack::EMPTY);
-        m.broadcast_ref(ctx, player);
-        return;
-    };
+    let out =
+        if additional.is("minecraft:paper") && res.item_in_tag("minecraft:extendable_maps", map.item) && !data.locked && data.scale < 4 {
+            let mut r = map.copy_with_count(1);
+            r.set_component("minecraft:map_post_processing", Tag::String("scale".into()));
+            r
+        } else if additional.is("minecraft:glass_pane") && !data.locked {
+            let mut r = map.copy_with_count(1);
+            r.set_component("minecraft:map_post_processing", Tag::String("lock".into()));
+            r
+        } else if additional.is("minecraft:map") {
+            map.copy_with_count(2)
+        } else {
+            m.set_local_raw(2, ItemStack::EMPTY);
+            m.broadcast_ref(ctx, player);
+            return;
+        };
     m.broadcast_ref(ctx, player);
     if out != *result {
         m.set_local_raw(2, out);

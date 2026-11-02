@@ -157,7 +157,11 @@ fn relative_friction_movement(e: &mut EntityBase, logic: &mut dyn EntityLogic, c
 /// vanilla getFluidFallingAdjustedMovement
 fn fluid_falling_adjusted(base_gravity: f64, falling: bool, sprinting: bool, m: Vec3) -> Vec3 {
     if base_gravity != 0.0 && !sprinting {
-        let yd = if falling && (m.y - 0.005).abs() >= 0.003 && (m.y - base_gravity / 16.0).abs() < 0.003 { -0.003 } else { m.y - base_gravity / 16.0 };
+        let yd = if falling && (m.y - 0.005).abs() >= 0.003 && (m.y - base_gravity / 16.0).abs() < 0.003 {
+            -0.003
+        } else {
+            m.y - base_gravity / 16.0
+        };
         return Vec3::new(m.x, yd, m.z);
     }
     m
@@ -393,7 +397,10 @@ fn update_frost_modifier(e: &mut EntityBase, ctx: &Ctx) {
         // vanilla getPercentFrozen = min(ticksFrozen, required) / required
         let pct = frozen.min(TICKS_TO_FREEZE) as f32 / TICKS_TO_FREEZE as f32;
         let amount = (-0.05f32 * pct) as f64;
-        st.attributes.add_transient(attr::MOVEMENT_SPEED, crate::entity::attributes::Modifier::new(super::POWDER_SNOW_MODIFIER_ID, amount, crate::entity::attributes::Op::AddValue));
+        st.attributes.add_transient(
+            attr::MOVEMENT_SPEED,
+            crate::entity::attributes::Modifier::new(super::POWDER_SNOW_MODIFIER_ID, amount, crate::entity::attributes::Op::AddValue),
+        );
     }
 }
 
@@ -456,7 +463,8 @@ pub fn inside_shape_intersects(s: mc_data::BlockState, p: BlockPos, bb: &Aabb) -
         name @ ("minecraft:lava_cauldron" | "minecraft:water_cauldron" | "minecraft:powder_snow_cauldron") => {
             // AbstractCauldronBlock.SHAPE ∪ Block.column(12, 4, top): lava 15, layered 6 + 3 * level
             let top = if name == "minecraft:lava_cauldron" { 15.0 } else { 6.0 + 3.0 * crate::block::props::LEVEL.int(s) as f64 };
-            crate::block::shapes::outline_shape(s, p).intersects(bb) || cell(2.0 / 16.0, 4.0 / 16.0, 2.0 / 16.0, 14.0 / 16.0, top / 16.0, 14.0 / 16.0).intersects(bb)
+            crate::block::shapes::outline_shape(s, p).intersects(bb)
+                || cell(2.0 / 16.0, 4.0 / 16.0, 2.0 / 16.0, 14.0 / 16.0, top / 16.0, 14.0 / 16.0).intersects(bb)
         }
         _ => cell(0.0, 0.0, 0.0, 1.0, 1.0, 1.0).intersects(bb),
     }
@@ -519,7 +527,10 @@ pub fn check_inside_blocks(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx:
         e.data.set(crate::entity::data::base::TICKS_FROZEN, crate::entity::DataValue::Int(0));
         let in_fire = crate::entity::damage::DamageSource::of("minecraft:in_fire");
         // ItemEntity.fireImmune: the stack resists fire damage
-        let item_immune = logic.as_any().downcast_ref::<crate::entity::types::item::ItemEntity>().is_some_and(|it| !crate::combat::equipment::can_be_hurt_by(&it.item, &in_fire));
+        let item_immune = logic
+            .as_any()
+            .downcast_ref::<crate::entity::types::item::ItemEntity>()
+            .is_some_and(|it| !crate::combat::equipment::can_be_hurt_by(&it.item, &in_fire));
         let immune = e.kind.properties().fire_immune || item_immune;
         e.remaining_fire_ticks = crate::block::behaviours::fire::fire_ignite(e.remaining_fire_ticks, immune, false, ctx);
         for d in fires {

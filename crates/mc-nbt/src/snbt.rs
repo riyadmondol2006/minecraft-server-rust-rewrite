@@ -11,11 +11,7 @@ fn is_unquoted_char(c: char) -> bool {
 }
 
 fn quote(out: &mut String, s: &str) {
-    let q = if s.contains('"') && !s.contains('\'') {
-        '\''
-    } else {
-        '"'
-    };
+    let q = if s.contains('"') && !s.contains('\'') { '\'' } else { '"' };
     out.push(q);
     for c in s.chars() {
         match c {
@@ -42,11 +38,7 @@ fn key(out: &mut String, k: &str) {
 }
 
 fn f64_str(v: f64) -> String {
-    if v.is_finite() && v == v.trunc() && v.abs() < 1e16 {
-        format!("{v:.1}")
-    } else {
-        format!("{v}")
-    }
+    if v.is_finite() && v == v.trunc() && v.abs() < 1e16 { format!("{v:.1}") } else { format!("{v}") }
 }
 
 pub fn to_snbt(tag: &Tag) -> String {
@@ -107,11 +99,7 @@ fn array(out: &mut String, p: &str, items: impl Iterator<Item = String>) {
 
 /// Parse SNBT text into a tag.
 pub fn parse_snbt(s: &str) -> Result<Tag> {
-    let mut p = Parser {
-        s: s.as_bytes(),
-        pos: 0,
-        depth: 0,
-    };
+    let mut p = Parser { s: s.as_bytes(), pos: 0, depth: 0 };
     let t = p.value()?;
     p.ws();
     if p.pos != p.s.len() {
@@ -128,10 +116,7 @@ struct Parser<'a> {
 
 impl Parser<'_> {
     fn err(&self, msg: &str) -> NbtError {
-        NbtError::Snbt {
-            pos: self.pos,
-            msg: msg.to_owned(),
-        }
+        NbtError::Snbt { pos: self.pos, msg: msg.to_owned() }
     }
     fn ws(&mut self) {
         while self.pos < self.s.len() && self.s[self.pos].is_ascii_whitespace() {
@@ -208,10 +193,7 @@ impl Parser<'_> {
                     break;
                 }
                 let v = self.scalar()?;
-                items.push(
-                    v.as_i64()
-                        .ok_or_else(|| self.err("non-numeric array element"))?,
-                );
+                items.push(v.as_i64().ok_or_else(|| self.err("non-numeric array element"))?);
                 self.ws();
                 if self.peek() == Some(b',') {
                     self.pos += 1;
@@ -263,14 +245,9 @@ impl Parser<'_> {
                     b'\\' | b'"' | b'\'' => out.push(e),
                     b'u' | b'x' => {
                         let n = if e == b'u' { 4 } else { 2 };
-                        let hex = std::str::from_utf8(
-                            self.s
-                                .get(self.pos..self.pos + n)
-                                .ok_or_else(|| self.err("bad escape"))?,
-                        )
-                        .map_err(|_| self.err("bad escape"))?;
-                        let cp =
-                            u32::from_str_radix(hex, 16).map_err(|_| self.err("bad escape"))?;
+                        let hex = std::str::from_utf8(self.s.get(self.pos..self.pos + n).ok_or_else(|| self.err("bad escape"))?)
+                            .map_err(|_| self.err("bad escape"))?;
+                        let cp = u32::from_str_radix(hex, 16).map_err(|_| self.err("bad escape"))?;
                         self.pos += n;
                         let ch = char::from_u32(cp).ok_or_else(|| self.err("bad escape"))?;
                         let mut b = [0u8; 4];
@@ -319,11 +296,7 @@ fn parse_scalar(tok: &str) -> Tag {
         Some('f') => body.parse::<f32>().ok().map(Tag::Float),
         Some('d') => body.parse::<f64>().ok().map(Tag::Double),
         _ => body.parse::<i32>().ok().map(Tag::Int).or_else(|| {
-            if body.contains('.') || body.contains('e') || body.contains('E') {
-                body.parse::<f64>().ok().map(Tag::Double)
-            } else {
-                None
-            }
+            if body.contains('.') || body.contains('e') || body.contains('E') { body.parse::<f64>().ok().map(Tag::Double) } else { None }
         }),
     };
     r.unwrap_or_else(|| Tag::String(tok.to_owned()))

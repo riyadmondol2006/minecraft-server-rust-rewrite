@@ -16,15 +16,7 @@ pub struct PackStack {
 }
 impl PackStack {
     pub fn new(vanilla: Arc<dyn ResourceSource>) -> Self {
-        Self {
-            layers: vec![Layer {
-                source: vanilla,
-                prefix: String::new(),
-                filters: vec![],
-                known: Some(CORE_PACK),
-            }],
-            warnings: vec![],
-        }
+        Self { layers: vec![Layer { source: vanilla, prefix: String::new(), filters: vec![], known: Some(CORE_PACK) }], warnings: vec![] }
     }
     /// What vanilla would have logged while building the stack (incompatible pack formats,
     /// ignored overlay entries, missing or skipped packs).
@@ -62,9 +54,10 @@ impl PackStack {
         let mut out: Vec<KnownPack> = Vec::new();
         for l in &self.layers {
             if let Some(k) = &l.known
-                && !out.contains(k) {
-                    out.push(k.clone());
-                }
+                && !out.contains(k)
+            {
+                out.push(k.clone());
+            }
         }
         out
     }
@@ -77,17 +70,10 @@ impl PackStack {
     /// always the lowest layer. The feature set is the one the enabled packs request (use
     /// [`crate::PackRepository::configure`] with level.dat's `enabled_features` for exact
     /// feature-based selection).
-    pub fn from_world(
-        vanilla: Arc<dyn ResourceSource>,
-        world: &Path,
-        enabled: &[String],
-        disabled: &[String],
-    ) -> Result<Self> {
+    pub fn from_world(vanilla: Arc<dyn ResourceSource>, world: &Path, enabled: &[String], disabled: &[String]) -> Result<Self> {
         let mut repo = crate::PackRepository::new(vanilla, Some(&world.join("datapacks")))?;
-        let features = enabled
-            .iter()
-            .filter_map(|id| repo.available(id))
-            .fold(FeatureSet::VANILLA, |acc, p| acc.join(p.requested_features));
+        let features =
+            enabled.iter().filter_map(|id| repo.available(id)).fold(FeatureSet::VANILLA, |acc, p| acc.join(p.requested_features));
         let mut missing = Vec::new();
         for id in enabled {
             if !repo.is_available(id) {
@@ -116,10 +102,7 @@ impl ResourceSource for PackStack {
         let mut out = Vec::new();
         for layer in &self.layers {
             if let Some((ns, rel)) = path.strip_prefix("data/").and_then(|p| p.split_once('/'))
-                && layer
-                    .filters
-                    .iter()
-                    .any(|(n, p)| n.is_match(ns) && p.is_match(rel))
+                && layer.filters.iter().any(|(n, p)| n.is_match(ns) && p.is_match(rel))
             {
                 out.clear();
             }
@@ -131,11 +114,7 @@ impl ResourceSource for PackStack {
     }
     fn known_pack(&self, path: &str) -> Option<KnownPack> {
         // the topmost layer providing the resource decides (a pack override replaces the entry)
-        self.layers
-            .iter()
-            .rev()
-            .find(|l| l.source.read(&format!("{}{path}", l.prefix)).is_some())
-            .and_then(|l| l.known.clone())
+        self.layers.iter().rev().find(|l| l.source.read(&format!("{}{path}", l.prefix)).is_some()).and_then(|l| l.known.clone())
     }
     fn list(&self, prefix: &str) -> Vec<String> {
         let mut paths = BTreeSet::new();
@@ -146,10 +125,7 @@ impl ResourceSource for PackStack {
                 }
             }
         }
-        paths
-            .into_iter()
-            .filter(|p| self.read(p).is_some())
-            .collect()
+        paths.into_iter().filter(|p| self.read(p).is_some()).collect()
     }
 }
 
@@ -284,7 +260,13 @@ impl Intermediary {
         Ok(())
     }
     /// vanilla: `IntermediaryFormat.validate`.
-    fn validate(&self, has_pack_format: bool, require_old: bool, ctx: &str, old_name: &str) -> std::result::Result<(PackFormat, PackFormat), String> {
+    fn validate(
+        &self,
+        has_pack_format: bool,
+        require_old: bool,
+        ctx: &str,
+        old_name: &str,
+    ) -> std::result::Result<(PackFormat, PackFormat), String> {
         let last = LAST_PRE_MINOR as i64;
         if self.min.is_some() != self.max.is_some() {
             return Err(format!("{ctx} missing field, must declare both min_format and max_format"));
@@ -325,7 +307,9 @@ impl Intermediary {
         }
         if let Some((smin, smax)) = self.supported {
             if smax > last {
-                return Err(format!("{ctx} declares support for version newer than {last}, but is missing mandatory fields min_format and max_format"));
+                return Err(format!(
+                    "{ctx} declares support for version newer than {last}, but is missing mandatory fields min_format and max_format"
+                ));
             }
             if has_pack_format {
                 if self.format.is_some() {
@@ -339,7 +323,9 @@ impl Intermediary {
         }
         if has_pack_format && let Some(main) = self.format {
             if main > last {
-                return Err(format!("{ctx} declares support for version newer than {last}, but is missing mandatory fields min_format and max_format"));
+                return Err(format!(
+                    "{ctx} declares support for version newer than {last}, but is missing mandatory fields min_format and max_format"
+                ));
             }
             let f = (main.max(0) as u32, 0);
             return Ok((f, f));
@@ -399,9 +385,8 @@ pub(crate) fn parse_meta(source: &dyn ResourceSource) -> Result<ParsedMeta> {
     let mut filters = Vec::new();
     if let Some(blocks) = meta["filter"]["block"].as_array() {
         for b in blocks {
-            let compile = |v: &serde_json::Value| {
-                Regex::new(&format!("^(?:{})$", v.as_str().unwrap_or(".*"))).map_err(|e| Error(e.to_string()))
-            };
+            let compile =
+                |v: &serde_json::Value| Regex::new(&format!("^(?:{})$", v.as_str().unwrap_or(".*"))).map_err(|e| Error(e.to_string()));
             filters.push((compile(&b["namespace"])?, compile(&b["path"])?));
         }
     }
@@ -423,9 +408,7 @@ pub(crate) fn parse_meta(source: &dyn ResourceSource) -> Result<ParsedMeta> {
                 warnings.push(format!("Unknown or broken overlay entry {d}"));
                 continue;
             }
-            let r = f
-                .validate(false, min_version <= LAST_PRE_MINOR as i64, &format!("Overlay \"{d}\""), "formats")
-                .map_err(Error)?;
+            let r = f.validate(false, min_version <= LAST_PRE_MINOR as i64, &format!("Overlay \"{d}\""), "formats").map_err(Error)?;
             if in_range(r, DATA_PACK_FORMAT) {
                 if d == "." || d == ".." {
                     // matches vanilla's pattern but would alias/escape the pack root
@@ -436,14 +419,7 @@ pub(crate) fn parse_meta(source: &dyn ResourceSource) -> Result<ParsedMeta> {
             }
         }
     }
-    Ok(ParsedMeta {
-        compatible: compatibility == PackCompatibility::Compatible,
-        compatibility,
-        features,
-        filters,
-        overlays,
-        warnings,
-    })
+    Ok(ParsedMeta { compatible: compatibility == PackCompatibility::Compatible, compatibility, features, filters, overlays, warnings })
 }
 
 // vanilla: CompositePackResources exposes one resource per path within a pack.
@@ -453,10 +429,7 @@ struct OverlaySource {
 }
 impl ResourceSource for OverlaySource {
     fn read(&self, path: &str) -> Option<Vec<u8>> {
-        self.prefixes
-            .iter()
-            .rev()
-            .find_map(|p| self.source.read(&format!("{p}{path}")))
+        self.prefixes.iter().rev().find_map(|p| self.source.read(&format!("{p}{path}")))
     }
     fn list(&self, prefix: &str) -> Vec<String> {
         let mut out = BTreeSet::new();
@@ -514,10 +487,12 @@ mod tests {
     }
     #[test]
     fn overlays_like_vanilla() {
-        let m = meta(r#"{"pack":{"description":"d","min_format":121,"max_format":121},"overlays":{"entries":[
+        let m = meta(
+            r#"{"pack":{"description":"d","min_format":121,"max_format":121},"overlays":{"entries":[
             {"min_format":121,"max_format":121,"directory":"ov.1"},
             {"min_format":122,"max_format":122,"directory":"future"},
-            {"directory":"broken"}]}}"#)
+            {"directory":"broken"}]}}"#,
+        )
         .unwrap();
         assert_eq!(m.overlays, ["ov.1/"]);
         assert!(m.warnings.iter().any(|w| w.contains("broken")));

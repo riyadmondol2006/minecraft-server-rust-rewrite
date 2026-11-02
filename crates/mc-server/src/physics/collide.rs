@@ -399,7 +399,11 @@ pub(crate) mod tests {
     fn world_border_blocks_movement() {
         let w = floor_world();
         let pos = Vec3::new(2.5, 64.0, 0.5);
-        let c = Collider { pos, ctx: CollisionContext::default(), border: Some(BorderBox { min_x: -3.0, min_z: -3.0, max_x: 3.0, max_z: 3.0 }) };
+        let c = Collider {
+            pos,
+            ctx: CollisionContext::default(),
+            border: Some(BorderBox { min_x: -3.0, min_z: -3.0, max_x: 3.0, max_z: 3.0 }),
+        };
         let b = Aabb::for_entity(pos, 0.6, 1.8);
         let m = collide(&w, &c, &b, Vec3::new(1.0, 0.0, 0.0), 0.6, true, &[]);
         assert_eq!(m.x, 3.0 - (2.5 + (0.6f32 / 2.0) as f64), "{m:?}");

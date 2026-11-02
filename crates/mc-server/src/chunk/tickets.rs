@@ -105,12 +105,7 @@ impl TicketSet {
 
     /// Decoration key of `p`: the oldest ticket (by sequence) that needs `p` decorated.
     pub fn key_for(&self, p: ChunkPos) -> Option<Key> {
-        self.list
-            .iter()
-            .filter(|t| t.level_at(p) <= level::FEATURES as u32)
-            .map(|t| (t.seq, t.band))
-            .min()
-            .map(|(s, b)| (s, b, p.z, p.x))
+        self.list.iter().filter(|t| t.level_at(p) <= level::FEATURES as u32).map(|t| (t.seq, t.band)).min().map(|(s, b)| (s, b, p.z, p.x))
     }
 }
 

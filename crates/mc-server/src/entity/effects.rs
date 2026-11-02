@@ -61,10 +61,34 @@ use Kind::*;
 
 /// vanilla MobEffects in registration (= protocol id) order.
 pub static DEFS: [EffectDef; 40] = [
-    e("minecraft:speed", Beneficial, 3402751, Plain, &[(attr::MOVEMENT_SPEED, "minecraft:effect.speed", 0.20000000298023224, Op::AddMultipliedTotal)]),
-    e("minecraft:slowness", Harmful, 9154528, Plain, &[(attr::MOVEMENT_SPEED, "minecraft:effect.slowness", -0.15000000596046448, Op::AddMultipliedTotal)]),
-    e("minecraft:haste", Beneficial, 14270531, Plain, &[(attr::ATTACK_SPEED, "minecraft:effect.haste", 0.10000000149011612, Op::AddMultipliedTotal)]),
-    e("minecraft:mining_fatigue", Harmful, 4866583, Plain, &[(attr::ATTACK_SPEED, "minecraft:effect.mining_fatigue", -0.10000000149011612, Op::AddMultipliedTotal)]),
+    e(
+        "minecraft:speed",
+        Beneficial,
+        3402751,
+        Plain,
+        &[(attr::MOVEMENT_SPEED, "minecraft:effect.speed", 0.20000000298023224, Op::AddMultipliedTotal)],
+    ),
+    e(
+        "minecraft:slowness",
+        Harmful,
+        9154528,
+        Plain,
+        &[(attr::MOVEMENT_SPEED, "minecraft:effect.slowness", -0.15000000596046448, Op::AddMultipliedTotal)],
+    ),
+    e(
+        "minecraft:haste",
+        Beneficial,
+        14270531,
+        Plain,
+        &[(attr::ATTACK_SPEED, "minecraft:effect.haste", 0.10000000149011612, Op::AddMultipliedTotal)],
+    ),
+    e(
+        "minecraft:mining_fatigue",
+        Harmful,
+        4866583,
+        Plain,
+        &[(attr::ATTACK_SPEED, "minecraft:effect.mining_fatigue", -0.10000000149011612, Op::AddMultipliedTotal)],
+    ),
     e("minecraft:strength", Beneficial, 16762624, Plain, &[(attr::ATTACK_DAMAGE, "minecraft:effect.strength", 3.0, Op::AddValue)]),
     e("minecraft:instant_health", Beneficial, 16262179, InstantHealth, &[]),
     e("minecraft:instant_damage", Harmful, 11101546, InstantDamage, &[]),
@@ -74,7 +98,13 @@ pub static DEFS: [EffectDef; 40] = [
     e("minecraft:resistance", Beneficial, 9520880, Plain, &[]),
     e("minecraft:fire_resistance", Beneficial, 16750848, Plain, &[]),
     e("minecraft:water_breathing", Beneficial, 10017472, Plain, &[]),
-    e("minecraft:invisibility", Beneficial, 16185078, Plain, &[(attr::WAYPOINT_TRANSMIT_RANGE, "minecraft:effect.waypoint_transmit_range_hide", -1.0, Op::AddMultipliedTotal)]),
+    e(
+        "minecraft:invisibility",
+        Beneficial,
+        16185078,
+        Plain,
+        &[(attr::WAYPOINT_TRANSMIT_RANGE, "minecraft:effect.waypoint_transmit_range_hide", -1.0, Op::AddMultipliedTotal)],
+    ),
     e("minecraft:blindness", Harmful, 2039587, Plain, &[]),
     e("minecraft:night_vision", Beneficial, 12779366, Plain, &[]),
     e("minecraft:hunger", Harmful, 5797459, Hunger, &[]),

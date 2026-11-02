@@ -128,7 +128,15 @@ impl BlockBehaviour for Door {
         play(ctx, Some(player), pos, s, s.bool_prop("open"));
         InteractionResult::Success
     }
-    fn neighbor_changed(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, changed: Block, _o: Option<super::super::Orientation>, _m: bool) {
+    fn neighbor_changed(
+        &self,
+        state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        changed: Block,
+        _o: Option<super::super::Orientation>,
+        _m: bool,
+    ) {
         let other = if is_lower(state) { above(pos) } else { below(pos) };
         let signal = ctx.has_neighbor_signal(pos) || ctx.has_neighbor_signal(other);
         if state.block() != changed && signal != state.bool_prop("powered") {
@@ -177,7 +185,15 @@ impl BlockBehaviour for TrapDoor {
         play(ctx, Some(player), pos, s, s.bool_prop("open"));
         InteractionResult::Success
     }
-    fn neighbor_changed(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, _changed: Block, _o: Option<super::super::Orientation>, _m: bool) {
+    fn neighbor_changed(
+        &self,
+        state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        _changed: Block,
+        _o: Option<super::super::Orientation>,
+        _m: bool,
+    ) {
         let signal = ctx.has_neighbor_signal(pos);
         if signal != state.bool_prop("powered") {
             let mut s = state;
@@ -210,7 +226,13 @@ impl BlockBehaviour for Gate {
             crate::physics::Axis::Z => w(Direction::West) || w(Direction::East),
             _ => w(Direction::North) || w(Direction::South),
         };
-        Some(b.default_state().with_prop("facing", dir.name()).with_bool("open", open).with_bool("powered", open).with_bool("in_wall", in_wall))
+        Some(
+            b.default_state()
+                .with_prop("facing", dir.name())
+                .with_bool("open", open)
+                .with_bool("powered", open)
+                .with_bool("in_wall", in_wall),
+        )
     }
     fn update_shape(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, dir: Direction, _np: BlockPos, n: BlockState) -> BlockState {
         if super::facing(state).is_some_and(|f| f.clock_wise().axis() == dir.axis()) {
@@ -237,7 +259,15 @@ impl BlockBehaviour for Gate {
         play(ctx, Some(player), pos, s2, s2.bool_prop("open"));
         InteractionResult::Success
     }
-    fn neighbor_changed(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, _changed: Block, _o: Option<super::super::Orientation>, _m: bool) {
+    fn neighbor_changed(
+        &self,
+        state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        _changed: Block,
+        _o: Option<super::super::Orientation>,
+        _m: bool,
+    ) {
         let power = ctx.has_neighbor_signal(pos);
         if state.bool_prop("powered") != power {
             ctx.set_block(pos, state.with_bool("powered", power).with_bool("open", power), flags::UPDATE_CLIENTS);

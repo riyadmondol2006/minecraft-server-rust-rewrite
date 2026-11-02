@@ -233,11 +233,7 @@ pub fn ensure_for_state(ctx: &mut Ctx, pos: BlockPos, state: BlockState) {
 /// vanilla `BlockEntity.preRemoveSideEffects`: containers drop their contents; moving pistons
 /// finish their move (`PistonMovingBlockEntity.finalTick`).
 pub fn pre_remove_side_effects(ctx: &mut Ctx, pos: BlockPos, _old: BlockState) {
-    let piston = ctx
-        .level
-        .block_entity(pos)
-        .and_then(|be| be.logic_as::<piston::PistonMovingBlockEntity>())
-        .copied();
+    let piston = ctx.level.block_entity(pos).and_then(|be| be.logic_as::<piston::PistonMovingBlockEntity>()).copied();
     if let Some(p) = piston {
         crate::redstone::piston::pre_remove_final_tick(ctx, pos, &p);
         return;

@@ -34,10 +34,7 @@ fn argon2() -> Argon2<'static> {
 
 pub fn hash_password(password: &str) -> anyhow::Result<String> {
     let salt = SaltString::generate(&mut rand::rngs::OsRng);
-    argon2()
-        .hash_password(password.as_bytes(), &salt)
-        .map(|h| h.to_string())
-        .map_err(|e| anyhow::anyhow!("hash failed: {e}"))
+    argon2().hash_password(password.as_bytes(), &salt).map(|h| h.to_string()).map_err(|e| anyhow::anyhow!("hash failed: {e}"))
 }
 
 pub fn verify_password(password: &str, hash: &str) -> bool {
@@ -144,11 +141,9 @@ pub enum LoginResult {
 pub fn check_credentials(db: &Db, username: &str, password: &str) -> LoginResult {
     let row = db
         .with(|c| {
-            c.query_row(
-                "SELECT *, password_hash, locked_until, failed_logins FROM users WHERE username=?1",
-                [username],
-                |r| Ok((row_to_user(r)?, r.get::<_, String>("password_hash")?, r.get::<_, i64>("locked_until")?)),
-            )
+            c.query_row("SELECT *, password_hash, locked_until, failed_logins FROM users WHERE username=?1", [username], |r| {
+                Ok((row_to_user(r)?, r.get::<_, String>("password_hash")?, r.get::<_, i64>("locked_until")?))
+            })
             .optional()
         })
         .ok()
@@ -222,15 +217,7 @@ pub fn lookup_session(db: &Db, token: &str) -> Option<SessionInfo> {
                 "SELECT s.csrf, s.mfa_pending, s.last_seen, s.expires_at, u.* FROM sessions s JOIN users u ON u.id = s.user_id
                  WHERE s.id_hash = ?1",
                 [&id_hash],
-                |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, i64>(1)? != 0,
-                        r.get::<_, i64>(2)?,
-                        r.get::<_, i64>(3)?,
-                        row_to_user(r)?,
-                    ))
-                },
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? != 0, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, row_to_user(r)?)),
             )
             .optional()
         })
@@ -263,9 +250,7 @@ pub fn delete_session(db: &Db, id_hash: &str) {
 }
 
 pub fn delete_user_sessions(db: &Db, user_id: i64, except: Option<&str>) {
-    let _ = db.with(|c| {
-        c.execute("DELETE FROM sessions WHERE user_id=?1 AND id_hash != ?2", params![user_id, except.unwrap_or("")])
-    });
+    let _ = db.with(|c| c.execute("DELETE FROM sessions WHERE user_id=?1 AND id_hash != ?2", params![user_id, except.unwrap_or("")]));
 }
 
 pub fn purge_expired(db: &Db) {
@@ -386,11 +371,9 @@ pub fn verify_user_totp(db: &Db, user_id: i64, code: &str) -> bool {
     if step as i64 <= last_step {
         return false;
     }
-    db.with(|c| {
-        c.execute("UPDATE users SET totp_last_step=?2 WHERE id=?1 AND totp_last_step < ?2", params![user_id, step as i64])
-    })
-    .map(|n| n == 1)
-    .unwrap_or(false)
+    db.with(|c| c.execute("UPDATE users SET totp_last_step=?2 WHERE id=?1 AND totp_last_step < ?2", params![user_id, step as i64]))
+        .map(|n| n == 1)
+        .unwrap_or(false)
 }
 
 /// Generate 10 recovery codes; returns (plain codes, JSON of hashes).

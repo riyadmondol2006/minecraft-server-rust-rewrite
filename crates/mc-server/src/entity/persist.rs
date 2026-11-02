@@ -30,8 +30,22 @@ pub fn uuid_from_tag(t: &Tag) -> Option<Uuid> {
 
 /// Keys of vanilla `Entity` (base) handled here.
 const BASE_KEYS: &[&str] = &[
-    "id", "Pos", "Motion", "Rotation", "fall_distance", "Fire", "Air", "OnGround", "Invulnerable", "PortalCooldown",
-    "InvulnerableTime", "UUID", "Silent", "NoGravity", "Tags", "CustomNameVisible",
+    "id",
+    "Pos",
+    "Motion",
+    "Rotation",
+    "fall_distance",
+    "Fire",
+    "Air",
+    "OnGround",
+    "Invulnerable",
+    "PortalCooldown",
+    "InvulnerableTime",
+    "UUID",
+    "Silent",
+    "NoGravity",
+    "Tags",
+    "CustomNameVisible",
 ];
 
 /// vanilla Entity.saveWithId (`id` + base + type-specific + preserved raw keys).
@@ -311,4 +325,3 @@ mod tests {
         assert_eq!(s.get("SomethingNew"), Some(&Tag::Int(1)), "unknown keys survive");
     }
 }
-

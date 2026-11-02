@@ -59,9 +59,10 @@ fn produces_corals(ctx: &Ctx, pos: BlockPos) -> bool {
     let Some(data) = crate::data::installed() else { return false };
     let Some(name) = data.biome_names.get(biome) else { return false };
     let res = crate::item::resources::get();
-    let (Some(ids), Some(names)) =
-        (res.tag_ids("minecraft:worldgen/biome", "minecraft:produces_corals_from_bonemeal"), res.registry_names.get("minecraft:worldgen/biome"))
-    else {
+    let (Some(ids), Some(names)) = (
+        res.tag_ids("minecraft:worldgen/biome", "minecraft:produces_corals_from_bonemeal"),
+        res.registry_names.get("minecraft:worldgen/biome"),
+    ) else {
         return false;
     };
     ids.iter().any(|&i| names.get(i as usize) == Some(name))

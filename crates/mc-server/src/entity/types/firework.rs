@@ -266,7 +266,10 @@ impl EntityLogic for FireworkRocket {
         self.life = nbt.get("Life").and_then(|v| v.as_i32()).unwrap_or(0);
         self.lifetime = nbt.get("LifeTime").and_then(|v| v.as_i32()).unwrap_or(0);
         let item = nbt.get("FireworksItem").and_then(|v| v.as_compound()).and_then(ItemStack::from_nbt).filter(|s| !s.is_empty());
-        e.data.set(DATA_ITEM, DataValue::Item(item.unwrap_or_else(|| ItemStack::of("minecraft:firework_rocket", 1).unwrap_or(ItemStack::EMPTY))));
+        e.data.set(
+            DATA_ITEM,
+            DataValue::Item(item.unwrap_or_else(|| ItemStack::of("minecraft:firework_rocket", 1).unwrap_or(ItemStack::EMPTY))),
+        );
         e.data.set(DATA_SHOT_AT_ANGLE, DataValue::Bool(nbt.get("ShotAtAngle").and_then(|v| v.as_bool()).unwrap_or(false)));
     }
     fn owned_keys(&self) -> &'static [&'static str] {

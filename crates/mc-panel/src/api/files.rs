@@ -44,12 +44,22 @@ pub async fn list(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<Stri
     for e in std::fs::read_dir(&p).map_err(internal)?.flatten().take(10_000) {
         let Ok(md) = e.metadata() else { continue };
         let ft = e.file_type().map_err(internal)?;
-        let kind = if ft.is_symlink() { "symlink" } else if ft.is_dir() { "dir" } else if ft.is_file() { "file" } else { "other" };
+        let kind = if ft.is_symlink() {
+            "symlink"
+        } else if ft.is_dir() {
+            "dir"
+        } else if ft.is_file() {
+            "file"
+        } else {
+            "other"
+        };
         let modified = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs());
         entries.push(json!({"name": e.file_name().to_string_lossy(), "type": kind, "size": md.len(), "modified": modified}));
     }
     entries.sort_by(|a, b| (a["type"] != "dir", a["name"].as_str()).cmp(&(b["type"] != "dir", b["name"].as_str())));
-    Ok(Json(json!({"path": fsutil::relative(&r, &p), "entries": entries, "running": inst.is_alive(), "max_upload_mb": app.cfg.max_upload_mb, "max_text_bytes": MAX_TEXT})))
+    Ok(Json(
+        json!({"path": fsutil::relative(&r, &p), "entries": entries, "running": inst.is_alive(), "max_upload_mb": app.cfg.max_upload_mb, "max_text_bytes": MAX_TEXT}),
+    ))
 }
 
 pub async fn read(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<PathQuery>) -> ApiResult<Json<Value>> {
@@ -69,7 +79,13 @@ pub async fn read(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<Stri
     Ok(Json(json!({"path": q.path, "content": text, "size": m.len()})))
 }
 
-pub async fn write(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<PathQuery>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+pub async fn write(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Query(q): Query<PathQuery>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     let content = b["content"].as_str().ok_or_else(|| bad("content (string) is required"))?;
     if content.len() as u64 > MAX_TEXT {
@@ -103,7 +119,12 @@ pub async fn stream_file(p: &FsPath, name: &str, mime: &str) -> ApiResult<Respon
     Ok(r)
 }
 
-pub async fn download(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<PathQuery>) -> ApiResult<Response> {
+pub async fn download(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Query(q): Query<PathQuery>,
+) -> ApiResult<Response> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     let p = fsutil::resolve(&root(&inst), &q.path)?;
     if !std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
@@ -140,7 +161,13 @@ pub async fn body_to_file(body: Body, dest: &FsPath, max: u64) -> ApiResult<u64>
     Ok(n)
 }
 
-pub async fn upload(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<PathQuery>, body: Body) -> ApiResult<Json<Value>> {
+pub async fn upload(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Query(q): Query<PathQuery>,
+    body: Body,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     let r = root(&inst);
     let p = fsutil::resolve(&r, &q.path)?;
@@ -148,9 +175,10 @@ pub async fn upload(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
         return Err(bad("invalid target path (parent directory must exist)"));
     }
     if let Ok(m) = std::fs::symlink_metadata(&p)
-        && (!m.is_file() || q.overwrite != Some(true)) {
-            return Err(conflict("file exists (set overwrite=true to replace)"));
-        }
+        && (!m.is_file() || q.overwrite != Some(true))
+    {
+        return Err(conflict("file exists (set overwrite=true to replace)"));
+    }
     // Short temp name: the target name may already be 255 bytes long.
     let tmp = p.with_file_name(format!(".upload-{}", crate::auth::random_token(8)));
     let n = body_to_file(body, &tmp, app.cfg.max_upload_mb << 20).await?;
@@ -159,7 +187,12 @@ pub async fn upload(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
     Ok(Json(json!({"ok": true, "bytes": n})))
 }
 
-pub async fn mkdir(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<PathQuery>) -> ApiResult<Json<Value>> {
+pub async fn mkdir(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Query(q): Query<PathQuery>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     let p = fsutil::resolve(&root(&inst), &q.path)?;
     if p.exists() {
@@ -193,7 +226,12 @@ pub async fn rename(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
     Ok(Json(json!({"ok": true})))
 }
 
-pub async fn delete(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<PathQuery>) -> ApiResult<Json<Value>> {
+pub async fn delete(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Query(q): Query<PathQuery>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     let r = root(&inst);
     // The final component may be a symlink: it is unlinked, never followed.

@@ -48,10 +48,8 @@ pub fn replace_textures(properties: &mut Vec<Property>, skin: Option<Property>) 
 }
 
 /// Java's `Base64.getDecoder()` accepts missing padding; mirror that.
-const LENIENT: GeneralPurpose = GeneralPurpose::new(
-    &base64::alphabet::STANDARD,
-    GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
-);
+const LENIENT: GeneralPurpose =
+    GeneralPurpose::new(&base64::alphabet::STANDARD, GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent));
 
 /// Decode a textures property value (base64 → JSON). `None` when it is not valid.
 pub fn decode_textures_json(value: &str) -> Option<Value> {
@@ -90,19 +88,11 @@ pub fn decode_textures(property: &Property) -> Option<TexturesInfo> {
     let textures = obj.get("textures").and_then(Value::as_object);
     let skin = textures.and_then(|t| t.get("SKIN")).and_then(Value::as_object);
     let skin_url = skin.and_then(|s| s.get("url")).and_then(Value::as_str).map(str::to_owned);
-    let model = match skin
-        .and_then(|s| s.get("metadata"))
-        .and_then(|m| m.get("model"))
-        .and_then(Value::as_str)
-    {
+    let model = match skin.and_then(|s| s.get("metadata")).and_then(|m| m.get("model")).and_then(Value::as_str) {
         Some("slim") => SkinVariant::Slim,
         _ => SkinVariant::Classic,
     };
-    let cape_url = textures
-        .and_then(|t| t.get("CAPE"))
-        .and_then(|c| c.get("url"))
-        .and_then(Value::as_str)
-        .map(str::to_owned);
+    let cape_url = textures.and_then(|t| t.get("CAPE")).and_then(|c| c.get("url")).and_then(Value::as_str).map(str::to_owned);
     Some(TexturesInfo {
         skin_url,
         model,
@@ -163,10 +153,7 @@ mod tests {
     #[test]
     fn serde_matches_authlib_layout() {
         let p = Property::textures("abc=", Some("sig=".into()));
-        assert_eq!(
-            serde_json::to_string(&p).unwrap(),
-            r#"{"name":"textures","value":"abc=","signature":"sig="}"#
-        );
+        assert_eq!(serde_json::to_string(&p).unwrap(), r#"{"name":"textures","value":"abc=","signature":"sig="}"#);
         let unsigned = Property::textures("abc=", None);
         assert_eq!(serde_json::to_string(&unsigned).unwrap(), r#"{"name":"textures","value":"abc="}"#);
         let back: Property = serde_json::from_str(r#"{"name":"textures","value":"v"}"#).unwrap();
@@ -224,11 +211,7 @@ mod tests {
 
     #[test]
     fn replace_textures_keeps_other_properties() {
-        let mut props = vec![
-            Property::new("other", "x", None),
-            Property::textures("old", None),
-            Property::textures("old2", None),
-        ];
+        let mut props = vec![Property::new("other", "x", None), Property::textures("old", None), Property::textures("old2", None)];
         replace_textures(&mut props, Some(Property::textures("new", Some("s".into()))));
         assert_eq!(props.len(), 2);
         assert_eq!(first_textures(&props).unwrap().value, "new");

@@ -66,7 +66,9 @@ pub fn quick_move(m: &mut Menu, ctx: &mut Ctx, player: usize, s: usize) -> ItemS
         on_quick_craft(m, ctx, player, s, &stack, &clicked);
     } else if is_fuel(&clicked) {
         // vanilla: `if (moveItemStackTo(fuel) || (ingredient.mayPlace && !moveItemStackTo(ingredient))) return EMPTY`
-        if move_item_stack_to(m, ctx, player, &mut stack, 4, 5, false) || (is_ingredient(&stack) && !move_item_stack_to(m, ctx, player, &mut stack, 3, 4, false)) {
+        if move_item_stack_to(m, ctx, player, &mut stack, 4, 5, false)
+            || (is_ingredient(&stack) && !move_item_stack_to(m, ctx, player, &mut stack, 3, 4, false))
+        {
             return ItemStack::EMPTY;
         }
     } else if is_ingredient(&stack) {

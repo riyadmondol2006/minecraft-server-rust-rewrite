@@ -34,7 +34,12 @@ pub fn nodes() -> &'static [NodeDef] {
 /// Parsed argument properties per node (lazy, once).
 pub fn props(i: usize) -> &'static serde_json::Value {
     static P: OnceLock<Vec<serde_json::Value>> = OnceLock::new();
-    &P.get_or_init(|| nodes().iter().map(|n| if n.props.is_empty() { serde_json::Value::Null } else { serde_json::from_str(n.props).unwrap_or_default() }).collect())[i]
+    &P.get_or_init(|| {
+        nodes()
+            .iter()
+            .map(|n| if n.props.is_empty() { serde_json::Value::Null } else { serde_json::from_str(n.props).unwrap_or_default() })
+            .collect()
+    })[i]
 }
 
 /// Literal children by name, per node (vanilla `CommandNode.literals`).
@@ -43,7 +48,9 @@ fn literal_index(i: usize) -> &'static HashMap<&'static str, usize> {
     &L.get_or_init(|| {
         nodes()
             .iter()
-            .map(|n| n.children.iter().filter(|c| nodes()[**c as usize].kind == 1).map(|c| (nodes()[*c as usize].name, *c as usize)).collect())
+            .map(|n| {
+                n.children.iter().filter(|c| nodes()[**c as usize].kind == 1).map(|c| (nodes()[*c as usize].name, *c as usize)).collect()
+            })
             .collect()
     })[i]
 }
@@ -346,7 +353,11 @@ fn parser_properties(parser: &str, p: &serde_json::Value) -> Vec<u8> {
             w.put_u8(multiple as u8);
         }
         "minecraft:time" => w.put_i32(p.get("min").and_then(|v| v.as_i64()).unwrap_or(0) as i32),
-        "minecraft:resource_or_tag" | "minecraft:resource_or_tag_key" | "minecraft:resource" | "minecraft:resource_key" | "minecraft:resource_selector" => {
+        "minecraft:resource_or_tag"
+        | "minecraft:resource_or_tag_key"
+        | "minecraft:resource"
+        | "minecraft:resource_key"
+        | "minecraft:resource_selector" => {
             w.put_str(p.get("registry").and_then(|v| v.as_str()).unwrap_or("minecraft:block"));
         }
         _ => {}
@@ -359,7 +370,12 @@ fn parser_properties(parser: &str, p: &serde_json::Value) -> Vec<u8> {
 fn asks_server(parser: &str) -> bool {
     matches!(
         parser,
-        "minecraft:resource_location" | "minecraft:function" | "minecraft:loot_table" | "minecraft:loot_predicate" | "minecraft:loot_modifier" | "minecraft:dialog"
+        "minecraft:resource_location"
+            | "minecraft:function"
+            | "minecraft:loot_table"
+            | "minecraft:loot_predicate"
+            | "minecraft:loot_modifier"
+            | "minecraft:dialog"
     )
 }
 

@@ -96,7 +96,15 @@ fn use_ammo(ctx: &mut Ctx, i: usize, weapon: &ItemStack, slot: Option<usize>, pr
 
 /// Spawn an arrow fired by player `i` (vanilla createProjectile + shootFromRotation +
 /// spawnProjectile): `power` and `uncertainty` as for `Projectile.shoot`.
-pub fn shoot_arrow_from_player(ctx: &mut Ctx, i: usize, weapon: &ItemStack, projectile: ItemStack, power: f32, uncertainty: f32, crit: bool) -> Option<crate::entity::Handle> {
+pub fn shoot_arrow_from_player(
+    ctx: &mut Ctx,
+    i: usize,
+    weapon: &ItemStack,
+    projectile: ItemStack,
+    power: f32,
+    uncertainty: f32,
+    crit: bool,
+) -> Option<crate::entity::Handle> {
     let p = &ctx.players[i];
     let owner = (p.profile.id, p.entity_id, true);
     let (pos, eye) = (p.pos, p.eye_pos().y);
@@ -150,7 +158,13 @@ fn next_damage_will_break(s: &ItemStack) -> bool {
 /// vanilla `EnchantmentHelper.getTridentSpinAttackStrength` (riptide)
 pub fn trident_spin_attack_strength(s: &ItemStack) -> f32 {
     let mut r = mc_worldgen::random::LegacyRandom::new(0);
-    crate::enchant::effects::modify(s, "minecraft:trident_spin_attack_strength", 0.0, &mut r, crate::enchant::effects::Requirements::Unchecked)
+    crate::enchant::effects::modify(
+        s,
+        "minecraft:trident_spin_attack_strength",
+        0.0,
+        &mut r,
+        crate::enchant::effects::Requirements::Unchecked,
+    )
 }
 
 /// vanilla `Entity.isInWaterOrRain` for a player
@@ -162,7 +176,8 @@ fn player_in_water_or_rain(ctx: &Ctx, i: usize) -> bool {
     if !ctx.level.is_raining() {
         return false;
     }
-    let bp = mc_protocol::types::BlockPos::new(crate::physics::floor(p.pos.x), crate::physics::floor(p.pos.y), crate::physics::floor(p.pos.z));
+    let bp =
+        mc_protocol::types::BlockPos::new(crate::physics::floor(p.pos.x), crate::physics::floor(p.pos.y), crate::physics::floor(p.pos.z));
     let top = mc_protocol::types::BlockPos::new(bp.x, crate::physics::floor(p.bounding_box().max[1]), bp.z);
     ctx.is_raining_at(bp) || ctx.is_raining_at(top)
 }
@@ -195,7 +210,9 @@ pub fn trident_release(ctx: &mut Ctx, i: usize, main_hand: bool, remaining: i32)
         return;
     }
     let sound = crate::enchant::effects::pick_highest_level(&stack, "minecraft:trident_sound")
-        .and_then(|v| v.as_str().map(mc_registry::qualified).or_else(|| v.get("sound_id").and_then(|x| x.as_str()).map(mc_registry::qualified)))
+        .and_then(|v| {
+            v.as_str().map(mc_registry::qualified).or_else(|| v.get("sound_id").and_then(|x| x.as_str()).map(mc_registry::qualified))
+        })
         .unwrap_or_else(|| "minecraft:item.trident.throw".to_owned());
     crate::advancement::stats::award(ctx, i, "minecraft:used", "minecraft:trident", 1);
     // ItemStack.hurtWithoutBreaking(1, player)
@@ -224,7 +241,12 @@ pub fn trident_release(ctx: &mut Ctx, i: usize, main_hand: bool, remaining: i32)
         logic.set_owner(Some((owner.0, owner.1, true)));
         let id = ctx.ids.allocate();
         let at = Vec3::new(pos.x, eye - 0.10000000149011612, pos.z);
-        let mut e = crate::entity::Entity::new(crate::entity::types::kind("minecraft:trident"), id, at, Box::new(crate::entity::types::arrow::ArrowEntity::new_trident(0)));
+        let mut e = crate::entity::Entity::new(
+            crate::entity::types::kind("minecraft:trident"),
+            id,
+            at,
+            Box::new(crate::entity::types::arrow::ArrowEntity::new_trident(0)),
+        );
         {
             logic.set_trident_item(&mut e.base, &thrown);
             if infinite {
@@ -236,7 +258,8 @@ pub fn trident_release(ctx: &mut Ctx, i: usize, main_hand: bool, remaining: i32)
             let yd = -crate::physics::mth_sin((x_rot * d) as f64);
             let zd = crate::physics::mth_cos((y_rot * d) as f64) * crate::physics::mth_cos((x_rot * d) as f64);
             logic.shoot(&mut e.base, xd as f64, yd as f64, zd as f64, 2.5, 1.0);
-            e.base.delta = Vec3::new(e.base.delta.x + known.x, e.base.delta.y + if on_ground { 0.0 } else { known.y }, e.base.delta.z + known.z);
+            e.base.delta =
+                Vec3::new(e.base.delta.x + known.x, e.base.delta.y + if on_ground { 0.0 } else { known.y }, e.base.delta.z + known.z);
         }
         e.logic = Box::new(logic);
         let tpos = e.base.pos;
@@ -322,7 +345,14 @@ fn set_charged(s: &mut ItemStack, list: &[ItemStack]) {
 /// vanilla `CrossbowItem.getChargeDuration` (quick charge: `crossbow_charge_time`)
 pub fn crossbow_charge_duration(s: &ItemStack) -> i32 {
     let mut r = mc_worldgen::random::LegacyRandom::new(0);
-    let t = crate::enchant::effects::modify(s, "minecraft:crossbow_charge_time", 1.25, &mut r, crate::enchant::effects::Requirements::Unchecked).max(0.0);
+    let t = crate::enchant::effects::modify(
+        s,
+        "minecraft:crossbow_charge_time",
+        1.25,
+        &mut r,
+        crate::enchant::effects::Requirements::Unchecked,
+    )
+    .max(0.0);
     crate::physics::floor((t * 20.0) as f64)
 }
 
@@ -349,7 +379,9 @@ pub fn crossbow_use_tick(ctx: &mut Ctx, i: usize, main_hand: bool, remaining: i3
     let sounds = crate::enchant::effects::pick_highest_level(&stack, "minecraft:crossbow_charging_sounds");
     let sound = |k: &str, default: &str| -> Option<String> {
         match &sounds {
-            Some(v) => v.get(k).and_then(|x| x.as_str().map(mc_registry::qualified).or_else(|| x.get("sound_id").and_then(|i| i.as_str()).map(mc_registry::qualified))),
+            Some(v) => v.get(k).and_then(|x| {
+                x.as_str().map(mc_registry::qualified).or_else(|| x.get("sound_id").and_then(|i| i.as_str()).map(mc_registry::qualified))
+            }),
             None => Some(default.to_owned()),
         }
     };
@@ -386,7 +418,14 @@ fn try_load_projectiles(ctx: &mut Ctx, i: usize, weapon_slot: usize) -> bool {
     let weapon = ctx.players[i].inventory[weapon_slot].clone();
     // EnchantmentHelper.processProjectileCount (multishot)
     let mut r = mc_worldgen::random::LegacyRandom::new(0);
-    let count = (crate::enchant::effects::modify(&weapon, "minecraft:projectile_count", 1.0, &mut r, crate::enchant::effects::Requirements::Unchecked) as i32).max(0);
+    let count = (crate::enchant::effects::modify(
+        &weapon,
+        "minecraft:projectile_count",
+        1.0,
+        &mut r,
+        crate::enchant::effects::Requirements::Unchecked,
+    ) as i32)
+        .max(0);
     let copy = projectile.clone();
     let mut drawn = Vec::new();
     for k in 0..count {
@@ -413,7 +452,13 @@ fn draw_ammo(ctx: &mut Ctx, i: usize, weapon: &ItemStack, slot: Option<usize>, p
         let mut r = mc_worldgen::random::LegacyRandom::new(0);
         let p2 = projectile.clone();
         let params = move |lvl: i32| crate::enchant::effects::item_params(&p2, lvl);
-        crate::enchant::effects::modify(weapon, "minecraft:ammo_use", 1.0, &mut r, crate::enchant::effects::Requirements::Loot { ctx, params: &params }) as i32
+        crate::enchant::effects::modify(
+            weapon,
+            "minecraft:ammo_use",
+            1.0,
+            &mut r,
+            crate::enchant::effects::Requirements::Loot { ctx, params: &params },
+        ) as i32
     };
     if n > projectile.count {
         return ItemStack::EMPTY;
@@ -483,7 +528,14 @@ pub fn perform_shooting(ctx: &mut Ctx, i: usize, main_hand: bool, power: f32, un
     }
     // EnchantmentHelper.processProjectileSpread (multishot: 10°)
     let mut r = mc_worldgen::random::LegacyRandom::new(0);
-    let max_angle = crate::enchant::effects::modify(&weapon, "minecraft:projectile_spread", 0.0, &mut r, crate::enchant::effects::Requirements::Unchecked).max(0.0);
+    let max_angle = crate::enchant::effects::modify(
+        &weapon,
+        "minecraft:projectile_spread",
+        0.0,
+        &mut r,
+        crate::enchant::effects::Requirements::Unchecked,
+    )
+    .max(0.0);
     let n = charged.len();
     let step = if n == 1 { 0.0 } else { 2.0 * max_angle / (n - 1) as f32 };
     let offset = (((n - 1) % 2) as f32 * step) / 2.0;
@@ -500,7 +552,8 @@ pub fn perform_shooting(ctx: &mut Ctx, i: usize, main_hand: bool, power: f32, un
         // shootProjectile: the view vector rotated about the up vector by `angle`
         let up = crate::entity::types::firework::view_vector(x_rot - 90.0, y_rot);
         let view = crate::entity::types::firework::view_vector(x_rot, y_rot);
-        let shot = rotate_about([view.x as f32, view.y as f32, view.z as f32], [up.x as f32, up.y as f32, up.z as f32], angle * 0.017453292);
+        let shot =
+            rotate_about([view.x as f32, view.y as f32, view.z as f32], [up.x as f32, up.y as f32, up.z as f32], angle * 0.017453292);
         if is_firework(projectile) {
             let at = Vec3::new(pos.x, eye_y - 0.15000000596046448, pos.z);
             let mut rocket = crate::entity::types::firework::new_rocket(ctx, at, projectile, Some((owner.0, owner.1)), true);
@@ -512,13 +565,27 @@ pub fn perform_shooting(ctx: &mut Ctx, i: usize, main_hand: bool, power: f32, un
             }
             ctx.add_fresh_entity(rocket);
         } else {
-            let mut arrow = crate::entity::types::arrow::new_from_shooter(ctx, pos, eye_y, (owner.0, owner.1, true), projectile.clone(), Some(weapon.clone()));
+            let mut arrow = crate::entity::types::arrow::new_from_shooter(
+                ctx,
+                pos,
+                eye_y,
+                (owner.0, owner.1, true),
+                projectile.clone(),
+                Some(weapon.clone()),
+            );
             {
                 let crate::entity::Entity { base, logic } = &mut arrow;
                 if let Some(a) = logic.as_any_mut().downcast_mut::<crate::entity::types::arrow::ArrowEntity>() {
                     // the AbstractArrow constructor: piercing from the weapon (projectile_piercing)
                     let mut r = mc_worldgen::random::LegacyRandom::new(0);
-                    let pierce = (crate::enchant::effects::modify(&weapon, "minecraft:projectile_piercing", 0.0, &mut r, crate::enchant::effects::Requirements::Unchecked) as i32).max(0);
+                    let pierce = (crate::enchant::effects::modify(
+                        &weapon,
+                        "minecraft:projectile_piercing",
+                        0.0,
+                        &mut r,
+                        crate::enchant::effects::Requirements::Unchecked,
+                    ) as i32)
+                        .max(0);
                     if pierce > 0 {
                         crate::entity::types::arrow::ArrowEntity::set_pierce_level(base, pierce.min(127) as u8);
                     }

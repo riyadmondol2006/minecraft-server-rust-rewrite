@@ -65,7 +65,6 @@ pub fn look_at_entity<T: BrainMob>(m: &mut T, target: i32) {
     m.brain().mem.set(Mem::LookTarget, MemVal::Look(Tracker::entity(target, true)));
 }
 
-
 // ---- MoveToTargetSink --------------------------------------------------------------------------
 
 /// vanilla `MoveToTargetSink(minTimeout = 150, maxTimeout = 250)`
@@ -253,18 +252,29 @@ impl<T: BrainMob> Task<T> for LookAtTargetSink {
 }
 
 /// vanilla `SetEntityLookTarget.create(predicate, maxDist)`
-pub fn set_entity_look_target<T: BrainMob>(name: &'static str, pred: impl Fn(&TargetInfo) -> bool + Send + 'static, max_dist: f32) -> Box<dyn Behavior<T>> {
+pub fn set_entity_look_target<T: BrainMob>(
+    name: &'static str,
+    pred: impl Fn(&TargetInfo) -> bool + Send + 'static,
+    max_dist: f32,
+) -> Box<dyn Behavior<T>> {
     let max_sqr = max_dist * max_dist;
-    OneShot::new(name, &[absent(Mem::LookTarget), present(Mem::NearestVisibleLivingEntities)], move |m: &mut T, e: &mut EntityBase, ctx: &mut Ctx, _t| {
-        let found = m.brain_ref().mem.find_closest_visible(ctx, e, |t| pred(t) && dist_sqr(t.pos, e.pos) <= max_sqr as f64 && !e.passengers.contains(&t.id));
-        match found {
-            Some(t) => {
-                m.brain().mem.set(Mem::LookTarget, MemVal::Look(Tracker::entity(t.id, true)));
-                true
+    OneShot::new(
+        name,
+        &[absent(Mem::LookTarget), present(Mem::NearestVisibleLivingEntities)],
+        move |m: &mut T, e: &mut EntityBase, ctx: &mut Ctx, _t| {
+            let found = m
+                .brain_ref()
+                .mem
+                .find_closest_visible(ctx, e, |t| pred(t) && dist_sqr(t.pos, e.pos) <= max_sqr as f64 && !e.passengers.contains(&t.id));
+            match found {
+                Some(t) => {
+                    m.brain().mem.set(Mem::LookTarget, MemVal::Look(Tracker::entity(t.id, true)));
+                    true
+                }
+                None => false,
             }
-            None => false,
-        }
-    })
+        },
+    )
 }
 
 /// `SetEntityLookTarget.create(EntityType, maxDist)`
@@ -291,106 +301,142 @@ pub fn set_walk_target_from_look_target<T: BrainMob>(speed: f32, close: i32) -> 
 
 /// vanilla `InteractWith.of(type, range, selfFilter, targetFilter, memory, speed, stopDistance)`
 #[allow(clippy::too_many_arguments)]
-pub fn interact_with<T: BrainMob>(kind: &'static str, range: i32, self_filter: impl Fn(&T, &EntityBase, &Ctx) -> bool + Send + 'static, target_filter: impl Fn(&Ctx, &TargetInfo) -> bool + Send + 'static, target_mem: Mem, speed: f32, stop: i32) -> Box<dyn Behavior<T>> {
+pub fn interact_with<T: BrainMob>(
+    kind: &'static str,
+    range: i32,
+    self_filter: impl Fn(&T, &EntityBase, &Ctx) -> bool + Send + 'static,
+    target_filter: impl Fn(&Ctx, &TargetInfo) -> bool + Send + 'static,
+    target_mem: Mem,
+    speed: f32,
+    stop: i32,
+) -> Box<dyn Behavior<T>> {
     let k = crate::entity::types::kind(kind);
     let range_sqr = (range * range) as f64;
-    OneShot::new("InteractWith", &[registered(target_mem), registered(Mem::LookTarget), absent(Mem::WalkTarget), present(Mem::NearestVisibleLivingEntities)], move |m: &mut T, e, ctx, _t| {
-        let valid = |t: &TargetInfo| t.kind == k && target_filter(ctx, t);
-        let any = m.brain_ref().mem.find_closest_visible(ctx, e, valid).is_some();
-        if !self_filter(m, e, ctx) || !any {
-            return false;
-        }
-        let closest = m.brain_ref().mem.find_closest_visible(ctx, e, |t| dist_sqr(t.pos, e.pos) <= range_sqr && t.kind == k && target_filter(ctx, t));
-        if let Some(t) = closest {
-            let st = m.brain();
-            st.mem.set(target_mem, MemVal::Entity(t.id));
-            st.mem.set(Mem::LookTarget, MemVal::Look(Tracker::entity(t.id, true)));
-            st.mem.set(Mem::WalkTarget, MemVal::Walk(WalkTarget::to_entity(t.id, speed, stop)));
-        }
-        true
-    })
+    OneShot::new(
+        "InteractWith",
+        &[registered(target_mem), registered(Mem::LookTarget), absent(Mem::WalkTarget), present(Mem::NearestVisibleLivingEntities)],
+        move |m: &mut T, e, ctx, _t| {
+            let valid = |t: &TargetInfo| t.kind == k && target_filter(ctx, t);
+            let any = m.brain_ref().mem.find_closest_visible(ctx, e, valid).is_some();
+            if !self_filter(m, e, ctx) || !any {
+                return false;
+            }
+            let closest = m
+                .brain_ref()
+                .mem
+                .find_closest_visible(ctx, e, |t| dist_sqr(t.pos, e.pos) <= range_sqr && t.kind == k && target_filter(ctx, t));
+            if let Some(t) = closest {
+                let st = m.brain();
+                st.mem.set(target_mem, MemVal::Entity(t.id));
+                st.mem.set(Mem::LookTarget, MemVal::Look(Tracker::entity(t.id, true)));
+                st.mem.set(Mem::WalkTarget, MemVal::Walk(WalkTarget::to_entity(t.id, speed, stop)));
+            }
+            true
+        },
+    )
 }
 
 /// vanilla `SetLookAndInteract.create(type, interactionRange)`
 pub fn set_look_and_interact<T: BrainMob>(kind: &'static str, range: i32) -> Box<dyn Behavior<T>> {
     let k = crate::entity::types::kind(kind);
     let r2 = (range * range) as f64;
-    OneShot::new("SetLookAndInteract", &[registered(Mem::LookTarget), absent(Mem::InteractionTarget), present(Mem::NearestVisibleLivingEntities)], move |m: &mut T, e, ctx, _t| {
-        let Some(t) = m.brain_ref().mem.find_closest_visible(ctx, e, |t| dist_sqr(t.pos, e.pos) <= r2 && t.kind == k) else { return false };
-        let st = m.brain();
-        st.mem.set(Mem::InteractionTarget, MemVal::Entity(t.id));
-        st.mem.set(Mem::LookTarget, MemVal::Look(Tracker::entity(t.id, true)));
-        true
-    })
+    OneShot::new(
+        "SetLookAndInteract",
+        &[registered(Mem::LookTarget), absent(Mem::InteractionTarget), present(Mem::NearestVisibleLivingEntities)],
+        move |m: &mut T, e, ctx, _t| {
+            let Some(t) = m.brain_ref().mem.find_closest_visible(ctx, e, |t| dist_sqr(t.pos, e.pos) <= r2 && t.kind == k) else {
+                return false;
+            };
+            let st = m.brain();
+            st.mem.set(Mem::InteractionTarget, MemVal::Entity(t.id));
+            st.mem.set(Mem::LookTarget, MemVal::Look(Tracker::entity(t.id, true)));
+            true
+        },
+    )
 }
 
 /// vanilla `GoToWantedItem.create(speed, interruptOngoingWalk, maxDistToWalk)`
 pub fn go_to_wanted_item<T: BrainMob>(speed: f32, interrupt: bool, max_dist: i32) -> Box<dyn Behavior<T>> {
     let walk = if interrupt { registered(Mem::WalkTarget) } else { absent(Mem::WalkTarget) };
-    OneShot::new("GoToWantedItem", &[registered(Mem::LookTarget), walk, present(Mem::NearestVisibleWantedItem), registered(Mem::ItemPickupCooldownTicks)], move |m: &mut T, e, ctx, _t| {
-        let Some(item) = m.brain_ref().mem.entity(Mem::NearestVisibleWantedItem) else { return false };
-        let Some(h) = ctx.level.entities.handle_of_id(item) else { return false };
-        let Some(ip) = ctx.level.entities.get(h).map(|x| x.base.pos) else { return false };
-        let cooldown = m.brain_ref().mem.has(Mem::ItemPickupCooldownTicks);
-        // vanilla item.closerThan(body, maxDist): distanceToSqr < maxDist²
-        let close = dist_sqr(ip, e.pos) < (max_dist * max_dist) as f64;
-        let border = ctx.level.border_box().is_within_bounds(ip.x.floor() + 0.5, ip.z.floor() + 0.5, 0.0);
-        if !cooldown && close && border && m.ai().can_pick_up_loot {
-            let st = m.brain();
-            st.mem.set(Mem::LookTarget, MemVal::Look(Tracker::entity(item, true)));
-            st.mem.set(Mem::WalkTarget, MemVal::Walk(WalkTarget::to_entity(item, speed, 0)));
-            return true;
-        }
-        false
-    })
+    OneShot::new(
+        "GoToWantedItem",
+        &[registered(Mem::LookTarget), walk, present(Mem::NearestVisibleWantedItem), registered(Mem::ItemPickupCooldownTicks)],
+        move |m: &mut T, e, ctx, _t| {
+            let Some(item) = m.brain_ref().mem.entity(Mem::NearestVisibleWantedItem) else { return false };
+            let Some(h) = ctx.level.entities.handle_of_id(item) else { return false };
+            let Some(ip) = ctx.level.entities.get(h).map(|x| x.base.pos) else { return false };
+            let cooldown = m.brain_ref().mem.has(Mem::ItemPickupCooldownTicks);
+            // vanilla item.closerThan(body, maxDist): distanceToSqr < maxDist²
+            let close = dist_sqr(ip, e.pos) < (max_dist * max_dist) as f64;
+            let border = ctx.level.border_box().is_within_bounds(ip.x.floor() + 0.5, ip.z.floor() + 0.5, 0.0);
+            if !cooldown && close && border && m.ai().can_pick_up_loot {
+                let st = m.brain();
+                st.mem.set(Mem::LookTarget, MemVal::Look(Tracker::entity(item, true)));
+                st.mem.set(Mem::WalkTarget, MemVal::Walk(WalkTarget::to_entity(item, speed, 0)));
+                return true;
+            }
+            false
+        },
+    )
 }
 
 /// vanilla `InteractWithDoor.create()`: opens doors on the path, closes the ones passed.
 pub fn interact_with_door<T: BrainMob>() -> Box<dyn Behavior<T>> {
     let mut last_node: Option<BlockPos> = None;
     let mut cooldown = 0i32;
-    OneShot::new("InteractWithDoor", &[present(Mem::Path), registered(Mem::DoorsToClose), registered(Mem::NearestLivingEntities)], move |m: &mut T, e, ctx, _t| {
-        let Some(MemVal::Path(serial)) = m.brain_ref().mem.get(Mem::Path).cloned() else { return false };
-        let Some(path) = m.ai().nav.path_by_serial(serial).cloned() else { return false };
-        if path.not_started() || path.is_done() {
-            return false;
-        }
-        let next = path.next_node_pos();
-        if last_node == Some(next) {
-            cooldown = 20;
-        } else {
-            cooldown -= 1;
-            if cooldown > 0 {
+    OneShot::new(
+        "InteractWithDoor",
+        &[present(Mem::Path), registered(Mem::DoorsToClose), registered(Mem::NearestLivingEntities)],
+        move |m: &mut T, e, ctx, _t| {
+            let Some(MemVal::Path(serial)) = m.brain_ref().mem.get(Mem::Path).cloned() else { return false };
+            let Some(path) = m.ai().nav.path_by_serial(serial).cloned() else { return false };
+            if path.not_started() || path.is_done() {
                 return false;
             }
-        }
-        last_node = Some(next);
-        let from = path.node_pos(path.next - 1);
-        let dim = ctx.level.dim.name.clone();
-        let mut doors: Option<Vec<GlobalPos>> = match m.brain_ref().mem.get(Mem::DoorsToClose) {
-            Some(MemVal::GlobalPosSet(v)) => Some(v.clone()),
-            _ => None,
-        };
-        let interactable = |s: mc_data::BlockState| crate::block::tags::state_has(s, "minecraft:mob_interactable_doors") && crate::block::registry::is_instance(s.block(), "DoorBlock");
-        let fs = ctx.block_state(from);
-        if interactable(fs) {
-            if fs.get("open") != Some("true") {
-                set_door_open(ctx, fs, from, true);
+            let next = path.next_node_pos();
+            if last_node == Some(next) {
+                cooldown = 20;
+            } else {
+                cooldown -= 1;
+                if cooldown > 0 {
+                    return false;
+                }
             }
-            remember_door(&mut doors, &dim, from);
-        }
-        let ts = ctx.block_state(next);
-        if interactable(ts) && ts.get("open") != Some("true") {
-            set_door_open(ctx, ts, next, true);
-            remember_door(&mut doors, &dim, next);
-        }
-        if let Some(mut set) = doors {
-            let nearest = m.brain_ref().mem.get(Mem::NearestLivingEntities).map(|_| m.brain_ref().mem.entities(Mem::NearestLivingEntities).to_vec());
-            close_doors_passed(ctx, e, Some(from), Some(next), &mut set, nearest.as_deref());
-            m.brain().mem.set(Mem::DoorsToClose, MemVal::GlobalPosSet(set));
-        }
-        true
-    })
+            last_node = Some(next);
+            let from = path.node_pos(path.next - 1);
+            let dim = ctx.level.dim.name.clone();
+            let mut doors: Option<Vec<GlobalPos>> = match m.brain_ref().mem.get(Mem::DoorsToClose) {
+                Some(MemVal::GlobalPosSet(v)) => Some(v.clone()),
+                _ => None,
+            };
+            let interactable = |s: mc_data::BlockState| {
+                crate::block::tags::state_has(s, "minecraft:mob_interactable_doors")
+                    && crate::block::registry::is_instance(s.block(), "DoorBlock")
+            };
+            let fs = ctx.block_state(from);
+            if interactable(fs) {
+                if fs.get("open") != Some("true") {
+                    set_door_open(ctx, fs, from, true);
+                }
+                remember_door(&mut doors, &dim, from);
+            }
+            let ts = ctx.block_state(next);
+            if interactable(ts) && ts.get("open") != Some("true") {
+                set_door_open(ctx, ts, next, true);
+                remember_door(&mut doors, &dim, next);
+            }
+            if let Some(mut set) = doors {
+                let nearest = m
+                    .brain_ref()
+                    .mem
+                    .get(Mem::NearestLivingEntities)
+                    .map(|_| m.brain_ref().mem.entities(Mem::NearestLivingEntities).to_vec());
+                close_doors_passed(ctx, e, Some(from), Some(next), &mut set, nearest.as_deref());
+                m.brain().mem.set(Mem::DoorsToClose, MemVal::GlobalPosSet(set));
+            }
+            true
+        },
+    )
 }
 
 /// vanilla `DoorBlock.setOpen(entity, level, state, pos, open)`: flags 10, open/close sound
@@ -416,7 +462,14 @@ fn remember_door(doors: &mut Option<Vec<GlobalPos>>, dim: &str, pos: BlockPos) {
 }
 
 /// vanilla `InteractWithDoor.closeDoorsThatIHaveOpenedOrPassedThrough`
-pub fn close_doors_passed(ctx: &mut Ctx, e: &EntityBase, from: Option<BlockPos>, to: Option<BlockPos>, doors: &mut Vec<GlobalPos>, nearest: Option<&[i32]>) {
+pub fn close_doors_passed(
+    ctx: &mut Ctx,
+    e: &EntityBase,
+    from: Option<BlockPos>,
+    to: Option<BlockPos>,
+    doors: &mut Vec<GlobalPos>,
+    nearest: Option<&[i32]>,
+) {
     let dim = ctx.level.dim.name.clone();
     let mut keep = Vec::new();
     for g in std::mem::take(doors) {
@@ -430,7 +483,9 @@ pub fn close_doors_passed(ctx: &mut Ctx, e: &EntityBase, from: Option<BlockPos>,
             continue;
         }
         let s = ctx.block_state(p);
-        if !(crate::block::tags::state_has(s, "minecraft:mob_interactable_doors") && crate::block::registry::is_instance(s.block(), "DoorBlock")) {
+        if !(crate::block::tags::state_has(s, "minecraft:mob_interactable_doors")
+            && crate::block::registry::is_instance(s.block(), "DoorBlock"))
+        {
             continue;
         }
         if s.get("open") != Some("true") {
@@ -671,20 +726,27 @@ pub fn acquire_poi<T: BrainMob>(
             *a = p2(ctx, mob, ti as u8);
         }
         let mut attempts: Vec<i64> = Vec::new();
-        let list = poi::find_all_closest_first_with_type(ctx, |ty| allowed[ty as usize], center, 48, poi::Occupancy::HasSpace, |p| {
-            let key = poi::pos_key(p);
-            match cache.iter().find(|(k, _)| *k == key) {
-                None => true,
-                Some((_, r)) => {
-                    if t < r.next {
-                        false
-                    } else {
-                        attempts.push(key);
-                        true
+        let list = poi::find_all_closest_first_with_type(
+            ctx,
+            |ty| allowed[ty as usize],
+            center,
+            48,
+            poi::Occupancy::HasSpace,
+            |p| {
+                let key = poi::pos_key(p);
+                match cache.iter().find(|(k, _)| *k == key) {
+                    None => true,
+                    Some((_, r)) => {
+                        if t < r.next {
+                            false
+                        } else {
+                            attempts.push(key);
+                            true
+                        }
                     }
                 }
-            }
-        });
+            },
+        );
         for key in attempts {
             if let Some((_, r)) = cache.iter_mut().find(|(k, _)| *k == key) {
                 r.mark(ctx, t);
@@ -742,13 +804,16 @@ pub fn validate_nearby_poi<T: BrainMob>(pred: impl Fn(&T, u8) -> bool + Send + '
 
 fn bed_is_occupied(ctx: &Ctx, pos: BlockPos, e: &EntityBase) -> bool {
     let s = ctx.block_state(pos);
-    crate::block::tags::state_has(s, "minecraft:villagers_can_sleep_on_bed") && s.get("occupied") == Some("true") && !crate::entity::living::sleep::is_sleeping(e)
+    crate::block::tags::state_has(s, "minecraft:villagers_can_sleep_on_bed")
+        && s.get("occupied") == Some("true")
+        && !crate::entity::living::sleep::is_sleeping(e)
 }
 
 /// vanilla bedIsOccupiedByVillager: a sleeping villager whose box intersects the block
 fn bed_is_occupied_by_villager(ctx: &Ctx, pos: BlockPos) -> bool {
     let villager = crate::entity::types::kind("minecraft:villager");
-    let area = crate::physics::Aabb::new(pos.x as f64, pos.y as f64, pos.z as f64, pos.x as f64 + 1.0, pos.y as f64 + 1.0, pos.z as f64 + 1.0);
+    let area =
+        crate::physics::Aabb::new(pos.x as f64, pos.y as f64, pos.z as f64, pos.x as f64 + 1.0, pos.y as f64 + 1.0, pos.z as f64 + 1.0);
     let mut found = false;
     ctx.level.entities.query(&area, |_, x| {
         if x.base.kind == villager && x.base.bb().intersects(&area) && crate::entity::living::sleep::is_sleeping(&x.base) {
@@ -777,18 +842,25 @@ pub fn set_closest_home_as_walk_target<T: BrainMob>(speed: f32) -> Box<dyn Behav
         let mut tried = 0;
         last_update = ctx.game_time() + ctx.level.random.next_int_bound(20) as i64;
         let lu = last_update;
-        let pois = poi::find_all_with_type(ctx, |t| t == poi::types::HOME, center, 48, poi::Occupancy::Any, |p| {
-            let key = poi::pos_key(p);
-            if cache.contains_key(&key) {
-                return false;
-            }
-            tried += 1;
-            if tried >= 5 {
-                return false;
-            }
-            cache.insert(key, lu + 40);
-            true
-        });
+        let pois = poi::find_all_with_type(
+            ctx,
+            |t| t == poi::types::HOME,
+            center,
+            48,
+            poi::Occupancy::Any,
+            |p| {
+                let key = poi::pos_key(p);
+                if cache.contains_key(&key) {
+                    return false;
+                }
+                tried += 1;
+                if tried >= 5 {
+                    return false;
+                }
+                cache.insert(key, lu + 40);
+                true
+            },
+        );
         let path = find_path_to_pois(m, e, ctx, &pois);
         match path {
             Some(p) if p.can_reach() => {
@@ -812,10 +884,19 @@ pub fn set_closest_home_as_walk_target<T: BrainMob>(speed: f32) -> Box<dyn Behav
 pub fn locate_hiding_place<T: BrainMob>(radius: i32, speed: f32, close: i32) -> Box<OneShot<T>> {
     OneShot::new(
         "LocateHidingPlace",
-        &[absent(Mem::WalkTarget), registered(Mem::Home), registered(Mem::HidingPlace), registered(Mem::Path), registered(Mem::LookTarget), registered(Mem::BreedTarget), registered(Mem::InteractionTarget)],
+        &[
+            absent(Mem::WalkTarget),
+            registered(Mem::Home),
+            registered(Mem::HidingPlace),
+            registered(Mem::Path),
+            registered(Mem::LookTarget),
+            registered(Mem::BreedTarget),
+            registered(Mem::InteractionTarget),
+        ],
         move |m: &mut T, e, ctx, _t| {
             let center = e.block_position();
-            let near = poi::find(ctx, |t| t == poi::types::HOME, |_| true, center, close + 1, poi::Occupancy::Any).filter(|p| memory::closer_to_center_than(*p, e.pos, close as f64));
+            let near = poi::find(ctx, |t| t == poi::types::HOME, |_| true, center, close + 1, poi::Occupancy::Any)
+                .filter(|p| memory::closer_to_center_than(*p, e.pos, close as f64));
             let pos = match near {
                 Some(p) => Some(p),
                 None => {
@@ -928,7 +1009,13 @@ impl<T: BrainMob> Task<T> for SleepInBed {
         "SleepInBed"
     }
     fn entry(&self) -> Vec<(Mem, Cond)> {
-        vec![present(Mem::Home), registered(Mem::LastWoken), registered(Mem::LastSlept), registered(Mem::WalkTarget), registered(Mem::CantReachWalkTargetSince)]
+        vec![
+            present(Mem::Home),
+            registered(Mem::LastWoken),
+            registered(Mem::LastSlept),
+            registered(Mem::WalkTarget),
+            registered(Mem::CantReachWalkTargetSince),
+        ]
     }
     fn never_times_out(&self) -> bool {
         true
@@ -948,7 +1035,9 @@ impl<T: BrainMob> Task<T> for SleepInBed {
             }
         }
         let s = ctx.block_state(home.pos);
-        memory::closer_to_center_than(home.pos, e.pos, 2.0) && crate::block::tags::state_has(s, "minecraft:villagers_can_sleep_on_bed") && s.get("occupied") != Some("true")
+        memory::closer_to_center_than(home.pos, e.pos, 2.0)
+            && crate::block::tags::state_has(s, "minecraft:villagers_can_sleep_on_bed")
+            && s.get("occupied") != Some("true")
     }
     fn can_still_use(&mut self, m: &mut T, e: &mut EntityBase, _ctx: &mut Ctx, _time: i64) -> bool {
         let Some(home) = m.brain_ref().mem.global_pos(Mem::Home).cloned() else { return false };
@@ -960,7 +1049,8 @@ impl<T: BrainMob> Task<T> for SleepInBed {
         }
         if let Some(MemVal::GlobalPosSet(doors)) = m.brain_ref().mem.get(Mem::DoorsToClose).cloned() {
             let mut doors = doors;
-            let nearest = m.brain_ref().mem.get(Mem::NearestLivingEntities).map(|_| m.brain_ref().mem.entities(Mem::NearestLivingEntities).to_vec());
+            let nearest =
+                m.brain_ref().mem.get(Mem::NearestLivingEntities).map(|_| m.brain_ref().mem.entities(Mem::NearestLivingEntities).to_vec());
             close_doors_passed(ctx, e, None, None, &mut doors, nearest.as_deref());
             m.brain().mem.set(Mem::DoorsToClose, MemVal::GlobalPosSet(doors));
         }
@@ -1034,7 +1124,9 @@ pub fn go_to_closest_village<T: BrainMob>(speed: f32, close: i32) -> Box<dyn Beh
         let mut target = None;
         for _ in 0..5 {
             let candidates = village_weights(ctx, bp, 15, 7);
-            let w = move |_c: &Ctx, p: BlockPos| -> f64 { -(candidates.iter().find(|(k, _)| *k == (p.x >> 4, p.y >> 4, p.z >> 4)).map(|(_, d)| *d).unwrap_or(7) as f64) };
+            let w = move |_c: &Ctx, p: BlockPos| -> f64 {
+                -(candidates.iter().find(|(k, _)| *k == (p.x >> 4, p.y >> 4, p.z >> 4)).map(|(_, d)| *d).unwrap_or(7) as f64)
+            };
             if let Some(land) = random_pos::land_pos(e, m.ai(), ctx, 15, 7, &w) {
                 let lp = memory::containing(land);
                 let d = poi::sections_to_village(ctx, lp.x >> 4, lp.y >> 4, lp.z >> 4);

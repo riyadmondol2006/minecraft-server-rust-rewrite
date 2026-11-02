@@ -3,8 +3,8 @@
 
 use serde_json::Value;
 
-use crate::density::parse::{normalize_id, Loader, PResult};
 use crate::density::DfError;
+use crate::density::parse::{Loader, PResult, normalize_id};
 use crate::tags::resolve_tag;
 
 /// Elements of a holder set, each either `Value::String(id)` (registry reference, normalized) or

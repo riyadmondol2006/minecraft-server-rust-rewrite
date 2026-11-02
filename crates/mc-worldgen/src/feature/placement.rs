@@ -6,12 +6,12 @@ use serde_json::Value;
 use super::blocks::{self, Dir};
 use super::predicate::BlockPredicate;
 use super::{FeatureLoader, PlacedFeature};
-use crate::density::parse::{int_value, PResult};
 use crate::density::DfError;
+use crate::density::parse::{PResult, int_value};
 use crate::proto::Hm;
 use crate::random::Rng;
 use crate::region::WorldGenRegion;
-use crate::valueprov::{get, opt_bool, type_name, HeightProvider, IntProvider};
+use crate::valueprov::{HeightProvider, IntProvider, get, opt_bool, type_name};
 
 fn err<T>(m: impl Into<String>) -> PResult<T> {
     Err(DfError(m.into()))
@@ -97,7 +97,10 @@ impl Placement {
                 interior: opt_bool(v, "include_interior", true)?,
             },
             "minecraft:environment_scan" => {
-                let dir = get(v, "direction_of_search")?.as_str().and_then(Dir::from_name).ok_or_else(|| DfError("bad direction_of_search".into()))?;
+                let dir = get(v, "direction_of_search")?
+                    .as_str()
+                    .and_then(Dir::from_name)
+                    .ok_or_else(|| DfError("bad direction_of_search".into()))?;
                 if dir.is_horizontal() {
                     return err("direction_of_search must be vertical");
                 }
@@ -152,7 +155,14 @@ impl Placement {
     }
 
     /// vanilla `PlacementModifier.modify(context, random, origin, output)`.
-    pub fn modify(&self, ctx: &mut PlacementContext, r: &mut WorldGenRegion, rnd: &mut dyn Rng, o: (i32, i32, i32), out: &mut Vec<(i32, i32, i32)>) {
+    pub fn modify(
+        &self,
+        ctx: &mut PlacementContext,
+        r: &mut WorldGenRegion,
+        rnd: &mut dyn Rng,
+        o: (i32, i32, i32),
+        out: &mut Vec<(i32, i32, i32)>,
+    ) {
         let (x, y, z) = o;
         match self {
             Placement::BlockPredicateFilter(p) => {

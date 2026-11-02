@@ -387,7 +387,10 @@ pub fn random(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> 
                 g.levels[s.level].random.next_int_bound(bound).wrapping_add(min)
             };
             if mode == "roll" {
-                let msg = Component::translatable("commands.random.roll", vec![s.display.clone(), t(v.to_string()), t(min.to_string()), t(max.to_string())]);
+                let msg = Component::translatable(
+                    "commands.random.roll",
+                    vec![s.display.clone(), t(v.to_string()), t(min.to_string()), t(max.to_string())],
+                );
                 tracing::info!("{}", msg.to_plain());
                 for p in &g.players {
                     p.system_message(msg.clone());

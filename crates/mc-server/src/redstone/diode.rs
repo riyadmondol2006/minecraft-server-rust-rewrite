@@ -91,16 +91,25 @@ fn input_signal(ctx: &Ctx, pos: BlockPos, state: BlockState) -> i32 {
 pub fn item_frame_analog_output(ctx: &Ctx, dir: Direction, t_pos: BlockPos) -> Option<i32> {
     let frame = crate::entity::types::kind("minecraft:item_frame");
     let glow = crate::entity::types::kind("minecraft:glow_item_frame");
-    let area = crate::physics::Aabb::new(t_pos.x as f64, t_pos.y as f64, t_pos.z as f64, t_pos.x as f64 + 1.0, t_pos.y as f64 + 1.0, t_pos.z as f64 + 1.0);
+    let area = crate::physics::Aabb::new(
+        t_pos.x as f64,
+        t_pos.y as f64,
+        t_pos.z as f64,
+        t_pos.x as f64 + 1.0,
+        t_pos.y as f64 + 1.0,
+        t_pos.z as f64 + 1.0,
+    );
     let mut found: Vec<i32> = Vec::new();
     ctx.level.entities.query(&area, |_, e| {
         if e.base.removed.is_some() || (e.base.kind != frame && e.base.kind != glow) {
             return true;
         }
         let raw = &e.base.raw;
-        let (Some(x), Some(y), Some(z)) =
-            (raw.get("TileX").and_then(|v| v.as_i32()), raw.get("TileY").and_then(|v| v.as_i32()), raw.get("TileZ").and_then(|v| v.as_i32()))
-        else {
+        let (Some(x), Some(y), Some(z)) = (
+            raw.get("TileX").and_then(|v| v.as_i32()),
+            raw.get("TileY").and_then(|v| v.as_i32()),
+            raw.get("TileZ").and_then(|v| v.as_i32()),
+        ) else {
             return true;
         };
         let facing = match raw.get("Facing").and_then(|v| v.as_i32()) {
@@ -183,7 +192,10 @@ fn calculate_output_signal(ctx: &Ctx, pos: BlockPos, state: BlockState) -> i32 {
 
 /// The comparator block entity's `OutputSignal`.
 fn comparator_output(ctx: &Ctx, pos: BlockPos) -> i32 {
-    ctx.level.block_entity(pos).and_then(|be| be.logic_as::<crate::block_entity::comparator::ComparatorBlockEntity>()).map_or(0, |c| c.output)
+    ctx.level
+        .block_entity(pos)
+        .and_then(|be| be.logic_as::<crate::block_entity::comparator::ComparatorBlockEntity>())
+        .map_or(0, |c| c.output)
 }
 
 /// vanilla `DiodeBlock.shouldPrioritize`
@@ -242,7 +254,9 @@ fn check_tick_on_neighbor(ctx: &mut Ctx, pos: BlockPos, state: BlockState) {
 fn refresh_output_state(ctx: &mut Ctx, pos: BlockPos, state: BlockState) {
     let value = calculate_output_signal(ctx, pos, state);
     let mut old = 0;
-    if let Some(c) = ctx.level.block_entity_mut(pos).and_then(|be| be.logic_as_mut::<crate::block_entity::comparator::ComparatorBlockEntity>()) {
+    if let Some(c) =
+        ctx.level.block_entity_mut(pos).and_then(|be| be.logic_as_mut::<crate::block_entity::comparator::ComparatorBlockEntity>())
+    {
         old = c.output;
         c.output = value;
         if old != value {

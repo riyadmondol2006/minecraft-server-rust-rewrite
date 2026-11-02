@@ -217,11 +217,14 @@ mod tests {
     fn brewing_recipes_resolve() {
         let Some(res) = crate::item::resources::install_vanilla_for_tests() else { return };
         let mut water = ItemStack::of("minecraft:potion", 1).unwrap();
-        water.set_component("minecraft:potion_contents", Tag::Compound({
-            let mut c = Compound::new();
-            c.insert("potion".into(), Tag::String("minecraft:water".into()));
-            c
-        }));
+        water.set_component(
+            "minecraft:potion_contents",
+            Tag::Compound({
+                let mut c = Compound::new();
+                c.insert("potion".into(), Tag::String("minecraft:water".into()));
+                c
+            }),
+        );
         let wart = ItemStack::of("minecraft:nether_wart", 1).unwrap();
         let r = res.recipes.brewing_recipe_for(&water, &wart).expect("water + nether wart");
         let RecipeKind::Brewing { output, .. } = &r.kind else { panic!() };

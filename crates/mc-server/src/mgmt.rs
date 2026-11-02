@@ -71,8 +71,7 @@ async fn heartbeat(shared: Arc<Shared>) {
 }
 
 fn status_snapshot(shared: &Shared) -> Value {
-    let players: Vec<Value> =
-        shared.online.read().iter().map(|p| json!({ "id": p.id.to_string(), "name": p.name })).collect();
+    let players: Vec<Value> = shared.online.read().iter().map(|p| json!({ "id": p.id.to_string(), "name": p.name })).collect();
     json!({
         "players": players,
         "started": shared.started.load(std::sync::atomic::Ordering::Relaxed),
@@ -108,21 +107,23 @@ async fn handle(shared: Arc<Shared>, stream: TcpStream, peer: SocketAddr) -> any
     let callback = |req: &Request, mut resp: Response| -> Result<Response, ErrorResponse> {
         let h = req.headers();
         if let Some(auth) = h.get("authorization").and_then(|v| v.to_str().ok())
-            && let Some(token) = auth.strip_prefix("Bearer ") {
-                return if key_eq(token.trim(), &secret) { Ok(resp) } else { Err(unauthorized("Invalid API key")) };
-            }
+            && let Some(token) = auth.strip_prefix("Bearer ")
+        {
+            return if key_eq(token.trim(), &secret) { Ok(resp) } else { Err(unauthorized("Invalid API key")) };
+        }
         if let Some(proto) = h.get("sec-websocket-protocol").and_then(|v| v.to_str().ok())
-            && let Some(token) = proto.strip_prefix("minecraft-v1,") {
-                let origin = h.get("origin").and_then(|v| v.to_str().ok()).unwrap_or("");
-                if origin.is_empty() || !origins.contains(origin) {
-                    return Err(unauthorized("Origin Not Allowed"));
-                }
-                if !key_eq(token.trim(), &secret) {
-                    return Err(unauthorized("Invalid API key"));
-                }
-                resp.headers_mut().insert("Sec-WebSocket-Protocol", HeaderValue::from_static(SUBPROTOCOL));
-                return Ok(resp);
+            && let Some(token) = proto.strip_prefix("minecraft-v1,")
+        {
+            let origin = h.get("origin").and_then(|v| v.to_str().ok()).unwrap_or("");
+            if origin.is_empty() || !origins.contains(origin) {
+                return Err(unauthorized("Origin Not Allowed"));
             }
+            if !key_eq(token.trim(), &secret) {
+                return Err(unauthorized("Invalid API key"));
+            }
+            resp.headers_mut().insert("Sec-WebSocket-Protocol", HeaderValue::from_static(SUBPROTOCOL));
+            return Ok(resp);
+        }
         Err(unauthorized("Missing API key"))
     };
     let ws = match tokio_tungstenite::accept_hdr_async(stream, callback).await {
@@ -248,39 +249,101 @@ async fn call(shared: &Arc<Shared>, req: Value) -> Option<Value> {
 
 /// Method names served by mcrs (vanilla `minecraft:*` plus `mcrs:*` extensions).
 pub const METHODS: &[&str] = &[
-    "minecraft:allowlist", "minecraft:allowlist/set", "minecraft:allowlist/add", "minecraft:allowlist/remove",
-    "minecraft:allowlist/clear", "minecraft:bans", "minecraft:bans/set", "minecraft:bans/add", "minecraft:bans/remove",
-    "minecraft:bans/clear", "minecraft:ip_bans", "minecraft:ip_bans/set", "minecraft:ip_bans/add",
-    "minecraft:ip_bans/remove", "minecraft:ip_bans/clear", "minecraft:players", "minecraft:players/kick",
-    "minecraft:operators", "minecraft:operators/set", "minecraft:operators/add", "minecraft:operators/remove",
-    "minecraft:operators/clear", "minecraft:server/status", "minecraft:server/save", "minecraft:server/stop",
-    "minecraft:server/system_message", "minecraft:serversettings/autosave", "minecraft:serversettings/autosave/set",
-    "minecraft:serversettings/difficulty", "minecraft:serversettings/difficulty/set",
-    "minecraft:serversettings/enforce_allowlist", "minecraft:serversettings/enforce_allowlist/set",
-    "minecraft:serversettings/use_allowlist", "minecraft:serversettings/use_allowlist/set",
-    "minecraft:serversettings/max_players", "minecraft:serversettings/max_players/set",
-    "minecraft:serversettings/pause_when_empty_seconds", "minecraft:serversettings/pause_when_empty_seconds/set",
-    "minecraft:serversettings/player_idle_timeout", "minecraft:serversettings/player_idle_timeout/set",
-    "minecraft:serversettings/allow_flight", "minecraft:serversettings/allow_flight/set",
-    "minecraft:serversettings/motd", "minecraft:serversettings/motd/set",
-    "minecraft:serversettings/spawn_protection_radius", "minecraft:serversettings/spawn_protection_radius/set",
-    "minecraft:serversettings/force_game_mode", "minecraft:serversettings/force_game_mode/set",
-    "minecraft:serversettings/game_mode", "minecraft:serversettings/game_mode/set",
-    "minecraft:serversettings/view_distance", "minecraft:serversettings/view_distance/set",
-    "minecraft:serversettings/simulation_distance", "minecraft:serversettings/simulation_distance/set",
-    "minecraft:serversettings/accept_transfers", "minecraft:serversettings/accept_transfers/set",
-    "minecraft:serversettings/status_heartbeat_interval", "minecraft:serversettings/status_heartbeat_interval/set",
+    "minecraft:allowlist",
+    "minecraft:allowlist/set",
+    "minecraft:allowlist/add",
+    "minecraft:allowlist/remove",
+    "minecraft:allowlist/clear",
+    "minecraft:bans",
+    "minecraft:bans/set",
+    "minecraft:bans/add",
+    "minecraft:bans/remove",
+    "minecraft:bans/clear",
+    "minecraft:ip_bans",
+    "minecraft:ip_bans/set",
+    "minecraft:ip_bans/add",
+    "minecraft:ip_bans/remove",
+    "minecraft:ip_bans/clear",
+    "minecraft:players",
+    "minecraft:players/kick",
+    "minecraft:operators",
+    "minecraft:operators/set",
+    "minecraft:operators/add",
+    "minecraft:operators/remove",
+    "minecraft:operators/clear",
+    "minecraft:server/status",
+    "minecraft:server/save",
+    "minecraft:server/stop",
+    "minecraft:server/system_message",
+    "minecraft:serversettings/autosave",
+    "minecraft:serversettings/autosave/set",
+    "minecraft:serversettings/difficulty",
+    "minecraft:serversettings/difficulty/set",
+    "minecraft:serversettings/enforce_allowlist",
+    "minecraft:serversettings/enforce_allowlist/set",
+    "minecraft:serversettings/use_allowlist",
+    "minecraft:serversettings/use_allowlist/set",
+    "minecraft:serversettings/max_players",
+    "minecraft:serversettings/max_players/set",
+    "minecraft:serversettings/pause_when_empty_seconds",
+    "minecraft:serversettings/pause_when_empty_seconds/set",
+    "minecraft:serversettings/player_idle_timeout",
+    "minecraft:serversettings/player_idle_timeout/set",
+    "minecraft:serversettings/allow_flight",
+    "minecraft:serversettings/allow_flight/set",
+    "minecraft:serversettings/motd",
+    "minecraft:serversettings/motd/set",
+    "minecraft:serversettings/spawn_protection_radius",
+    "minecraft:serversettings/spawn_protection_radius/set",
+    "minecraft:serversettings/force_game_mode",
+    "minecraft:serversettings/force_game_mode/set",
+    "minecraft:serversettings/game_mode",
+    "minecraft:serversettings/game_mode/set",
+    "minecraft:serversettings/view_distance",
+    "minecraft:serversettings/view_distance/set",
+    "minecraft:serversettings/simulation_distance",
+    "minecraft:serversettings/simulation_distance/set",
+    "minecraft:serversettings/accept_transfers",
+    "minecraft:serversettings/accept_transfers/set",
+    "minecraft:serversettings/status_heartbeat_interval",
+    "minecraft:serversettings/status_heartbeat_interval/set",
     "minecraft:serversettings/operator_user_permission_level",
-    "minecraft:serversettings/operator_user_permission_level/set", "minecraft:serversettings/hide_online_players",
-    "minecraft:serversettings/hide_online_players/set", "minecraft:serversettings/status_replies",
-    "minecraft:serversettings/status_replies/set", "minecraft:serversettings/entity_broadcast_range",
-    "minecraft:serversettings/entity_broadcast_range/set", "minecraft:gamerules", "minecraft:gamerules/update",
-    "mcrs:metrics", "mcrs:perf/report", "mcrs:pregen/start", "mcrs:pregen/status", "mcrs:pregen/pause", "mcrs:pregen/resume",
-    "mcrs:pregen/cancel", "mcrs:players/details", "mcrs:players/teleport", "mcrs:players/heal", "mcrs:players/feed",
-    "mcrs:players/effects/give", "mcrs:players/effects/clear", "mcrs:players/gamemode", "mcrs:players/give",
-    "mcrs:players/clear", "mcrs:players/xp", "mcrs:players/spawnpoint", "mcrs:players/kill", "mcrs:players/message",
-    "mcrs:skins/config", "mcrs:skins/config/set", "mcrs:skins/get", "mcrs:skins/set", "mcrs:skins/upload",
-    "mcrs:skins/reset", "mcrs:skins/list",
+    "minecraft:serversettings/operator_user_permission_level/set",
+    "minecraft:serversettings/hide_online_players",
+    "minecraft:serversettings/hide_online_players/set",
+    "minecraft:serversettings/status_replies",
+    "minecraft:serversettings/status_replies/set",
+    "minecraft:serversettings/entity_broadcast_range",
+    "minecraft:serversettings/entity_broadcast_range/set",
+    "minecraft:gamerules",
+    "minecraft:gamerules/update",
+    "mcrs:metrics",
+    "mcrs:perf/report",
+    "mcrs:pregen/start",
+    "mcrs:pregen/status",
+    "mcrs:pregen/pause",
+    "mcrs:pregen/resume",
+    "mcrs:pregen/cancel",
+    "mcrs:players/details",
+    "mcrs:players/teleport",
+    "mcrs:players/heal",
+    "mcrs:players/feed",
+    "mcrs:players/effects/give",
+    "mcrs:players/effects/clear",
+    "mcrs:players/gamemode",
+    "mcrs:players/give",
+    "mcrs:players/clear",
+    "mcrs:players/xp",
+    "mcrs:players/spawnpoint",
+    "mcrs:players/kill",
+    "mcrs:players/message",
+    "mcrs:skins/config",
+    "mcrs:skins/config/set",
+    "mcrs:skins/get",
+    "mcrs:skins/set",
+    "mcrs:skins/upload",
+    "mcrs:skins/reset",
+    "mcrs:skins/list",
 ];
 
 /// Minimal OpenRPC discovery document (method names only; parameter schemas follow vanilla).

@@ -26,7 +26,9 @@ pub fn enchanting_menu(container_id: i32, pos: BlockPos, seed: i32) -> Menu {
 
 /// vanilla `EnchantingTableBlock.BOOKSHELF_OFFSETS`
 pub fn bookshelf_offsets() -> impl Iterator<Item = (i32, i32, i32)> {
-    (-2..=2).flat_map(|x| (0..=1).flat_map(move |y| (-2..=2).map(move |z| (x, y, z)))).filter(|&(x, _, z): &(i32, i32, i32)| x.abs() == 2 || z.abs() == 2)
+    (-2..=2)
+        .flat_map(|x| (0..=1).flat_map(move |y| (-2..=2).map(move |z| (x, y, z))))
+        .filter(|&(x, _, z): &(i32, i32, i32)| x.abs() == 2 || z.abs() == 2)
 }
 
 /// vanilla `EnchantingTableBlock.isValidBookShelf`
@@ -34,7 +36,8 @@ pub fn is_valid_bookshelf(ctx: &Ctx, pos: BlockPos, (x, y, z): (i32, i32, i32)) 
     let provider = ctx.block_state(BlockPos::new(pos.x + x, pos.y + y, pos.z + z));
     // vanilla: offset.getX() / 2 (int division, toward zero)
     let between = ctx.block_state(BlockPos::new(pos.x + x / 2, pos.y + y, pos.z + z / 2));
-    ctx.block_in_tag("minecraft:enchantment_power_provider", provider.block()) && ctx.block_in_tag("minecraft:enchantment_power_transmitter", between.block())
+    ctx.block_in_tag("minecraft:enchantment_power_provider", provider.block())
+        && ctx.block_in_tag("minecraft:enchantment_power_transmitter", between.block())
 }
 
 /// Bookshelves counted by `slotsChanged`.
@@ -53,7 +56,8 @@ pub fn enchantment_list(rng: &mut LegacyRandom, seed: i32, item: &ItemStack, slo
     rng.set_seed(seed.wrapping_add(slot) as i64);
     let res = crate::item::resources::get();
     let Some(source) = table_enchantments(&res) else { return Vec::new() };
-    let mut list: Vec<(String, i32)> = enchant::select_enchantment(rng, item, cost, &source).into_iter().map(|(e, l)| (e.id.clone(), l)).collect();
+    let mut list: Vec<(String, i32)> =
+        enchant::select_enchantment(rng, item, cost, &source).into_iter().map(|(e, l)| (e.id.clone(), l)).collect();
     if item.is("minecraft:book") && list.len() > 1 {
         let i = rng.next_int_bound(list.len() as i32) as usize;
         list.remove(i);
@@ -91,7 +95,8 @@ pub fn offers(seed: i32, bookcases: i32, item: &ItemStack) -> ([i32; 3], [i32; 3
 
 /// vanilla `ItemStack.isEnchantable`: has `enchantable` and an empty `enchantments` component
 pub fn is_enchantable(s: &ItemStack) -> bool {
-    s.has_component("minecraft:enchantable") && s.component("minecraft:enchantments").and_then(|t| t.as_compound().map(|c| c.is_empty())).unwrap_or(false)
+    s.has_component("minecraft:enchantable")
+        && s.component("minecraft:enchantments").and_then(|t| t.as_compound().map(|c| c.is_empty())).unwrap_or(false)
 }
 
 /// vanilla `EnchantmentMenu.slotsChanged`

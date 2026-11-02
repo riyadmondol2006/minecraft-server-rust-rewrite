@@ -46,12 +46,10 @@ pub fn unpack_objective(v: &mut Value) {
     let Some(name) = v.get("CriteriaName").and_then(Value::as_str).map(str::to_owned) else { return };
     let (ty, id) = match name.find(':') {
         None => ("_special".to_owned(), name.clone()),
-        Some(colon) => {
-            match (by_dot(&name[..colon]), by_dot(&name[colon + 1..])) {
-                (Some(a), Some(b)) => (a, b),
-                _ => ("_special".to_owned(), name.clone()),
-            }
-        }
+        Some(colon) => match (by_dot(&name[..colon]), by_dot(&name[colon + 1..])) {
+            (Some(a), Some(b)) => (a, b),
+            _ => ("_special".to_owned(), name.clone()),
+        },
     };
     v.set("CriteriaType", map! { "type" => ty, "id" => id });
 }
@@ -63,11 +61,7 @@ fn by_dot(s: &str) -> Option<String> {
         Some(i) => (&s[..i], &s[i + 1..]),
         None => ("minecraft", s),
     };
-    if crate::ident::is_valid_namespace(ns) && crate::ident::is_valid_path(path) {
-        Some(format!("{ns}:{path}"))
-    } else {
-        None
-    }
+    if crate::ident::is_valid_namespace(ns) && crate::ident::is_valid_path(path) { Some(format!("{ns}:{path}")) } else { None }
 }
 
 fn pack_with_dot(loc: &str) -> String {

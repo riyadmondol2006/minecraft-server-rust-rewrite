@@ -41,7 +41,8 @@ impl Server {
         std::fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
         std::fs::write(dir.join("server.properties"), format!("{PROPS}server-port={port}\n")).unwrap();
         std::fs::write(dir.join("mcrs.toml"), "[skins]\nenabled = false\n").unwrap();
-        let mut child = cmd.current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn server");
+        let mut child =
+            cmd.current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn server");
         let stdin = child.stdin.take().unwrap();
         let out = child.stdout.take().unwrap();
         let err = child.stderr.take().unwrap();
@@ -126,7 +127,11 @@ impl Server {
                     let _ = (parts.next(), parts.next());
                     return parts.next().unwrap_or("").trim().to_owned();
                 }
-                if l.contains("No entity was found") || l.contains("Found no elements") || l.contains("commands.data.get.invalid") || l.contains("argument.entity.notfound") {
+                if l.contains("No entity was found")
+                    || l.contains("Found no elements")
+                    || l.contains("commands.data.get.invalid")
+                    || l.contains("argument.entity.notfound")
+                {
                     return "<none>".into();
                 }
             }

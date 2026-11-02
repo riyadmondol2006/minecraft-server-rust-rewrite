@@ -75,7 +75,16 @@ impl CubeMob {
         let mut mob = Mob::new(ek, NavKind::Ground);
         // vanilla AbstractCubeMob.getMaxHeadXRot
         mob.max_head_x_rot = 0;
-        CubeMob { mob, goals: GoalSelector::default(), targets: GoalSelector::default(), kind: k, was_on_ground: false, target_squish: 0.0, squish: 0.0, mv: CubeMove::default() }
+        CubeMob {
+            mob,
+            goals: GoalSelector::default(),
+            targets: GoalSelector::default(),
+            kind: k,
+            was_on_ground: false,
+            target_squish: 0.0,
+            squish: 0.0,
+            mv: CubeMove::default(),
+        }
     }
     fn is_tiny(e: &EntityBase) -> bool {
         size(e) <= 1
@@ -286,7 +295,8 @@ impl MobLike for CubeMob {
         self.goals.add(4, Box::new(CubeRandomDirectionGoal { chosen_degrees: 0.0, next_randomize_time: 0 }));
         self.goals.add(5, Box::new(CubeKeepOnJumpingGoal));
         self.goals.add(2, Box::new(CubeAttackGoal { grow_tired_timer: 0 }));
-        self.targets.add(1, NearestAttackableTargetGoal::full(TargetKind::Player, 10, true, false, None).with_mob_filter(FILTER_Y_WITHIN_4));
+        self.targets
+            .add(1, NearestAttackableTargetGoal::full(TargetKind::Player, 10, true, false, None).with_mob_filter(FILTER_Y_WITHIN_4));
         self.targets.add(3, NearestAttackableTargetGoal::new(TargetKind::Kinds(vec![kind("minecraft:iron_golem")]), true));
     }
     fn target_filter(&self, e: &EntityBase, _ctx: &Ctx, filter: u8, t: &TargetInfo) -> bool {
@@ -429,7 +439,9 @@ impl MobLike for CubeMob {
         if let Some(Tag::List(list)) = c.get("attributes") {
             for a in list.iter() {
                 let Some(ac) = a.as_compound() else { continue };
-                let (Some(id), Some(base)) = (ac.get("id").and_then(|v| v.as_str()), ac.get("base").and_then(|v| v.as_f64())) else { continue };
+                let (Some(id), Some(base)) = (ac.get("id").and_then(|v| v.as_str()), ac.get("base").and_then(|v| v.as_f64())) else {
+                    continue;
+                };
                 if let Some(ai) = crate::entity::attributes::id_of(id)
                     && [attr::MAX_HEALTH, attr::MOVEMENT_SPEED, attr::ATTACK_DAMAGE, attr::ARMOR].contains(&ai)
                 {
@@ -544,7 +556,8 @@ impl Goal<CubeMob> for CubeRandomDirectionGoal {
         flag::LOOK
     }
     fn can_use(&mut self, m: &mut CubeMob, e: &mut EntityBase, ctx: &mut Ctx) -> bool {
-        get_target(&m.mob, ctx).is_none() && (e.on_ground || crate::entity::living::travel::in_liquid(e) || e.liv().effects.has(crate::entity::effects::id::LEVITATION))
+        get_target(&m.mob, ctx).is_none()
+            && (e.on_ground || crate::entity::living::travel::in_liquid(e) || e.liv().effects.has(crate::entity::effects::id::LEVITATION))
     }
     fn tick(&mut self, m: &mut CubeMob, e: &mut EntityBase, _ctx: &mut Ctx) {
         self.next_randomize_time -= 1;

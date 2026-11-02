@@ -55,7 +55,8 @@ pub fn vehicle_attachment_y(kind: EntityKind) -> f64 {
     match name.trim_start_matches("minecraft:") {
         "player" => 0.6,
         "allay" | "vex" => -0.04,
-        "bogged" | "drowned" | "husk" | "parched" | "piglin" | "piglin_brute" | "skeleton" | "stray" | "zombie" | "zombie_villager" | "zombified_piglin" => 0.7,
+        "bogged" | "drowned" | "husk" | "parched" | "piglin" | "piglin_brute" | "skeleton" | "stray" | "zombie" | "zombie_villager"
+        | "zombified_piglin" => 0.7,
         "evoker" | "illusioner" | "pillager" | "vindicator" => 0.6,
         "ghast" | "happy_ghast" => -0.5,
         "giant" => 3.75,
@@ -109,8 +110,20 @@ pub fn player_move_intent(ctx: &Ctx, vehicle: &EntityBase) -> Option<Vec3> {
     let p = &ctx.players[i];
     let f = p.combat.last_input;
     let (fw, bw, l, r) = (f & 1 != 0, f & 2 != 0, f & 4 != 0, f & 8 != 0);
-    let lateral = if l == r { 0.0f64 } else if l { 1.0 } else { -1.0 };
-    let forward = if fw == bw { 0.0f64 } else if fw { 1.0 } else { -1.0 };
+    let lateral = if l == r {
+        0.0f64
+    } else if l {
+        1.0
+    } else {
+        -1.0
+    };
+    let forward = if fw == bw {
+        0.0f64
+    } else if fw {
+        1.0
+    } else {
+        -1.0
+    };
     // vanilla Entity.getInputVector(input, 1, yRot)
     let len = lateral * lateral + forward * forward;
     if len < 1.0E-7 {
@@ -191,7 +204,13 @@ pub fn dismount_location(ctx: &Ctx, vehicle: &EntityBase, passenger: EntityKind)
     if !is_minecart(vehicle.kind) {
         return top;
     }
-    let flipped = ctx.level.entities.handle_of_id(vehicle.id).and_then(|h| ctx.level.entities.get(h)).and_then(|x| x.logic_as::<crate::entity::types::minecart::Minecart>()).is_some_and(|m| m.flipped);
+    let flipped = ctx
+        .level
+        .entities
+        .handle_of_id(vehicle.id)
+        .and_then(|h| ctx.level.entities.get(h))
+        .and_then(|x| x.logic_as::<crate::entity::types::minecart::Minecart>())
+        .is_some_and(|m| m.flipped);
     let dir = direction_from_y_rot(vehicle.y_rot);
     let forward = if flipped { crate::entity::dismount::clockwise(opposite(dir)) } else { crate::entity::dismount::clockwise(dir) };
     let [w, h, _] = passenger.dimensions();
@@ -246,7 +265,11 @@ pub fn on_player_input(ctx_players: &mut crate::game::player::Player, flags: u8)
 /// vanilla Entity.startRiding(vehicle) for an entity rider (both outside the store or the
 /// vehicle mid-tick): not sneaking, no cooldown, one passenger for minecarts.
 pub fn start_riding(ctx: &mut Ctx, rider: &mut EntityBase, vehicle: &mut EntityBase) -> bool {
-    if rider.vehicle == Some(vehicle.id) || rider.boarding_cooldown > 0 || !vehicle.passengers.is_empty() || rider.passengers.contains(&vehicle.id) {
+    if rider.vehicle == Some(vehicle.id)
+        || rider.boarding_cooldown > 0
+        || !vehicle.passengers.is_empty()
+        || rider.passengers.contains(&vehicle.id)
+    {
         return false;
     }
     if rider.vehicle.is_some() {
@@ -295,7 +318,11 @@ pub fn eject_passengers(ctx: &mut Ctx, vehicle: &mut EntityBase) {
 /// still lists it ticks through `tickPassenger`).
 pub fn ticks_as_passenger(ctx: &Ctx, e: &EntityBase) -> bool {
     let Some(vid) = e.vehicle else { return false };
-    ctx.level.entities.handle_of_id(vid).and_then(|h| ctx.level.entities.get(h)).is_some_and(|v| v.base.removed.is_none() && v.base.passengers.contains(&e.id))
+    ctx.level
+        .entities
+        .handle_of_id(vid)
+        .and_then(|h| ctx.level.entities.get(h))
+        .is_some_and(|v| v.base.removed.is_none() && v.base.passengers.contains(&e.id))
 }
 
 /// vanilla ServerLevel.tickPassenger for the passengers of `vehicle` (after its tick):

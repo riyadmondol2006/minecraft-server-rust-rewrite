@@ -124,7 +124,12 @@ fn run(name: &str, cmd: Command, port: u16) -> (f64, f64) {
     let mut s = Server::start(cmd, dir.path(), port);
     let _w = Watcher::join(port);
     std::thread::sleep(Duration::from_secs(3));
-    for c in ["gamerule spawn_mobs false", "gamerule max_entity_cramming 0", "time set 18000", "effect give Bait minecraft:resistance infinite 255 true"] {
+    for c in [
+        "gamerule spawn_mobs false",
+        "gamerule max_entity_cramming 0",
+        "time set 18000",
+        "effect give Bait minecraft:resistance infinite 255 true",
+    ] {
         s.console(c);
         std::thread::sleep(Duration::from_millis(100));
     }

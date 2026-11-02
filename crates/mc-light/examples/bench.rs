@@ -20,7 +20,8 @@ fn main() {
     let getter = Getter(&chunks);
     let mut keys: Vec<ChunkPos> = chunks.keys().copied().collect();
     keys.sort_by_key(|p| (p.x, p.z));
-    let init: Vec<_> = keys.iter().map(|p| &chunks[p]).filter(|c| c.status >= ChunkStatus::InitializeLight).map(|c| (&c.chunk, false)).collect();
+    let init: Vec<_> =
+        keys.iter().map(|p| &chunks[p]).filter(|c| c.status >= ChunkStatus::InitializeLight).map(|c| (&c.chunk, false)).collect();
     let lit: Vec<(ChunkPos, bool)> = keys.iter().filter(|p| is_lit(&chunks[p])).map(|p| (*p, false)).collect();
     let mut best = (f64::MAX, f64::MAX);
     let mut entries = 0;
@@ -70,7 +71,8 @@ fn main() {
     drop(init);
     // incremental updates
     let mut e = LevelLight::new(dim.min_y, dim.height, dim.has_sky);
-    let init: Vec<_> = keys.iter().map(|p| &chunks[p]).filter(|c| c.status >= ChunkStatus::InitializeLight).map(|c| (&c.chunk, false)).collect();
+    let init: Vec<_> =
+        keys.iter().map(|p| &chunks[p]).filter(|c| c.status >= ChunkStatus::InitializeLight).map(|c| (&c.chunk, false)).collect();
     e.initialize_light(&init, &Getter(&chunks));
     e.light_chunks(&lit, &Getter(&chunks));
     drop(init);

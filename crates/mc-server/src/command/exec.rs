@@ -467,7 +467,7 @@ fn stage_path(c: &ParsedContext) -> Vec<&'static str> {
 
 fn is_fork(path: &[&str]) -> bool {
     matches!(path.first(), Some(&"as" | &"at" | &"if" | &"unless" | &"on"))
-        || matches!(path, [ "positioned" | "rotated", "as", ..] | ["facing", "entity", ..])
+        || matches!(path, ["positioned" | "rotated", "as", ..] | ["facing", "entity", ..])
 }
 
 /// One `/execute` stage applied to a source.
@@ -591,7 +591,8 @@ fn store_kind(g: &mut Game, c: &ParsedContext, rest: &[&str], s: &CmdSource) -> 
             _ => Err(CmdError::new(t("missing path"))),
         }
     };
-    let ty = rest.iter().find(|n| matches!(**n, "byte" | "short" | "int" | "long" | "float" | "double")).copied().unwrap_or("int").to_owned();
+    let ty =
+        rest.iter().find(|n| matches!(**n, "byte" | "short" | "int" | "long" | "float" | "double")).copied().unwrap_or("int").to_owned();
     Ok(match rest.first() {
         Some(&"score") => StoreKind::Score { holders: score_holders(g, c, s, "targets")?, objective: objective_name(c, "objective")? },
         Some(&"storage") => StoreKind::Storage { id: id(c, "target")?, path: path()?, ty, scale: double(c, "scale")? },

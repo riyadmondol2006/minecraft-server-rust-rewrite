@@ -47,25 +47,14 @@ impl SessionService {
 
     /// `GET /session/minecraft/hasJoined?username=..&serverId=..[&ip=..]`.
     /// `Ok(None)` = the session is not valid (vanilla: "unverified_username").
-    pub async fn has_joined(
-        &self,
-        username: &str,
-        server_hash: &str,
-        ip: Option<IpAddr>,
-    ) -> Result<Option<GameProfile>, AuthError> {
-        let mut query: Vec<(&str, String)> =
-            vec![("username", username.to_owned()), ("serverId", server_hash.to_owned())];
+    pub async fn has_joined(&self, username: &str, server_hash: &str, ip: Option<IpAddr>) -> Result<Option<GameProfile>, AuthError> {
+        let mut query: Vec<(&str, String)> = vec![("username", username.to_owned()), ("serverId", server_hash.to_owned())];
         if let Some(ip) = ip {
             query.push(("ip", ip.to_string()));
         }
         let qs: Vec<String> = query.iter().map(|(k, v)| format!("{k}={}", percent_encode(v))).collect();
         let url = format!("{}/session/minecraft/hasJoined?{}", self.base, qs.join("&"));
-        let resp = self
-            .client
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| AuthError::Unavailable(e.to_string()))?;
+        let resp = self.client.get(url).send().await.map_err(|e| AuthError::Unavailable(e.to_string()))?;
         let status = resp.status();
         if status.as_u16() == 204 || status.as_u16() == 404 {
             return Ok(None);
@@ -77,8 +66,7 @@ impl SessionService {
         if bytes.is_empty() {
             return Ok(None);
         }
-        let body: HasJoinedResponse =
-            serde_json::from_slice(&bytes).map_err(|e| AuthError::Unavailable(format!("bad response: {e}")))?;
+        let body: HasJoinedResponse = serde_json::from_slice(&bytes).map_err(|e| AuthError::Unavailable(format!("bad response: {e}")))?;
         let id = parse_uuid(&body.id).map_err(|e| AuthError::Unavailable(e.to_string()))?;
         Ok(Some(GameProfile { id, name: body.name, properties: body.properties }))
     }

@@ -142,12 +142,7 @@ pub struct JoinConfig {
 
 impl Default for JoinConfig {
     fn default() -> Self {
-        Self {
-            refresh_skin: true,
-            skip_refresh_providers: Vec::new(),
-            apply_delay: 0,
-            auto_fetch: AutoFetchConfig::default(),
-        }
+        Self { refresh_skin: true, skip_refresh_providers: Vec::new(), apply_delay: 0, auto_fetch: AutoFetchConfig::default() }
     }
 }
 
@@ -584,12 +579,7 @@ impl SkinsConfig {
             *p = p.trim().to_owned();
         }
         let af = &mut self.join.auto_fetch;
-        let normalized: Vec<String> = af
-            .providers
-            .iter()
-            .filter(|p| !p.trim().is_empty())
-            .map(|p| normalize_provider_name(p))
-            .collect();
+        let normalized: Vec<String> = af.providers.iter().filter(|p| !p.trim().is_empty()).map(|p| normalize_provider_name(p)).collect();
         af.providers = if normalized.is_empty() { vec![names::MOJANG.into()] } else { normalized };
 
         let p = &mut self.providers;
@@ -598,13 +588,8 @@ impl SkinsConfig {
         sanitize_provider(&mut p.mineskin.name, &mut p.mineskin.cache, names::WEB, CacheConfig::new(true, 300));
         sanitize_provider(&mut p.collection.name, &mut p.collection.cache, names::COLLECTION, CacheConfig::new(true, 604_800));
         p.mineskin.api_key = p.mineskin.api_key.trim().to_owned();
-        p.mineskin.allowed_domains = p
-            .mineskin
-            .allowed_domains
-            .iter()
-            .filter(|d| !d.trim().is_empty())
-            .map(|d| d.trim().to_ascii_lowercase())
-            .collect();
+        p.mineskin.allowed_domains =
+            p.mineskin.allowed_domains.iter().filter(|d| !d.trim().is_empty()).map(|d| d.trim().to_ascii_lowercase()).collect();
         for s in &mut p.collection.sources {
             if s.name.as_deref().is_some_and(|n| n.trim().is_empty()) {
                 s.name = None;
@@ -677,10 +662,7 @@ impl SkinsConfig {
         }
         let key = &self.providers.mineskin.api_key;
         if key.len() > 256 || key.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            errs.push(FieldError::new(
-                "providers.mineskin.api_key",
-                "must be at most 256 characters without whitespace",
-            ));
+            errs.push(FieldError::new("providers.mineskin.api_key", "must be at most 256 characters without whitespace"));
         }
         for (i, d) in self.providers.mineskin.allowed_domains.iter().enumerate() {
             if !valid_domain_pattern(d) {
@@ -784,9 +766,7 @@ fn sanitize_provider(name: &mut String, cache: &mut CacheConfig, default_name: &
 }
 
 fn valid_provider_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 32
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    !name.is_empty() && name.len() <= 32 && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
 /// `host` or `*.host`: labels of letters/digits/hyphens, at least one dot after the wildcard.
@@ -887,7 +867,12 @@ mod tests {
         c.providers.mineskin.api_key = "msk_secret".into();
         c.providers.mineskin.allowed_domains = vec!["*.imgur.com".into(), "i.example.org".into()];
         c.providers.collection.sources = vec![
-            CollectionSource { url: Some("https://example.com/a.png".into()), variant: Some(SkinVariant::Slim), name: Some("a".into()), ..Default::default() },
+            CollectionSource {
+                url: Some("https://example.com/a.png".into()),
+                variant: Some(SkinVariant::Slim),
+                name: Some("a".into()),
+                ..Default::default()
+            },
             CollectionSource { path: Some("skins/b.png".into()), ..Default::default() },
         ];
         let text = c.to_toml_section().unwrap();

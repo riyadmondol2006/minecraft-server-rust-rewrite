@@ -119,11 +119,7 @@ impl Tool {
 fn rule_contains(r: &Rule, state: BlockState) -> bool {
     let name = state.block().name();
     r.blocks.iter().any(|b| {
-        if let Some(tag) = b.strip_prefix('#') {
-            crate::block::tags::state_has(state, tag)
-        } else {
-            mc_registry::qualified(b) == name
-        }
+        if let Some(tag) = b.strip_prefix('#') { crate::block::tags::state_has(state, tag) } else { mc_registry::qualified(b) == name }
     })
 }
 

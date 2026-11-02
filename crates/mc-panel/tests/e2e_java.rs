@@ -55,7 +55,10 @@ async fn official_server_lifecycle() {
     // Console command round trip.
     let (s, _) = c.post("/instances/e2e/command", json!({"command": "say e2e-marker"})).await;
     assert_eq!(s, 200);
-    wait_for(&mut c, "/instances/e2e/console?limit=50", 20, |v| v.as_array().unwrap().iter().any(|l| l["text"].as_str().unwrap_or("").contains("[Server] e2e-marker"))).await;
+    wait_for(&mut c, "/instances/e2e/console?limit=50", 20, |v| {
+        v.as_array().unwrap().iter().any(|l| l["text"].as_str().unwrap_or("").contains("[Server] e2e-marker"))
+    })
+    .await;
 
     // Management protocol: players, allowlist, operators, gamerules, live settings.
     let (s, v) = c.get("/instances/e2e/players").await;
@@ -75,7 +78,9 @@ async fn official_server_lifecycle() {
     let rules = v["rules"].as_array().unwrap();
     assert!(rules.len() >= 58, "vanilla 26.3 exposes 58 non-experimental rules, got {}", rules.len());
     assert!(rules.iter().any(|r| r["key"] == "minecraft:keep_inventory" && r["value"] == true));
-    let (s, v) = c.req("PUT", "/instances/e2e/properties", Some(json!({"changes": {"max-players": "37", "motd": "e2e motd", "difficulty": "hard"}}))).await;
+    let (s, v) = c
+        .req("PUT", "/instances/e2e/properties", Some(json!({"changes": {"max-players": "37", "motd": "e2e motd", "difficulty": "hard"}})))
+        .await;
     assert_eq!(s, 200, "{v}");
     for k in ["max-players", "motd", "difficulty"] {
         assert_eq!(v["applied_live"][k]["ok"], true, "{k} not applied live: {v}");

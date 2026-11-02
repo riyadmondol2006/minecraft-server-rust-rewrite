@@ -44,10 +44,9 @@ impl Skins {
         let cfg = read_config(&toml_path)?;
         let dirs = ServiceDirs { server_dir: server_dir.to_path_buf(), world_dir: world_dir.to_path_buf() };
         let svc = SkinService::new(cfg, dirs).map_err(|e| match e {
-            ReloadError::Invalid(errs) => anyhow::anyhow!(
-                "mcrs.toml [skins]: {}",
-                errs.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("; ")
-            ),
+            ReloadError::Invalid(errs) => {
+                anyhow::anyhow!("mcrs.toml [skins]: {}", errs.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("; "))
+            }
             ReloadError::Build(e) => anyhow::anyhow!("mcrs.toml [skins]: {e}"),
         })?;
         let c = svc.config();
@@ -314,8 +313,7 @@ pub fn refresh_player(g: &mut Game, i: usize) {
 mod msg {
     pub const AFFECTED: (&str, &str) = ("skinrestorer.command.skin.affected_players", "Applied skin changes for %s");
     pub const RESTORED: (&str, &str) = ("skinrestorer.command.skin.restored_players", "Restored original skin for %s");
-    pub const SAVED_OFFLINE: (&str, &str) =
-        ("skinrestorer.command.skin.saved_for_offline", "Saved skin for %s, applies on next join");
+    pub const SAVED_OFFLINE: (&str, &str) = ("skinrestorer.command.skin.saved_for_offline", "Saved skin for %s, applies on next join");
     pub const CLEARED_OFFLINE: (&str, &str) = ("skinrestorer.command.skin.cleared_for_offline", "Removed saved skin for %s");
     pub const NO_CHANGES: (&str, &str) = ("skinrestorer.command.skin.no_changes", "No skin changes");
     pub const FAILED: (&str, &str) = ("skinrestorer.command.skin.failed", "Failed to change skin: %s");
@@ -561,14 +559,7 @@ fn apply_value(g: &mut Game, sk: &Skins, targets: &[Target], value: SkinValue, s
 }
 
 /// `SkinCommand.sendResponse`.
-fn respond(
-    g: &Game,
-    src: Source,
-    updated: &[Target],
-    by_op: bool,
-    online_key: (&str, &str),
-    offline_key: (&str, &str),
-) {
+fn respond(g: &Game, src: Source, updated: &[Target], by_op: bool, online_key: (&str, &str), offline_key: (&str, &str)) {
     let c = if updated.is_empty() {
         tr_fb(msg::NO_CHANGES, vec![])
     } else if !by_op {
@@ -785,7 +776,10 @@ pub async fn rpc(shared: Arc<Shared>, method: &str, params: Value) -> Result<Val
             };
             let value = if method == "mcrs:skins/upload" {
                 use base64::Engine;
-                let b64 = params.get("png").and_then(Value::as_str).ok_or_else(|| RpcError::invalid_params("missing parameter 'png' (base64)"))?;
+                let b64 = params
+                    .get("png")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| RpcError::invalid_params("missing parameter 'png' (base64)"))?;
                 if b64.len() > MAX_UPLOAD_B64 {
                     return Err(RpcError::invalid_params("png is larger than 1 MiB"));
                 }

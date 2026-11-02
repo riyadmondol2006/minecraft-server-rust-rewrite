@@ -17,7 +17,10 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::block::LocationPredicate;
-use super::{ComponentMatchers, ComponentPredicate, Doubles, IdSet, Ints, ItemPredicate, NameSet, NbtPredicate, PResult, Tags, WorldView, obj, opt_bool, parse_id_set, parse_name_set, warn_once};
+use super::{
+    ComponentMatchers, ComponentPredicate, Doubles, IdSet, Ints, ItemPredicate, NameSet, NbtPredicate, PResult, Tags, WorldView, obj,
+    opt_bool, parse_id_set, parse_name_set, warn_once,
+};
 use crate::item::ItemStack;
 
 /// What predicates can read from an entity.
@@ -78,10 +81,7 @@ pub struct PlayerSnapshot {
 
 impl EntitySnapshot {
     pub fn item_by_slot(&self, slot: &str) -> ItemStack {
-        self.living
-            .as_ref()
-            .and_then(|l| l.equipment.iter().find(|(s, _)| *s == slot).map(|(_, i)| i.clone()))
-            .unwrap_or(ItemStack::EMPTY)
+        self.living.as_ref().and_then(|l| l.equipment.iter().find(|(s, _)| *s == slot).map(|(_, i)| i.clone())).unwrap_or(ItemStack::EMPTY)
     }
 }
 
@@ -228,7 +228,17 @@ fn parse_sub(name: &str, v: &Value, tags: &Tags) -> PResult<SubPredicate> {
         "minecraft:flags" => {
             let o = obj(v)?;
             let mut f = Vec::new();
-            for k in ["is_on_ground", "is_on_fire", "is_sneaking", "is_sprinting", "is_swimming", "is_flying", "is_baby", "is_in_water", "is_fall_flying"] {
+            for k in [
+                "is_on_ground",
+                "is_on_fire",
+                "is_sneaking",
+                "is_sprinting",
+                "is_swimming",
+                "is_flying",
+                "is_baby",
+                "is_in_water",
+                "is_fall_flying",
+            ] {
                 if let Some(b) = opt_bool(o, k)? {
                     f.push((k, b));
                 }
@@ -554,10 +564,12 @@ pub fn components_from_nbt(type_name: &str, nbt: &Compound) -> Compound {
         }
         _ => {}
     }
-    if let Some(Tag::Compound(cn)) = nbt.get("CustomName").map(|v| Tag::Compound(match v {
-        Tag::Compound(x) => x.clone(),
-        _ => Compound::new(),
-    })) && !cn.is_empty()
+    if let Some(Tag::Compound(cn)) = nbt.get("CustomName").map(|v| {
+        Tag::Compound(match v {
+            Tag::Compound(x) => x.clone(),
+            _ => Compound::new(),
+        })
+    }) && !cn.is_empty()
     {
         c.insert("minecraft:custom_name".into(), Tag::Compound(cn));
     } else if let Some(Tag::String(n)) = nbt.get("CustomName") {

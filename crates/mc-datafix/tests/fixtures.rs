@@ -39,11 +39,7 @@ fn vanilla_fixtures() {
         let mut ours = Value::Compound(Value::from_compound(upgrade(kind(r), parse(input), v).unwrap_or_else(|e| panic!("{r} {v}: {e}"))));
         ours.remove("DataVersion");
         let want = Value::Compound(Value::from_compound(parse(expected)));
-        assert!(
-            ours.same(&want),
-            "{r} {v} {input}\n ours:    {}\n vanilla: {expected}",
-            mc_nbt::to_snbt(&ours.to_tag())
-        );
+        assert!(ours.same(&want), "{r} {v} {input}\n ours:    {}\n vanilla: {expected}", mc_nbt::to_snbt(&ours.to_tag()));
         n += 1;
     }
     assert!(n >= 35, "only {n} fixtures");
@@ -90,10 +86,13 @@ fn vanilla_json_fixtures() {
             other => panic!("fixture kind {other}"),
         };
         let ours = mc_datafix::upgrade_json(kind, cols[1]).unwrap_or_else(|e| panic!("{line}: {e}"));
-        assert_eq!(ours.get("DataVersion").and_then(|v| match v {
-            Json::Number(n) => n.parse::<i32>().ok(),
-            _ => None,
-        }), Some(mc_datafix::CURRENT_VERSION));
+        assert_eq!(
+            ours.get("DataVersion").and_then(|v| match v {
+                Json::Number(n) => n.parse::<i32>().ok(),
+                _ => None,
+            }),
+            Some(mc_datafix::CURRENT_VERSION)
+        );
         assert_eq!(strip(ours), strip(parse_strict(cols[2]).unwrap()), "{}", cols[1]);
         n += 1;
     }

@@ -189,7 +189,9 @@ pub fn text_json_to_nbt(v: &Value) -> Tag {
 
 fn needs_resolution(v: &Value) -> bool {
     match v {
-        Value::Object(o) => o.contains_key("selector") || o.contains_key("score") || o.contains_key("nbt") || o.values().any(needs_resolution),
+        Value::Object(o) => {
+            o.contains_key("selector") || o.contains_key("score") || o.contains_key("nbt") || o.values().any(needs_resolution)
+        }
         Value::Array(a) => a.iter().any(needs_resolution),
         _ => false,
     }
@@ -230,10 +232,14 @@ impl Function {
         let condition = super::opt_condition(o, tags)?;
         let boolf = |k: &str, d: bool| o.get(k).and_then(|b| b.as_bool()).unwrap_or(d);
         let kind = match ty.as_str() {
-            "minecraft:set_count" => FunctionKind::SetCount { count: IntProvider::parse_holder(need(o, "count")?, tags)?, add: boolf("add", false) },
+            "minecraft:set_count" => {
+                FunctionKind::SetCount { count: IntProvider::parse_holder(need(o, "count")?, tags)?, add: boolf("add", false) }
+            }
             "minecraft:set_item" => {
                 let n = need(o, "item")?.as_str().ok_or("item must be an id")?;
-                FunctionKind::SetItem(mc_data::registries::ITEM.id_of(&mc_registry::qualified(n)).ok_or_else(|| format!("unknown item {n}"))? as i32)
+                FunctionKind::SetItem(
+                    mc_data::registries::ITEM.id_of(&mc_registry::qualified(n)).ok_or_else(|| format!("unknown item {n}"))? as i32,
+                )
             }
             "minecraft:enchant_with_levels" => FunctionKind::EnchantWithLevels {
                 levels: IntProvider::parse_holder(need(o, "levels")?, tags)?,
@@ -277,7 +283,9 @@ impl Function {
                 count: FloatProvider::parse_holder(need(o, "count")?, tags)?,
                 limit: o.get("limit").and_then(|l| l.as_i64()).unwrap_or(0) as i32,
             },
-            "minecraft:set_damage" => FunctionKind::SetDamage { damage: FloatProvider::parse_holder(need(o, "damage")?, tags)?, add: boolf("add", false) },
+            "minecraft:set_damage" => {
+                FunctionKind::SetDamage { damage: FloatProvider::parse_holder(need(o, "damage")?, tags)?, add: boolf("add", false) }
+            }
             "minecraft:set_name" => {
                 let name_json = o.get("name");
                 let entity = o.get("entity").map(EntityTarget::parse).transpose()?;
@@ -334,7 +342,11 @@ impl Function {
                         }
                     }
                     "minecraft:uniform_bonus_count" => BonusFormula::Uniform {
-                        multiplier: p()?.get("bonusMultiplier").and_then(|x| x.as_number()).map(crate::predicate::num_i32).ok_or("missing bonusMultiplier")?,
+                        multiplier: p()?
+                            .get("bonusMultiplier")
+                            .and_then(|x| x.as_number())
+                            .map(crate::predicate::num_i32)
+                            .ok_or("missing bonusMultiplier")?,
                     },
                     "minecraft:ore_drops" => BonusFormula::OreDrops,
                     f => return Err(format!("No formula type with id: '{f}'")),
@@ -342,7 +354,9 @@ impl Function {
                 FunctionKind::ApplyBonus { enchantment: enchantment(need(o, "enchantment")?, tags)?, formula }
             }
             "minecraft:set_loot_table" => FunctionKind::SetLootTable {
-                table: mc_registry::qualified(need(o, "name").or_else(|_| need(o, "loot_table_id"))?.as_str().ok_or("loot table id must be a string")?),
+                table: mc_registry::qualified(
+                    need(o, "name").or_else(|_| need(o, "loot_table_id"))?.as_str().ok_or("loot table id must be a string")?,
+                ),
                 seed: o.get("seed").and_then(|s| s.as_i64()).unwrap_or(0),
             },
             "minecraft:explosion_decay" => FunctionKind::ExplosionDecay,
@@ -355,9 +369,9 @@ impl Function {
                     Value::String(_) => NbtSource::Context(ArgSource::parse(need(o, "source")?)?),
                     Value::Object(so) => match so.get("type").and_then(|t| t.as_str()).map(mc_registry::qualified).as_deref() {
                         Some("minecraft:context") => NbtSource::Context(ArgSource::parse(so.get("target").ok_or("context needs target")?)?),
-                        Some("minecraft:storage") => {
-                            NbtSource::Storage(mc_registry::qualified(so.get("source").and_then(|s| s.as_str()).ok_or("storage needs source")?))
-                        }
+                        Some("minecraft:storage") => NbtSource::Storage(mc_registry::qualified(
+                            so.get("source").and_then(|s| s.as_str()).ok_or("storage needs source")?,
+                        )),
                         _ => return Err("invalid nbt provider".into()),
                     },
                     _ => return Err("invalid nbt provider".into()),
@@ -368,7 +382,11 @@ impl Function {
                     let p = |k: &str| -> PResult<NbtPath> {
                         NbtPath::parse(need(po, k)?.as_str().ok_or("path must be a string")?).map_err(|e| e.to_string())
                     };
-                    ops.push(CopyOp { source: p("source")?, target: p("target")?, op: need(po, "op")?.as_str().unwrap_or("replace").to_owned() });
+                    ops.push(CopyOp {
+                        source: p("source")?,
+                        target: p("target")?,
+                        op: need(po, "op")?.as_str().unwrap_or("replace").to_owned(),
+                    });
                 }
                 FunctionKind::CopyCustomData { source, ops }
             }
@@ -386,7 +404,9 @@ impl Function {
                     .collect();
                 FunctionKind::CopyState { block, properties: props }
             }
-            "minecraft:set_potion" => FunctionKind::SetPotion(mc_registry::qualified(need(o, "id")?.as_str().ok_or("potion must be an id")?)),
+            "minecraft:set_potion" => {
+                FunctionKind::SetPotion(mc_registry::qualified(need(o, "id")?.as_str().ok_or("potion must be an id")?))
+            }
             "minecraft:set_instrument" => FunctionKind::SetInstrument(parse_name_set(need(o, "options")?, "minecraft:instrument", tags)?),
             "minecraft:sequence" => FunctionKind::Sequence(
                 need(o, "functions")?
@@ -408,9 +428,15 @@ impl Function {
                         })
                         .transpose()
                 };
-                FunctionKind::CopyComponents { source: ArgSource::parse(need(o, "source")?)?, include: names("include")?, exclude: names("exclude")? }
+                FunctionKind::CopyComponents {
+                    source: ArgSource::parse(need(o, "source")?)?,
+                    include: names("include")?,
+                    exclude: names("exclude")?,
+                }
             }
-            "minecraft:set_ominous_bottle_amplifier" => FunctionKind::SetOminousBottleAmplifier(IntProvider::parse_holder(need(o, "amplifier")?, tags)?),
+            "minecraft:set_ominous_bottle_amplifier" => {
+                FunctionKind::SetOminousBottleAmplifier(IntProvider::parse_holder(need(o, "amplifier")?, tags)?)
+            }
             "minecraft:discard" => FunctionKind::Discard,
             "minecraft:exploration_map"
             | "minecraft:set_attributes"
@@ -468,10 +494,7 @@ impl Function {
                     Some(set) => ctx.res.enchantments.resolve(set).collect(),
                     None => ctx.res.enchantments.all().collect(),
                 };
-                let candidates: Vec<&crate::enchant::Enchantment> = all
-                    .into_iter()
-                .filter(|e| !check || e.can_enchant(&s))
-                .collect();
+                let candidates: Vec<&crate::enchant::Enchantment> = all.into_iter().filter(|e| !check || e.can_enchant(&s)).collect();
                 if candidates.is_empty() {
                     tracing::warn!("Couldn't find a compatible enchantment for {}", s.item_name());
                     return s;
@@ -602,9 +625,11 @@ impl Function {
             }
             FunctionKind::CopyName(src) => {
                 let name = match src {
-                    ArgSource::BlockEntity => ctx.params.block_entity.as_ref().and_then(|(t, n)| {
-                        super::block_entity_components(t, n).get("minecraft:custom_name").cloned()
-                    }),
+                    ArgSource::BlockEntity => ctx
+                        .params
+                        .block_entity
+                        .as_ref()
+                        .and_then(|(t, n)| super::block_entity_components(t, n).get("minecraft:custom_name").cloned()),
                     ArgSource::Entity(t) => ctx.params.entity(*t).and_then(|e| e.components.get("minecraft:custom_name").cloned()),
                     ArgSource::Tool => None,
                 };

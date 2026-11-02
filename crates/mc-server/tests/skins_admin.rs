@@ -172,11 +172,11 @@ fn has<F: Fn(&Cb) -> bool>(log: &SessionLog, f: F) -> bool {
 /// `textures` property value of `name` in the last ADD_PLAYER entry `log` received.
 fn textures_seen(log: &SessionLog, name: &str) -> Option<Option<(String, Option<String>)>> {
     log.packets.iter().rev().find_map(|p| match p {
-        Cb::PlayerInfoUpdate(u) if u.actions & play::info_action::ADD_PLAYER != 0 => {
-            u.entries.iter().find(|e| e.name == name).map(|e| {
-                e.properties.iter().find(|p| p.name == "textures").map(|p| (p.value.clone(), p.signature.clone()))
-            })
-        }
+        Cb::PlayerInfoUpdate(u) if u.actions & play::info_action::ADD_PLAYER != 0 => u
+            .entries
+            .iter()
+            .find(|e| e.name == name)
+            .map(|e| e.properties.iter().find(|p| p.name == "textures").map(|p| (p.value.clone(), p.signature.clone()))),
         _ => None,
     })
 }
@@ -216,7 +216,8 @@ fn skins_join_set_refresh_and_master_switch() {
     let alice_v = write_presigned(dir.path(), "Alice");
     let bob_v = write_presigned(dir.path(), "Bob");
     let knight_v = write_presigned(dir.path(), "knight");
-    let srv = Server::start(dir.path(), port, mgmt, &jar, &format!("# engine\n[limits]\nview-distance-cap = 16\n\n{}", collection_toml(true)));
+    let srv =
+        Server::start(dir.path(), port, mgmt, &jar, &format!("# engine\n[limits]\nview-distance-cap = 16\n\n{}", collection_toml(true)));
 
     // (a) login auto-fetch (collection provider, by player name) → ADD_PLAYER carries the signed textures
     let (mut alice, mut la) = join(port, "Alice");
@@ -315,9 +316,10 @@ fn skins_join_set_refresh_and_master_switch() {
     let r = ws_call(mgmt, "mcrs:skins/config/set", json!({ "config": c }));
     assert_eq!(ok(&r)["config"]["enabled"], false);
     until(&mut [(&mut alice, &mut la), (&mut bob, &mut lb)], 10, "textures restored", |l| {
-        l[1].packets[lb0..].iter().any(|p| {
-            matches!(p, Cb::PlayerInfoUpdate(u) if u.entries.iter().any(|e| e.name == "Alice" && e.properties.is_empty()))
-        }) && l[0].packets[la0..].iter().any(|p| matches!(p, Cb::Respawn(_)))
+        l[1].packets[lb0..]
+            .iter()
+            .any(|p| matches!(p, Cb::PlayerInfoUpdate(u) if u.entries.iter().any(|e| e.name == "Alice" && e.properties.is_empty())))
+            && l[0].packets[la0..].iter().any(|p| matches!(p, Cb::Respawn(_)))
     });
     assert_eq!(textures_seen(&lb, "Bob"), Some(None), "bob's own skin was removed as well");
     // persisted, engine settings kept, skin files kept
@@ -433,7 +435,10 @@ fn players_rpc_methods() {
     let r = call("mcrs:players/teleport", json!({ "player": "Carol", "x": 10.5, "y": -50, "z": -3.25, "yaw": 90, "pitch": 100 }));
     ok(&r);
     tick(&mut carol, &mut lc, 300);
-    assert!(has(&lc, |p| matches!(p, Cb::PlayerPosition(t) if t.change.pos.x == 10.5 && t.change.pos.z == -3.25 && t.change.y_rot == 90.0 && t.change.x_rot == 90.0)));
+    assert!(has(
+        &lc,
+        |p| matches!(p, Cb::PlayerPosition(t) if t.change.pos.x == 10.5 && t.change.pos.z == -3.25 && t.change.y_rot == 90.0 && t.change.x_rot == 90.0)
+    ));
     let d = call("mcrs:players/details", json!({ "player": "Carol" }));
     assert_eq!(ok(&d)[0]["pos"]["x"], 10.5);
     ok(&call("mcrs:players/teleport", json!({ "player": "Erin", "to_player": "Carol" })));
@@ -504,10 +509,16 @@ fn players_rpc_methods() {
     assert_eq!(err(&call("mcrs:players/message", json!({ "player": "Carol", "text": "a\nb" }))).0, -32602);
     assert_eq!(err(&call("mcrs:players/message", json!({ "player": "Carol", "text": "  " }))).0, -32602);
     tick(&mut carol, &mut lc, 300);
-    assert!(has(&lc, |p| matches!(p, Cb::DisguisedChat(c) if c.message.to_plain() == "hello from the panel" && c.chat_type.name.to_plain() == "Server")));
+    assert!(has(
+        &lc,
+        |p| matches!(p, Cb::DisguisedChat(c) if c.message.to_plain() == "hello from the panel" && c.chat_type.name.to_plain() == "Server")
+    ));
 
     // effects / xp / spawn point / kill (gameplay-A: combat/admin.rs, vanilla command semantics)
-    ok(&call("mcrs:players/effects/give", json!({ "player": "Carol", "effect": "minecraft:speed", "seconds": 10, "amplifier": 1, "particles": false })));
+    ok(&call(
+        "mcrs:players/effects/give",
+        json!({ "player": "Carol", "effect": "minecraft:speed", "seconds": 10, "amplifier": 1, "particles": false }),
+    ));
     assert_eq!(err(&call("mcrs:players/effects/give", json!({ "player": "Carol", "effect": "minecraft:nope" }))).0, -32602);
     let d = call("mcrs:players/details", json!({ "player": "Carol" }));
     assert_eq!(ok(&d)[0]["effects"][0]["effect"], "minecraft:speed");
@@ -590,7 +601,9 @@ fn skins_login_fetches_real_mojang_skin() {
     c2["enabled"] = json!("auto");
     let r = ok(&ws_call(mgmt, "mcrs:skins/config/set", json!({ "config": c2 }))).clone();
     assert_eq!(r["effective"]["active"], true, "{r}");
-    until(&mut [(&mut c, &mut log)], 10, "textures back", |l| textures_seen(l[0], "Notch") == Some(Some((value.clone(), Some(sig.clone())))));
+    until(&mut [(&mut c, &mut log)], 10, "textures back", |l| {
+        textures_seen(l[0], "Notch") == Some(Some((value.clone(), Some(sig.clone()))))
+    });
     let toml = std::fs::read_to_string(dir.path().join("mcrs.toml")).unwrap();
     assert!(toml.contains("enabled = \"auto\""), "{toml}");
     drop(c);
@@ -609,10 +622,13 @@ fn skins_auto_inactive_in_online_mode() {
     let srv = Server::start_with(dir.path(), port, mgmt, &jar, "# engine\n", true);
     let cfg = ok(&ws_call(mgmt, "mcrs:skins/config", json!({}))).clone();
     assert_eq!(cfg["config"]["enabled"], "auto", "{cfg}");
-    assert_eq!(cfg["effective"], json!({
-        "active": false, "configured": "auto", "online_mode": true,
-        "reason": "Inactive because online-mode is on (Mojang already provides the players' skins)"
-    }));
+    assert_eq!(
+        cfg["effective"],
+        json!({
+            "active": false, "configured": "auto", "online_mode": true,
+            "reason": "Inactive because online-mode is on (Mojang already provides the players' skins)"
+        })
+    );
     let mut c = cfg["config"].clone();
     c["enabled"] = json!(true);
     let r = ok(&ws_call(mgmt, "mcrs:skins/config/set", json!({ "config": c.clone() }))).clone();

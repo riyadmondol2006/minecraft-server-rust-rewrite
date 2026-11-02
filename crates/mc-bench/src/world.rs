@@ -16,7 +16,11 @@ use mc_protocol::codec::Reader;
 enum Container {
     Single(u16),
     /// `palette` empty = direct (values are global ids).
-    Packed { bits: u8, palette: Vec<u16>, data: Vec<u64> },
+    Packed {
+        bits: u8,
+        palette: Vec<u16>,
+        data: Vec<u64>,
+    },
     /// Expanded on first write.
     Full(Box<[u16]>),
 }
@@ -303,7 +307,13 @@ impl ClientWorld {
                             min: [b.min[0] + x as f64, b.min[1] + y as f64, b.min[2] + z as f64],
                             max: [b.max[0] + x as f64, b.max[1] + y as f64, b.max[2] + z as f64],
                         };
-                        if w.max[0] > bb.min[0] && w.min[0] < bb.max[0] && w.max[1] > bb.min[1] && w.min[1] < bb.max[1] && w.max[2] > bb.min[2] && w.min[2] < bb.max[2] {
+                        if w.max[0] > bb.min[0]
+                            && w.min[0] < bb.max[0]
+                            && w.max[1] > bb.min[1]
+                            && w.min[1] < bb.max[1]
+                            && w.max[2] > bb.min[2]
+                            && w.min[2] < bb.max[2]
+                        {
                             out.push(w);
                         }
                     }
@@ -358,7 +368,15 @@ mod tests {
         for i in 0..24 {
             let b = match i {
                 0..=3 => section_bytes(|x, y, z| if (x, y, z) == (3, 4, 5) { ore } else { stone }),
-                4 => section_bytes(|x, y, _| if y < 2 { stone } else if x == 0 && y < 5 { water } else { 0 }),
+                4 => section_bytes(|x, y, _| {
+                    if y < 2 {
+                        stone
+                    } else if x == 0 && y < 5 {
+                        water
+                    } else {
+                        0
+                    }
+                }),
                 _ => section_bytes(|_, _, _| 0),
             };
             data.extend(b);

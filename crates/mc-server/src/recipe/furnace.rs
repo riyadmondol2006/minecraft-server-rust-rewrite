@@ -154,9 +154,7 @@ fn burn(items: &mut [ItemStack; 3], result: &ItemStack) {
 /// vanilla `consumeFuel` (the remainder replaces an emptied fuel stack, else it is dropped)
 fn consume_fuel(items: &mut [ItemStack; 3], drops: &mut Vec<ItemStack>) {
     let name = mc_data::registries::ITEM.name_of(items[1].item as u32).unwrap_or("minecraft:air");
-    let remainder = super::crafting_remainder(name)
-        .and_then(|n| mc_data::registries::ITEM.id_of(n))
-        .map(|id| ItemStack::new(id as i32, 1));
+    let remainder = super::crafting_remainder(name).and_then(|n| mc_data::registries::ITEM.id_of(n)).map(|id| ItemStack::new(id as i32, 1));
     items[1].shrink(1);
     if let Some(r) = remainder {
         if items[1].is_empty() {

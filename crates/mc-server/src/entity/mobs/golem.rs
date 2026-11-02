@@ -10,7 +10,9 @@ use mc_protocol::types::{BlockPos, Vec3};
 
 use crate::block::InteractionResult;
 use crate::entity::ai::goal::{Goal, GoalSelector, flag, reduced_tick_delay};
-use crate::entity::ai::goals::{HurtByTargetGoal, LookAtPlayerGoal, MeleeAttackGoal, NearestAttackableTargetGoal, RandomLookAroundGoal, TargetKind, TargetState};
+use crate::entity::ai::goals::{
+    HurtByTargetGoal, LookAtPlayerGoal, MeleeAttackGoal, NearestAttackableTargetGoal, RandomLookAroundGoal, TargetKind, TargetState,
+};
 use crate::entity::ai::nav::navigation::NavKind;
 use crate::entity::ai::sensing::{self, TargetInfo, TargetingConditions};
 use crate::entity::ai::{Mob, MobLike, random_pos, set_target};
@@ -81,7 +83,15 @@ impl IronGolem {
         let mut mob = Mob::new(kind("minecraft:iron_golem"), NavKind::Ground);
         // vanilla AbstractGolem.getAmbientSoundInterval
         mob.ambient_sound_interval = 120;
-        IronGolem { mob, goals: GoalSelector::default(), targets: GoalSelector::default(), attack_animation_tick: 0, offer_flower_tick: 0, anger: Anger::default(), crack_before: None }
+        IronGolem {
+            mob,
+            goals: GoalSelector::default(),
+            targets: GoalSelector::default(),
+            attack_animation_tick: 0,
+            offer_flower_tick: 0,
+            anger: Anger::default(),
+            crack_before: None,
+        }
     }
     /// vanilla offerFlower(offer): entity events 11 / 34
     pub fn offer_flower(&mut self, e: &EntityBase, offer: bool) {
@@ -278,7 +288,11 @@ fn enemy_not_creeper(t: &TargetInfo, _ctx: &Ctx) -> bool {
 fn valid_empty_spawn_block(ctx: &Ctx, pos: BlockPos, state: mc_data::BlockState, check_fluid: bool, k: mc_data::EntityKind) -> bool {
     let full = crate::block::collision_shape(state, pos, &Default::default()).is_full_block;
     let fluid_empty = !check_fluid || crate::fluid::fluid_state(state).is_empty();
-    !(full || crate::entity::spawn::is_signal_source(state) || !fluid_empty || ctx.block_in_tag("minecraft:prevent_mob_spawning_inside", state.block()) || crate::entity::spawn::is_block_dangerous(ctx, k, state))
+    !(full
+        || crate::entity::spawn::is_signal_source(state)
+        || !fluid_empty
+        || ctx.block_in_tag("minecraft:prevent_mob_spawning_inside", state.block())
+        || crate::entity::spawn::is_block_dangerous(ctx, k, state))
 }
 
 /// vanilla IronGolem.checkSpawnObstruction (villager-summoned golems)
@@ -507,7 +521,10 @@ impl Goal<IronGolem> for OfferFlowerGoal {
             return false;
         }
         let area = golem_gift_box(e);
-        let list: Vec<TargetInfo> = sensing::living_in(ctx, &area, e.id).into_iter().filter(|t| crate::entity::living::entity_has_tag(t.kind, "minecraft:candidate_for_iron_golem_gift")).collect();
+        let list: Vec<TargetInfo> = sensing::living_in(ctx, &area, e.id)
+            .into_iter()
+            .filter(|t| crate::entity::living::entity_has_tag(t.kind, "minecraft:candidate_for_iron_golem_gift"))
+            .collect();
         let cond = TargetingConditions::for_non_combat().range(6.0);
         let mut s = std::mem::take(&mut m.mob.sensing);
         let found = sensing::nearest_of(ctx, e, &mut s, &list, &cond, e.pos, None);
@@ -577,7 +594,11 @@ impl Goal<IronGolem> for DefendVillageTargetGoal {
         let cond = TargetingConditions::for_combat().range(64.0);
         let vk = kind("minecraft:villager");
         let mut s = std::mem::take(&mut m.mob.sensing);
-        let villagers: Vec<TargetInfo> = sensing::living_in(ctx, &grow, e.id).into_iter().filter(|t| t.kind == vk).filter(|t| cond.test(ctx, Some((e, Some(&mut s))), t, None)).collect();
+        let villagers: Vec<TargetInfo> = sensing::living_in(ctx, &grow, e.id)
+            .into_iter()
+            .filter(|t| t.kind == vk)
+            .filter(|t| cond.test(ctx, Some((e, Some(&mut s))), t, None))
+            .collect();
         let players: Vec<(i32, uuid::Uuid)> = ctx
             .level_players()
             .filter_map(|i| {
@@ -588,7 +609,10 @@ impl Goal<IronGolem> for DefendVillageTargetGoal {
         m.mob.sensing = s;
         for v in &villagers {
             for (pid, pu) in &players {
-                let rep = crate::entity::ai::brain::read_other::<crate::entity::mobs::villager::Villager, _>(ctx, v.id, |vv, _| vv.gossips.reputation(*pu, |_| true)).unwrap_or(0);
+                let rep = crate::entity::ai::brain::read_other::<crate::entity::mobs::villager::Villager, _>(ctx, v.id, |vv, _| {
+                    vv.gossips.reputation(*pu, |_| true)
+                })
+                .unwrap_or(0);
                 if rep <= -100 {
                     self.potential_target = Some(*pid);
                 }

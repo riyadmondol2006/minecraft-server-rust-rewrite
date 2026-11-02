@@ -37,7 +37,14 @@ impl ValueEffect {
             "multiply" => ValueEffect::Multiply(lbv("factor")?),
             "set" => ValueEffect::Set(lbv("value")?),
             "remove_binomial" => ValueEffect::RemoveBinomial(lbv("chance")?),
-            "all_of" => ValueEffect::AllOf(o.get("effects").and_then(|e| e.as_array()).ok_or("all_of needs effects")?.iter().map(ValueEffect::parse).collect::<Result<_, _>>()?),
+            "all_of" => ValueEffect::AllOf(
+                o.get("effects")
+                    .and_then(|e| e.as_array())
+                    .ok_or("all_of needs effects")?
+                    .iter()
+                    .map(ValueEffect::parse)
+                    .collect::<Result<_, _>>()?,
+            ),
             other => return Err(format!("unknown value effect {other}")),
         })
     }
@@ -194,12 +201,18 @@ mod tests {
     #[test]
     fn value_effects() {
         let mut r = mc_worldgen::random::LegacyRandom::new(1);
-        let add = ValueEffect::parse(&serde_json::json!({"type": "minecraft:add", "value": {"type": "minecraft:linear", "base": 2.0, "per_level_above_first": 2.0}})).unwrap();
+        let add = ValueEffect::parse(
+            &serde_json::json!({"type": "minecraft:add", "value": {"type": "minecraft:linear", "base": 2.0, "per_level_above_first": 2.0}}),
+        )
+        .unwrap();
         assert_eq!(add.process(1, &mut r, 1.0), 3.0);
         assert_eq!(add.process(2, &mut r, 1.0), 5.0);
         let set = ValueEffect::parse(&serde_json::json!({"type": "set", "value": 0})).unwrap();
         assert_eq!(set.process(1, &mut r, 7.0), 0.0);
-        let all = ValueEffect::parse(&serde_json::json!({"type": "all_of", "effects": [{"type": "add", "value": 1}, {"type": "multiply", "factor": 3}]})).unwrap();
+        let all = ValueEffect::parse(
+            &serde_json::json!({"type": "all_of", "effects": [{"type": "add", "value": 1}, {"type": "multiply", "factor": 3}]}),
+        )
+        .unwrap();
         assert_eq!(all.process(1, &mut r, 1.0), 6.0);
         // remove_binomial with chance 1 removes everything, 0 nothing
         let rb1 = ValueEffect::parse(&serde_json::json!({"type": "remove_binomial", "chance": 1.0})).unwrap();

@@ -9,7 +9,7 @@ use super::spline::{SplineDef, SplineProg};
 use super::*;
 use crate::interval::Interval;
 use crate::mth::{cube_f, max_f};
-use crate::noise::{blended_create_fbm, blended_fbm_range, Noise, SimplexNoise};
+use crate::noise::{Noise, SimplexNoise, blended_create_fbm, blended_fbm_range};
 use crate::random::{LegacyRandom, PositionalRandomFactory, RandomSource};
 
 /// vanilla: the `DensityFunction.CompileContext` implemented by `RandomState`.
@@ -213,11 +213,7 @@ impl Compiler {
                 let na = re!(a);
                 let nb = re!(b);
                 let nc = re!(c);
-                if same(&na, a) && same(&nb, b) && same(&nc, c) {
-                    f.clone()
-                } else {
-                    Arc::new(Df::Lerp(na, nb, nc))
-                }
+                if same(&na, a) && same(&nb, b) && same(&nc, c) { f.clone() } else { Arc::new(Df::Lerp(na, nb, nc)) }
             }
             Df::Clamp(i, lo, hi) => {
                 let n = re!(i);
@@ -266,19 +262,11 @@ impl Compiler {
             }
             Df::Interpolated { input, cell_xz, cell_y } => {
                 let n = re!(input);
-                if same(&n, input) {
-                    f.clone()
-                } else {
-                    Arc::new(Df::Interpolated { input: n, cell_xz: *cell_xz, cell_y: *cell_y })
-                }
+                if same(&n, input) { f.clone() } else { Arc::new(Df::Interpolated { input: n, cell_xz: *cell_xz, cell_y: *cell_y }) }
             }
             Df::Slice { axis, coordinate, input } => {
                 let n = re!(input);
-                if same(&n, input) {
-                    f.clone()
-                } else {
-                    Arc::new(Df::Slice { axis: *axis, coordinate: *coordinate, input: n })
-                }
+                if same(&n, input) { f.clone() } else { Arc::new(Df::Slice { axis: *axis, coordinate: *coordinate, input: n }) }
             }
             Df::FindTopSurface { density, upper_bound, lower_bound, cell_height } => {
                 let nd = re!(density);
@@ -286,12 +274,7 @@ impl Compiler {
                 if same(&nd, density) && same(&nu, upper_bound) {
                     f.clone()
                 } else {
-                    Arc::new(Df::FindTopSurface {
-                        density: nd,
-                        upper_bound: nu,
-                        lower_bound: *lower_bound,
-                        cell_height: *cell_height,
-                    })
+                    Arc::new(Df::FindTopSurface { density: nd, upper_bound: nu, lower_bound: *lower_bound, cell_height: *cell_height })
                 }
             }
         })
@@ -342,9 +325,7 @@ impl Compiler {
                 axes
             }
             Df::Slice { axis, input, .. } => self.domain_axes(input)? & !axis.bits(),
-            Df::FindTopSurface { density, upper_bound, .. } => {
-                (self.domain_axes(density)? | self.domain_axes(upper_bound)?) & !AXIS_Y
-            }
+            Df::FindTopSurface { density, upper_bound, .. } => (self.domain_axes(density)? | self.domain_axes(upper_bound)?) & !AXIS_Y,
             Df::Simple(SimpleKind::BlendAlpha) | Df::Simple(SimpleKind::BlendOffset) => AXIS_X | AXIS_Z,
             Df::Simple(SimpleKind::Beardifier) => ALL_AXES,
             Df::Prepared(p) => p.axes,
@@ -418,9 +399,7 @@ impl Compiler {
                 let ub = self.range(upper_bound)?;
                 Interval::of(*lower_bound as f32, max_f(*lower_bound as f32, ub.max))?
             }
-            Df::OldBlendedNoise { y_scale, smear, .. } => {
-                blended_fbm_range(-15, 684.412 * y_scale.0 * smear.0, LIMIT_FACTOR)?
-            }
+            Df::OldBlendedNoise { y_scale, smear, .. } => blended_fbm_range(-15, 684.412 * y_scale.0 * smear.0, LIMIT_FACTOR)?,
             Df::Simple(SimpleKind::BlendAlpha) => Interval::of(0.0, 1.0)?,
             Df::Simple(_) => Interval::INFINITE,
             Df::Prepared(p) => p.range,
@@ -471,9 +450,7 @@ impl Compiler {
                         factor,
                     },
                     Tiling::Repeat => Node::GradientRepeat { axis: *axis, from: *from, range, from_value: from_value.0, factor },
-                    Tiling::MirroredRepeat => {
-                        Node::GradientMirrored { axis: *axis, from: *from, range, from_value: from_value.0, factor }
-                    }
+                    Tiling::MirroredRepeat => Node::GradientMirrored { axis: *axis, from: *from, range, from_value: from_value.0, factor },
                 };
                 self.program.push(n)
             }
@@ -766,7 +743,11 @@ fn round_value(v: f32, op: RoundOp) -> f32 {
         RoundOp::Round => crate::mth::round_f(v) as f32,
         RoundOp::Ceil => (v as f64).ceil() as f32,
         RoundOp::Truncate => {
-            if v > 0.0 { (v as f64).floor() as f32 } else { (v as f64).ceil() as f32 }
+            if v > 0.0 {
+                (v as f64).floor() as f32
+            } else {
+                (v as f64).ceil() as f32
+            }
         }
     }
 }

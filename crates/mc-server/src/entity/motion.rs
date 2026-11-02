@@ -17,7 +17,11 @@ use crate::physics::collide::{self, BlockView, Collider, CollisionContext};
 use crate::physics::{Aabb, floor, mth_equal, vec};
 
 pub fn collider_for(e: &EntityBase, ctx: &Ctx) -> Collider {
-    Collider { pos: e.pos, ctx: CollisionContext { entity_bottom: Some(e.bb().min[1]), descending: false, is_player: false }, border: Some(ctx.level.border_box()) }
+    Collider {
+        pos: e.pos,
+        ctx: CollisionContext { entity_bottom: Some(e.bb().min[1]), descending: false, is_player: false },
+        border: Some(ctx.level.border_box()),
+    }
 }
 
 /// vanilla getOnPos(offset) with the main supporting block.
@@ -27,7 +31,10 @@ pub fn on_pos(e: &EntityBase, view: &dyn BlockView, offset: f32) -> BlockPos {
             let below = view.block(p);
             // vanilla: (offset <= 0.5 && FENCES) || WALLS || FenceGateBlock
             let is = |tag: &str| crate::block::behaviours::tag(below, tag);
-            if (offset as f64 <= 0.5 && is("minecraft:fences")) || is("minecraft:walls") || registry::is_instance(below.block(), "FenceGateBlock") {
+            if (offset as f64 <= 0.5 && is("minecraft:fences"))
+                || is("minecraft:walls")
+                || registry::is_instance(below.block(), "FenceGateBlock")
+            {
                 return p;
             }
             return BlockPos::new(p.x, floor(e.pos.y - offset as f64), p.z);
@@ -244,7 +251,15 @@ fn check_fall_damage(e: &mut EntityBase, ctx: &mut Ctx, ya: f64, on_state: Block
 }
 
 /// vanilla restituteMovementAfterCollisions (block bounciness, e.g. slime blocks)
-fn restitute_after_collisions(e: &mut EntityBase, logic: &dyn EntityLogic, ctx: &Ctx, effect: BlockState, xc: bool, zc: bool, movement: Vec3) {
+fn restitute_after_collisions(
+    e: &mut EntityBase,
+    logic: &dyn EntityLogic,
+    ctx: &Ctx,
+    effect: BlockState,
+    xc: bool,
+    zc: bool,
+    movement: Vec3,
+) {
     let gravity = effective_gravity(e, logic);
     let living = e.living.is_some();
     // vanilla isSuppressingBounce (shift key: never for these entities) / getEntityBounciness

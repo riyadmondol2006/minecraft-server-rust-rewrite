@@ -409,9 +409,21 @@ pub struct Bot {
 }
 
 pub const HOSTILE: &[&str] = &[
-    "minecraft:zombie", "minecraft:husk", "minecraft:drowned", "minecraft:skeleton", "minecraft:stray", "minecraft:bogged",
-    "minecraft:creeper", "minecraft:spider", "minecraft:cave_spider", "minecraft:witch", "minecraft:zombie_villager",
-    "minecraft:slime", "minecraft:phantom", "minecraft:pillager", "minecraft:silverfish",
+    "minecraft:zombie",
+    "minecraft:husk",
+    "minecraft:drowned",
+    "minecraft:skeleton",
+    "minecraft:stray",
+    "minecraft:bogged",
+    "minecraft:creeper",
+    "minecraft:spider",
+    "minecraft:cave_spider",
+    "minecraft:witch",
+    "minecraft:zombie_villager",
+    "minecraft:slime",
+    "minecraft:phantom",
+    "minecraft:pillager",
+    "minecraft:silverfish",
 ];
 
 impl Bot {
@@ -688,7 +700,12 @@ impl Bot {
             && d.stopped_at.is_none()
         {
             let seq = self.next_seq();
-            self.send(&play::PlayerAction { action: player_action::ABORT_DESTROY_BLOCK, pos: bp(d.pos), direction: d.face as u8, sequence: seq });
+            self.send(&play::PlayerAction {
+                action: player_action::ABORT_DESTROY_BLOCK,
+                pos: bp(d.pos),
+                direction: d.face as u8,
+                sequence: seq,
+            });
         }
     }
 
@@ -715,7 +732,12 @@ impl Bot {
             }
             if d.progress >= 1.0 {
                 let seq = self.next_seq();
-                self.send(&play::PlayerAction { action: player_action::STOP_DESTROY_BLOCK, pos: bp(d.pos), direction: d.face as u8, sequence: seq });
+                self.send(&play::PlayerAction {
+                    action: player_action::STOP_DESTROY_BLOCK,
+                    pos: bp(d.pos),
+                    direction: d.face as u8,
+                    sequence: seq,
+                });
                 d.seq = seq;
                 d.stopped_at = Some(self.tick);
                 self.dig_delay = 5;
@@ -825,7 +847,6 @@ impl Bot {
         self.st().attacks += 1;
     }
 
-
     /// Menu slot index of an inventory-menu slot (9..45) in the open menu.
     pub fn menu_slot_of_inv(&self, inv_slot: usize) -> Option<usize> {
         let m = self.menu.as_ref()?;
@@ -847,7 +868,10 @@ impl Bot {
         let Some(cur) = slots.get(slot).copied() else { return };
         let mut carried = self.carried;
         let is_result = (cid == 0 && slot == 0)
-            || self.menu.as_ref().is_some_and(|m| (m.kind.ends_with("crafting") && slot == 0) || (m.kind.ends_with("furnace") && slot == 2));
+            || self
+                .menu
+                .as_ref()
+                .is_some_and(|m| (m.kind.ends_with("crafting") && slot == 0) || (m.kind.ends_with("furnace") && slot == 2));
         let max = |it: &Item| mc_data::properties::Item::from_id(it.id as u32).map(|i| i.max_stack_size() as i32).unwrap_or(64);
         if is_result {
             if !cur.is_empty() && (carried.is_empty() || (carried.id == cur.id && carried.count + cur.count <= max(&cur))) {
@@ -903,7 +927,13 @@ impl Bot {
         }
         if is_result && changed.iter().any(|c| c.0 == slot as i16) {
             // crafting consumes ingredients: predict one of each grid slot
-            let grid: Vec<usize> = if cid == 0 { (1..5).collect() } else if self.menu.as_ref().is_some_and(|m| m.kind.ends_with("crafting")) { (1..10).collect() } else { vec![] };
+            let grid: Vec<usize> = if cid == 0 {
+                (1..5).collect()
+            } else if self.menu.as_ref().is_some_and(|m| m.kind.ends_with("crafting")) {
+                (1..10).collect()
+            } else {
+                vec![]
+            };
             for g in grid {
                 if !slots[g].is_empty() {
                     slots[g].count -= 1;
@@ -914,7 +944,15 @@ impl Bot {
                 }
             }
         }
-        self.send(&play::ContainerClick { container_id: cid, state_id: state, slot: slot as i16, button, input: 0, changed, carried: carried.hashed() });
+        self.send(&play::ContainerClick {
+            container_id: cid,
+            state_id: state,
+            slot: slot as i16,
+            button,
+            input: 0,
+            changed,
+            carried: carried.hashed(),
+        });
         self.carried = carried;
         match &mut self.menu {
             Some(m) => m.slots = slots,
@@ -1042,7 +1080,10 @@ impl Bot {
                                 let kill = self.mem.kill_recovery;
                                 self.st().persistence_position_mismatches.add(format!(
                                     "rejoined {d:.1} blocks from the last position ({:.1},{:.1},{:.1}) → ({nx:.1},{ny:.1},{nz:.1}){}",
-                                    lp[0], lp[1], lp[2], if kill { " [after kill -9]" } else { "" }
+                                    lp[0],
+                                    lp[1],
+                                    lp[2],
+                                    if kill { " [after kill -9]" } else { "" }
                                 ));
                             }
                         }
@@ -1129,7 +1170,8 @@ impl Bot {
             id if id == mc_data::packets::play::clientbound::PLAYER_COMBAT_KILL => {
                 let mut r = Reader::new(body);
                 let _pid = r.varint()?;
-                let msg = <mc_protocol::Component as mc_protocol::Decode>::decode(&mut r).map(|c| c.to_plain()).unwrap_or_else(|_| "?".into());
+                let msg =
+                    <mc_protocol::Component as mc_protocol::Decode>::decode(&mut r).map(|c| c.to_plain()).unwrap_or_else(|_| "?".into());
                 self.st().death_messages.add(msg);
             }
             cb::CONTAINER_SET_CONTENT => {
@@ -1402,11 +1444,27 @@ impl Bot {
         }
         if system && let Some((cmd, _)) = self.pending_cmds.pop_front() {
             let lower = text.to_lowercase();
-            let err = ["command.unknown", "unknown or incomplete command", "incorrect argument", "argument.", "permissions.requires",
-                "not implemented", "unimplemented", "unknown command", "invalid", "expected", "no entity was found", "no player was found",
-                "commands.generic", "is not a valid", "can't", "cannot", "failed"]
-                .iter()
-                .any(|k| lower.contains(k));
+            let err = [
+                "command.unknown",
+                "unknown or incomplete command",
+                "incorrect argument",
+                "argument.",
+                "permissions.requires",
+                "not implemented",
+                "unimplemented",
+                "unknown command",
+                "invalid",
+                "expected",
+                "no entity was found",
+                "no player was found",
+                "commands.generic",
+                "is not a valid",
+                "can't",
+                "cannot",
+                "failed",
+            ]
+            .iter()
+            .any(|k| lower.contains(k));
             let mut st = self.st();
             st.command_replies += 1;
             if err {
@@ -1426,7 +1484,9 @@ impl Bot {
                 let kill = self.mem.kill_recovery;
                 self.st().persistence_inventory_mismatches.add(format!(
                     "inventory before {:?} after {:?}{}",
-                    a, b, if kill { " [after kill -9]" } else { "" }
+                    a,
+                    b,
+                    if kill { " [after kill -9]" } else { "" }
                 ));
             }
             self.persistence_pending = true;
@@ -1743,8 +1803,23 @@ async fn connect_and_login(cfg: &PCfg, bot: &mut Bot) -> Result<Conn> {
         .map_err(|_| anyhow!("connect timeout"))??;
     stream.set_nodelay(true)?;
     let (rd, wr) = stream.into_split();
-    let mut c = Conn { rd, wr, frames: FrameDecoder::new(), rcomp: None, wcomp: None, buf: vec![0; 1 << 16], out: Vec::new(), stats: bot.stats.clone() };
-    c.send(&handshake::Intention { protocol_version: mc_protocol::PROTOCOL_VERSION, host: cfg.host.clone(), port: cfg.port, intent: handshake::INTENT_LOGIN }).await?;
+    let mut c = Conn {
+        rd,
+        wr,
+        frames: FrameDecoder::new(),
+        rcomp: None,
+        wcomp: None,
+        buf: vec![0; 1 << 16],
+        out: Vec::new(),
+        stats: bot.stats.clone(),
+    };
+    c.send(&handshake::Intention {
+        protocol_version: mc_protocol::PROTOCOL_VERSION,
+        host: cfg.host.clone(),
+        port: cfg.port,
+        intent: handshake::INTENT_LOGIN,
+    })
+    .await?;
     c.send(&login::LoginStart { name: cfg.name.clone(), profile_id: mc_protocol::profile::offline_uuid(&cfg.name) }).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     loop {
@@ -1766,7 +1841,10 @@ async fn connect_and_login(cfg: &PCfg, bot: &mut Bot) -> Result<Conn> {
             _ => {}
         }
     }
-    c.send(&config::ClientInformationS { info: ClientInformation { view_distance: cfg.view as i8, allows_listing: true, ..Default::default() } }).await?;
+    c.send(&config::ClientInformationS {
+        info: ClientInformation { view_distance: cfg.view as i8, allows_listing: true, ..Default::default() },
+    })
+    .await?;
     use mc_data::packets::configuration::clientbound as ccb;
     loop {
         let (id, body) = tokio::time::timeout_at(deadline, c.next()).await.map_err(|_| anyhow!("configuration timeout"))??;

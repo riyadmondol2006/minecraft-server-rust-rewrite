@@ -53,7 +53,9 @@ impl mc_worldgen::feature::f_bonus::BonusChestLevel for CtxBonusLevel<'_, '_> {
             .level
             .chunks
             .get(&ChunkPos::new(x >> 4, z >> 4))
-            .and_then(|c| c.data.chunk.heightmap(world_type(hm)).map(|h| min_y + h.get_relative((x & 15) as usize, (z & 15) as usize) as i32))
+            .and_then(|c| {
+                c.data.chunk.heightmap(world_type(hm)).map(|h| min_y + h.get_relative((x & 15) as usize, (z & 15) as usize) as i32)
+            })
             .unwrap_or(min_y)
     }
     fn block(&self, x: i32, y: i32, z: i32) -> BlockState {
@@ -152,7 +154,9 @@ impl mc_worldgen::spawn::SpawnLevel for PipelineSpawnLevel<'_> {
         self.g.levels[0]
             .chunks
             .get(&cp)
-            .and_then(|c| c.data.chunk.heightmap(world_type(hm)).map(|h| min_y + h.get_relative((x & 15) as usize, (z & 15) as usize) as i32 - 1))
+            .and_then(|c| {
+                c.data.chunk.heightmap(world_type(hm)).map(|h| min_y + h.get_relative((x & 15) as usize, (z & 15) as usize) as i32 - 1)
+            })
             .unwrap_or(min_y - 1)
     }
     fn block(&mut self, x: i32, y: i32, z: i32) -> BlockState {

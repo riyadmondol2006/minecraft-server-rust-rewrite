@@ -17,7 +17,13 @@ use serde_json::{Value, json};
 use super::{Actor, ApiResult, effective, forbidden, same_origin};
 use crate::app::App;
 
-pub async fn handler(State(app): State<Arc<App>>, actor: Actor, headers: HeaderMap, uri: axum::http::Uri, ws: WebSocketUpgrade) -> ApiResult<Response> {
+pub async fn handler(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    headers: HeaderMap,
+    uri: axum::http::Uri,
+    ws: WebSocketUpgrade,
+) -> ApiResult<Response> {
     // Cross-site WebSocket hijacking protection (cookies would otherwise be sent).
     if actor.session_hash.is_some() && !same_origin(&headers, &uri) {
         return Err(forbidden("cross-origin WebSocket rejected"));

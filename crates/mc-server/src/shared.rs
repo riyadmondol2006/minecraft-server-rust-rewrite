@@ -36,14 +36,27 @@ pub struct JoinRequest {
 /// Requests handled on the tick thread.
 pub enum GameMsg {
     Join(Box<JoinRequest>),
-    Packet { conn: ConnId, packet: Box<play::Serverbound> },
-    Disconnected { conn: ConnId, reason: String },
+    Packet {
+        conn: ConnId,
+        packet: Box<play::Serverbound>,
+    },
+    Disconnected {
+        conn: ConnId,
+        reason: String,
+    },
     /// Kick every online player with this UUID (duplicate login); reply when done.
-    KickDuplicate { id: Uuid, done: tokio::sync::oneshot::Sender<()> },
+    KickDuplicate {
+        id: Uuid,
+        done: tokio::sync::oneshot::Sender<()>,
+    },
     /// A console command line (without leading slash).
     Console(String),
     /// A management-protocol call that needs game state; reply with a JSON result or error.
-    Rpc { method: String, params: Value, reply: tokio::sync::oneshot::Sender<Result<Value, RpcError>> },
+    Rpc {
+        method: String,
+        params: Value,
+        reply: tokio::sync::oneshot::Sender<Result<Value, RpcError>>,
+    },
     Shutdown,
     /// Run a closure on the tick thread (skins/admin integration: async work hands its result
     /// back to the game state here).

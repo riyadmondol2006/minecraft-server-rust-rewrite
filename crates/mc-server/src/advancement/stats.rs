@@ -37,7 +37,8 @@ impl StatsCounter {
     pub fn to_json(&self) -> serde_json::Value {
         let mut stats = serde_json::Map::new();
         for (ty, m) in &self.stats {
-            let inner: serde_json::Map<String, serde_json::Value> = m.iter().map(|(k, v)| (k.clone(), serde_json::Value::from(*v))).collect();
+            let inner: serde_json::Map<String, serde_json::Value> =
+                m.iter().map(|(k, v)| (k.clone(), serde_json::Value::from(*v))).collect();
             stats.insert(ty.clone(), serde_json::Value::Object(inner));
         }
         serde_json::json!({"stats": stats, "DataVersion": mc_data::WORLD_VERSION})
@@ -72,11 +73,13 @@ pub fn with<R>(id: &Uuid, f: impl FnOnce(&mut StatsCounter) -> R) -> R {
     let c = m.entry(*id).or_insert_with(|| {
         file(id)
             .filter(|p| p.exists())
-            .and_then(|p| match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string())) {
-                Ok(v) => Some(StatsCounter::from_json(&v)),
-                Err(e) => {
-                    tracing::error!("could not read {}: {e}", p.display());
-                    None
+            .and_then(|p| {
+                match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string())) {
+                    Ok(v) => Some(StatsCounter::from_json(&v)),
+                    Err(e) => {
+                        tracing::error!("could not read {}: {e}", p.display());
+                        None
+                    }
                 }
             })
             .unwrap_or_default()

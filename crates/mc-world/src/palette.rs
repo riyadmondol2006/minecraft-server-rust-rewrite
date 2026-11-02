@@ -30,11 +30,7 @@ pub type BiomeContainer = PalettedContainer<2>;
 
 #[inline]
 fn ceil_log2(n: usize) -> u8 {
-    if n <= 1 {
-        0
-    } else {
-        (usize::BITS - (n - 1).leading_zeros()) as u8
-    }
+    if n <= 1 { 0 } else { (usize::BITS - (n - 1).leading_zeros()) as u8 }
 }
 
 #[inline]
@@ -68,9 +64,7 @@ impl<const AXIS_BITS: u32> PalettedContainer<AXIS_BITS> {
     const IS_BLOCKS: bool = AXIS_BITS == 4;
 
     pub const fn new(value: u16) -> Self {
-        PalettedContainer {
-            storage: Storage::Single(value),
-        }
+        PalettedContainer { storage: Storage::Single(value) }
     }
 
     pub fn storage(&self) -> &Storage {
@@ -109,11 +103,7 @@ impl<const AXIS_BITS: u32> PalettedContainer<AXIS_BITS> {
     pub fn get_index(&self, i: usize) -> u16 {
         match &self.storage {
             Storage::Single(v) => *v,
-            Storage::Indirect {
-                bits,
-                palette,
-                data,
-            } => palette[get_packed(data, *bits, i) as usize],
+            Storage::Indirect { bits, palette, data } => palette[get_packed(data, *bits, i) as usize],
             Storage::Direct { bits, data } => get_packed(data, *bits, i),
         }
     }
@@ -136,11 +126,7 @@ impl<const AXIS_BITS: u32> PalettedContainer<AXIS_BITS> {
                 self.set_index(i, v, global_size);
                 old
             }
-            Storage::Indirect {
-                bits,
-                palette,
-                data,
-            } => {
+            Storage::Indirect { bits, palette, data } => {
                 let old = palette[get_packed(data, *bits, i) as usize];
                 if old == v {
                     return old;
@@ -193,11 +179,7 @@ impl<const AXIS_BITS: u32> PalettedContainer<AXIS_BITS> {
                 let p = palette.iter().position(|&p| p == v).unwrap_or(0);
                 set_packed(&mut data, bits, i, p as u16);
             }
-            Storage::Indirect {
-                bits,
-                palette: palette.to_vec(),
-                data,
-            }
+            Storage::Indirect { bits, palette: palette.to_vec(), data }
         };
     }
 
@@ -222,12 +204,7 @@ impl<const AXIS_BITS: u32> PalettedContainer<AXIS_BITS> {
             for (i, &v) in values.iter().enumerate() {
                 set_packed(data, *bits, i, v);
             }
-        } else if let Storage::Indirect {
-            bits,
-            palette,
-            data,
-        } = &mut c.storage
-        {
+        } else if let Storage::Indirect { bits, palette, data } = &mut c.storage {
             for (i, &v) in values.iter().enumerate() {
                 let p = palette.iter().position(|&p| p == v).unwrap();
                 set_packed(data, *bits, i, p as u16);
@@ -279,19 +256,11 @@ impl<const AXIS_BITS: u32> PalettedContainer<AXIS_BITS> {
                     0
                 }
             }
-            Storage::Indirect {
-                bits,
-                palette,
-                data,
-            } => {
+            Storage::Indirect { bits, palette, data } => {
                 let hits: Vec<bool> = palette.iter().map(|&p| pred(p)).collect();
-                (0..Self::ENTRIES)
-                    .filter(|&i| hits[get_packed(data, *bits, i) as usize])
-                    .count()
+                (0..Self::ENTRIES).filter(|&i| hits[get_packed(data, *bits, i) as usize]).count()
             }
-            Storage::Direct { bits, data } => (0..Self::ENTRIES)
-                .filter(|&i| pred(get_packed(data, *bits, i)))
-                .count(),
+            Storage::Direct { bits, data } => (0..Self::ENTRIES).filter(|&i| pred(get_packed(data, *bits, i))).count(),
         }
     }
 
@@ -303,11 +272,7 @@ impl<const AXIS_BITS: u32> PalettedContainer<AXIS_BITS> {
                 out.push(0);
                 varint::write(out, *v as i32);
             }
-            Storage::Indirect {
-                bits,
-                palette,
-                data,
-            } => {
+            Storage::Indirect { bits, palette, data } => {
                 out.push(*bits);
                 varint::write(out, palette.len() as i32);
                 for &p in palette {
@@ -331,12 +296,7 @@ impl<const AXIS_BITS: u32> PalettedContainer<AXIS_BITS> {
         match &self.storage {
             Storage::Single(v) => 1 + varint::len(*v as i32),
             Storage::Indirect { palette, data, .. } => {
-                1 + varint::len(palette.len() as i32)
-                    + palette
-                        .iter()
-                        .map(|&p| varint::len(p as i32))
-                        .sum::<usize>()
-                    + data.len() * 8
+                1 + varint::len(palette.len() as i32) + palette.iter().map(|&p| varint::len(p as i32)).sum::<usize>() + data.len() * 8
             }
             Storage::Direct { data, .. } => 1 + data.len() * 8,
         }
@@ -350,11 +310,7 @@ impl<const AXIS_BITS: u32> PalettedContainer<AXIS_BITS> {
         if palette.len() == 1 {
             return (palette, None);
         }
-        let bits = if Self::IS_BLOCKS {
-            ceil_log2(palette.len()).max(4)
-        } else {
-            ceil_log2(palette.len())
-        };
+        let bits = if Self::IS_BLOCKS { ceil_log2(palette.len()).max(4) } else { ceil_log2(palette.len()) };
         let mut data = vec![0u64; longs_for(bits, Self::ENTRIES)];
         for i in 0..Self::ENTRIES {
             let v = self.get_index(i);
@@ -372,19 +328,11 @@ impl<const AXIS_BITS: u32> PalettedContainer<AXIS_BITS> {
         let Some(data) = data.filter(|_| palette.len() > 1) else {
             return Self::new(palette[0]);
         };
-        let bits = if Self::IS_BLOCKS {
-            ceil_log2(palette.len()).max(4)
-        } else {
-            ceil_log2(palette.len()).max(1)
-        };
+        let bits = if Self::IS_BLOCKS { ceil_log2(palette.len()).max(4) } else { ceil_log2(palette.len()).max(1) };
         let data: Vec<u64> = data.iter().map(|&l| l as u64).collect();
         let mut values = Vec::with_capacity(Self::ENTRIES);
         for i in 0..Self::ENTRIES {
-            let idx = if i / (64 / bits as usize) < data.len() {
-                get_packed(&data, bits, i) as usize
-            } else {
-                0
-            };
+            let idx = if i / (64 / bits as usize) < data.len() { get_packed(&data, bits, i) as usize } else { 0 };
             values.push(*palette.get(idx).unwrap_or(&palette[0]));
         }
         Self::from_values(&values, global_size)

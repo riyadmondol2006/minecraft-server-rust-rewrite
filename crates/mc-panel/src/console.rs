@@ -174,9 +174,10 @@ pub fn strip_ansi(s: &str) -> String {
 /// The log message part of a vanilla log4j console line (`[12:00:00] [Thread/INFO]: msg`).
 pub fn message_part(line: &str) -> &str {
     if line.starts_with('[')
-        && let Some(i) = line.find("]: ") {
-            return &line[i + 3..];
-        }
+        && let Some(i) = line.find("]: ")
+    {
+        return &line[i + 3..];
+    }
     line
 }
 

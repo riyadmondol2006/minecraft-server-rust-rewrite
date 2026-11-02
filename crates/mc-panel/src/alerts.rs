@@ -22,7 +22,8 @@ struct RuleState {
 
 static STATE: LazyLock<Mutex<HashMap<String, RuleState>>> = LazyLock::new(Default::default);
 
-pub const ALERT_KINDS: &[&str] = &["crash", "tps_low", "memory_high", "disk_low", "player_join", "player_leave", "job_failed", "backup_failed", "test"];
+pub const ALERT_KINDS: &[&str] =
+    &["crash", "tps_low", "memory_high", "disk_low", "player_join", "player_leave", "job_failed", "backup_failed", "test"];
 
 /// Record and deliver an alert.
 pub async fn raise(app: &Arc<App>, instance: Option<&str>, kind: &'static str, severity: &str, message: &str) {
@@ -114,13 +115,17 @@ pub async fn evaluate(app: &Arc<App>, inst: &Arc<Instance>, sample: &Value) {
             }
         }
         if let (Some(th), Some(rss)) = (rules.memory_above_mb, sample["rss_bytes"].as_u64())
-            && rss / (1 << 20) > th && fire_once(st, "memory_high") {
-                fire.push(("memory_high", "warning", format!("{name}: memory {} MB above {th} MB", rss >> 20)));
-            }
+            && rss / (1 << 20) > th
+            && fire_once(st, "memory_high")
+        {
+            fire.push(("memory_high", "warning", format!("{name}: memory {} MB above {th} MB", rss >> 20)));
+        }
         if let (Some(th), Some(free)) = (rules.disk_free_below_mb, sample["disk_free_bytes"].as_u64())
-            && free / (1 << 20) < th && fire_once(st, "disk_low") {
-                fire.push(("disk_low", "critical", format!("{name}: only {} MB free on the instance disk (threshold {th} MB)", free >> 20)));
-            }
+            && free / (1 << 20) < th
+            && fire_once(st, "disk_low")
+        {
+            fire.push(("disk_low", "critical", format!("{name}: only {} MB free on the instance disk (threshold {th} MB)", free >> 20)));
+        }
     }
     for (kind, sev, msg) in fire {
         raise(app, Some(&id), kind, sev, &msg).await;

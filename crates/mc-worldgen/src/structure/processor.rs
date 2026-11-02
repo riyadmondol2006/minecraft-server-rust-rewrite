@@ -432,7 +432,9 @@ impl Processor {
             }
             Processor::BlockRot { rottable, integrity } => {
                 // `nextFloat` is short-circuited by the rottable test (matters for explicit randoms)
-                if rottable.as_ref().is_some_and(|t| !t.contains(info.state.block())) || rng.with(info.pos, |r| r.next_float()) <= *integrity {
+                if rottable.as_ref().is_some_and(|t| !t.contains(info.state.block()))
+                    || rng.with(info.pos, |r| r.next_float()) <= *integrity
+                {
                     Some(info)
                 } else {
                     None

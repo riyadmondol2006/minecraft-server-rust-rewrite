@@ -29,7 +29,10 @@ pub async fn serve(uri: Uri) -> Response {
     if let Some(data) = find(path).filter(|_| !path.is_empty()) {
         let mime = mime_guess::from_path(path).first_or_octet_stream();
         let mut r = (StatusCode::OK, data).into_response();
-        r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_str(mime.as_ref()).unwrap_or(HeaderValue::from_static("application/octet-stream")));
+        r.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_str(mime.as_ref()).unwrap_or(HeaderValue::from_static("application/octet-stream")),
+        );
         // Vite emits content-hashed file names under assets/.
         let cache = if path.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
         r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));

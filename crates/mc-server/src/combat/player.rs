@@ -251,7 +251,8 @@ fn actually_hurt(ctx: &mut Ctx, i: usize, src: &DamageSource, dmg: f32) {
     if !src.is(tag::BYPASSES_ARMOR) {
         super::equipment::hurt_player_equipment(ctx, i, src, dmg, &[Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head]);
     }
-    let armor_items: Vec<_> = [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head].iter().map(|s| super::equipment::player_item(&ctx.players[i], *s)).collect();
+    let armor_items: Vec<_> =
+        [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head].iter().map(|s| super::equipment::player_item(&ctx.players[i], *s)).collect();
     let after_armor = living::armor_absorb(&ctx.players[i].combat.living, src, dmg);
     let prot = super::enchant::damage_protection_player(ctx, &armor_items, src);
     let dmg2 = living::magic_absorb(&ctx.players[i].combat.living, src, after_armor, prot);
@@ -268,7 +269,11 @@ fn actually_hurt(ctx: &mut Ctx, i: usize, src: &DamageSource, dmg: f32) {
     let fd = p.combat.fall_distance as f32;
     let tc = p.combat.tick_count;
     let alive = p.health > 0.0;
-    let change = p.combat.living.combat.record_damage(tc, alive, CombatEntry { source: src.clone(), damage: dmg3, fall_location, fall_distance: fd });
+    let change = p.combat.living.combat.record_damage(
+        tc,
+        alive,
+        CombatEntry { source: src.clone(), damage: dmg3, fall_location, fall_distance: fd },
+    );
     send_combat_change(p, change);
     let h = p.health - dmg3;
     set_health(p, h);
@@ -495,7 +500,11 @@ fn drop_all_death_loot(ctx: &mut Ctx, i: usize, _src: &DamageSource) {
     let keep = ctx.rule_bool("minecraft:keep_inventory");
     if !keep {
         // vanilla Inventory.dropAll: the 36 main slots (hotbar first), then equipment
-        let order: Vec<usize> = (0..9).map(|s| crate::game::player::HOTBAR_START + s).chain(9..36).chain([crate::game::player::OFFHAND_SLOT, 8, 7, 6, 5]).collect();
+        let order: Vec<usize> = (0..9)
+            .map(|s| crate::game::player::HOTBAR_START + s)
+            .chain(9..36)
+            .chain([crate::game::player::OFFHAND_SLOT, 8, 7, 6, 5])
+            .collect();
         for idx in order {
             let stack = std::mem::take(&mut ctx.players[i].inventory[idx]);
             if !stack.is_empty() {
@@ -570,10 +579,16 @@ pub fn server_tick(ctx: &mut Ctx, i: usize) {
     }
     // vanilla updatePlayerAttributes
     let creative = p.is_creative();
-    for (a, id, amount) in [(attr::BLOCK_INTERACTION_RANGE, "minecraft:creative_mode_block_range", 0.5), (attr::ENTITY_INTERACTION_RANGE, "minecraft:creative_mode_entity_range", 2.0)] {
+    for (a, id, amount) in [
+        (attr::BLOCK_INTERACTION_RANGE, "minecraft:creative_mode_block_range", 0.5),
+        (attr::ENTITY_INTERACTION_RANGE, "minecraft:creative_mode_entity_range", 2.0),
+    ] {
         let has = p.combat.living.attributes.has_modifier(a, id);
         if creative && !has {
-            p.combat.living.attributes.add_or_update_transient(a, crate::entity::attributes::Modifier::new(id, amount, crate::entity::attributes::Op::AddValue));
+            p.combat
+                .living
+                .attributes
+                .add_or_update_transient(a, crate::entity::attributes::Modifier::new(id, amount, crate::entity::attributes::Op::AddValue));
         } else if !creative && has {
             p.combat.living.attributes.remove_modifier(a, id);
         }
@@ -824,7 +839,9 @@ fn can_glide_using(s: &crate::item::ItemStack, slot: &str) -> bool {
     if s.is_empty() || !s.has_component("minecraft:glider") {
         return false;
     }
-    let eq_slot = s.component("minecraft:equippable").and_then(|t| t.as_compound().and_then(|c| c.get("slot")).and_then(|v| v.as_str().map(str::to_owned)));
+    let eq_slot = s
+        .component("minecraft:equippable")
+        .and_then(|t| t.as_compound().and_then(|c| c.get("slot")).and_then(|v| v.as_str().map(str::to_owned)));
     // ItemStack.nextDamageWillBreak: damageable and damage >= max - 1
     let breaks = s.is_damageable_item() && s.damage_value() >= s.max_damage() - 1;
     eq_slot.as_deref() == Some(slot) && !breaks
@@ -832,12 +849,23 @@ fn can_glide_using(s: &crate::item::ItemStack, slot: &str) -> bool {
 
 /// The equipment slots (name, storage index) of a player, vanilla `EquipmentSlot.VALUES` order.
 fn player_slots(p: &Player) -> [(&'static str, usize); 6] {
-    [("mainhand", p.selected_storage_slot()), ("offhand", crate::game::player::OFFHAND_SLOT), ("feet", 8), ("legs", 7), ("chest", 6), ("head", 5)]
+    [
+        ("mainhand", p.selected_storage_slot()),
+        ("offhand", crate::game::player::OFFHAND_SLOT),
+        ("feet", 8),
+        ("legs", 7),
+        ("chest", 6),
+        ("head", 5),
+    ]
 }
 
 /// vanilla `Player.canGlide` (not flying) → `LivingEntity.canGlide`
 pub fn player_can_glide(p: &Player) -> bool {
-    if p.abilities.flying || p.on_ground || p.combat.vehicle.is_some() || p.combat.living.effects.has(crate::entity::effects::id::LEVITATION) {
+    if p.abilities.flying
+        || p.on_ground
+        || p.combat.vehicle.is_some()
+        || p.combat.living.effects.has(crate::entity::effects::id::LEVITATION)
+    {
         return false;
     }
     player_slots(p).iter().any(|(slot, idx)| can_glide_using(&p.inventory[*idx], slot))
@@ -871,7 +899,8 @@ pub fn update_fall_flying(ctx: &mut Ctx, i: usize) {
     }
     let check = p.combat.fall_fly_ticks + 1;
     if check % 10 == 0 && (check / 10) % 2 == 0 {
-        let slots: Vec<(&'static str, usize)> = player_slots(p).into_iter().filter(|(s, idx)| can_glide_using(&p.inventory[*idx], s)).collect();
+        let slots: Vec<(&'static str, usize)> =
+            player_slots(p).into_iter().filter(|(s, idx)| can_glide_using(&p.inventory[*idx], s)).collect();
         if !slots.is_empty() {
             let pick = slots[p.combat.living.random.next_int_bound(slots.len() as i32) as usize];
             let main = pick.1 == p.selected_storage_slot();
@@ -1274,7 +1303,8 @@ pub fn respawn(g: &mut Game, i: usize) {
     // vanilla initInventoryMenu → sendAllDataToRemote; setHealth → SetHealth
     {
         let ctx = g.ctx(to);
-        let mut m = std::mem::replace(&mut ctx.players[i].inventory_menu, crate::menu::Menu::new(0, crate::menu::MenuKind::Inventory, Vec::new()));
+        let mut m =
+            std::mem::replace(&mut ctx.players[i].inventory_menu, crate::menu::Menu::new(0, crate::menu::MenuKind::Inventory, Vec::new()));
         m.send_all_data_to_remote(&ctx, i);
         ctx.players[i].inventory_menu = m;
     }
@@ -1359,7 +1389,11 @@ pub fn load_nbt(p: &mut Player, c: &mc_nbt::Compound) {
         let pos = r.get("pos").and_then(|v| v.as_int_array()).filter(|a| a.len() == 3).map(|a| BlockPos::new(a[0], a[1], a[2]));
         if let Some(pos) = pos {
             p.combat.respawn = Some(super::RespawnConfig {
-                dimension: r.get("dimension").and_then(|v| v.as_str()).map(mc_registry::qualified).unwrap_or_else(|| "minecraft:overworld".into()),
+                dimension: r
+                    .get("dimension")
+                    .and_then(|v| v.as_str())
+                    .map(mc_registry::qualified)
+                    .unwrap_or_else(|| "minecraft:overworld".into()),
                 pos,
                 yaw: r.get("yaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
                 pitch: r.get("pitch").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
@@ -1368,7 +1402,8 @@ pub fn load_nbt(p: &mut Player, c: &mc_nbt::Compound) {
         }
     }
     if let Some(Tag::Compound(l)) = c.get("LastDeathLocation")
-        && let (Some(d), Some(pos)) = (l.get("dimension").and_then(|v| v.as_str()), l.get("pos").and_then(|v| v.as_int_array()).filter(|a| a.len() == 3))
+        && let (Some(d), Some(pos)) =
+            (l.get("dimension").and_then(|v| v.as_str()), l.get("pos").and_then(|v| v.as_int_array()).filter(|a| a.len() == 3))
     {
         p.combat.last_death = Some((mc_registry::qualified(d), BlockPos::new(pos[0], pos[1], pos[2])));
     }
@@ -1462,7 +1497,8 @@ pub fn shared_flags_of(p: &Player) -> i8 {
 /// vanilla LivingEntity.getArmorCoverPercentage (worn humanoid armor pieces / 4)
 pub fn armor_cover_percentage(p: &Player) -> f32 {
     use super::items::Slot;
-    let worn = [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head].into_iter().filter(|s| !super::equipment::player_item(p, *s).is_empty()).count();
+    let worn =
+        [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head].into_iter().filter(|s| !super::equipment::player_item(p, *s).is_empty()).count();
     worn as f32 / 4.0
 }
 
@@ -1484,7 +1520,10 @@ pub fn player_on_pos(ctx: &Ctx, i: usize, offset: f32) -> BlockPos {
         if offset > 1.0E-5 {
             let below = ctx.block_state(sp);
             let is = |tag: &str| crate::block::behaviours::tag(below, tag);
-            if (offset as f64 <= 0.5 && is("minecraft:fences")) || is("minecraft:walls") || crate::block::registry::is_instance(below.block(), "FenceGateBlock") {
+            if (offset as f64 <= 0.5 && is("minecraft:fences"))
+                || is("minecraft:walls")
+                || crate::block::registry::is_instance(below.block(), "FenceGateBlock")
+            {
                 return sp;
             }
             return BlockPos::new(sp.x, floor(p.pos.y - offset as f64), sp.z);
@@ -1551,7 +1590,11 @@ pub fn jump_from_ground(ctx: &mut Ctx, i: usize) {
         c.delta = Vec3::new(m.x, (power as f64).max(m.y), m.z);
         if sprinting {
             let angle = y_rot * 0.017453292;
-            c.delta = Vec3::new(c.delta.x + (-crate::physics::mth_sin(angle as f64)) as f64 * 0.2, c.delta.y, c.delta.z + crate::physics::mth_cos(angle as f64) as f64 * 0.2);
+            c.delta = Vec3::new(
+                c.delta.x + (-crate::physics::mth_sin(angle as f64)) as f64 * 0.2,
+                c.delta.y,
+                c.delta.z + crate::physics::mth_cos(angle as f64) as f64 * 0.2,
+            );
         }
     }
     super::food::cause_food_exhaustion(&mut ctx.players[i], if sprinting { 0.2 } else { 0.05 });
@@ -1571,7 +1614,10 @@ pub fn check_movement_statistics(ctx: &mut Ctx, i: usize, dx: f64, dy: f64, dz: 
         (full > 0).then_some(0.01f32 * full as f32 * 0.01)
     } else if st.in_water() {
         (horizontal > 0).then_some(0.01f32 * horizontal as f32 * 0.01)
-    } else if (!p.is_spectator() && crate::entity::living::travel::climbable_at(ctx, BlockPos::new(floor(p.pos.x), floor(p.pos.y), floor(p.pos.z)))) || !p.on_ground {
+    } else if (!p.is_spectator()
+        && crate::entity::living::travel::climbable_at(ctx, BlockPos::new(floor(p.pos.x), floor(p.pos.y), floor(p.pos.z))))
+        || !p.on_ground
+    {
         // climbing / flying, falling: no exhaustion
         None
     } else if horizontal > 0 && p.sprinting {

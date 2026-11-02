@@ -155,9 +155,27 @@ pub(super) fn rgb_string(v: &Value) -> Result<Tag> {
 fn simple_particle(name: &str) -> bool {
     !matches!(
         name,
-        "block" | "block_marker" | "falling_dust" | "dust_pillar" | "dust" | "dust_color_transition" | "entity_effect" | "tinted_leaves"
-            | "item" | "sculk_charge" | "shriek" | "vibration" | "trail" | "effect" | "instant_effect" | "flash" | "dragon_breath"
-            | "gust" | "small_gust" | "geyser" | "base_geyser"
+        "block"
+            | "block_marker"
+            | "falling_dust"
+            | "dust_pillar"
+            | "dust"
+            | "dust_color_transition"
+            | "entity_effect"
+            | "tinted_leaves"
+            | "item"
+            | "sculk_charge"
+            | "shriek"
+            | "vibration"
+            | "trail"
+            | "effect"
+            | "instant_effect"
+            | "flash"
+            | "dragon_breath"
+            | "gust"
+            | "small_gust"
+            | "geyser"
+            | "base_geyser"
     )
 }
 
@@ -254,13 +272,14 @@ fn value_codec(t: T) -> C {
             opt("loop", sound_event_c()),
             opt(
                 "mood",
-                C::Rec(vec![req("sound", sound_event_c()), req("tick_delay", C::Int), req("block_search_extent", C::Int), req("offset", C::Double)]),
+                C::Rec(vec![
+                    req("sound", sound_event_c()),
+                    req("tick_delay", C::Int),
+                    req("block_search_extent", C::Int),
+                    req("offset", C::Double),
+                ]),
             ),
-            def(
-                "additions",
-                compact(C::Rec(vec![req("sound", sound_event_c()), req("tick_chance", C::Double)])),
-                json!([]),
-            ),
+            def("additions", compact(C::Rec(vec![req("sound", sound_event_c()), req("tick_chance", C::Double)])), json!([])),
         ]),
         T::MobSpawn => C::Custom(|_| err("unsupported: mob spawn settings")),
     }
@@ -321,10 +340,8 @@ pub(super) fn network_map(v: &Value) -> Result<Tag> {
     for (key, val) in o {
         let id = normalize_id(key)?;
         let path = id.strip_prefix("minecraft:").ok_or_else(|| Error(format!("unknown attribute {id}")))?;
-        let (_, t, syncable) = ATTRS
-            .iter()
-            .find(|(p, _, _)| *p == path)
-            .ok_or_else(|| Error(format!("unknown environment attribute {id}")))?;
+        let (_, t, syncable) =
+            ATTRS.iter().find(|(p, _, _)| *p == path).ok_or_else(|| Error(format!("unknown environment attribute {id}")))?;
         // the full codec parses every entry; only syncable ones are written
         let entry = entry_tag(*t, val).map_err(|e| Error(format!("{id}: {}", e.0)));
         if *t == T::MobSpawn && !syncable {
@@ -340,24 +357,53 @@ pub(super) fn network_map(v: &Value) -> Result<Tag> {
 
 fn entry_tag(t: T, val: &Value) -> Result<Tag> {
     if let Value::Object(m) = val
-        && let (Some(Value::String(op)), Some(arg)) = (m.get("modifier"), m.get("argument")) {
-            if op != "override" {
-                let arg_codec = modifier_arg(t, op).ok_or_else(|| Error(format!("modifier {op} not valid for this attribute")))?;
-                let mut c = Compound::new();
-                c.insert("argument".into(), encode(&arg_codec, arg)?);
-                c.insert("modifier".into(), Tag::String(op.clone()));
-                return Ok(Tag::Compound(c));
-            }
-            return encode(&value_codec(t), arg);
+        && let (Some(Value::String(op)), Some(arg)) = (m.get("modifier"), m.get("argument"))
+    {
+        if op != "override" {
+            let arg_codec = modifier_arg(t, op).ok_or_else(|| Error(format!("modifier {op} not valid for this attribute")))?;
+            let mut c = Compound::new();
+            c.insert("argument".into(), encode(&arg_codec, arg)?);
+            c.insert("modifier".into(), Tag::String(op.clone()));
+            return Ok(Tag::Compound(c));
         }
+        return encode(&value_codec(t), arg);
+    }
     encode(&value_codec(t), val)
 }
 
 const EASINGS: &[&str] = &[
-    "constant", "linear", "in_back", "in_bounce", "in_circ", "in_cubic", "in_elastic", "in_expo", "in_quad", "in_quart",
-    "in_quint", "in_sine", "in_out_back", "in_out_bounce", "in_out_circ", "in_out_cubic", "in_out_elastic", "in_out_expo",
-    "in_out_quad", "in_out_quart", "in_out_quint", "in_out_sine", "out_back", "out_bounce", "out_circ", "out_cubic",
-    "out_elastic", "out_expo", "out_quad", "out_quart", "out_quint", "out_sine",
+    "constant",
+    "linear",
+    "in_back",
+    "in_bounce",
+    "in_circ",
+    "in_cubic",
+    "in_elastic",
+    "in_expo",
+    "in_quad",
+    "in_quart",
+    "in_quint",
+    "in_sine",
+    "in_out_back",
+    "in_out_bounce",
+    "in_out_circ",
+    "in_out_cubic",
+    "in_out_elastic",
+    "in_out_expo",
+    "in_out_quad",
+    "in_out_quart",
+    "in_out_quint",
+    "in_out_sine",
+    "out_back",
+    "out_bounce",
+    "out_circ",
+    "out_cubic",
+    "out_elastic",
+    "out_expo",
+    "out_quad",
+    "out_quart",
+    "out_quint",
+    "out_sine",
 ];
 
 /// `AttributeTrack.createCodec`: `{modifier?, keyframes, ease?}`.
@@ -371,10 +417,7 @@ fn track_tag(t: T, v: &Value) -> Result<Tag> {
     };
     let keyframes = C::Rec(vec![req("ticks", C::IntRange(0, i32::MAX)), req("value", arg)]);
     let mut out = Compound::new();
-    out.insert(
-        "keyframes".into(),
-        encode(&list(keyframes), o.get("keyframes").ok_or_else(|| Error("track without keyframes".into()))?)?,
-    );
+    out.insert("keyframes".into(), encode(&list(keyframes), o.get("keyframes").ok_or_else(|| Error("track without keyframes".into()))?)?);
     if let Some(e) = o.get("ease") {
         let tag = match e {
             Value::String(s) => {
@@ -411,10 +454,8 @@ pub(super) fn timeline(v: &Value) -> Result<Tag> {
         for (key, val) in t {
             let id = normalize_id(key)?;
             let path = id.strip_prefix("minecraft:").unwrap_or(&id);
-            let (_, ty, syncable) = ATTRS
-                .iter()
-                .find(|(p, _, _)| *p == path)
-                .ok_or_else(|| Error(format!("unknown environment attribute {id}")))?;
+            let (_, ty, syncable) =
+                ATTRS.iter().find(|(p, _, _)| *p == path).ok_or_else(|| Error(format!("unknown environment attribute {id}")))?;
             let tag = track_tag(*ty, val).map_err(|e| Error(format!("{id}: {}", e.0)));
             if *ty == T::MobSpawn && !syncable {
                 continue;

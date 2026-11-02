@@ -297,9 +297,7 @@ impl MineSkinClient {
 fn multipart_body(boundary: &str, png: &[u8], variant: Option<SkinVariant>) -> Vec<u8> {
     let mut out = Vec::with_capacity(png.len() + 512);
     let mut field = |name: &str, value: &str| {
-        out.extend_from_slice(
-            format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").as_bytes(),
-        );
+        out.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").as_bytes());
     };
     field("name", SKIN_NAME);
     field("visibility", "unlisted");
@@ -307,10 +305,8 @@ fn multipart_body(boundary: &str, png: &[u8], variant: Option<SkinVariant>) -> V
         field("variant", v.as_str());
     }
     out.extend_from_slice(
-        format!(
-            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"skin.png\"\r\nContent-Type: image/png\r\n\r\n"
-        )
-        .as_bytes(),
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"skin.png\"\r\nContent-Type: image/png\r\n\r\n")
+            .as_bytes(),
     );
     out.extend_from_slice(png);
     out.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
@@ -410,7 +406,12 @@ mod tests {
             if n == 0
                 && let Some((code, retry)) = first
             {
-                return (S::from_u16(code).unwrap(), [("retry-after", retry)], r#"{"success":false,"errors":[{"code":"rate_limit","message":"slow down"}]}"#).into_response();
+                return (
+                    S::from_u16(code).unwrap(),
+                    [("retry-after", retry)],
+                    r#"{"success":false,"errors":[{"code":"rate_limit","message":"slow down"}]}"#,
+                )
+                    .into_response();
             }
             (S::ACCEPTED, r#"{"success":true,"job":{"id":"job1","status":"waiting"},"rateLimit":{"next":{"relative":10}}}"#).into_response()
         }
@@ -444,7 +445,16 @@ mod tests {
         assert_eq!(seen.polls.load(Ordering::SeqCst), 3);
         assert_eq!(seen.auth.lock()[0].as_deref(), Some("Bearer msk_testkey"));
         let body = String::from_utf8_lossy(&seen.bodies.lock()[0]).into_owned();
-        for needle in ["name=\"name\"", SKIN_NAME, "name=\"visibility\"", "unlisted", "name=\"variant\"", "slim", "name=\"file\"; filename=\"skin.png\"", "image/png"] {
+        for needle in [
+            "name=\"name\"",
+            SKIN_NAME,
+            "name=\"visibility\"",
+            "unlisted",
+            "name=\"variant\"",
+            "slim",
+            "name=\"file\"; filename=\"skin.png\"",
+            "image/png",
+        ] {
             assert!(body.contains(needle), "multipart body lacks {needle}");
         }
         assert!(seen.bodies.lock()[0].windows(png.len()).any(|w| w == png.as_slice()), "PNG bytes are in the body");
@@ -485,7 +495,9 @@ mod tests {
     async fn api_errors_and_failed_jobs_surface() {
         let app = Router::new().route(
             "/v2/queue",
-            post(|| async { (S::BAD_REQUEST, r#"{"success":false,"errors":[{"code":"invalid_image","message":"Invalid image dimensions"}]}"#) }),
+            post(|| async {
+                (S::BAD_REQUEST, r#"{"success":false,"errors":[{"code":"invalid_image","message":"Invalid image dimensions"}]}"#)
+            }),
         );
         let base = serve(app).await;
         match client(&base, "k").generate(test_png(64, 64), None).await {
@@ -504,10 +516,8 @@ mod tests {
 
     #[tokio::test]
     async fn immediate_skin_in_submit_response_is_used() {
-        let app = Router::new().route(
-            "/v2/queue",
-            post(|| async { r#"{"success":true,"skin":{"texture":{"data":{"value":"aQ==","signature":"cw=="}}}}"# }),
-        );
+        let app = Router::new()
+            .route("/v2/queue", post(|| async { r#"{"success":true,"skin":{"texture":{"data":{"value":"aQ==","signature":"cw=="}}}}"# }));
         let base = serve(app).await;
         let p = client(&base, "k").generate(test_png(64, 64), None).await.unwrap();
         assert_eq!(p.value, "aQ==");
@@ -550,7 +560,8 @@ mod tests {
 
     #[tokio::test]
     async fn web_provider_rejects_bad_urls_before_any_request() {
-        let provider = web_provider(Arc::new(client("http://127.0.0.1:1", "k")), vec!["*.imgur.com".into(), "example.org".into()], "x.example");
+        let provider =
+            web_provider(Arc::new(client("http://127.0.0.1:1", "k")), vec!["*.imgur.com".into(), "example.org".into()], "x.example");
         for (url, why) in [
             ("not a url", "invalid url"),
             ("ftp://i.imgur.com/a.png", "scheme"),
@@ -562,7 +573,13 @@ mod tests {
         }
         // allow-list passes, SSRF guard still applies
         let open = web_provider(Arc::new(client("http://127.0.0.1:1", "k")), vec![], "x.example");
-        for url in ["http://127.0.0.1/a.png", "http://169.254.169.254/a.png", "http://[::1]/a.png", "http://localhost/a.png", "https://u:p@example.com/a.png"] {
+        for url in [
+            "http://127.0.0.1/a.png",
+            "http://169.254.169.254/a.png",
+            "http://[::1]/a.png",
+            "http://localhost/a.png",
+            "https://u:p@example.com/a.png",
+        ] {
             assert!(matches!(open.fetch(url, None).await, Err(SkinError::InvalidArgument(_))), "{url}");
         }
     }

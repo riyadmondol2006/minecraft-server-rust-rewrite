@@ -159,7 +159,8 @@ async fn audit(kind: &str, id: &str, game: u16, mgmt: u16) {
     let rust = kind == "rust";
     let p = start_panel().await;
     let mut c = owner(&p).await;
-    let mut body = json!({"name": id, "id": id, "kind": kind, "accept_eula": true, "server_port": game, "rpc_port": mgmt, "online_mode": false});
+    let mut body =
+        json!({"name": id, "id": id, "kind": kind, "accept_eula": true, "server_port": game, "rpc_port": mgmt, "online_mode": false});
     if rust {
         body["binary"] = json!(mcrs_bin());
         body["vanilla_jar"] = json!(jar());
@@ -191,14 +192,24 @@ async fn audit(kind: &str, id: &str, game: u16, mgmt: u16) {
     // ---- valid edit while stopped ----
     let vd = if rust { "40" } else { "9" };
     let sd = if rust { "36" } else { "6" };
-    let (s, v) = put_props(&mut c, id, json!({
-        "motd": "Audit §aMOTD", "max-players": "7", "view-distance": vd, "simulation-distance": sd, "difficulty": "hard",
-        "white-list": "true", "online-mode": "false", "spawn-protection": "3", "level-seed": "audit-seed",
-        "network-compression-threshold": "64", "gamemode": "creative", "enable-status": "true",
-    })).await;
+    let (s, v) = put_props(
+        &mut c,
+        id,
+        json!({
+            "motd": "Audit §aMOTD", "max-players": "7", "view-distance": vd, "simulation-distance": sd, "difficulty": "hard",
+            "white-list": "true", "online-mode": "false", "spawn-protection": "3", "level-seed": "audit-seed",
+            "network-compression-threshold": "64", "gamemode": "creative", "enable-status": "true",
+        }),
+    )
+    .await;
     assert_eq!(s, 200, "{v}");
     let text = std::fs::read_to_string(dir.join("server.properties")).unwrap();
-    assert!(text.starts_with("# hand written\nmotd=Audit §aMOTD\n\n# keep this comment\nmax-players=7\nlevel-type=minecraft\\:flat\nspawn-npcs=true\n"), "comments/order lost:\n{text}");
+    assert!(
+        text.starts_with(
+            "# hand written\nmotd=Audit §aMOTD\n\n# keep this comment\nmax-players=7\nlevel-type=minecraft\\:flat\nspawn-npcs=true\n"
+        ),
+        "comments/order lost:\n{text}"
+    );
     let (_, v) = c.get(&format!("/instances/{id}/properties")).await;
     assert_eq!(v["effects"]["level-seed"], "new_world");
     assert_eq!(v["effects"]["motd"], "live");
@@ -244,7 +255,13 @@ async fn audit(kind: &str, id: &str, game: u16, mgmt: u16) {
     // must survive the live changes below although the server stores the file after each one.
     let cur = std::fs::read_to_string(dir.join("server.properties")).unwrap();
     println!("[{kind}] file after start keeps hand-written comment: {}", cur.starts_with("# hand written"));
-    let (s, _) = c.req("PUT", &format!("/instances/{id}/files/content?path=server.properties"), Some(json!({"content": format!("# added while running\n{cur}")}))).await;
+    let (s, _) = c
+        .req(
+            "PUT",
+            &format!("/instances/{id}/files/content?path=server.properties"),
+            Some(json!({"content": format!("# added while running\n{cur}")})),
+        )
+        .await;
     assert_eq!(s, 200);
     // live: white-list off, motd, max-players, difficulty, view-distance
     let (s, v) = put_props(&mut c, id, json!({"white-list": "false", "motd": "Live MOTD", "max-players": "9", "difficulty": "peaceful", "view-distance": "8", "sync-chunk-writes": "false", "level-seed": "other"})).await;
@@ -270,7 +287,13 @@ async fn audit(kind: &str, id: &str, game: u16, mgmt: u16) {
     assert_eq!(sim, sd.parse::<i32>().unwrap());
     if rust {
         // above the mcrs.toml cap the running server refuses (honest failure)
-        let (s, v) = c.req("PUT", &format!("/instances/{id}/mcrs-toml"), Some(json!({"changes": {"threads.io-threads": 3, "limits.view-distance-cap": 99}}))).await;
+        let (s, v) = c
+            .req(
+                "PUT",
+                &format!("/instances/{id}/mcrs-toml"),
+                Some(json!({"changes": {"threads.io-threads": 3, "limits.view-distance-cap": 99}})),
+            )
+            .await;
         assert_eq!(s, 422, "{v}");
         let (s, v) = c.req("PUT", &format!("/instances/{id}/mcrs-toml"), Some(json!({"changes": {"threads.io-threads": 3}}))).await;
         assert_eq!(s, 200, "{v}");
@@ -291,7 +314,9 @@ async fn audit(kind: &str, id: &str, game: u16, mgmt: u16) {
         assert_eq!(s, 200, "{k}: {v}");
     }
     let (_, v) = c.get(&format!("/instances/{id}/gamerules")).await;
-    let get = |v: &Value, k: &str| v["rules"].as_array().unwrap().iter().find(|r| r["key"] == format!("minecraft:{k}")).map(|r| r["value"].clone());
+    let get = |v: &Value, k: &str| {
+        v["rules"].as_array().unwrap().iter().find(|r| r["key"] == format!("minecraft:{k}")).map(|r| r["value"].clone())
+    };
     assert_eq!(get(&v, "pvp"), Some(json!(false)));
     assert_eq!(get(&v, "random_tick_speed"), Some(json!(9)));
     // the server's own commands see the change
@@ -303,7 +328,9 @@ async fn audit(kind: &str, id: &str, game: u16, mgmt: u16) {
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
     assert!(console_has(&mut c, id, "random_tick_speed").await);
-    for (k, val) in [("random_tick_speed", json!(-1)), ("pvp", json!("yes")), ("nope", json!(1)), ("max_snow_accumulation_height", json!(9))] {
+    for (k, val) in
+        [("random_tick_speed", json!(-1)), ("pvp", json!("yes")), ("nope", json!(1)), ("max_snow_accumulation_height", json!(9))]
+    {
         let (s, _) = c.req("PUT", &format!("/instances/{id}/gamerules"), Some(json!({"key": k, "value": val}))).await;
         assert_eq!(s, 400, "{k}");
     }
@@ -312,14 +339,28 @@ async fn audit(kind: &str, id: &str, game: u16, mgmt: u16) {
     let (s, prof) = c.get(&format!("/instances/{id}/profile")).await;
     assert_eq!(s, 200);
     let ptxt = prof.to_string();
-    assert!(!ptxt.contains(&std::fs::read_to_string(dir.join("server.properties")).unwrap().lines().find(|l| l.starts_with("management-server-secret=")).unwrap_or("management-server-secret=").trim_start_matches("management-server-secret=").to_string()) || ptxt.contains("\"properties\""));
+    assert!(
+        !ptxt.contains(
+            &std::fs::read_to_string(dir.join("server.properties"))
+                .unwrap()
+                .lines()
+                .find(|l| l.starts_with("management-server-secret="))
+                .unwrap_or("management-server-secret=")
+                .trim_start_matches("management-server-secret=")
+                .to_string()
+        ) || ptxt.contains("\"properties\"")
+    );
     assert!(prof["properties"].get("management-server-secret").is_none());
     assert!(prof["properties"].get("rcon.password").is_none());
     let (s, pv) = c.post(&format!("/instances/{id}/profile/preview"), prof.clone()).await;
     assert_eq!(s, 200, "{pv}");
     assert_eq!(pv["errors"], json!([]), "{pv}");
     assert_eq!(pv["instance_changes"], json!([]), "re-importing an export must change nothing: {pv}");
-    assert_eq!(pv["properties_diff"].as_array().map(|a| a.iter().filter(|l| l["kind"] != "same" && l["kind"] != "ctx").count()).unwrap_or(0), 0, "{pv}");
+    assert_eq!(
+        pv["properties_diff"].as_array().map(|a| a.iter().filter(|l| l["kind"] != "same" && l["kind"] != "ctx").count()).unwrap_or(0),
+        0,
+        "{pv}"
+    );
     // change motd, import the profile → motd restored
     put_props(&mut c, id, json!({"motd": "changed after export"})).await;
     let (s, v) = c.post(&format!("/instances/{id}/profile/apply"), prof.clone()).await;
@@ -413,7 +454,13 @@ async fn file_manager_confinement_and_limits() {
         }
         let (s, _) = c.req("PUT", &format!("/instances/f/files/content?path={q}"), Some(json!({"content": "pwned"}))).await;
         assert!(!s.is_success() || bad == "sub/..", "PUT {bad} → {s}");
-        let (s, _) = c.raw("POST", &format!("/instances/f/files/upload?path={q}&overwrite=true"), Some((b"pwned".to_vec(), "application/octet-stream"))).await;
+        let (s, _) = c
+            .raw(
+                "POST",
+                &format!("/instances/f/files/upload?path={q}&overwrite=true"),
+                Some((b"pwned".to_vec(), "application/octet-stream")),
+            )
+            .await;
         assert!(!s.is_success(), "upload {bad} → {s}");
         let (s, _) = c.req("POST", &format!("/instances/f/files/mkdir?path={q}"), None).await;
         assert!(!s.is_success() || bad == "sub/..", "mkdir {bad}");
@@ -447,18 +494,31 @@ async fn file_manager_confinement_and_limits() {
     // upload limit (1 MiB in this panel)
     let (s, v) = c.raw("POST", "/instances/f/files/upload?path=small.bin", Some((vec![7u8; 600_000], "application/octet-stream"))).await;
     assert_eq!(s, 200, "{v}");
-    let (s, v) = c.raw("POST", "/instances/f/files/upload?path=big.bin", Some((vec![7u8; (1 << 20) + 10], "application/octet-stream"))).await;
+    let (s, v) =
+        c.raw("POST", "/instances/f/files/upload?path=big.bin", Some((vec![7u8; (1 << 20) + 10], "application/octet-stream"))).await;
     assert_eq!(s, 413, "{v}");
     assert!(!root.join("big.bin").exists(), "partial upload removed");
-    assert_eq!(std::fs::read_dir(&root).unwrap().filter_map(Result::ok).filter(|e| e.file_name().to_string_lossy().starts_with(".upload-")).count(), 0, "no temp files left");
+    assert_eq!(
+        std::fs::read_dir(&root)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".upload-"))
+            .count(),
+        0,
+        "no temp files left"
+    );
     let (s, _) = c.raw("POST", "/instances/f/files/upload?path=small.bin", Some((vec![1u8; 10], "application/octet-stream"))).await;
     assert_eq!(s, 409, "no silent overwrite");
-    let (s, _) = c.raw("POST", "/instances/f/files/upload?path=small.bin&overwrite=true", Some((vec![1u8; 10], "application/octet-stream"))).await;
+    let (s, _) =
+        c.raw("POST", "/instances/f/files/upload?path=small.bin&overwrite=true", Some((vec![1u8; 10], "application/octet-stream"))).await;
     assert_eq!(s, 200);
     let name255 = "n".repeat(255);
-    let (s, v) = c.raw("POST", &format!("/instances/f/files/upload?path={name255}"), Some((vec![1u8; 10], "application/octet-stream"))).await;
+    let (s, v) =
+        c.raw("POST", &format!("/instances/f/files/upload?path={name255}"), Some((vec![1u8; 10], "application/octet-stream"))).await;
     assert_eq!(s, 200, "255-byte names work: {v}");
-    let (s, _) = c.raw("POST", &format!("/instances/f/files/upload?path={}", "n".repeat(256)), Some((vec![1u8; 10], "application/octet-stream"))).await;
+    let (s, _) = c
+        .raw("POST", &format!("/instances/f/files/upload?path={}", "n".repeat(256)), Some((vec![1u8; 10], "application/octet-stream")))
+        .await;
     assert!(!s.is_success());
     // text edit limit 2 MiB; binary file refused for editing
     let (s, _) = c.req("PUT", "/instances/f/files/content?path=t.txt", Some(json!({"content": "x".repeat(1 << 20)}))).await;

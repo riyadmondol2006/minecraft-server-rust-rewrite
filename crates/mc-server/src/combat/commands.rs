@@ -44,7 +44,11 @@ fn t_(s: &str) -> Component {
 fn is_living(g: &Game, t: CmdTarget) -> bool {
     match t {
         CmdTarget::Player(_) => true,
-        CmdTarget::Entity { level, id } => g.levels.get(level).and_then(|l| l.entities.handle_of_id(id).and_then(|h| l.entities.get(h))).is_some_and(|e| e.base.living.is_some()),
+        CmdTarget::Entity { level, id } => g
+            .levels
+            .get(level)
+            .and_then(|l| l.entities.handle_of_id(id).and_then(|h| l.entities.get(h)))
+            .is_some_and(|e| e.base.living.is_some()),
     }
 }
 
@@ -66,7 +70,13 @@ pub fn effect(g: &mut Game, c: &ParsedContext, path: &[&'static str], s: &CmdSou
             let targets = exec::entities(g, c, s, "targets")?;
             let effect = effect_arg(c)?;
             let infinite = path.contains(&"infinite");
-            let seconds = if infinite { Some(-1) } else if c.has("seconds") { Some(exec::int(c, "seconds")?) } else { None };
+            let seconds = if infinite {
+                Some(-1)
+            } else if c.has("seconds") {
+                Some(exec::int(c, "seconds")?)
+            } else {
+                None
+            };
             let amplifier = if c.has("amplifier") { exec::int(c, "amplifier")? } else { 0 };
             let particles = if c.has("hideParticles") { !exec::boolean(c, "hideParticles")? } else { true };
             // vanilla computeDurationInTicks
@@ -94,9 +104,15 @@ pub fn effect(g: &mut Game, c: &ParsedContext, path: &[&'static str], s: &CmdSou
                 return Err(tr("commands.effect.give.failed", vec![]));
             }
             let msg = if ok.len() == 1 {
-                Component::translatable("commands.effect.give.success.single", vec![effect_name(effect), display_name(g, ok[0]), t((duration / 20).to_string())])
+                Component::translatable(
+                    "commands.effect.give.success.single",
+                    vec![effect_name(effect), display_name(g, ok[0]), t((duration / 20).to_string())],
+                )
             } else {
-                Component::translatable("commands.effect.give.success.multiple", vec![effect_name(effect), t(ok.len().to_string()), t((duration / 20).to_string())])
+                Component::translatable(
+                    "commands.effect.give.success.multiple",
+                    vec![effect_name(effect), t(ok.len().to_string()), t((duration / 20).to_string())],
+                )
             };
             success(g, s, msg, true);
             Ok(ok.len() as i32)
@@ -130,8 +146,16 @@ pub fn effect(g: &mut Game, c: &ParsedContext, path: &[&'static str], s: &CmdSou
                 }
             }
             let (single, multiple, failed) = match specific {
-                Some(_) => ("commands.effect.clear.specific.success.single", "commands.effect.clear.specific.success.multiple", "commands.effect.clear.specific.failed"),
-                None => ("commands.effect.clear.everything.success.single", "commands.effect.clear.everything.success.multiple", "commands.effect.clear.everything.failed"),
+                Some(_) => (
+                    "commands.effect.clear.specific.success.single",
+                    "commands.effect.clear.specific.success.multiple",
+                    "commands.effect.clear.specific.failed",
+                ),
+                None => (
+                    "commands.effect.clear.everything.success.single",
+                    "commands.effect.clear.everything.success.multiple",
+                    "commands.effect.clear.everything.failed",
+                ),
             };
             if ok.is_empty() {
                 return Err(tr(failed, vec![]));
@@ -186,7 +210,8 @@ pub fn kill(g: &mut Game, c: &ParsedContext, s: &CmdSource) -> Res {
 /// vanilla SummonCommand.createEntity / spawnEntity
 pub fn summon(g: &mut Game, c: &ParsedContext, s: &CmdSource) -> Res {
     let name = mc_registry::qualified(&exec::id(c, "entity")?);
-    let kind = mc_data::EntityKind::from_name(&name).ok_or_else(|| tr("argument.resource.not_found", vec![t(name.clone()), t("minecraft:entity_type")]))?;
+    let kind = mc_data::EntityKind::from_name(&name)
+        .ok_or_else(|| tr("argument.resource.not_found", vec![t(name.clone()), t("minecraft:entity_type")]))?;
     let pos = if c.has("pos") { exec::vec3(g, c, s, "pos")? } else { s.pos };
     let given_nbt = if c.has("nbt") { Some(exec::compound(c, "nbt")?) } else { None };
     let bp = mc_protocol::types::BlockPos::new(crate::physics::floor(pos.x), crate::physics::floor(pos.y), crate::physics::floor(pos.z));
@@ -220,7 +245,12 @@ pub fn summon(g: &mut Game, c: &ParsedContext, s: &CmdSource) -> Res {
         let (yr, xr) = (e.base.y_rot, e.base.x_rot);
         crate::entity::mobs::snap_to(&mut e.base, pos, yr, xr);
         if finalize && e.logic.mob().is_some() {
-            e.logic.finalize_spawn(&mut e.base, &mut ctx, crate::entity::mobs::SpawnReason::Command, &mut crate::entity::mobs::GroupData::default());
+            e.logic.finalize_spawn(
+                &mut e.base,
+                &mut ctx,
+                crate::entity::mobs::SpawnReason::Command,
+                &mut crate::entity::mobs::GroupData::default(),
+            );
         }
         if ctx.level.entities.handle_of_uuid(&e.base.uuid).is_some() {
             return Err(tr("commands.summon.failed.uuid", vec![]));
@@ -250,13 +280,24 @@ fn load_entity(ctx: &mut crate::game::ctx::Ctx, nbt: &mc_nbt::Compound, pos: Vec
 /// vanilla SetSpawnCommand (`/spawnpoint [targets] [pos] [angle]`)
 pub fn spawnpoint(g: &mut Game, c: &ParsedContext, s: &CmdSource) -> Res {
     let targets = if c.has("targets") { exec::players(g, c, s, "targets")? } else { vec![exec::source_player(s)?] };
-    let pos = if c.has("pos") { exec::block_pos(g, c, s, "pos")? } else { mc_protocol::types::BlockPos::new(crate::physics::floor(s.pos.x), crate::physics::floor(s.pos.y), crate::physics::floor(s.pos.z)) };
+    let pos = if c.has("pos") {
+        exec::block_pos(g, c, s, "pos")?
+    } else {
+        mc_protocol::types::BlockPos::new(crate::physics::floor(s.pos.x), crate::physics::floor(s.pos.y), crate::physics::floor(s.pos.z))
+    };
     let (pitch, yaw) = if c.has("angle") { exec::rotation(c, s, "angle")? } else { (0.0, 0.0) };
     let dimension = g.levels.get(s.level).map(|l| l.name.clone()).unwrap_or_else(|| "minecraft:overworld".into());
     for &i in &targets {
         g.players[i].combat.respawn = Some(super::RespawnConfig { dimension: dimension.clone(), pos, yaw, pitch, forced: true });
     }
-    let coords = vec![t(pos.x.to_string()), t(pos.y.to_string()), t(pos.z.to_string()), t(java_float(yaw)), t(java_float(pitch)), t(dimension.clone())];
+    let coords = vec![
+        t(pos.x.to_string()),
+        t(pos.y.to_string()),
+        t(pos.z.to_string()),
+        t(java_float(yaw)),
+        t(java_float(pitch)),
+        t(dimension.clone()),
+    ];
     let msg = if targets.len() == 1 {
         let mut a = coords;
         a.push(super::player_display_name(&g.players[targets[0]]));
@@ -315,9 +356,5 @@ pub fn damage(g: &mut Game, c: &ParsedContext, path: &[&'static str], s: &CmdSou
 
 /// Java `String.valueOf(float)` for the values commands print (integral values keep ".0").
 pub fn java_float(v: f32) -> String {
-    if v.is_finite() && v.fract() == 0.0 && v.abs() < 1.0e7 {
-        format!("{v:.1}")
-    } else {
-        format!("{v}")
-    }
+    if v.is_finite() && v.fract() == 0.0 && v.abs() < 1.0e7 { format!("{v:.1}") } else { format!("{v}") }
 }

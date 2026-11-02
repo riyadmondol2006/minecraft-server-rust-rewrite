@@ -19,8 +19,8 @@ pub mod damage;
 pub mod data;
 pub mod difficulty;
 pub mod dismount;
-pub mod free_position;
 pub mod effects;
+pub mod free_position;
 pub mod generated;
 pub mod living;
 pub mod mobs;
@@ -363,7 +363,14 @@ pub trait EntityLogic: Send + 'static {
         crate::block::InteractionResult::Pass
     }
     /// vanilla Mob.finalizeSpawn (fresh mobs from spawning, /summon, spawn eggs)
-    fn finalize_spawn(&mut self, e: &mut EntityBase, ctx: &mut Ctx, reason: crate::entity::mobs::SpawnReason, group: &mut crate::entity::mobs::GroupData) {}
+    fn finalize_spawn(
+        &mut self,
+        e: &mut EntityBase,
+        ctx: &mut Ctx,
+        reason: crate::entity::mobs::SpawnReason,
+        group: &mut crate::entity::mobs::GroupData,
+    ) {
+    }
     /// vanilla Entity.checkDespawn (Mob: distance/peaceful despawn), called by the level
     fn check_despawn(&mut self, e: &mut EntityBase, ctx: &mut Ctx) {}
     /// vanilla Mob.setBaby (types with a baby flag)

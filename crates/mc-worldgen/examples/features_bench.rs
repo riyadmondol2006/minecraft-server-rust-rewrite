@@ -15,8 +15,8 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use mc_world::ChunkPos;
-use mc_worldgen::proto::ProtoChunk;
 use mc_worldgen::NoiseChunkGenerator;
+use mc_worldgen::proto::ProtoChunk;
 
 fn terrain(g: &NoiseChunkGenerator, x0: i32, z0: i32, x1: i32, z1: i32, threads: usize) -> HashMap<(i32, i32), ProtoChunk> {
     let positions: Vec<(i32, i32)> = (z0..=z1).flat_map(|z| (x0..=x1).map(move |x| (x, z))).collect();
@@ -101,14 +101,24 @@ fn main() {
         let t = Instant::now();
         let waves = gd.decoration_waves((x0, z0, x1, z1));
         if th == 1 {
-            println!("schedule: {} waves for {} chunks ({:.2}s incl. structure starts/references)", waves.len(), n, t.elapsed().as_secs_f64());
+            println!(
+                "schedule: {} waves for {} chunks ({:.2}s incl. structure starts/references)",
+                waves.len(),
+                n,
+                t.elapsed().as_secs_f64()
+            );
         }
         let t = Instant::now();
         let st = gd.decorate_area(&mut map, (x0, z0, x1, z1), th).expect("decorate_area");
         let dt = t.elapsed().as_secs_f64();
         println!(
             "decoration ({} chunks, {th} threads): {:.2}s = {:.1} chunks/s (far reads {} writes {}, unimplemented placements {})",
-            n, dt, n / dt, st.far_reads, st.far_writes, st.unimplemented_attempts
+            n,
+            dt,
+            n / dt,
+            st.far_reads,
+            st.far_writes,
+            st.unimplemented_attempts
         );
         runs.push((th, dt, digest(&map, x0 - 1, z0 - 1, x1 + 1, z1 + 1)));
     }

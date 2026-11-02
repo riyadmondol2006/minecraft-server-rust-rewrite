@@ -89,30 +89,28 @@ impl Reader<'_> {
             let Some(c) = self.peek_char() else { return Ok(None) };
             match c {
                 ' ' | '\n' | '\t' | '\r' => self.pos += 1,
-                '/' => {
-                    match self.s.get(self.pos + 1) {
-                        Some('*') => {
-                            self.check_lenient()?;
-                            let start = self.pos + 2;
-                            let mut i = start;
-                            loop {
-                                if i + 1 >= self.s.len() {
-                                    return self.err("Unterminated comment");
-                                }
-                                if self.s[i] == '*' && self.s[i + 1] == '/' {
-                                    break;
-                                }
-                                i += 1;
+                '/' => match self.s.get(self.pos + 1) {
+                    Some('*') => {
+                        self.check_lenient()?;
+                        let start = self.pos + 2;
+                        let mut i = start;
+                        loop {
+                            if i + 1 >= self.s.len() {
+                                return self.err("Unterminated comment");
                             }
-                            self.pos = i + 2;
+                            if self.s[i] == '*' && self.s[i + 1] == '/' {
+                                break;
+                            }
+                            i += 1;
                         }
-                        Some('/') => {
-                            self.check_lenient()?;
-                            self.skip_line();
-                        }
-                        _ => return Ok(Some(c)),
+                        self.pos = i + 2;
                     }
-                }
+                    Some('/') => {
+                        self.check_lenient()?;
+                        self.skip_line();
+                    }
+                    _ => return Ok(Some(c)),
+                },
                 '#' => {
                     self.check_lenient()?;
                     self.skip_line();
@@ -762,10 +760,7 @@ pub fn is_strictly_valid_json(v: &Value) -> bool {
 /// `LegacyComponentDataFixUtils.extractTranslationString`
 pub fn extract_translation_string(s: &str) -> Option<String> {
     match parse_lenient(s) {
-        Ok(Json::Object(m)) => m
-            .iter()
-            .find(|(k, _)| k == "translate")
-            .and_then(|(_, v)| v.primitive_string()),
+        Ok(Json::Object(m)) => m.iter().find(|(k, _)| k == "translate").and_then(|(_, v)| v.primitive_string()),
         _ => None,
     }
 }

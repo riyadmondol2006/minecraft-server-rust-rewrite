@@ -125,7 +125,8 @@ fn vanilla_vs_mcrs() {
 
     // configuration phase
     use mc_data::packets::configuration::clientbound as cb;
-    let pick = |l: &SessionLog, id: i32| -> Vec<Vec<u8>> { l.raw_config.iter().filter(|(i, _)| *i == id).map(|(_, b)| b.clone()).collect() };
+    let pick =
+        |l: &SessionLog, id: i32| -> Vec<Vec<u8>> { l.raw_config.iter().filter(|(i, _)| *i == id).map(|(_, b)| b.clone()).collect() };
     assert_eq!(pick(&v, cb::REGISTRY_DATA), pick(&m, cb::REGISTRY_DATA), "registry_data must be byte-identical");
     assert_eq!(pick(&v, cb::REGISTRY_DATA).len(), 32);
     assert_eq!(pick(&v, cb::UPDATE_ENABLED_FEATURES), pick(&m, cb::UPDATE_ENABLED_FEATURES));

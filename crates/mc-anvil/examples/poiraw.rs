@@ -10,10 +10,21 @@ fn main() {
             let (x, z) = ((slot & 31) as i32, (slot >> 5) as i32);
             let c = r.read_nbt(x, z).unwrap().unwrap();
             chunks += 1;
-            for k in c.keys() { keys.insert(k.clone()); }
+            for k in c.keys() {
+                keys.insert(k.clone());
+            }
             if let Some(mc_nbt::Tag::Compound(s)) = c.get("Sections") {
                 sections += s.len();
-                for (_, v) in s { if let mc_nbt::Tag::Compound(sec) = v { for k in sec.keys() { keys.insert(format!("section.{k}")); } if let Some(mc_nbt::Tag::List(l)) = sec.get("Records") { records += l.len(); } } }
+                for (_, v) in s {
+                    if let mc_nbt::Tag::Compound(sec) = v {
+                        for k in sec.keys() {
+                            keys.insert(format!("section.{k}"));
+                        }
+                        if let Some(mc_nbt::Tag::List(l)) = sec.get("Records") {
+                            records += l.len();
+                        }
+                    }
+                }
             }
             if shown < 2 && c.get("Sections").is_some_and(|s| s.as_compound().is_some_and(|s| !s.is_empty())) {
                 println!("{}", mc_nbt::to_snbt(&mc_nbt::Tag::Compound(c)));

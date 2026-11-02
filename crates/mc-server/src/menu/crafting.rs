@@ -47,7 +47,10 @@ impl Menu {
 /// vanilla `ResultContainer.setRecipeUsed(player, recipe)`: with `limitedCrafting`, only known
 /// recipes (or special ones) may be used.
 fn set_recipe_used(m: &Menu, ctx: &Ctx, player: usize, r: &crate::recipe::Recipe) -> bool {
-    if !r.is_special() && ctx.rule_bool("minecraft:limited_crafting") && !crate::advancement::recipe_book::knows(&ctx.players[player].profile.id, &r.id) {
+    if !r.is_special()
+        && ctx.rule_bool("minecraft:limited_crafting")
+        && !crate::advancement::recipe_book::knows(&ctx.players[player].profile.id, &r.id)
+    {
         return false;
     }
     *m.recipe_used.borrow_mut() = Some(r.id.clone());

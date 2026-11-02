@@ -16,10 +16,7 @@ fn sample() -> Tag {
     c.insert("empty".into(), Tag::List(List::Empty));
     let mut inner = Compound::new();
     inner.insert("x".into(), Tag::Int(1));
-    c.insert(
-        "cl".into(),
-        Tag::List(List::Compound(vec![inner.clone(), inner])),
-    );
+    c.insert("cl".into(), Tag::List(List::Compound(vec![inner.clone(), inner])));
     Tag::Compound(c)
 }
 
@@ -43,10 +40,7 @@ fn binary_roundtrip() {
 fn mutf8_special_chars() {
     let s = "a\0b😀";
     let enc = encode_mutf8(s);
-    assert_eq!(
-        &enc[..],
-        &[b'a', 0xC0, 0x80, b'b', 0xED, 0xA0, 0xBD, 0xED, 0xB8, 0x80]
-    );
+    assert_eq!(&enc[..], &[b'a', 0xC0, 0x80, b'b', 0xED, 0xA0, 0xBD, 0xED, 0xB8, 0x80]);
     assert_eq!(decode_mutf8(&enc).unwrap(), s);
 }
 
@@ -58,10 +52,7 @@ fn depth_limit() {
         buf.extend_from_slice(&[9, 0, 0, 0, 1]);
     }
     buf.extend_from_slice(&[0, 0, 0, 0, 0]);
-    assert!(matches!(
-        read_network(&buf, ReadLimits::NETWORK),
-        Err(NbtError::TooDeep(_))
-    ));
+    assert!(matches!(read_network(&buf, ReadLimits::NETWORK), Err(NbtError::TooDeep(_))));
 }
 
 #[test]
@@ -76,8 +67,7 @@ fn snbt_roundtrip() {
     let t = sample();
     let s = to_snbt(&t);
     assert_eq!(parse_snbt(&s).unwrap(), t, "{s}");
-    let p =
-        parse_snbt("{a:1b, b: [1,2,3], c:'q\"x', d:[L;1L,2L], e:1.5f, f:true, g:stone}").unwrap();
+    let p = parse_snbt("{a:1b, b: [1,2,3], c:'q\"x', d:[L;1L,2L], e:1.5f, f:true, g:stone}").unwrap();
     let c = p.as_compound().unwrap();
     assert_eq!(c["a"], Tag::Byte(1));
     assert_eq!(c["b"], Tag::List(List::Int(vec![1, 2, 3])));

@@ -37,7 +37,17 @@ fn redact(mut v: Value) -> Value {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn record(app: &App, user_id: Option<i64>, username: &str, ip: &str, action: &str, instance: Option<&str>, target: &str, details: Value, success: bool) {
+pub fn record(
+    app: &App,
+    user_id: Option<i64>,
+    username: &str,
+    ip: &str,
+    action: &str,
+    instance: Option<&str>,
+    target: &str,
+    details: Value,
+    success: bool,
+) {
     let details = redact(details).to_string();
     let details: String = details.chars().take(8000).collect();
     let _ = app.db.with(|c| {

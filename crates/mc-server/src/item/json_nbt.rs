@@ -60,9 +60,10 @@ fn numeric_kind(name: &str, path: &str) -> Option<Num> {
             return numeric_default_float(path);
         }
         ("death_protection", "death_effects.probability") => Float,
-        ("equippable", "dispensable") | ("equippable", "swappable") | ("equippable", "damage_on_hurt") | ("equippable", "equip_on_interact") => {
-            Bool
-        }
+        ("equippable", "dispensable")
+        | ("equippable", "swappable")
+        | ("equippable", "damage_on_hurt")
+        | ("equippable", "equip_on_interact") => Bool,
         ("equippable", "can_be_sheared") => Bool,
         ("trim", "show_in_tooltip") => Bool,
         ("profile", "id") => return None,

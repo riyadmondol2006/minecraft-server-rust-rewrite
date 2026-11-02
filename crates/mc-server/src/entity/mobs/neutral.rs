@@ -6,9 +6,9 @@
 use mc_nbt::{Compound, Tag};
 use uuid::Uuid;
 
+use crate::entity::EntityBase;
 use crate::entity::ai::goal::Goal;
 use crate::entity::ai::{MobLike, sensing, set_target};
-use crate::entity::EntityBase;
 use crate::game::ctx::Ctx;
 
 pub const KEYS: &[&str] = &["anger_end_time", "angry_at", "AngerTime"];

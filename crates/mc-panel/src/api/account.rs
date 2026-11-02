@@ -24,9 +24,14 @@ fn session_cookie(app: &App, token: &str, max_age: i64) -> HeaderValue {
 
 fn ip_of(app: &App, headers: &HeaderMap, ci: Option<std::net::SocketAddr>) -> String {
     if app.cfg.trust_proxy_headers
-        && let Some(ip) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()).and_then(|s| s.split(',').next()).and_then(|s| s.trim().parse::<std::net::IpAddr>().ok()) {
-            return ip.to_string();
-        }
+        && let Some(ip) = headers
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.split(',').next())
+            .and_then(|s| s.trim().parse::<std::net::IpAddr>().ok())
+    {
+        return ip.to_string();
+    }
     ci.map(|c| c.ip().to_string()).unwrap_or_else(|| "unknown".into())
 }
 
@@ -38,9 +43,9 @@ type Conn = axum::extract::ConnectInfo<std::net::SocketAddr>;
 
 fn rate_limit(app: &App, ip: &str) -> ApiResult<()> {
     let addr: std::net::IpAddr = ip.parse().unwrap_or(std::net::IpAddr::from([0, 0, 0, 0]));
-    app.login_limiter.check(addr).map_err(|retry| {
-        ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", format!("too many attempts; retry in {retry}s"))
-    })
+    app.login_limiter
+        .check(addr)
+        .map_err(|retry| ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", format!("too many attempts; retry in {retry}s")))
 }
 
 fn system_audit(app: &App, user: Option<(i64, &str)>, ip: &str, action: &str, details: Value, ok: bool) {
@@ -76,7 +81,10 @@ pub async fn setup(State(app): State<Arc<App>>, ci: Conn, headers: HeaderMap, Js
     auth::validate_password(&b.password).map_err(bad)?;
     let (u, p) = (b.username.clone(), b.password.clone());
     let db = app.db.clone();
-    let id = tokio::task::spawn_blocking(move || auth::create_user(&db, &u, &p, Role::Owner)).await.map_err(internal)?.map_err(|e| bad(e.to_string()))?;
+    let id = tokio::task::spawn_blocking(move || auth::create_user(&db, &u, &p, Role::Owner))
+        .await
+        .map_err(internal)?
+        .map_err(|e| bad(e.to_string()))?;
     *app.setup_token.lock() = None;
     let _ = std::fs::remove_file(app.data_dir.join("setup-token"));
     let s = auth::create_session(&app.db, id, &ip, &ua(&headers), false).map_err(internal)?;
@@ -113,7 +121,11 @@ pub async fn login(State(app): State<Arc<App>>, ci: Conn, headers: HeaderMap, Js
         }
         LoginResult::Locked(secs) => {
             system_audit(&app, None, &ip, "auth.login", json!({"username": b.username, "reason": "locked"}), false);
-            return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "locked", format!("account temporarily locked after repeated failures; try again in {}s", secs)));
+            return Err(ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "locked",
+                format!("account temporarily locked after repeated failures; try again in {}s", secs),
+            ));
         }
         LoginResult::Disabled => {
             system_audit(&app, None, &ip, "auth.login", json!({"username": b.username, "reason": "disabled"}), false);
@@ -142,8 +154,10 @@ pub struct TwoFaBody {
 pub async fn login_2fa(State(app): State<Arc<App>>, ci: Conn, headers: HeaderMap, Json(b): Json<TwoFaBody>) -> ApiResult<Response> {
     let ip = ip_of(&app, &headers, Some(ci.0));
     rate_limit(&app, &ip)?;
-    let token = cookie(&headers, auth::SESSION_COOKIE).ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "log in first"))?;
-    let s = auth::lookup_session(&app.db, &token).ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "login expired; log in again"))?;
+    let token =
+        cookie(&headers, auth::SESSION_COOKIE).ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "log in first"))?;
+    let s = auth::lookup_session(&app.db, &token)
+        .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "login expired; log in again"))?;
     if !s.mfa_pending {
         return Err(bad("this session does not need a second factor"));
     }
@@ -169,14 +183,15 @@ pub async fn login_2fa(State(app): State<Arc<App>>, ci: Conn, headers: HeaderMap
 
 pub async fn logout(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     if let Some(t) = cookie(&headers, auth::SESSION_COOKIE)
-        && let Some(s) = auth::lookup_session(&app.db, &t) {
-            // Logout is CSRF-protected too (prevents forced logout).
-            let sent = headers.get("x-csrf-token").and_then(|v| v.to_str().ok()).unwrap_or("");
-            if !s.mfa_pending && !auth::ct_eq(sent, &s.csrf) {
-                return ApiError::new(StatusCode::FORBIDDEN, "csrf", "missing CSRF token").into_response();
-            }
-            auth::delete_session(&app.db, &s.id_hash);
+        && let Some(s) = auth::lookup_session(&app.db, &t)
+    {
+        // Logout is CSRF-protected too (prevents forced logout).
+        let sent = headers.get("x-csrf-token").and_then(|v| v.to_str().ok()).unwrap_or("");
+        if !s.mfa_pending && !auth::ct_eq(sent, &s.csrf) {
+            return ApiError::new(StatusCode::FORBIDDEN, "csrf", "missing CSRF token").into_response();
         }
+        auth::delete_session(&app.db, &s.id_hash);
+    }
     let mut r = Json(json!({"ok": true})).into_response();
     r.headers_mut().insert(header::SET_COOKIE, session_cookie(&app, "", 0));
     r
@@ -217,7 +232,8 @@ fn need_session(a: &Actor) -> ApiResult<()> {
 }
 
 fn check_password(app: &App, user_id: i64, pw: &str) -> bool {
-    let h: Option<String> = app.db.with(|c| c.query_row("SELECT password_hash FROM users WHERE id=?1", [user_id], |r| r.get(0)).optional()).ok().flatten();
+    let h: Option<String> =
+        app.db.with(|c| c.query_row("SELECT password_hash FROM users WHERE id=?1", [user_id], |r| r.get(0)).optional()).ok().flatten();
     h.is_some_and(|h| auth::verify_password(pw, &h))
 }
 
@@ -281,7 +297,8 @@ pub async fn totp_enable(State(app): State<Arc<App>>, actor: Actor, Json(b): Jso
     rate_limit(&app, &actor.ip)?;
     let key = format!("totp_pending:{}", actor.user.id);
     let secret = app.db.kv_get(&key).ok_or_else(|| bad("start the setup first"))?;
-    let step = auth::totp_check(&secret, &b.code, now() as u64).ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "invalid_code", "code does not match; check the device clock"))?;
+    let step = auth::totp_check(&secret, &b.code, now() as u64)
+        .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "invalid_code", "code does not match; check the device clock"))?;
     let (codes, hashes) = auth::new_recovery_codes();
     app.db.with(|c| {
         c.execute(
@@ -306,7 +323,8 @@ pub async fn totp_disable(State(app): State<Arc<App>>, actor: Actor, Json(b): Js
     if app.setting_bool("require_2fa") {
         return Err(forbidden("two-factor authentication is required by the panel policy"));
     }
-    let ok = check_password(&app, actor.user.id, &b.password) && (auth::verify_user_totp(&app.db, actor.user.id, &b.code) || auth::use_recovery_code(&app.db, actor.user.id, &b.code));
+    let ok = check_password(&app, actor.user.id, &b.password)
+        && (auth::verify_user_totp(&app.db, actor.user.id, &b.code) || auth::use_recovery_code(&app.db, actor.user.id, &b.code));
     actor.audit(&app, "account.2fa.disable", None, &actor.user.username, json!({}), ok);
     if !ok {
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "invalid_credentials", "wrong password or code"));
@@ -362,7 +380,8 @@ pub async fn revoke_session(State(app): State<Arc<App>>, actor: Actor, Path(sid)
 
 pub async fn tokens(State(app): State<Arc<App>>, actor: Actor) -> ApiResult<Json<Value>> {
     let v: Vec<Value> = app.db.with(|c| {
-        let mut st = c.prepare("SELECT id,name,prefix,read_only,created_at,last_used,expires_at FROM api_tokens WHERE user_id=?1 ORDER BY id")?;
+        let mut st =
+            c.prepare("SELECT id,name,prefix,read_only,created_at,last_used,expires_at FROM api_tokens WHERE user_id=?1 ORDER BY id")?;
         let rows = st
             .query_map([actor.user.id], |r| {
                 Ok(json!({"id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "prefix": r.get::<_, String>(2)?,

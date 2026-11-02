@@ -11,8 +11,8 @@ use mc_protocol::Component;
 
 use super::args::Arg;
 use super::exec::{
-    self, Res, arg, boolean, entities, int, not_implemented, objective_name, opt_int, players, profiles, score_holders, source_player, string, success, t,
-    tr,
+    self, Res, arg, boolean, entities, int, not_implemented, objective_name, opt_int, players, profiles, score_holders, source_player,
+    string, success, t, tr,
 };
 use super::reader::CmdError;
 use super::source::{CmdSource, Target};
@@ -25,8 +25,25 @@ use crate::item::ItemStack;
 
 /// Root commands routed to the string-based implementations in `game/commands.rs`.
 const LEGACY: &[&str] = &[
-    "stop", "time", "list", "op", "deop", "kick", "ban", "ban-ip", "pardon", "pardon-ip", "whitelist", "save-all", "save-on", "save-off",
-    "difficulty", "gamerule", "setblock", "fill", "tick",
+    "stop",
+    "time",
+    "list",
+    "op",
+    "deop",
+    "kick",
+    "ban",
+    "ban-ip",
+    "pardon",
+    "pardon-ip",
+    "whitelist",
+    "save-all",
+    "save-on",
+    "save-off",
+    "difficulty",
+    "gamerule",
+    "setblock",
+    "fill",
+    "tick",
 ];
 
 /// Run the final context of a chain.
@@ -346,7 +363,10 @@ fn give(g: &mut Game, c: &ParsedContext, s: &CmdSource) -> Res {
         let name = t(g.players[targets[0]].profile.name.clone());
         Component::translatable("commands.give.success.single", vec![t(count.to_string()), item_display(&proto), name])
     } else {
-        Component::translatable("commands.give.success.multiple", vec![t(count.to_string()), item_display(&proto), t(targets.len().to_string())])
+        Component::translatable(
+            "commands.give.success.multiple",
+            vec![t(count.to_string()), item_display(&proto), t(targets.len().to_string())],
+        )
     };
     success(g, s, msg, true);
     Ok(targets.len() as i32)
@@ -427,7 +447,11 @@ fn clear(g: &mut Game, c: &ParsedContext, s: &CmdSource) -> Res {
             tr("clear.failed.multiple", vec![t(targets.len().to_string())])
         });
     }
-    let (single, multiple) = if max == 0 { ("commands.clear.test.single", "commands.clear.test.multiple") } else { ("commands.clear.success.single", "commands.clear.success.multiple") };
+    let (single, multiple) = if max == 0 {
+        ("commands.clear.test.single", "commands.clear.test.multiple")
+    } else {
+        ("commands.clear.success.single", "commands.clear.success.multiple")
+    };
     let msg = if targets.len() == 1 {
         Component::translatable(single, vec![t(total.to_string()), t(g.players[targets[0]].profile.name.clone())])
     } else {
@@ -474,9 +498,15 @@ fn experience(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> 
             }
             let kind = if levels { "levels" } else { "points" };
             let msg = if targets.len() == 1 {
-                Component::translatable(format!("commands.experience.{op}.{kind}.success.single"), vec![t(amount.to_string()), t(g.players[targets[0]].profile.name.clone())])
+                Component::translatable(
+                    format!("commands.experience.{op}.{kind}.success.single"),
+                    vec![t(amount.to_string()), t(g.players[targets[0]].profile.name.clone())],
+                )
             } else {
-                Component::translatable(format!("commands.experience.{op}.{kind}.success.multiple"), vec![t(amount.to_string()), t(targets.len().to_string())])
+                Component::translatable(
+                    format!("commands.experience.{op}.{kind}.success.multiple"),
+                    vec![t(amount.to_string()), t(targets.len().to_string())],
+                )
             };
             success(g, s, msg, true);
             Ok(targets.len() as i32)
@@ -522,7 +552,10 @@ fn tag(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> Res {
             } else if all.is_empty() {
                 Component::translatable("commands.tag.list.multiple.empty", vec![t(targets.len().to_string())])
             } else {
-                Component::translatable("commands.tag.list.multiple.success", vec![t(targets.len().to_string()), t(all.len().to_string()), list])
+                Component::translatable(
+                    "commands.tag.list.multiple.success",
+                    vec![t(targets.len().to_string()), t(all.len().to_string()), list],
+                )
             };
             success(g, s, msg, false);
             Ok(all.len() as i32)
@@ -707,7 +740,10 @@ fn recipe(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> Res 
         return Err(tr(&format!("commands.recipe.{op}.failed"), vec![]));
     }
     let msg = if targets.len() == 1 {
-        Component::translatable(format!("commands.recipe.{op}.success.single"), vec![t(total.to_string()), t(g.players[targets[0]].profile.name.clone())])
+        Component::translatable(
+            format!("commands.recipe.{op}.success.single"),
+            vec![t(total.to_string()), t(g.players[targets[0]].profile.name.clone())],
+        )
     } else {
         Component::translatable(format!("commands.recipe.{op}.success.multiple"), vec![t(total.to_string()), t(targets.len().to_string())])
     };

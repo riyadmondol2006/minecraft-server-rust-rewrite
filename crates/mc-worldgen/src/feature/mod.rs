@@ -33,16 +33,16 @@ use serde_json::Value;
 
 use crate::bbox::BoundingBox;
 use crate::biome::BiomeRegistry;
-use crate::density::parse::{normalize_id, Loader, PResult};
 use crate::density::DfError;
+use crate::density::parse::{Loader, PResult, normalize_id};
 use crate::hooks::StructureHooks;
 use crate::noise::SimplexNoise;
 use crate::random::{Rng, WorldgenRandom};
 use crate::region::WorldGenRegion;
 
 use blocks::Tags;
-pub use other_kinds::FeatureImpl;
 use kinds::FeatureKind;
+pub use other_kinds::FeatureImpl;
 use placement::Placement;
 use predicate::{BlockList, FluidMatch};
 use provider::Provider;
@@ -305,7 +305,13 @@ impl<'a> FeatureLoader<'a> {
         // modifier records; modifiers holding non-record objects compare by identity.
         let record_safe = pl.iter().all(|p| {
             let t = p.get("type").and_then(|t| t.as_str()).map(normalize_id).unwrap_or_default();
-            !matches!(t.as_str(), "minecraft:height_range" | "minecraft:block_predicate_filter" | "minecraft:environment_scan" | "minecraft:randomly_selected")
+            !matches!(
+                t.as_str(),
+                "minecraft:height_range"
+                    | "minecraft:block_predicate_filter"
+                    | "minecraft:environment_scan"
+                    | "minecraft:randomly_selected"
+            )
         });
         let key = match (&feature.id, record_safe) {
             (Some(fid), true) => format!("{fid}|{}", serde_json::to_string(pl).unwrap_or_default()),
@@ -423,7 +429,14 @@ pub fn apply_biome_decoration(r: &mut WorldGenRegion, hooks: Option<&dyn Structu
     }
     let feature_steps = fd.steps.len();
     let steps = feature_steps.max(11);
-    let writable = BoundingBox::new(center.x * 16, core.dim_min_y + 1, center.z * 16, center.x * 16 + 15, core.dim_min_y + core.dim_height - 1, center.z * 16 + 15);
+    let writable = BoundingBox::new(
+        center.x * 16,
+        core.dim_min_y + 1,
+        center.z * 16,
+        center.x * 16 + 15,
+        core.dim_min_y + core.dim_height - 1,
+        center.z * 16 + 15,
+    );
     for step in 0..steps {
         if let Some(h) = hooks {
             for index in 0..h.step_structure_count(step) {

@@ -137,7 +137,9 @@ impl P {
     /// A click; the client prediction is left empty (the server resyncs what differs).
     fn click(&mut self, container: i32, slot: i16, button: i8, input: i32) {
         let state_id = self.state_id(container);
-        self.c.send(&play::ContainerClick { container_id: container, state_id, slot, button, input, changed: vec![], carried: None }).unwrap();
+        self.c
+            .send(&play::ContainerClick { container_id: container, state_id, slot, button, input, changed: vec![], carried: None })
+            .unwrap();
         self.tick(150);
     }
     /// PICKUP from `from`, PICKUP into `to` (whole stack).
@@ -178,7 +180,9 @@ impl P {
         let it = mc_data::registries::ITEM.id_of(item).unwrap() as i32;
         self.has(|p| match p {
             Cb::ContainerSetSlot(s) => s.container_id == container && s.slot == slot && s.item.item == it && s.item.count == count,
-            Cb::ContainerSetContent(c) => c.container_id == container && c.items.get(slot as usize).is_some_and(|s| s.item == it && s.count == count),
+            Cb::ContainerSetContent(c) => {
+                c.container_id == container && c.items.get(slot as usize).is_some_and(|s| s.item == it && s.count == count)
+            }
             _ => false,
         })
     }
@@ -205,7 +209,11 @@ impl P {
             .iter()
             .filter_map(|p| match p {
                 Cb::ContainerSetSlot(s) => Some(format!("set {} #{} {}x{}", s.container_id, s.slot, s.item.item, s.item.count)),
-                Cb::ContainerSetContent(c) => Some(format!("content {} {:?}", c.container_id, c.items.iter().enumerate().filter(|(_, s)| s.count > 0).map(|(i, s)| (i, s.item, s.count)).collect::<Vec<_>>())),
+                Cb::ContainerSetContent(c) => Some(format!(
+                    "content {} {:?}",
+                    c.container_id,
+                    c.items.iter().enumerate().filter(|(_, s)| s.count > 0).map(|(i, s)| (i, s.item, s.count)).collect::<Vec<_>>()
+                )),
                 Cb::SetCursorItem(c) => Some(format!("cursor {}x{}", c.item.item, c.item.count)),
                 _ => None,
             })
@@ -232,7 +240,11 @@ fn menus_end_to_end() {
     std::fs::create_dir_all(pack.join("data/minecraft/tags/function")).unwrap();
     std::fs::write(pack.join("pack.mcmeta"), r#"{"pack":{"description":"mcrs e2e","min_format":121,"max_format":121}}"#).unwrap();
     std::fs::write(pack.join("data/mcrs/function/greet.mcfunction"), "# greets\n$say Hello $(who) \\\n  from a macro\n").unwrap();
-    std::fs::write(pack.join("data/mcrs/function/init.mcfunction"), "scoreboard objectives add loaded dummy\nscoreboard players set boot loaded 7\n").unwrap();
+    std::fs::write(
+        pack.join("data/mcrs/function/init.mcfunction"),
+        "scoreboard objectives add loaded dummy\nscoreboard players set boot loaded 7\n",
+    )
+    .unwrap();
     std::fs::write(pack.join("data/minecraft/tags/function/load.json"), r#"{"values":["mcrs:init"]}"#).unwrap();
     let port = 25841;
     let mut srv = Server::start(dir.path(), port, &jar);
@@ -258,12 +270,12 @@ fn menus_end_to_end() {
     a.clear();
     a.click(0, 0, 0, 1); // QUICK_MOVE the result
     a.tick(200);
-    assert!(a.slot_is(0, 1, "minecraft:air", 0) || a.has(|p| matches!(p, Cb::ContainerSetSlot(s) if s.container_id == 0 && s.slot == 1 && s.item.count == 0)), "the log is consumed");
     assert!(
-        a.in_slots(0, 9..45, "minecraft:oak_planks", 4),
-        "the planks land in the inventory: {:?}",
-        a.slots_dbg()
+        a.slot_is(0, 1, "minecraft:air", 0)
+            || a.has(|p| matches!(p, Cb::ContainerSetSlot(s) if s.container_id == 0 && s.slot == 1 && s.item.count == 0)),
+        "the log is consumed"
     );
+    assert!(a.in_slots(0, 9..45, "minecraft:oak_planks", 4), "the planks land in the inventory: {:?}", a.slots_dbg());
 
     // ---- crafting table: 2 planks (vertical) → 4 sticks ---------------------------------------
     a.cmd("clear");
@@ -300,7 +312,11 @@ fn menus_end_to_end() {
     if !a.slot_is(id, 2, "minecraft:gold_ingot", 1) {
         let dbg = a.slots_dbg();
         a.cmd("data get block 2 -60 1");
-        panic!("smelted gold ingot in the result slot: {dbg:?} data={:?} {:?}", (0..4).map(|i| a.data(id, i)).collect::<Vec<_>>(), a.log.system_messages);
+        panic!(
+            "smelted gold ingot in the result slot: {dbg:?} data={:?} {:?}",
+            (0..4).map(|i| a.data(id, i)).collect::<Vec<_>>(),
+            a.log.system_messages
+        );
     }
     assert!(a.data(id, 1) == Some(1600), "lit total time of coal = 1600: {:?}", a.data(id, 1));
     assert!(a.data(id, 3) == Some(200), "cooking total time = 200: {:?}", a.data(id, 3));
@@ -420,7 +436,11 @@ fn menus_end_to_end() {
     );
     a.clear();
     a.cmd("function mcrs:greet");
-    assert!(a.said("commands.function.error.missing_arguments") || a.log.system_messages.iter().any(|m| m.contains("Missing arguments")), "a macro needs arguments: {:?}", a.log.system_messages);
+    assert!(
+        a.said("commands.function.error.missing_arguments") || a.log.system_messages.iter().any(|m| m.contains("Missing arguments")),
+        "a macro needs arguments: {:?}",
+        a.log.system_messages
+    );
 
     // ---- advancements: a crafting table in the inventory grants story/root (+ toast packet) ---
     let before = a.log.count("play", "minecraft:update_advancements");
@@ -430,7 +450,12 @@ fn menus_end_to_end() {
     a.clear();
     a.cmd("advancement test Alice minecraft:story/root");
     srv.stop();
-    let file = std::fs::read_dir(dir.path().join("world/advancements")).expect("advancements dir").next().expect("a progress file").unwrap().path();
+    let file = std::fs::read_dir(dir.path().join("world/advancements"))
+        .expect("advancements dir")
+        .next()
+        .expect("a progress file")
+        .unwrap()
+        .path();
     let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     assert_eq!(json["minecraft:story/root"]["done"], serde_json::json!(true), "story/root saved as done: {json}");
     assert!(json["DataVersion"].is_number());

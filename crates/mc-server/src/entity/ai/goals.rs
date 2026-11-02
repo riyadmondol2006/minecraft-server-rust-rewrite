@@ -89,7 +89,14 @@ pub struct RandomStrollGoal {
 
 impl RandomStrollGoal {
     pub fn new(speed: f64) -> Box<Self> {
-        Box::new(RandomStrollGoal { speed, interval: 120, check_no_action_time: true, force_trigger: false, water_avoiding: None, wanted: Vec3::ZERO })
+        Box::new(RandomStrollGoal {
+            speed,
+            interval: 120,
+            check_no_action_time: true,
+            force_trigger: false,
+            water_avoiding: None,
+            wanted: Vec3::ZERO,
+        })
     }
     pub fn with_interval(speed: f64, interval: i32) -> Box<Self> {
         let mut g = Self::new(speed);
@@ -447,7 +454,15 @@ pub struct TargetState {
 
 impl TargetState {
     pub fn new(must_see: bool, must_reach: bool) -> Self {
-        TargetState { must_see, must_reach, reach_cache: 0, reach_cache_time: 0, unseen_ticks: 0, target_mob: None, unseen_memory_ticks: 60 }
+        TargetState {
+            must_see,
+            must_reach,
+            reach_cache: 0,
+            reach_cache_time: 0,
+            unseen_ticks: 0,
+            target_mob: None,
+            unseen_memory_ticks: 60,
+        }
     }
     /// vanilla TargetGoal.canContinueToUse
     pub fn can_continue<M: MobLike>(&mut self, m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) -> bool {
@@ -486,7 +501,14 @@ impl TargetState {
         self.target_mob = None;
     }
     /// vanilla TargetGoal.canAttack(target, conditions)
-    pub fn can_attack<M: MobLike>(&mut self, m: &mut M, e: &mut EntityBase, ctx: &mut Ctx, t: &TargetInfo, cond: &TargetingConditions) -> bool {
+    pub fn can_attack<M: MobLike>(
+        &mut self,
+        m: &mut M,
+        e: &mut EntityBase,
+        ctx: &mut Ctx,
+        t: &TargetInfo,
+        cond: &TargetingConditions,
+    ) -> bool {
         let ok = {
             let mut s = std::mem::take(&mut m.ai_mut().sensing);
             let r = cond.test(ctx, Some((e, Some(&mut s))), t, None);
@@ -551,7 +573,14 @@ impl NearestAttackableTargetGoal {
         Self::full(kind, 10, must_see, false, None)
     }
     pub fn full(kind: TargetKind, random_interval: i32, must_see: bool, must_reach: bool, selector: Option<Selector>) -> Box<Self> {
-        Box::new(NearestAttackableTargetGoal { kind, random_interval: reduced_tick_delay(random_interval), selector, mob_filter: None, base: TargetState::new(must_see, must_reach), target: None })
+        Box::new(NearestAttackableTargetGoal {
+            kind,
+            random_interval: reduced_tick_delay(random_interval),
+            selector,
+            mob_filter: None,
+            base: TargetState::new(must_see, must_reach),
+            target: None,
+        })
     }
     /// A selector answered by [`MobLike::target_filter`] with `id`.
     pub fn with_mob_filter(mut self: Box<Self>, id: u8) -> Box<Self> {
@@ -580,7 +609,9 @@ impl<M: MobLike> Goal<M> for NearestAttackableTargetGoal {
         let ctx_ref: &Ctx = ctx;
         let m_ref: &M = m;
         let e_ref: &EntityBase = e;
-        let selector_fn = move |t: &TargetInfo| sel.is_none_or(|f| f(t, ctx_ref)) && mob_filter.is_none_or(|id| m_ref.target_filter(e_ref, ctx_ref, id, t));
+        let selector_fn = move |t: &TargetInfo| {
+            sel.is_none_or(|f| f(t, ctx_ref)) && mob_filter.is_none_or(|id| m_ref.target_filter(e_ref, ctx_ref, id, t))
+        };
         let selector: Option<&dyn Fn(&TargetInfo) -> bool> = if sel.is_some() || mob_filter.is_some() { Some(&selector_fn) } else { None };
         let found = match &self.kind {
             TargetKind::Player => {
@@ -589,13 +620,15 @@ impl<M: MobLike> Goal<M> for NearestAttackableTargetGoal {
             }
             TargetKind::Kinds(kinds) => {
                 let area = e.bb().inflate(fr, fr, fr);
-                let list: Vec<TargetInfo> = sensing::living_in(ctx_ref, &area, e.id).into_iter().filter(|t| kinds.contains(&t.kind)).collect();
+                let list: Vec<TargetInfo> =
+                    sensing::living_in(ctx_ref, &area, e.id).into_iter().filter(|t| kinds.contains(&t.kind)).collect();
                 sensing::nearest_of(ctx_ref, e, &mut s, &list, &cond, pos, selector)
             }
             TargetKind::Mobs => {
                 let area = e.bb().inflate(fr, fr, fr);
                 let stand = crate::entity::types::kind("minecraft:armor_stand");
-                let list: Vec<TargetInfo> = sensing::living_in(ctx_ref, &area, e.id).into_iter().filter(|t| !t.is_player() && t.kind != stand).collect();
+                let list: Vec<TargetInfo> =
+                    sensing::living_in(ctx_ref, &area, e.id).into_iter().filter(|t| !t.is_player() && t.kind != stand).collect();
                 sensing::nearest_of(ctx_ref, e, &mut s, &list, &cond, pos, selector)
             }
         };
@@ -631,7 +664,14 @@ pub struct HurtByTargetGoal {
 
 impl HurtByTargetGoal {
     pub fn new(ignore_damage_from: Vec<EntityKind>) -> Box<Self> {
-        Box::new(HurtByTargetGoal { ignore_damage_from, alert_same_type: false, alert_kinds: Vec::new(), ignore_alert: Vec::new(), base: TargetState::new(true, false), timestamp: 0 })
+        Box::new(HurtByTargetGoal {
+            ignore_damage_from,
+            alert_same_type: false,
+            alert_kinds: Vec::new(),
+            ignore_alert: Vec::new(),
+            base: TargetState::new(true, false),
+            timestamp: 0,
+        })
     }
     /// vanilla setAlertOthers(exceptTheseTypes): `same_class` = kinds that are instances of the
     /// mob's class.
@@ -828,7 +868,18 @@ pub struct MoveToBlock {
 
 impl MoveToBlock {
     pub fn new(speed: f64, search_range: i32, vertical: i32) -> Self {
-        MoveToBlock { speed, next_start_tick: 0, try_ticks: 0, max_stay_ticks: 0, block_pos: BlockPos::new(0, 0, 0), reached: false, search_range, vertical_search_range: vertical, vertical_search_start: 0, accepted_distance: 1.0 }
+        MoveToBlock {
+            speed,
+            next_start_tick: 0,
+            try_ticks: 0,
+            max_stay_ticks: 0,
+            block_pos: BlockPos::new(0, 0, 0),
+            reached: false,
+            search_range,
+            vertical_search_range: vertical,
+            vertical_search_start: 0,
+            accepted_distance: 1.0,
+        }
     }
     /// vanilla nextStartTick(mob)
     pub fn next_start(e: &mut EntityBase) -> i32 {
@@ -909,13 +960,23 @@ impl RemoveBlockGoal {
         Box::new(RemoveBlockGoal { block, base, ticks_since_reached: 0, zombie_sounds })
     }
     fn valid(ctx: &Ctx, block: mc_data::Block, p: BlockPos) -> bool {
-        ctx.is_loaded(p) && ctx.block_state(p).block() == block && ctx.block_state(BlockPos::new(p.x, p.y + 1, p.z)).is_air() && ctx.block_state(BlockPos::new(p.x, p.y + 2, p.z)).is_air()
+        ctx.is_loaded(p)
+            && ctx.block_state(p).block() == block
+            && ctx.block_state(BlockPos::new(p.x, p.y + 1, p.z)).is_air()
+            && ctx.block_state(BlockPos::new(p.x, p.y + 2, p.z)).is_air()
     }
     fn pos_with_block(ctx: &Ctx, block: mc_data::Block, p: BlockPos) -> Option<BlockPos> {
         if ctx.block_state(p).block() == block {
             return Some(p);
         }
-        let n = [BlockPos::new(p.x, p.y - 1, p.z), BlockPos::new(p.x - 1, p.y, p.z), BlockPos::new(p.x + 1, p.y, p.z), BlockPos::new(p.x, p.y, p.z - 1), BlockPos::new(p.x, p.y, p.z + 1), BlockPos::new(p.x, p.y - 2, p.z)];
+        let n = [
+            BlockPos::new(p.x, p.y - 1, p.z),
+            BlockPos::new(p.x - 1, p.y, p.z),
+            BlockPos::new(p.x + 1, p.y, p.z),
+            BlockPos::new(p.x, p.y, p.z - 1),
+            BlockPos::new(p.x, p.y, p.z + 1),
+            BlockPos::new(p.x, p.y - 2, p.z),
+        ];
         n.into_iter().find(|q| ctx.block_state(*q).block() == block)
     }
 }
@@ -965,15 +1026,30 @@ impl<M: MobLike> Goal<M> for RemoveBlockGoal {
         if self.ticks_since_reached > 0 {
             e.delta = Vec3::new(e.delta.x, 0.3, e.delta.z);
             let r = &mut e.liv().random;
-            let (a, b, c) = ((r.next_float() as f64 - 0.5) * 0.08, (r.next_float() as f64 - 0.5) * 0.08, (r.next_float() as f64 - 0.5) * 0.08);
+            let (a, b, c) =
+                ((r.next_float() as f64 - 0.5) * 0.08, (r.next_float() as f64 - 0.5) * 0.08, (r.next_float() as f64 - 0.5) * 0.08);
             let particle = crate::combat::packets::item_particle("minecraft:egg");
-            crate::combat::packets::send_particles(ctx, particle, Vec3::new(eat.x as f64 + 0.5, eat.y as f64 + 0.7, eat.z as f64 + 0.5), 3, [a, b, c], 0.15000000596046448);
+            crate::combat::packets::send_particles(
+                ctx,
+                particle,
+                Vec3::new(eat.x as f64 + 0.5, eat.y as f64 + 0.7, eat.z as f64 + 0.5),
+                3,
+                [a, b, c],
+                0.15000000596046448,
+            );
         }
         if self.ticks_since_reached % 2 == 0 {
             e.delta = Vec3::new(e.delta.x, -0.3, e.delta.z);
             if self.ticks_since_reached % 6 == 0 && self.zombie_sounds {
                 let pitch = 0.9 + e.liv().random.next_float() * 0.2;
-                ctx.play_block_sound(None, self.base.block_pos, "minecraft:entity.zombie.destroy_egg", crate::game::ctx::sound_source::HOSTILE, 0.5, pitch);
+                ctx.play_block_sound(
+                    None,
+                    self.base.block_pos,
+                    "minecraft:entity.zombie.destroy_egg",
+                    crate::game::ctx::sound_source::HOSTILE,
+                    0.5,
+                    pitch,
+                );
             }
         }
         if self.ticks_since_reached > 60 {
@@ -981,7 +1057,14 @@ impl<M: MobLike> Goal<M> for RemoveBlockGoal {
             for _ in 0..20 {
                 let r = &mut e.liv().random;
                 let (xa, ya, za) = (r.next_gaussian() * 0.02, r.next_gaussian() * 0.02, r.next_gaussian() * 0.02);
-                crate::combat::packets::send_particles(ctx, crate::combat::packets::simple_particle("minecraft:poof"), Vec3::new(eat.x as f64 + 0.5, eat.y as f64, eat.z as f64 + 0.5), 1, [xa, ya, za], 0.15000000596046448);
+                crate::combat::packets::send_particles(
+                    ctx,
+                    crate::combat::packets::simple_particle("minecraft:poof"),
+                    Vec3::new(eat.x as f64 + 0.5, eat.y as f64, eat.z as f64 + 0.5),
+                    1,
+                    [xa, ya, za],
+                    0.15000000596046448,
+                );
             }
             if self.zombie_sounds {
                 let pitch = 0.9 + ctx.level.random.next_float() * 0.2;
@@ -1013,7 +1096,8 @@ impl<M: MobLike> Goal<M> for SpearUseGoal {
         flag::MOVE | flag::LOOK
     }
     fn can_use(&mut self, m: &mut M, e: &mut EntityBase, _ctx: &mut Ctx) -> bool {
-        let spear = e.living.as_deref().is_some_and(|l| crate::combat::items::component(l.main_hand(), "minecraft:kinetic_weapon").is_some());
+        let spear =
+            e.living.as_deref().is_some_and(|l| crate::combat::items::component(l.main_hand(), "minecraft:kinetic_weapon").is_some());
         if m.ai().target.is_some() && spear {
             static ONCE: std::sync::Once = std::sync::Once::new();
             ONCE.call_once(|| tracing::warn!("unimplemented: SpearUseGoal (kinetic spear attacks by mobs); using melee"));
@@ -1049,7 +1133,9 @@ impl<M: MobLike> Goal<M> for MoveThroughVillageGoal {
             return false;
         }
         static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| tracing::warn!("unimplemented: ServerLevel.isCloseToVillage (POI sections); MoveThroughVillageGoal never starts"));
+        ONCE.call_once(|| {
+            tracing::warn!("unimplemented: ServerLevel.isCloseToVillage (POI sections); MoveThroughVillageGoal never starts")
+        });
         false
     }
     fn name(&self) -> &'static str {
@@ -1171,7 +1257,10 @@ impl<M: MobLike> Goal<M> for LeapAtTargetGoal {
         let movement = e.delta;
         let mut d = Vec3::new(t.pos.x - e.pos.x, 0.0, t.pos.z - e.pos.z);
         if d.x * d.x + d.y * d.y + d.z * d.z > 1.0E-7 {
-            d = crate::physics::vec::add(crate::physics::vec::scale(crate::physics::vec::normalize(d), 0.4), crate::physics::vec::scale(movement, 0.2));
+            d = crate::physics::vec::add(
+                crate::physics::vec::scale(crate::physics::vec::normalize(d), 0.4),
+                crate::physics::vec::scale(movement, 0.2),
+            );
         }
         e.delta = Vec3::new(d.x, self.yd as f64, d.z);
     }

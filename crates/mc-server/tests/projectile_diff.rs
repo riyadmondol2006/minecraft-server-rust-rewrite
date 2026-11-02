@@ -274,7 +274,12 @@ fn throws(t: &mut Thrower) -> Vec<(String, f64)> {
     out.push(("snowball health".into(), h));
     out.push(("snowballs left".into(), n as f64));
     // crossbow with multishot: charge (1.25 s), release, fire three arrows for one
-    t.console(&["kill @e[type=minecraft:arrow]", "clear Thrower", "give Thrower minecraft:crossbow[minecraft:enchantments={\"minecraft:multishot\":1}] 1", "give Thrower minecraft:arrow 2"]);
+    t.console(&[
+        "kill @e[type=minecraft:arrow]",
+        "clear Thrower",
+        "give Thrower minecraft:crossbow[minecraft:enchantments={\"minecraft:multishot\":1}] 1",
+        "give Thrower minecraft:arrow 2",
+    ]);
     let _ = t.c.send(&play::SetCarriedItem { slot: 0 });
     t.pump(200);
     t.use_item(0.0, -30.0);
@@ -284,7 +289,8 @@ fn throws(t: &mut Thrower) -> Vec<(String, f64)> {
     let charged = t.srv.query("data get entity Thrower SelectedItem.components.\"minecraft:charged_projectiles\"");
     out.push(("charged projectiles".into(), charged.matches("minecraft:arrow").count() as f64));
     out.push(("charged templates without count".into(), if charged.contains("count: 1") { 0.0 } else { 1.0 }));
-    let arrows_left = numbers(&t.srv.query("data get entity Thrower Inventory[{id:\"minecraft:arrow\"}].count")).first().copied().unwrap_or(0.0);
+    let arrows_left =
+        numbers(&t.srv.query("data get entity Thrower Inventory[{id:\"minecraft:arrow\"}].count")).first().copied().unwrap_or(0.0);
     out.push(("arrows left after loading".into(), arrows_left));
     t.use_item(0.0, -30.0);
     let dmg = numbers(&t.srv.query("data get entity Thrower SelectedItem.components.\"minecraft:damage\"")).first().copied().unwrap_or(0.0);
@@ -346,7 +352,11 @@ fn count(s: &mut Server, selector: &str) -> f64 {
     }
     // 26.3: "Test passed. Count: N" / "Test failed"
     let low = l.to_lowercase();
-    low.rsplit("count: ").next().filter(|_| low.contains("count: ")).and_then(|c| c.trim().trim_end_matches(['.', ']']).parse::<f64>().ok()).unwrap_or(0.0)
+    low.rsplit("count: ")
+        .next()
+        .filter(|_| low.contains("count: "))
+        .and_then(|c| c.trim().trim_end_matches(['.', ']']).parse::<f64>().ok())
+        .unwrap_or(0.0)
 }
 
 /// Six upward dispensers (arrow, snowball, egg, splash potion, experience bottle, firework rocket)

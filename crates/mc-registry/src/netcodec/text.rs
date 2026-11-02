@@ -109,10 +109,7 @@ fn parse_contents(o: &Map<String, Value>) -> Result<Contents> {
         }
         "keybind" => Contents::Keybind(as_str(o, "keybind").ok_or_else(|| Error("missing keybind".into()))?.to_string()),
         "score" => {
-            let s = o
-                .get("score")
-                .and_then(Value::as_object)
-                .ok_or_else(|| Error("score must be an object".into()))?;
+            let s = o.get("score").and_then(Value::as_object).ok_or_else(|| Error("score must be an object".into()))?;
             Contents::Score {
                 name: as_str(s, "name").ok_or_else(|| Error("score.name".into()))?.to_string(),
                 objective: as_str(s, "objective").ok_or_else(|| Error("score.objective".into()))?.to_string(),
@@ -171,17 +168,14 @@ fn parse_style(o: &Map<String, Value>) -> Result<Compound> {
 fn color(c: &str) -> Result<String> {
     if let Some(hex) = c.strip_prefix('#') {
         if hex.len() == 6
-            && let Ok(rgb) = u32::from_str_radix(hex, 16) {
-                // parseColor -> TextColor.fromRgb; a value equal to a named color keeps the raw rgb form
-                return Ok(format!("#{rgb:06X}"));
-            }
+            && let Ok(rgb) = u32::from_str_radix(hex, 16)
+        {
+            // parseColor -> TextColor.fromRgb; a value equal to a named color keeps the raw rgb form
+            return Ok(format!("#{rgb:06X}"));
+        }
         return err(format!("invalid color {c}"));
     }
-    if NAMED_COLORS.iter().any(|(n, _)| *n == c) {
-        Ok(c.to_string())
-    } else {
-        err(format!("invalid color {c}"))
-    }
+    if NAMED_COLORS.iter().any(|(n, _)| *n == c) { Ok(c.to_string()) } else { err(format!("invalid color {c}")) }
 }
 
 fn argb(v: &Value) -> Result<i32> {
@@ -204,9 +198,11 @@ fn argb(v: &Value) -> Result<i32> {
 fn to_tag(c: &Comp) -> Result<Tag> {
     // tryCollapseToString: plain literal without siblings or style
     if let Contents::Text(t) = &c.contents
-        && c.extra.is_empty() && c.style.is_empty() {
-            return Ok(Tag::String(t.clone()));
-        }
+        && c.extra.is_empty()
+        && c.style.is_empty()
+    {
+        return Ok(Tag::String(t.clone()));
+    }
     let mut out = Compound::new();
     match &c.contents {
         Contents::Text(t) => {

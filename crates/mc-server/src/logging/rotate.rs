@@ -264,7 +264,16 @@ impl SizeFile {
             gzip_file(&path, &numbered(dir, base, 1))?;
         }
         let file = OpenOptions::new().create(true).write(true).truncate(true).open(&path)?;
-        Ok(SizeFile { dir: dir.to_path_buf(), base: base.to_owned(), path, file, size: 0, max_bytes: max_bytes.max(1024), max_files: max_files.max(1), seq: 0 })
+        Ok(SizeFile {
+            dir: dir.to_path_buf(),
+            base: base.to_owned(),
+            path,
+            file,
+            size: 0,
+            max_bytes: max_bytes.max(1024),
+            max_files: max_files.max(1),
+            seq: 0,
+        })
     }
 
     /// Re-open an existing file for appending (no startup rotation; the panel's own log).
@@ -274,7 +283,16 @@ impl SizeFile {
         let path = dir.join(format!("{base}.log"));
         let file = open_append(&path)?;
         let size = file.metadata()?.len();
-        Ok(SizeFile { dir: dir.to_path_buf(), base: base.to_owned(), path, file, size, max_bytes: max_bytes.max(1024), max_files: max_files.max(1), seq: 0 })
+        Ok(SizeFile {
+            dir: dir.to_path_buf(),
+            base: base.to_owned(),
+            path,
+            file,
+            size,
+            max_bytes: max_bytes.max(1024),
+            max_files: max_files.max(1),
+            seq: 0,
+        })
     }
 
     pub fn path(&self) -> &Path {

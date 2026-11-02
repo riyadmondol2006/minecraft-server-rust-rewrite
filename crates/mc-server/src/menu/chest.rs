@@ -116,7 +116,8 @@ pub fn can_unlock(ctx: &mut Ctx, player: usize, pos: BlockPos, title: &Component
         Ok(_) => {}
         Err(e) => tracing::warn!("invalid container lock at {pos:?}: {e}"),
     }
-    ctx.players[player].send(&play::SystemChat { content: Component::translatable("container.isLocked", vec![title.clone()]), overlay: true });
+    ctx.players[player]
+        .send(&play::SystemChat { content: Component::translatable("container.isLocked", vec![title.clone()]), overlay: true });
     let at = mc_protocol::types::Vec3::new(ctx.players[player].pos.x, ctx.players[player].pos.y, ctx.players[player].pos.z);
     ctx.play_sound(None, at, "minecraft:block.chest.locked", crate::game::ctx::sound_source::BLOCKS, 1.0, 1.0);
     false

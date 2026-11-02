@@ -79,9 +79,10 @@ impl Server {
         let end = Instant::now() + timeout;
         while Instant::now() < end {
             if let Ok(l) = self.lines.recv_timeout(Duration::from_millis(200))
-                && l.contains(needle) {
-                    return l;
-                }
+                && l.contains(needle)
+            {
+                return l;
+            }
         }
         panic!("timed out waiting for log line containing {needle:?}");
     }
@@ -239,7 +240,12 @@ fn e2e_join_play_persist() {
 
     // break it (creative = instant)
     alice
-        .send(&play::PlayerAction { action: play::player_action::START_DESTROY_BLOCK, pos: BlockPos::new(2, -60, 2), direction: 1, sequence: 2 })
+        .send(&play::PlayerAction {
+            action: play::player_action::START_DESTROY_BLOCK,
+            pos: BlockPos::new(2, -60, 2),
+            direction: 1,
+            sequence: 2,
+        })
         .unwrap();
     tick(&mut alice, &mut la, 400);
     tick(&mut bob, &mut lb, 400);
@@ -252,7 +258,10 @@ fn e2e_join_play_persist() {
     assert!(has(&lb, |p| matches!(p, Cb::DisguisedChat(c) if c.message.to_plain() == "hello world")), "bob should get chat");
     alice.command("list").unwrap();
     tick(&mut alice, &mut la, 400);
-    assert!(has(&la, |p| matches!(p, Cb::SystemChat(s) if s.content.to_plain().contains("Alice, Bob") || s.content.to_plain().contains("Bob, Alice"))));
+    assert!(has(
+        &la,
+        |p| matches!(p, Cb::SystemChat(s) if s.content.to_plain().contains("Alice, Bob") || s.content.to_plain().contains("Bob, Alice"))
+    ));
     // non-op cannot stop the server
     bob.command("stop").unwrap();
     tick(&mut bob, &mut lb, 300);
@@ -308,8 +317,7 @@ fn e2e_join_play_persist() {
     // management protocol
     assert!(ws_unauthorized(mgmt), "wrong secret must be rejected");
     let players = ws_call(mgmt, "minecraft:players", serde_json::json!([]));
-    let names: Vec<String> =
-        players["result"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_owned()).collect();
+    let names: Vec<String> = players["result"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_owned()).collect();
     assert!(names.contains(&"Alice".into()) && names.contains(&"Bob".into()), "{players}");
     let metrics = ws_call(mgmt, "mcrs:metrics", serde_json::json!([]));
     assert!(metrics["result"]["tps"].as_f64().unwrap() > 15.0, "{metrics}");
@@ -318,7 +326,11 @@ fn e2e_join_play_persist() {
     assert_eq!(status["result"]["version"]["protocol"], 777);
     let bad = ws_call(mgmt, "minecraft:nope", serde_json::json!([]));
     assert_eq!(bad["error"]["code"], -32601);
-    let started = ws_call(mgmt, "mcrs:pregen/start", serde_json::json!({ "dimension": "minecraft:overworld", "center_x": 40, "center_z": 40, "radius_chunks": 3 }));
+    let started = ws_call(
+        mgmt,
+        "mcrs:pregen/start",
+        serde_json::json!({ "dimension": "minecraft:overworld", "center_x": 40, "center_z": 40, "radius_chunks": 3 }),
+    );
     let pid = started["result"]["id"].as_u64().expect("pregen id");
     let end = Instant::now() + Duration::from_secs(30);
     loop {
@@ -381,7 +393,12 @@ fn e2e_join_play_persist() {
     tick(&mut bob, &mut lb, 500);
     assert_eq!(la.login.as_ref().unwrap().spawn.game_mode, 1, "creative mode should persist");
     alice
-        .send(&play::PlayerAction { action: play::player_action::START_DESTROY_BLOCK, pos: BlockPos::new(3, -60, 3), direction: 1, sequence: 1 })
+        .send(&play::PlayerAction {
+            action: play::player_action::START_DESTROY_BLOCK,
+            pos: BlockPos::new(3, -60, 3),
+            direction: 1,
+            sequence: 1,
+        })
         .unwrap();
     tick(&mut alice, &mut la, 400);
     tick(&mut bob, &mut lb, 400);
@@ -404,11 +421,15 @@ fn mock_session(port: u16, expected: std::sync::Arc<std::sync::Mutex<Option<Stri
             let req = String::from_utf8_lossy(&buf[..n]).to_string();
             let line = req.lines().next().unwrap_or("").to_owned();
             let want = expected.lock().unwrap().clone().unwrap_or_default();
-            let ok = line.contains("/session/minecraft/hasJoined") && line.contains("username=Online")
+            let ok = line.contains("/session/minecraft/hasJoined")
+                && line.contains("username=Online")
                 && line.contains(&format!("serverId={want}"));
             let resp = if ok {
                 let body = r#"{"id":"069a79f444e94726a5befca90e38aaf5","name":"Online","properties":[{"name":"textures","value":"dGV4dHVyZXM=","signature":"c2lnbmF0dXJl"}]}"#;
-                format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
             } else {
                 "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".to_owned()
             };
@@ -498,7 +519,15 @@ fn e2e_noise_world() {
     // the complete pipeline: chunks around the player are saved full and lit; the rings around
     // them at their intermediate status (vanilla can resume them)
     let level_dat = mc_anvil::read_gzip_nbt(dir.path().join("world/level.dat")).unwrap();
-    let spawn = level_dat.get("Data").and_then(|d| d.as_compound()).and_then(|d| d.get("spawn")).and_then(|s| s.as_compound()).and_then(|s| s.get("pos")).and_then(|p| p.as_int_array()).unwrap().to_vec();
+    let spawn = level_dat
+        .get("Data")
+        .and_then(|d| d.as_compound())
+        .and_then(|d| d.get("spawn"))
+        .and_then(|s| s.as_compound())
+        .and_then(|s| s.get("pos"))
+        .and_then(|p| p.as_int_array())
+        .unwrap()
+        .to_vec();
     let (cx, cz) = (spawn[0] >> 4, spawn[2] >> 4);
     let region = dir.path().join(format!("world/dimensions/minecraft/overworld/region/r.{}.{}.mca", cx >> 5, cz >> 5));
     let mut rf = mc_anvil::RegionFile::open_read_only(&region).expect("region file");

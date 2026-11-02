@@ -45,7 +45,9 @@ impl BlockBehaviour for Lever {
         let pos = place.clicked_pos();
         for d in place.nearest_looking_directions() {
             let s = if d.axis() == crate::physics::Axis::Y {
-                b.default_state().with_prop("face", if d == Direction::Up { "ceiling" } else { "floor" }).with_prop("facing", place.horizontal_direction().name())
+                b.default_state()
+                    .with_prop("face", if d == Direction::Up { "ceiling" } else { "floor" })
+                    .with_prop("facing", place.horizontal_direction().name())
             } else {
                 b.default_state().with_prop("face", "wall").with_prop("facing", d.opposite().name())
             };

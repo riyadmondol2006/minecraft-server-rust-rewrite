@@ -2,9 +2,7 @@
 
 use uuid::Uuid;
 
-use crate::codec::{
-    ByteArray, Decode, Encode, ListOf, OptionOf, ProtoError, Reader, RestBytes, Result, Str, VarInt, WriteExt,
-};
+use crate::codec::{ByteArray, Decode, Encode, ListOf, OptionOf, ProtoError, Reader, RestBytes, Result, Str, VarInt, WriteExt};
 use crate::packet;
 use crate::text::Component;
 use crate::wire_struct;
@@ -45,11 +43,7 @@ impl Encode for RegistryEntry {
 impl Decode for RegistryEntry {
     fn decode(r: &mut Reader<'_>) -> Result<Self> {
         let id = r.string(32767)?;
-        let data = if r.bool()? {
-            Some(r.nbt()?.ok_or_else(|| ProtoError::Other("empty registry entry tag".into()))?)
-        } else {
-            None
-        };
+        let data = if r.bool()? { Some(r.nbt()?.ok_or_else(|| ProtoError::Other("empty registry entry tag".into()))?) } else { None };
         Ok(RegistryEntry { id, data })
     }
 }
@@ -210,15 +204,42 @@ impl crate::codec::FieldCodec<Vec<KnownPack>> for KnownPackList {
     }
 }
 
-crate::packet_enum!(Serverbound, "configuration", sb::NAMES {
-    ClientInformationS, CookieResponse, CustomPayloadS, FinishConfigurationS, KeepAliveS, Pong,
-    ResourcePackResponse, SelectKnownPacksS, AcceptCodeOfConduct
-});
-crate::packet_enum!(Clientbound, "configuration", cb::NAMES {
-    CookieRequest, CustomPayload, Disconnect, FinishConfiguration, KeepAlive, Ping, ResetChat,
-    RegistryData, UpdateEnabledFeatures, UpdateTags, SelectKnownPacksC, Transfer, CodeOfConduct,
-    ResourcePackPush, ServerLinks
-});
+crate::packet_enum!(
+    Serverbound,
+    "configuration",
+    sb::NAMES {
+        ClientInformationS,
+        CookieResponse,
+        CustomPayloadS,
+        FinishConfigurationS,
+        KeepAliveS,
+        Pong,
+        ResourcePackResponse,
+        SelectKnownPacksS,
+        AcceptCodeOfConduct
+    }
+);
+crate::packet_enum!(
+    Clientbound,
+    "configuration",
+    cb::NAMES {
+        CookieRequest,
+        CustomPayload,
+        Disconnect,
+        FinishConfiguration,
+        KeepAlive,
+        Ping,
+        ResetChat,
+        RegistryData,
+        UpdateEnabledFeatures,
+        UpdateTags,
+        SelectKnownPacksC,
+        Transfer,
+        CodeOfConduct,
+        ResourcePackPush,
+        ServerLinks
+    }
+);
 
 /// Encode a `minecraft:brand` payload body (a string).
 pub fn brand_payload(brand: &str) -> Vec<u8> {

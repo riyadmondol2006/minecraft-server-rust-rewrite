@@ -130,7 +130,12 @@ impl Io<'_, '_> {
         {
             return me.items.get(slot).cloned().unwrap_or(ItemStack::EMPTY);
         }
-        self.ctx.level.block_entity(pos).and_then(|b| b.logic.container_ref()).and_then(|c| c.get(slot).cloned()).unwrap_or(ItemStack::EMPTY)
+        self.ctx
+            .level
+            .block_entity(pos)
+            .and_then(|b| b.logic.container_ref())
+            .and_then(|c| c.get(slot).cloned())
+            .unwrap_or(ItemStack::EMPTY)
     }
     /// `setItem` (limitSize) + `setChanged` on a block entity container.
     fn raw_set(&mut self, pos: BlockPos, slot: usize, stack: ItemStack) {
@@ -335,7 +340,9 @@ impl Io<'_, '_> {
             Loc::ComposterIn(p) => dir == Some(Direction::Up) && crate::block::behaviours::composter::can_accept(self.ctx, p, stack),
             Loc::ComposterOut(_) | Loc::ComposterEmpty => false,
             _ => match self.type_of(c) {
-                Some("minecraft:furnace" | "minecraft:smoker" | "minecraft:blast_furnace" | "minecraft:brewing_stand") => self.can_place_item(c, slot, stack),
+                Some("minecraft:furnace" | "minecraft:smoker" | "minecraft:blast_furnace" | "minecraft:brewing_stand") => {
+                    self.can_place_item(c, slot, stack)
+                }
                 Some("minecraft:shulker_box") => crate::menu::container::can_go_in_shulker_box(stack),
                 _ => true,
             },
@@ -347,7 +354,9 @@ impl Io<'_, '_> {
             Loc::ComposterOut(_) => dir == Direction::Down && stack.is("minecraft:bone_meal"),
             Loc::ComposterIn(_) | Loc::ComposterEmpty => false,
             _ => match self.type_of(c) {
-                Some("minecraft:furnace" | "minecraft:smoker" | "minecraft:blast_furnace") => !(dir == Direction::Down && slot == 1) || stack.is("minecraft:water_bucket") || stack.is("minecraft:bucket"),
+                Some("minecraft:furnace" | "minecraft:smoker" | "minecraft:blast_furnace") => {
+                    !(dir == Direction::Down && slot == 1) || stack.is("minecraft:water_bucket") || stack.is("minecraft:bucket")
+                }
                 Some("minecraft:brewing_stand") => slot != 3 || stack.is("minecraft:glass_bottle"),
                 _ => true,
             },
@@ -421,7 +430,8 @@ pub enum From {
 /// vanilla `tryMoveInItem(from, container, stack, slot, direction)`
 fn try_move_in_item(io: &mut Io, from: From, c: Loc, mut stack: ItemStack, slot: usize, dir: Option<Direction>) -> ItemStack {
     let current = io.get(c, slot);
-    let can = io.can_place_item(c, slot, &stack) && (io.worldly_slots(c, Direction::Up).is_none() || io.can_place_through_face(c, slot, &stack, dir));
+    let can = io.can_place_item(c, slot, &stack)
+        && (io.worldly_slots(c, Direction::Up).is_none() || io.can_place_through_face(c, slot, &stack, dir));
     if !can {
         return stack;
     }
@@ -503,7 +513,13 @@ pub fn push_items_tick(ctx: &mut Ctx, pos: BlockPos, state: BlockState, me: &mut
 
 /// vanilla `tryMoveItems(level, pos, state, entity, action)`; `entity_item` = the
 /// `entityInside` action (an item entity) instead of `suckInItems`.
-fn try_move_items(ctx: &mut Ctx, pos: BlockPos, state: BlockState, me: &mut HopperBlockEntity, entity_item: Option<(&mut crate::entity::EntityBase, &mut crate::entity::types::item::ItemEntity)>) -> bool {
+fn try_move_items(
+    ctx: &mut Ctx,
+    pos: BlockPos,
+    state: BlockState,
+    me: &mut HopperBlockEntity,
+    entity_item: Option<(&mut crate::entity::EntityBase, &mut crate::entity::types::item::ItemEntity)>,
+) -> bool {
     if me.is_on_cooldown() || !crate::block::props::ENABLED.bool(state) {
         return false;
     }
@@ -581,7 +597,14 @@ fn suck_in_items(ctx: &mut Ctx, pos: BlockPos, me: &mut HopperBlockEntity) -> bo
     if blocked {
         return false;
     }
-    let aabb = crate::physics::Aabb::new(pos.x as f64, pos.y as f64 + 0.6875, pos.z as f64, pos.x as f64 + 1.0, pos.y as f64 + 2.0, pos.z as f64 + 1.0);
+    let aabb = crate::physics::Aabb::new(
+        pos.x as f64,
+        pos.y as f64 + 0.6875,
+        pos.z as f64,
+        pos.x as f64 + 1.0,
+        pos.y as f64 + 2.0,
+        pos.z as f64 + 1.0,
+    );
     let mut handles = Vec::new();
     let item_kind = crate::entity::types::kind("minecraft:item");
     ctx.level.entities.query(&aabb, |h, e| {
@@ -637,7 +660,14 @@ pub fn entity_inside(ctx: &mut Ctx, pos: BlockPos, e: &mut crate::entity::Entity
         return;
     }
     // getSuckAabb = Block.column(16, 11, 32): y 11/16 .. 2 above the hopper's position
-    let suck = crate::physics::Aabb::new(pos.x as f64, pos.y as f64 + 0.6875, pos.z as f64, pos.x as f64 + 1.0, pos.y as f64 + 2.0, pos.z as f64 + 1.0);
+    let suck = crate::physics::Aabb::new(
+        pos.x as f64,
+        pos.y as f64 + 0.6875,
+        pos.z as f64,
+        pos.x as f64 + 1.0,
+        pos.y as f64 + 2.0,
+        pos.z as f64 + 1.0,
+    );
     if !e.bb().intersects(&suck) {
         return;
     }
@@ -650,7 +680,12 @@ pub fn entity_inside(ctx: &mut Ctx, pos: BlockPos, e: &mut crate::entity::Entity
 }
 
 /// vanilla `addItem(container, itemEntity)` for an item entity being ticked (not in the store)
-fn add_item_entity_direct(io: &mut Io, c: Loc, base: &mut crate::entity::EntityBase, item: &mut crate::entity::types::item::ItemEntity) -> bool {
+fn add_item_entity_direct(
+    io: &mut Io,
+    c: Loc,
+    base: &mut crate::entity::EntityBase,
+    item: &mut crate::entity::types::item::ItemEntity,
+) -> bool {
     let copy = item.item.clone();
     let result = add_item(io, From::Other, c, copy, None);
     if result.is_empty() {
@@ -665,7 +700,9 @@ fn add_item_entity_direct(io: &mut Io, c: Loc, base: &mut crate::entity::EntityB
 
 /// vanilla `addItem(container, itemEntity)`
 fn add_item_entity(io: &mut Io, c: Loc, h: crate::entity::Handle) -> bool {
-    let Some(stack) = io.ctx.level.entities.get(h).and_then(|e| e.logic_as::<crate::entity::types::item::ItemEntity>()).map(|i| i.item.clone()) else {
+    let Some(stack) =
+        io.ctx.level.entities.get(h).and_then(|e| e.logic_as::<crate::entity::types::item::ItemEntity>()).map(|i| i.item.clone())
+    else {
         return false;
     };
     if stack.is_empty() {
@@ -726,7 +763,10 @@ mod tests {
         let Some(mut w) = TestWorld::flat(1) else { return };
         let y = -60;
         w.run(&format!("setblock 0 {y} 0 minecraft:hopper[facing=down]"));
-        w.run(&format!("summon minecraft:item 0.5 {} 0.5 {{Item:{{id:\"minecraft:diamond\",count:3}},Motion:[0.0,0.0,0.0]}}", y as f64 + 0.75));
+        w.run(&format!(
+            "summon minecraft:item 0.5 {} 0.5 {{Item:{{id:\"minecraft:diamond\",count:3}},Motion:[0.0,0.0,0.0]}}",
+            y as f64 + 0.75
+        ));
         w.run(&format!("setblock 0 {} 0 minecraft:stone", y + 1));
         w.ticks(12);
         assert_eq!(items(&w, 0, y, 0), vec![("minecraft:diamond".to_owned(), 3)]);

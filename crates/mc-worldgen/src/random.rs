@@ -230,11 +230,7 @@ macro_rules! dispatch {
 impl RandomSource {
     /// vanilla: `WorldgenRandom.Algorithm.newInstance`.
     pub fn new(legacy: bool, seed: i64) -> Self {
-        if legacy {
-            RandomSource::Legacy(LegacyRandom::new(seed))
-        } else {
-            RandomSource::Xoroshiro(XoroshiroRandom::new(seed))
-        }
+        if legacy { RandomSource::Legacy(LegacyRandom::new(seed)) } else { RandomSource::Xoroshiro(XoroshiroRandom::new(seed)) }
     }
     #[inline]
     pub fn next_int(&mut self) -> i32 {
@@ -299,16 +295,12 @@ impl PositionalRandomFactory {
         let pos = mth::get_seed(x, y, z);
         match *self {
             PositionalRandomFactory::Legacy { seed } => RandomSource::Legacy(LegacyRandom::new(pos ^ seed)),
-            PositionalRandomFactory::Xoroshiro { lo, hi } => {
-                RandomSource::Xoroshiro(XoroshiroRandom::from_parts(pos ^ lo, hi))
-            }
+            PositionalRandomFactory::Xoroshiro { lo, hi } => RandomSource::Xoroshiro(XoroshiroRandom::from_parts(pos ^ lo, hi)),
         }
     }
     pub fn from_hash_of(&self, name: &str) -> RandomSource {
         match *self {
-            PositionalRandomFactory::Legacy { seed } => {
-                RandomSource::Legacy(LegacyRandom::new(mth::java_string_hash(name) as i64 ^ seed))
-            }
+            PositionalRandomFactory::Legacy { seed } => RandomSource::Legacy(LegacyRandom::new(mth::java_string_hash(name) as i64 ^ seed)),
             PositionalRandomFactory::Xoroshiro { lo, hi } => {
                 let s = Seed128::from_hash_of(name);
                 RandomSource::Xoroshiro(XoroshiroRandom::from_parts(s.lo ^ lo, s.hi ^ hi))
@@ -318,9 +310,7 @@ impl PositionalRandomFactory {
     pub fn from_seed(&self, seed: i64) -> RandomSource {
         match *self {
             PositionalRandomFactory::Legacy { .. } => RandomSource::Legacy(LegacyRandom::new(seed)),
-            PositionalRandomFactory::Xoroshiro { lo, hi } => {
-                RandomSource::Xoroshiro(XoroshiroRandom::from_parts(seed ^ lo, seed ^ hi))
-            }
+            PositionalRandomFactory::Xoroshiro { lo, hi } => RandomSource::Xoroshiro(XoroshiroRandom::from_parts(seed ^ lo, seed ^ hi)),
         }
     }
 }

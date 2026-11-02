@@ -190,8 +190,7 @@ impl Interval {
         if base.min == base.max {
             return Self::pow_scalar(base.min, exponent);
         }
-        let mut result =
-            Self::encapsulating_list(&[Self::pow_scalar(base.min, exponent)?, Self::pow_scalar(base.max, exponent)?])?;
+        let mut result = Self::encapsulating_list(&[Self::pow_scalar(base.min, exponent)?, Self::pow_scalar(base.max, exponent)?])?;
         if base.contains(0.0) {
             if base.max > 0.0 {
                 result = Self::encapsulating_list(&[result, Self::pow_scalar(0.0, exponent)?])?;
@@ -218,10 +217,7 @@ impl Interval {
         }
         if base > 0.0 {
             if e.min.is_finite() && e.max.is_finite() {
-                return Self::encapsulating_vals(
-                    (base as f64).powf(e.min as f64) as f32,
-                    (base as f64).powf(e.max as f64) as f32,
-                );
+                return Self::encapsulating_vals((base as f64).powf(e.min as f64) as f32, (base as f64).powf(e.max as f64) as f32);
             }
             return Self::pow_infinite_exponent(base, e);
         }

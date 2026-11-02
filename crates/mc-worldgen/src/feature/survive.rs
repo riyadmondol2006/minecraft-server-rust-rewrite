@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use mc_data::{Block, BlockState};
 
 use super::block_classes::BLOCK_CLASSES;
-use super::blocks::{self, blk, Dir, FluidKind, Support, T};
+use super::blocks::{self, Dir, FluidKind, Support, T, blk};
 use crate::region::WorldGenRegion;
 
 /// Behaviour classes that matter for worldgen (most specific match of the Java class chain).
@@ -67,7 +67,8 @@ struct ClassInfo {
 fn class_table() -> &'static Vec<ClassInfo> {
     static C: OnceLock<Vec<ClassInfo>> = OnceLock::new();
     C.get_or_init(|| {
-        let mut v: Vec<ClassInfo> = (0..Block::COUNT).map(|_| ClassInfo { cls: Cls::Plain, support_tag: None, double_plant: false }).collect();
+        let mut v: Vec<ClassInfo> =
+            (0..Block::COUNT).map(|_| ClassInfo { cls: Cls::Plain, support_tag: None, double_plant: false }).collect();
         for (name, chain) in BLOCK_CLASSES {
             let Some(b) = Block::from_name(&format!("minecraft:{name}")) else { continue };
             let mut cls = Cls::Plain;
@@ -176,7 +177,9 @@ fn may_place_on(r: &WorldGenRegion, c: Cls, info_tag: Option<&'static str>, belo
             _ => false,
         },
         Cls::NetherSprouts => t.is(below, T::SupportsNetherSprouts),
-        Cls::Seagrass | Cls::TallSeagrass => blocks::is_face_sturdy(below, Dir::Up, Support::Full) && !t.is(below, T::CannotSupportSeagrass),
+        Cls::Seagrass | Cls::TallSeagrass => {
+            blocks::is_face_sturdy(below, Dir::Up, Support::Full) && !t.is(below, T::CannotSupportSeagrass)
+        }
         Cls::SeaPickle => blocks::collision_face_nonempty(below, Dir::Up) || blocks::is_face_sturdy(below, Dir::Up, Support::Full),
         Cls::LilyPad => {
             let fluid = blocks::fluid_kind(below);
@@ -210,7 +213,15 @@ pub fn can_survive(r: &WorldGenRegion, s: BlockState, x: i32, y: i32, z: i32) ->
             }
             true
         }
-        Cls::Vegetation | Cls::DryVegetation | Cls::NetherFungus | Cls::NetherRoots | Cls::NetherSprouts | Cls::Azalea | Cls::Seagrass | Cls::SeaPickle | Cls::LilyPad => {
+        Cls::Vegetation
+        | Cls::DryVegetation
+        | Cls::NetherFungus
+        | Cls::NetherRoots
+        | Cls::NetherSprouts
+        | Cls::Azalea
+        | Cls::Seagrass
+        | Cls::SeaPickle
+        | Cls::LilyPad => {
             let below = r.block(x, y - 1, z);
             may_place_on(r, info.cls, info.support_tag, below, x, y - 1, z)
         }
@@ -236,7 +247,9 @@ pub fn can_survive(r: &WorldGenRegion, s: BlockState, x: i32, y: i32, z: i32) ->
             }
             let here = r.block(x, y, z);
             let below = r.block(x, y - 1, z);
-            may_place_on(r, Cls::TallSeagrass, None, below, x, y - 1, z) && blocks::fluid_kind(here) == FluidKind::Water && blocks::fluid_is_full(here)
+            may_place_on(r, Cls::TallSeagrass, None, below, x, y - 1, z)
+                && blocks::fluid_kind(here) == FluidKind::Water
+                && blocks::fluid_is_full(here)
         }
         Cls::MangrovePropagule => {
             if s.get("hanging") == Some("true") {
@@ -301,7 +314,11 @@ pub fn can_survive(r: &WorldGenRegion, s: BlockState, x: i32, y: i32, z: i32) ->
         Cls::Carpet => !r.block(x, y - 1, z).is_air(),
         Cls::MossyCarpet => {
             let below = r.block(x, y - 1, z);
-            if s.get("bottom") == Some("true") { !below.is_air() } else { below.block() == s.block() && below.get("bottom") == Some("true") }
+            if s.get("bottom") == Some("true") {
+                !below.is_air()
+            } else {
+                below.block() == s.block() && below.get("bottom") == Some("true")
+            }
         }
         Cls::Bamboo | Cls::BambooSapling => t.is(r.block(x, y - 1, z), T::SupportsBamboo),
         Cls::CoralPlant => blocks::is_face_sturdy(r.block(x, y - 1, z), Dir::Up, Support::Full),

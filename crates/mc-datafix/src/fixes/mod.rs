@@ -1,6 +1,5 @@
 //! Every vanilla fix after DataVersion 2852, in `DataFixers.addFixers` order.
 
-pub mod util;
 mod attributes;
 mod blockpos;
 mod blockpos_inline;
@@ -9,12 +8,13 @@ mod effects;
 mod gamerules;
 mod level;
 mod particles;
-mod variants;
+pub mod util;
 mod v1_19;
 mod v1_20;
 mod v1_21;
 pub mod v1_21_5;
 mod v26;
+mod variants;
 
 use crate::engine::Fix;
 use std::sync::OnceLock;

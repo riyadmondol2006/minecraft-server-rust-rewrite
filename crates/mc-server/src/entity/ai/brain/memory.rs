@@ -205,7 +205,10 @@ pub struct EntityTrack {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tracker {
     /// vanilla BlockPosTracker (block + its centre, or a raw vector)
-    Block { pos: BlockPos, center: Vec3 },
+    Block {
+        pos: BlockPos,
+        center: Vec3,
+    },
     Entity(EntityTrack),
 }
 
@@ -343,7 +346,13 @@ impl Visible {
     }
     /// vanilla findClosest(filter): the filter runs first, the line-of-sight test only for
     /// entities that pass it.
-    pub fn find_closest(&self, ctx: &Ctx, e: &EntityBase, attack_target: Option<i32>, mut filter: impl FnMut(&TargetInfo) -> bool) -> Option<TargetInfo> {
+    pub fn find_closest(
+        &self,
+        ctx: &Ctx,
+        e: &EntityBase,
+        attack_target: Option<i32>,
+        mut filter: impl FnMut(&TargetInfo) -> bool,
+    ) -> Option<TargetInfo> {
         for i in 0..self.ids.len() {
             let Some(t) = sensing::info(ctx, self.ids[i]) else { continue };
             if filter(&t) && self.test_at(i, ctx, e, attack_target).is_some() {
@@ -353,7 +362,13 @@ impl Visible {
         None
     }
     /// vanilla findAll(filter)
-    pub fn find_all(&self, ctx: &Ctx, e: &EntityBase, attack_target: Option<i32>, mut filter: impl FnMut(&TargetInfo) -> bool) -> Vec<TargetInfo> {
+    pub fn find_all(
+        &self,
+        ctx: &Ctx,
+        e: &EntityBase,
+        attack_target: Option<i32>,
+        mut filter: impl FnMut(&TargetInfo) -> bool,
+    ) -> Vec<TargetInfo> {
         let mut out = Vec::new();
         for i in 0..self.ids.len() {
             let Some(t) = sensing::info(ctx, self.ids[i]) else { continue };
@@ -627,11 +642,12 @@ impl Memories {
                 (Codec::Unit, MemVal::Unit) => Tag::Compound(Compound::new()),
                 (Codec::Uuid, MemVal::Uuid(u)) => crate::entity::persist::uuid_tag(u),
                 (Codec::GlobalPosSet, MemVal::GlobalPosSet(v)) => Tag::List(mc_nbt::List::Compound(
-                    v.iter().filter_map(|g| match g.to_nbt() {
-                        Tag::Compound(c) => Some(c),
-                        _ => None,
-                    })
-                    .collect(),
+                    v.iter()
+                        .filter_map(|g| match g.to_nbt() {
+                            Tag::Compound(c) => Some(c),
+                            _ => None,
+                        })
+                        .collect(),
                 )),
                 _ => continue,
             };

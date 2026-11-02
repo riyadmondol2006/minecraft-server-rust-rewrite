@@ -48,7 +48,14 @@ pub fn incremental(base_dir: &std::path::Path, post_dir: &std::path::Path, dim: 
     writeln!(
         out,
         "incremental vs vanilla post: {} chunks, {} exact, sections {}/{} equal ({} saved-form exact), nibbles {}/{} = {:.6}%",
-        st.chunks, st.chunks_exact, st.sections_values_equal, st.sections, st.sections_exact_saved_form, st.nibbles_equal, st.nibbles, st.nibble_rate()
+        st.chunks,
+        st.chunks_exact,
+        st.sections_values_equal,
+        st.sections,
+        st.sections_exact_saved_form,
+        st.nibbles_equal,
+        st.nibbles,
+        st.nibble_rate()
     )
     .unwrap();
     for d in st.first_diffs.iter().take(10) {
@@ -59,7 +66,9 @@ pub fn incremental(base_dir: &std::path::Path, post_dir: &std::path::Path, dim: 
     writeln!(
         out,
         "from-scratch(post) vs vanilla post: {} chunks, {} exact, nibbles {:.6}%",
-        st2.chunks, st2.chunks_exact, st2.nibble_rate()
+        st2.chunks,
+        st2.chunks_exact,
+        st2.nibble_rate()
     )
     .unwrap();
     for d in st2.first_diffs.iter().take(5) {

@@ -33,7 +33,14 @@ thread_local! {
 /// The mob `e` is about to attack (its random is lent to `killedEntity`).
 pub fn begin(e: &EntityBase) {
     let Some(st) = e.living.as_deref() else { return };
-    let k = Killer { id: e.id, kind: e.kind, random: st.random.clone(), silent: e.data.bool(crate::entity::data::base::SILENT), pos: e.block_position(), used: false };
+    let k = Killer {
+        id: e.id,
+        kind: e.kind,
+        random: st.random.clone(),
+        silent: e.data.bool(crate::entity::data::base::SILENT),
+        pos: e.block_position(),
+        used: false,
+    };
     ACTIVE.with(|a| *a.borrow_mut() = Some(k));
 }
 

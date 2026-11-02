@@ -358,11 +358,9 @@ impl Level {
         }
         let raw = std::mem::take(&mut c.data.block_entities);
         for be in raw {
-            let (Some(x), Some(y), Some(z)) = (
-                be.get("x").and_then(|v| v.as_i32()),
-                be.get("y").and_then(|v| v.as_i32()),
-                be.get("z").and_then(|v| v.as_i32()),
-            ) else {
+            let (Some(x), Some(y), Some(z)) =
+                (be.get("x").and_then(|v| v.as_i32()), be.get("y").and_then(|v| v.as_i32()), be.get("z").and_then(|v| v.as_i32()))
+            else {
                 continue;
             };
             let bp = BlockPos::new(x, y, z);
@@ -375,7 +373,10 @@ impl Level {
                 // vanilla promotePendingBlockEntity: newBlockEntity from the state, if any
                 let b = crate::block_entity::create_for_state(state, bp);
                 if b.is_none() {
-                    warn!("Tried to load a DUMMY block entity @ {bp:?} but found not block entity block {} at location", state.block().name());
+                    warn!(
+                        "Tried to load a DUMMY block entity @ {bp:?} but found not block entity block {} at location",
+                        state.block().name()
+                    );
                 }
                 b
             } else {
@@ -676,10 +677,7 @@ impl Level {
         // (that cost 140-320 ms ticks with walking players)
         let encoded: Vec<(ChunkPos, Vec<u8>)> = self.tick_pool.install(|| {
             use rayon::prelude::*;
-            lights
-                .into_par_iter()
-                .filter_map(|(p, l)| chunks.get(&p).map(|c| (p, encode_chunk(&c.data, &c.block_entities, l))))
-                .collect()
+            lights.into_par_iter().filter_map(|(p, l)| chunks.get(&p).map(|c| (p, encode_chunk(&c.data, &c.block_entities, l)))).collect()
         });
         for (p, bytes) in encoded {
             if let Some(c) = self.chunks.get_mut(&p) {
@@ -1020,7 +1018,10 @@ impl Level {
         // region by region, one `write_batch` per region (see `write_async`)
         work.sort_unstable_by_key(|(p, _)| (p.x >> 5, p.z >> 5, p.z, p.x));
         self.io_pool.spawn(move || {
-            let same = |p: &HashMap<ChunkPos, Option<Arc<Vec<Compound>>>>, pos: &ChunkPos, ents: &Option<Arc<Vec<Compound>>>| match (p.get(pos), ents) {
+            let same = |p: &HashMap<ChunkPos, Option<Arc<Vec<Compound>>>>, pos: &ChunkPos, ents: &Option<Arc<Vec<Compound>>>| match (
+                p.get(pos),
+                ents,
+            ) {
                 (Some(Some(a)), Some(b)) => Arc::ptr_eq(a, b),
                 (Some(None), None) => true,
                 _ => false,
@@ -1145,13 +1146,7 @@ impl Level {
             self.not_ready.remove(p);
         }
         if t_ent + t_snap + t_light > std::time::Duration::from_millis(20) {
-            tracing::debug!(
-                "evict {} chunks: entities {:?}, snapshots {:?}, light {:?}",
-                victims.len(),
-                t_ent,
-                t_snap,
-                t_light
-            );
+            tracing::debug!("evict {} chunks: entities {:?}, snapshots {:?}, light {:?}", victims.len(), t_ent, t_snap, t_light);
         }
         self.write_async(dirty);
         self.write_entities_async(entity_jobs);
@@ -1297,7 +1292,8 @@ pub fn finalize_chunk(chunk: &mut Chunk) {
     for s in &mut chunk.sections {
         s.recount();
     }
-    for t in [HeightmapType::WorldSurface, HeightmapType::MotionBlocking, HeightmapType::MotionBlockingNoLeaves, HeightmapType::OceanFloor] {
+    for t in [HeightmapType::WorldSurface, HeightmapType::MotionBlocking, HeightmapType::MotionBlockingNoLeaves, HeightmapType::OceanFloor]
+    {
         chunk.recompute_heightmap(t, |s| heightmap_opaque(t, s, None));
     }
 }
@@ -1325,8 +1321,10 @@ mod tests {
         let list: Vec<(&Chunk, bool)> = map.values().map(|c| (c, false)).collect();
         light.initialize_light(&list, &map);
         light.light_chunks(&[(ChunkPos::new(0, 0), false)], &map);
-        let data = ChunkData { chunk, block_entities: Vec::new(), block_ticks: List::Empty, fluid_ticks: List::Empty, raw_extra: Compound::new() };
-        let payload = encode_chunk(&data, &BlockEntities::default(), crate::light::packet_light(light.packet_data(ChunkPos::new(0, 0), None, None)));
+        let data =
+            ChunkData { chunk, block_entities: Vec::new(), block_ticks: List::Empty, fluid_ticks: List::Empty, raw_extra: Compound::new() };
+        let payload =
+            encode_chunk(&data, &BlockEntities::default(), crate::light::packet_light(light.packet_data(ChunkPos::new(0, 0), None, None)));
         let (id, body) = mc_protocol::packets::split_id(&payload).unwrap();
         assert_eq!(id, mc_data::packets::play::clientbound::LEVEL_CHUNK_WITH_LIGHT);
         let p: LevelChunkWithLight = mc_protocol::packets::decode_body(body).unwrap();
@@ -1357,7 +1355,8 @@ mod tests {
         let pos = ChunkPos::new(0, 0);
         let mut chunk = map[&pos].clone();
         chunk.status = mc_world::ChunkStatus::Full;
-        let mut data = ChunkData { chunk, block_entities: Vec::new(), block_ticks: List::Empty, fluid_ticks: List::Empty, raw_extra: Compound::new() };
+        let mut data =
+            ChunkData { chunk, block_entities: Vec::new(), block_ticks: List::Empty, fluid_ticks: List::Empty, raw_extra: Compound::new() };
         let saved = light.saved_sections(pos);
         crate::light::apply_saved_light(&mut data, saved.clone(), true);
         let biomes: Vec<String> = vec!["minecraft:plains".into()];

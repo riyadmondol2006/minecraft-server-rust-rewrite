@@ -51,7 +51,12 @@ async fn run(cli: config::Cli) -> anyhow::Result<()> {
             let db = db::Db::open(&cli.data_dir.join("panel.db"))?;
             let pw = auth::random_token(15);
             let h = auth::hash_password(&pw)?;
-            let n = db.with(|c| c.execute("UPDATE users SET password_hash=?2, locked_until=0, failed_logins=0 WHERE username=?1", rusqlite::params![user, h]))?;
+            let n = db.with(|c| {
+                c.execute(
+                    "UPDATE users SET password_hash=?2, locked_until=0, failed_logins=0 WHERE username=?1",
+                    rusqlite::params![user, h],
+                )
+            })?;
             anyhow::ensure!(n == 1, "no such user {user}");
             let id: i64 = db.with(|c| c.query_row("SELECT id FROM users WHERE username=?1", [user], |r| r.get(0)))?;
             auth::delete_user_sessions(&db, id, None);
@@ -91,14 +96,21 @@ async fn run(cli: config::Cli) -> anyhow::Result<()> {
     // to the panel's console or data directory.
     if auth::user_count(&app.db) == 0 {
         let tok_path = data_dir.join("setup-token");
-        let tok = std::fs::read_to_string(&tok_path).ok().map(|s| s.trim().to_string()).filter(|s| s.len() >= 20).unwrap_or_else(|| auth::random_token(18));
+        let tok = std::fs::read_to_string(&tok_path)
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| s.len() >= 20)
+            .unwrap_or_else(|| auth::random_token(18));
         {
             use std::io::Write;
             use std::os::unix::fs::OpenOptionsExt;
             let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tok_path)?;
             f.write_all(tok.as_bytes())?;
         }
-        tracing::warn!("first run: open the panel and create the owner account with setup token {tok} (also stored in {})", tok_path.display());
+        tracing::warn!(
+            "first run: open the panel and create the owner account with setup token {tok} (also stored in {})",
+            tok_path.display()
+        );
         *app.setup_token.lock() = Some(tok);
     }
 
@@ -159,7 +171,12 @@ async fn run(cli: config::Cli) -> anyhow::Result<()> {
     }
     match tls_files {
         Some(files) => {
-            tracing::info!("TLS certificate {} (SHA-256 {}){}", files.cert.display(), files.fingerprint, if files.generated { " — newly generated self-signed" } else { "" });
+            tracing::info!(
+                "TLS certificate {} (SHA-256 {}){}",
+                files.cert.display(),
+                files.fingerprint,
+                if files.generated { " — newly generated self-signed" } else { "" }
+            );
             let rc = tls::rustls_config(&files).await?;
             axum_server::bind_rustls(cfg.bind, rc).handle(handle).serve(router).await?;
         }

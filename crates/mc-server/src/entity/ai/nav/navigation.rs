@@ -133,7 +133,14 @@ impl Navigation {
         }
     }
     /// vanilla createPath(Set<BlockPos>, reachRange) (no surface adjustment)
-    pub fn create_path_to_any(&mut self, e: &EntityBase, ctx: &Ctx, malus: &super::Malus, targets: &[BlockPos], reach_range: i32) -> Option<Path> {
+    pub fn create_path_to_any(
+        &mut self,
+        e: &EntityBase,
+        ctx: &Ctx,
+        malus: &super::Malus,
+        targets: &[BlockPos],
+        reach_range: i32,
+    ) -> Option<Path> {
         let max = self.max_path_length(e);
         self.create_path_raw(e, ctx, malus, targets, reach_range, max)
     }
@@ -216,7 +223,15 @@ impl Navigation {
         }
     }
     /// vanilla createPath(Set<BlockPos>, radiusOffset, above, reachRange, maxPathLength)
-    fn create_path_raw(&mut self, e: &EntityBase, ctx: &Ctx, malus: &super::Malus, targets: &[BlockPos], reach_range: i32, max_len: f32) -> Option<Path> {
+    fn create_path_raw(
+        &mut self,
+        e: &EntityBase,
+        ctx: &Ctx,
+        malus: &super::Malus,
+        targets: &[BlockPos],
+        reach_range: i32,
+        max_len: f32,
+    ) -> Option<Path> {
         if targets.is_empty() || e.pos.y < ctx.level.dim.min_y as f64 || !self.can_update_path(e) {
             return None;
         }
@@ -227,7 +242,8 @@ impl Navigation {
             return Some(p.clone());
         }
         let info = self.mob_info(e, ctx, malus);
-        let path = super::find_path(&*ctx.level, &info, targets, max_len, reach_range, self.max_visited_nodes, self.max_visited_nodes_multiplier);
+        let path =
+            super::find_path(&*ctx.level, &info, targets, max_len, reach_range, self.max_visited_nodes, self.max_visited_nodes_multiplier);
         if let Some(p) = &path {
             self.target_pos = Some(p.target);
             self.reach_range = reach_range;
@@ -249,7 +265,14 @@ impl Navigation {
         self.create_path_raw(e, ctx, malus, &[pos], reach_range, max)
     }
     /// vanilla createPath(Entity target, reachRange) (Ground: the target's block position)
-    pub fn create_path_to_entity(&mut self, e: &EntityBase, ctx: &Ctx, malus: &super::Malus, target: BlockPos, reach_range: i32) -> Option<Path> {
+    pub fn create_path_to_entity(
+        &mut self,
+        e: &EntityBase,
+        ctx: &Ctx,
+        malus: &super::Malus,
+        target: BlockPos,
+        reach_range: i32,
+    ) -> Option<Path> {
         self.create_path_to(e, ctx, malus, target, reach_range)
     }
     /// vanilla moveTo(x, y, z, speed)

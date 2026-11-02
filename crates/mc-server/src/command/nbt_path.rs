@@ -490,7 +490,11 @@ impl NbtPath {
                     // vanilla `reader.peek()` past the end: StringIndexOutOfBoundsException,
                     // reported by Brigadier as `command.exception`
                     let n = r.total_len();
-                    return Err(CmdError::tr("command.exception", vec![Component::text(format!("Index {n} out of bounds for length {n}"))]).with_context(r));
+                    return Err(CmdError::tr(
+                        "command.exception",
+                        vec![Component::text(format!("Index {n} out of bounds for length {n}"))],
+                    )
+                    .with_context(r));
                 }
                 let next = r.peek();
                 if next == '{' {

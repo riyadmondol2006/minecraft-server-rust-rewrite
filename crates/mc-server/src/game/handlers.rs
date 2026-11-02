@@ -154,7 +154,9 @@ pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
             kick(g, i, Component::translatable("multiplayer.disconnect.invalid_packet", vec![]));
         }
         Sb::Attack(a) => crate::combat::attack::handle_attack(g, i, a.entity_id),
-        Sb::Interact(it) => crate::combat::attack::handle_interact(g, i, it.entity_id, it.hand == mc_protocol::types::Hand::Main, it.sneaking),
+        Sb::Interact(it) => {
+            crate::combat::attack::handle_interact(g, i, it.entity_id, it.hand == mc_protocol::types::Hand::Main, it.sneaking)
+        }
         Sb::ChangeGameModeS(_) => {}
         // vanilla: handleCookieResponse — mcrs never sends cookie requests
         Sb::Unhandled(id) if id == mc_data::packets::play::serverbound::COOKIE_RESPONSE => {
@@ -286,7 +288,10 @@ fn use_item_on(g: &mut Game, i: usize, u: play::UseItemOn) {
     let build_limit = |g: &Game, high: bool| {
         let y = if high { max_y } else { min_y };
         let key = if high { "build.tooHigh" } else { "build.tooLow" };
-        g.players[i].send(&play::SystemChat { content: Component::translatable(key, vec![Component::text(y.to_string())]).color("red"), overlay: true });
+        g.players[i].send(&play::SystemChat {
+            content: Component::translatable(key, vec![Component::text(y.to_string())]).color("red"),
+            overlay: true,
+        });
     };
     if pos.y > max_y {
         build_limit(g, true);
@@ -303,7 +308,8 @@ fn use_item_on(g: &mut Game, i: usize, u: play::UseItemOn) {
         super::gamemode::under_spawn_protection(&ctx, i, pos)
     };
     if under_protection {
-        g.players[i].send(&play::SystemChat { content: Component::translatable("build.spawn_protection", vec![]).color("red"), overlay: true });
+        g.players[i]
+            .send(&play::SystemChat { content: Component::translatable("build.spawn_protection", vec![]).color("red"), overlay: true });
     } else if g.players[i].awaiting_teleport.is_none() {
         let may = {
             let ctx = g.ctx(li);
@@ -366,7 +372,8 @@ fn creative_slot(g: &mut Game, i: usize, s: play::SetCreativeModeSlot) {
     if valid_slot && valid_data {
         let slot = s.slot as usize;
         let mut ctx = g.ctx(li);
-        let mut m = std::mem::replace(&mut ctx.players[i].inventory_menu, crate::menu::Menu::new(0, crate::menu::MenuKind::Inventory, Vec::new()));
+        let mut m =
+            std::mem::replace(&mut ctx.players[i].inventory_menu, crate::menu::Menu::new(0, crate::menu::MenuKind::Inventory, Vec::new()));
         m.set(&mut ctx, i, slot, item.clone());
         m.set_remote_slot(slot, item);
         m.broadcast_changes(&ctx, i);
@@ -418,7 +425,9 @@ fn container_click(g: &mut Game, i: usize, c: play::ContainerClick) {
 fn pick_item_from_block(g: &mut Game, i: usize, pk: play::PickItemFromBlock) {
     let li = g.players[i].level;
     let pos = pk.pos;
-    if !g.players[i].within_block_range(pos.x, pos.y, pos.z, 1.0) || !g.levels[li].is_loaded(mc_world::ChunkPos::new(pos.x >> 4, pos.z >> 4)) {
+    if !g.players[i].within_block_range(pos.x, pos.y, pos.z, 1.0)
+        || !g.levels[li].is_loaded(mc_world::ChunkPos::new(pos.x >> 4, pos.z >> 4))
+    {
         return;
     }
     let state = g.levels[li].get_block(pos.x, pos.y, pos.z).unwrap_or(mc_data::BlockState::AIR);
@@ -441,7 +450,8 @@ fn pick_item_from_block(g: &mut Game, i: usize, pk: play::PickItemFromBlock) {
     p.send(&play::SetHeldSlot { slot: p.selected as i32 });
     // vanilla player.inventoryMenu.broadcastChanges()
     let ctx = g.ctx(li);
-    let mut m = std::mem::replace(&mut ctx.players[i].inventory_menu, crate::menu::Menu::new(0, crate::menu::MenuKind::Inventory, Vec::new()));
+    let mut m =
+        std::mem::replace(&mut ctx.players[i].inventory_menu, crate::menu::Menu::new(0, crate::menu::MenuKind::Inventory, Vec::new()));
     m.broadcast_changes(&ctx, i);
     ctx.players[i].inventory_menu = m;
 }

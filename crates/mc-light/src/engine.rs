@@ -19,7 +19,7 @@ use mc_world::{Chunk, ChunkPos};
 use crate::columns::Columns;
 use crate::hash::Set;
 use crate::layer::DataLayer;
-use crate::props::{self, LightTable, StateLight, EAST, NORTH, OFFSETS, SOUTH, UP, WEST};
+use crate::props::{self, EAST, LightTable, NORTH, OFFSETS, SOUTH, StateLight, UP, WEST};
 use crate::sources::{NEGATIVE_INFINITY, SkyLightSources};
 
 /// vanilla `LightLayer`.
@@ -298,9 +298,7 @@ impl LevelLight {
     /// `min_y`/`height` of the dimension type (height a multiple of 16).
     pub fn new(min_y: i32, height: u32, has_sky: bool) -> Self {
         let t = props::table();
-        let bedrock = *t.get(
-            mc_data::Block::from_name("minecraft:bedrock").map(|b| b.default_state()).unwrap_or(BlockState::AIR),
-        );
+        let bedrock = *t.get(mc_data::Block::from_name("minecraft:bedrock").map(|b| b.default_state()).unwrap_or(BlockState::AIR));
         LevelLight {
             min_section: min_y >> 4,
             section_count: (height / 16) as i32,
@@ -380,8 +378,7 @@ impl LevelLight {
     /// Level at a block if its section stores light.
     #[inline]
     fn stored_level(&self, l: LightLayer, x: i32, y: i32, z: i32) -> Option<u8> {
-        self.layer(l, x >> 4, y >> 4, z >> 4)
-            .map(|d| d.get((x & 15) as usize, (y & 15) as usize, (z & 15) as usize))
+        self.layer(l, x >> 4, y >> 4, z >> 4).map(|d| d.get((x & 15) as usize, (y & 15) as usize, (z & 15) as usize))
     }
     /// vanilla `getStoredLevel` (0 if the section has no layer; vanilla would throw).
     #[inline]
@@ -847,13 +844,7 @@ impl LevelLight {
         }
     }
 
-    fn block_propagate_increase<G: LightChunkGetter + ?Sized>(
-        &mut self,
-        from: i64,
-        data: u64,
-        from_level: i32,
-        ctx: &mut Ctx<'_, G>,
-    ) {
+    fn block_propagate_increase<G: LightChunkGetter + ?Sized>(&mut self, from: i64, data: u64, from_level: i32, ctx: &mut Ctx<'_, G>) {
         let l = LightLayer::Block;
         let (fx, fy, fz) = unpack(from);
         let mut from_state: Option<StateLight> = None;
@@ -872,13 +863,13 @@ impl LevelLight {
             if new_level <= to_level {
                 continue;
             }
-            let fs = *from_state.get_or_insert_with(|| {
-                if entry::from_empty_shape(data) { self.air } else { self.state_at(ctx, fx, fy, fz) }
-            });
+            let fs =
+                *from_state.get_or_insert_with(|| if entry::from_empty_shape(data) { self.air } else { self.state_at(ctx, fx, fy, fz) });
             if !self.t.shape_occludes(&fs, &to_state, dir) {
                 self.set_stored(l, tx, ty, tz, new_level);
                 if new_level > 1 {
-                    self.enqueue_increase(LightLayer::Block, 
+                    self.enqueue_increase(
+                        LightLayer::Block,
                         pack(tx, ty, tz),
                         entry::increase_skip_one_direction(new_level, to_state.empty_shape(), props::opposite(dir)),
                     );
@@ -935,7 +926,8 @@ impl LevelLight {
                     for x in 0..16u32 {
                         let s = t.get(section.get_block(x, y, z));
                         if s.emission != 0 {
-                            self.enqueue_increase(LightLayer::Block, 
+                            self.enqueue_increase(
+                                LightLayer::Block,
                                 pack(bx + x as i32, by + y as i32, bz + z as i32),
                                 entry::increase_light_from_emission(s.emission as i32, s.empty_shape()),
                             );
@@ -1006,11 +998,7 @@ impl LevelLight {
                         return;
                     }
                     self.set_stored(l, x, y, z, 0);
-                    let e = if y == lowest - 1 {
-                        entry::decrease_all_directions(15)
-                    } else {
-                        entry::decrease_skip_one_direction(15, UP)
-                    };
+                    let e = if y == lowest - 1 { entry::decrease_all_directions(15) } else { entry::decrease_skip_one_direction(15, UP) };
                     self.enqueue_decrease(LightLayer::Sky, pack(x, y, z), e);
                     y -= 1;
                 }
@@ -1069,13 +1057,13 @@ impl LevelLight {
             if new_level <= to_level {
                 continue;
             }
-            let fs = *from_state.get_or_insert_with(|| {
-                if entry::from_empty_shape(data) { self.air } else { self.state_at(ctx, fx, fy, fz) }
-            });
+            let fs =
+                *from_state.get_or_insert_with(|| if entry::from_empty_shape(data) { self.air } else { self.state_at(ctx, fx, fy, fz) });
             if !self.t.shape_occludes(&fs, &to_state, dir) {
                 self.set_stored(l, tx, ty, tz, new_level);
                 if new_level > 1 {
-                    self.enqueue_increase(LightLayer::Sky, 
+                    self.enqueue_increase(
+                        LightLayer::Sky,
                         pack(tx, ty, tz),
                         entry::increase_skip_one_direction(new_level, to_state.empty_shape(), props::opposite(dir)),
                     );
@@ -1103,10 +1091,15 @@ impl LevelLight {
             // vanilla: toLevel <= oldFromLevel - 1
             if to_level < old_from {
                 self.set_stored(l, tx, ty, tz, 0);
-                self.enqueue_decrease(LightLayer::Sky, pack(tx, ty, tz), entry::decrease_skip_one_direction(to_level, props::opposite(dir)));
+                self.enqueue_decrease(
+                    LightLayer::Sky,
+                    pack(tx, ty, tz),
+                    entry::decrease_skip_one_direction(to_level, props::opposite(dir)),
+                );
                 self.propagate_from_empty_sections(tx, ty, tz, dir, to_level, false, empty_below);
             } else {
-                self.enqueue_increase(LightLayer::Sky, 
+                self.enqueue_increase(
+                    LightLayer::Sky,
                     pack(tx, ty, tz),
                     entry::increase_only_one_direction(to_level, false, props::opposite(dir)),
                 );
@@ -1223,7 +1216,8 @@ impl LevelLight {
                             y -= 1;
                         }
                         for &y in &enqueue[..ne] {
-                            self.enqueue_increase(LightLayer::Sky, 
+                            self.enqueue_increase(
+                                LightLayer::Sky,
                                 pack(min_x + x as i32, y, min_z + z as i32),
                                 entry::increase_sky_source_in_directions(y == lowest, y < n, y < s, y < w, y < e),
                             );

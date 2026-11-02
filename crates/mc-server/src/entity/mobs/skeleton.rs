@@ -22,7 +22,10 @@ use mc_protocol::types::{BlockPos, Vec3};
 use crate::block::InteractionResult;
 use crate::combat::items::Slot;
 use crate::entity::ai::goal::{Goal, GoalSelector, flag};
-use crate::entity::ai::goals::{AvoidEntityGoal, HurtByTargetGoal, LookAtPlayerGoal, MeleeAttackGoal, NearestAttackableTargetGoal, RandomLookAroundGoal, RandomStrollGoal, TargetKind, target_info};
+use crate::entity::ai::goals::{
+    AvoidEntityGoal, HurtByTargetGoal, LookAtPlayerGoal, MeleeAttackGoal, NearestAttackableTargetGoal, RandomLookAroundGoal,
+    RandomStrollGoal, TargetKind, target_info,
+};
 use crate::entity::ai::nav::navigation::NavKind;
 use crate::entity::ai::sensing::{self, TargetInfo};
 use crate::entity::ai::{Mob, MobLike, random_pos};
@@ -80,7 +83,15 @@ impl Skeleton {
             // WitherSkeleton: setPathfindingMalus(LAVA, 8)
             mob.malus.set(crate::entity::ai::nav::PathType::Lava, 8.0);
         }
-        Skeleton { mob, goals: GoalSelector::default(), targets: GoalSelector::default(), variant, freezing_time: 0, conversion_time: 0, weapon_is_bow: None }
+        Skeleton {
+            mob,
+            goals: GoalSelector::default(),
+            targets: GoalSelector::default(),
+            variant,
+            freezing_time: 0,
+            conversion_time: 0,
+            weapon_is_bow: None,
+        }
     }
     fn name(&self) -> &'static str {
         match self.variant {
@@ -92,7 +103,10 @@ impl Skeleton {
     }
     fn holding_bow(e: &EntityBase) -> bool {
         let st = e.living.as_deref();
-        st.is_some_and(|l| l.equipment[Slot::MainHand as usize].item_name() == "minecraft:bow" || l.equipment[Slot::OffHand as usize].item_name() == "minecraft:bow")
+        st.is_some_and(|l| {
+            l.equipment[Slot::MainHand as usize].item_name() == "minecraft:bow"
+                || l.equipment[Slot::OffHand as usize].item_name() == "minecraft:bow"
+        })
     }
     /// vanilla getHardAttackInterval / getAttackInterval
     fn attack_interval(&self, hard: bool) -> i32 {
@@ -130,7 +144,11 @@ impl Skeleton {
         let other = if main_bow { Slot::OffHand } else { Slot::MainHand };
         let held = e.liv().equipment[other as usize].clone();
         let res = crate::item::resources::get();
-        let projectile = if !held.is_empty() && res.item_in_tag("minecraft:arrows", held.item) { held } else { ItemStack::of("minecraft:arrow", 1).unwrap_or(ItemStack::EMPTY) };
+        let projectile = if !held.is_empty() && res.item_in_tag("minecraft:arrows", held.item) {
+            held
+        } else {
+            ItemStack::of("minecraft:arrow", 1).unwrap_or(ItemStack::EMPTY)
+        };
         if projectile.item_name() != "minecraft:arrow" && projectile.item_name() != "minecraft:tipped_arrow" {
             static ONCE: std::sync::Once = std::sync::Once::new();
             ONCE.call_once(|| tracing::warn!("unimplemented: spectral arrows (mobs shoot a plain arrow)"));
@@ -239,7 +257,16 @@ impl MobLike for Skeleton {
         self.targets.add(1, HurtByTargetGoal::new(Vec::new()));
         self.targets.add(2, NearestAttackableTargetGoal::players(true));
         self.targets.add(3, NearestAttackableTargetGoal::new(TargetKind::Kinds(vec![kind("minecraft:iron_golem")]), true));
-        self.targets.add(3, NearestAttackableTargetGoal::full(TargetKind::Kinds(vec![kind("minecraft:turtle")]), 10, true, false, Some(|t, _| t.baby && !t.in_water)));
+        self.targets.add(
+            3,
+            NearestAttackableTargetGoal::full(
+                TargetKind::Kinds(vec![kind("minecraft:turtle")]),
+                10,
+                true,
+                false,
+                Some(|t, _| t.baby && !t.in_water),
+            ),
+        );
         // the weapon goal follows (vanilla: the constructor's reassessWeaponGoal)
         self.weapon_is_bow = None;
     }
@@ -283,7 +310,15 @@ impl MobLike for Skeleton {
         let stack = ctx.players[player].item_in_hand(main_hand).clone();
         if stack.item_name() == "minecraft:shears" && !e.data.bool(data::SLOT_16) {
             // Bogged.shear: sound, shearing/bogged loot at the bounding-box height, sheared
-            crate::combat::packets::sound_entity(ctx, None, e, "minecraft:entity.bogged.shear", crate::game::ctx::sound_source::PLAYERS, 1.0, 1.0);
+            crate::combat::packets::sound_entity(
+                ctx,
+                None,
+                e,
+                "minecraft:entity.bogged.shear",
+                crate::game::ctx::sound_source::PLAYERS,
+                1.0,
+                1.0,
+            );
             let height = e.dims()[1];
             for d in super::run_entity_table(ctx, e, self, "minecraft:shearing/bogged", Some(stack.clone())) {
                 crate::entity::living::hurt::spawn_at_location(ctx, e, d, height);
@@ -383,7 +418,16 @@ struct RangedBowAttackGoal {
 
 impl RangedBowAttackGoal {
     fn new(speed: f64, interval: i32, radius: f32) -> Self {
-        RangedBowAttackGoal { speed, attack_interval_min: interval, attack_radius_sqr: radius * radius, see_time: 0, strafing_clockwise: false, strafing_backwards: false, attack_time: -1, strafing_time: -1 }
+        RangedBowAttackGoal {
+            speed,
+            attack_interval_min: interval,
+            attack_radius_sqr: radius * radius,
+            see_time: 0,
+            strafing_clockwise: false,
+            strafing_backwards: false,
+            attack_time: -1,
+            strafing_time: -1,
+        }
     }
 }
 

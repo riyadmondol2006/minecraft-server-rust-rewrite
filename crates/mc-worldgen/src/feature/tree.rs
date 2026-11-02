@@ -12,21 +12,21 @@ use std::sync::Arc;
 use mc_data::BlockState;
 use serde_json::Value;
 
-use super::blocks::{self, blk, random_horizontal, Dir, T};
+use super::blocks::{self, Dir, T, blk, random_horizontal};
 use super::f_patch::shuffle;
 use super::jcoll::JavaPosSet;
 use super::other_kinds::FeatureImpl;
 use super::predicate::BlockList;
-use super::provider::{try_set, Provider};
-use super::shape::{optional_leaf_distance, update_shape_at_edge, VoxelBits};
+use super::provider::{Provider, try_set};
+use super::shape::{VoxelBits, optional_leaf_distance, update_shape_at_edge};
 use super::{Feature, FeatureLoader};
 use crate::bbox::BoundingBox;
-use crate::density::parse::PResult;
 use crate::density::DfError;
+use crate::density::parse::PResult;
 use crate::proto::Hm;
 use crate::random::Rng;
 use crate::region::WorldGenRegion;
-use crate::valueprov::{get, get_f32, get_i32, opt_bool, opt_i32, type_name, IntProvider};
+use crate::valueprov::{IntProvider, get, get_f32, get_i32, opt_bool, opt_i32, type_name};
 
 type P = (i32, i32, i32);
 
@@ -322,10 +322,9 @@ impl FoliagePlacer {
                 hanging: prob(v, "hanging_leaves_chance")?,
                 hanging_ext: prob(v, "hanging_leaves_extension_chance")?,
             },
-            "minecraft:poplar_foliage_placer" => FoliageKind::Poplar {
-                height: IntProvider::parse_range(get(v, "height")?, 5, 16)?,
-                side_hole: prob(v, "side_hole_chance")?,
-            },
+            "minecraft:poplar_foliage_placer" => {
+                FoliageKind::Poplar { height: IntProvider::parse_range(get(v, "height")?, 5, 16)?, side_hole: prob(v, "side_hole_chance")? }
+            }
             t => return err(format!("unknown foliage placer type {t}")),
         };
         Ok(FoliagePlacer { radius, offset, kind })
@@ -406,11 +405,7 @@ impl FoliagePlacer {
         {
             return true;
         }
-        let (mdx, mdz) = if double {
-            (dx.abs().min((dx - 1).abs()), dz.abs().min((dz - 1).abs()))
-        } else {
-            (dx.abs(), dz.abs())
-        };
+        let (mdx, mdz) = if double { (dx.abs().min((dx - 1).abs()), dz.abs().min((dz - 1).abs())) } else { (dx.abs(), dz.abs()) };
         self.skip(rnd, mdx, y, mdz, cr, double)
     }
 }
@@ -458,11 +453,7 @@ impl MangroveRoots {
 
     /// `RootPlacer.getPotentiallyWaterloggedState` (any water fluid).
     fn waterlogged(r: &WorldGenRegion, p: P, s: BlockState) -> BlockState {
-        if blocks::has_prop(s, "waterlogged") {
-            blocks::set_bool(s, "waterlogged", is_water_fluid(st(r, p)))
-        } else {
-            s
-        }
+        if blocks::has_prop(s, "waterlogged") { blocks::set_bool(s, "waterlogged", is_water_fluid(st(r, p))) } else { s }
     }
 
     fn place_roots(&self, r: &mut WorldGenRegion, rnd: &mut dyn Rng, s: &mut Sets, origin: P, trunk_origin: P) -> bool {
@@ -512,11 +503,7 @@ impl MangroveRoots {
         let width = (p.0 - origin.0).abs() + (p.1 - origin.1).abs() + (p.2 - origin.2).abs();
         let w = self.max_root_width;
         if width > w - 3 && width <= w {
-            if rnd.next_float() < self.random_skew_chance {
-                vec![below, (next_to.0, next_to.1 - 1, next_to.2)]
-            } else {
-                vec![below]
-            }
+            if rnd.next_float() < self.random_skew_chance { vec![below, (next_to.0, next_to.1 - 1, next_to.2)] } else { vec![below] }
         } else if width > w || rnd.next_float() < self.random_skew_chance {
             vec![below]
         } else if rnd.next_bool() {
@@ -803,7 +790,10 @@ impl Decorator {
                 for leaf in leaves {
                     let d = directions[rnd.next_int_bound(directions.len() as i32) as usize];
                     let at = add(leaf, d);
-                    if !blacklist.contains(&at) && rnd.next_float() < *probability && (1..=*required_empty).all(|i| is_air(r, add_n(leaf, d, i))) {
+                    if !blacklist.contains(&at)
+                        && rnd.next_float() < *probability
+                        && (1..=*required_empty).all(|i| is_air(r, add_n(leaf, d, i)))
+                    {
                         for x in at.0 - excl_xz..=at.0 + excl_xz {
                             for y in at.1 - excl_y..=at.1 + excl_y {
                                 for z in at.2 - excl_xz..=at.2 + excl_xz {
@@ -1275,7 +1265,19 @@ impl Tree {
                 let sideways = dir.axis_name();
                 out.push(self.cherry_branch(r, rnd, s, h, o, sideways, dir, first, first < trunk_height - 1, horizontal_length, end));
                 if both {
-                    out.push(self.cherry_branch(r, rnd, s, h, o, sideways, dir.opposite(), second, second < trunk_height - 1, horizontal_length, end));
+                    out.push(self.cherry_branch(
+                        r,
+                        rnd,
+                        s,
+                        h,
+                        o,
+                        sideways,
+                        dir.opposite(),
+                        second,
+                        second < trunk_height - 1,
+                        horizontal_length,
+                        end,
+                    ));
                 }
                 out
             }
@@ -1318,7 +1320,19 @@ impl Tree {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn upwards_branch(&self, r: &mut WorldGenRegion, rnd: &mut dyn Rng, s: &mut Sets, h: i32, out: &mut Vec<Attachment>, log: P, cur: i32, dir: Dir, branch_pos: i32, mut steps: i32) {
+    fn upwards_branch(
+        &self,
+        r: &mut WorldGenRegion,
+        rnd: &mut dyn Rng,
+        s: &mut Sets,
+        h: i32,
+        out: &mut Vec<Attachment>,
+        log: P,
+        cur: i32,
+        dir: Dir,
+        branch_pos: i32,
+        mut steps: i32,
+    ) {
         let mut along = cur + branch_pos;
         let (mut lx, mut lz) = (log.0, log.2);
         let mut idx = branch_pos;
@@ -1451,11 +1465,7 @@ impl Tree {
                 let xd = (p.0 - start.0).abs();
                 let zd = (p.2 - start.2).abs();
                 let m = xd.max(zd);
-                let axis = if m > 0 {
-                    if xd == m { "x" } else { "z" }
-                } else {
-                    "y"
-                };
+                let axis = if m > 0 { if xd == m { "x" } else { "z" } } else { "y" };
                 self.place_log(r, rnd, s, p, Some(axis));
             } else if !self.trunk.is_free(r, p) {
                 return false;
@@ -1492,7 +1502,18 @@ impl Tree {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn leaves_row_hanging(&self, r: &mut WorldGenRegion, rnd: &mut dyn Rng, s: &mut Sets, origin: P, cr: i32, y: i32, double: bool, chance: f32, ext_chance: f32) {
+    fn leaves_row_hanging(
+        &self,
+        r: &mut WorldGenRegion,
+        rnd: &mut dyn Rng,
+        s: &mut Sets,
+        origin: P,
+        cr: i32,
+        y: i32,
+        double: bool,
+        chance: f32,
+        ext_chance: f32,
+    ) {
         self.leaves_row(r, rnd, s, origin, cr, y, double);
         let off = if double { 1 } else { 0 };
         let log = (origin.0, origin.1 - 1, origin.2);
@@ -1527,7 +1548,16 @@ impl Tree {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn create_foliage(&self, r: &mut WorldGenRegion, rnd: &mut dyn Rng, s: &mut Sets, tree_height: i32, a: &Attachment, foliage_height: i32, leaf_radius: i32) {
+    fn create_foliage(
+        &self,
+        r: &mut WorldGenRegion,
+        rnd: &mut dyn Rng,
+        s: &mut Sets,
+        tree_height: i32,
+        a: &Attachment,
+        foliage_height: i32,
+        leaf_radius: i32,
+    ) {
         let _ = tree_height;
         let offset = self.foliage.offset.sample(rnd);
         let fh = foliage_height + a.height_offset;
@@ -1671,7 +1701,19 @@ impl Tree {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn poplar_row(&self, r: &mut WorldGenRegion, rnd: &mut dyn Rng, s: &mut Sets, origin: P, cr: i32, y: i32, double: bool, fh: i32, flip: bool, side_hole: f32) {
+    fn poplar_row(
+        &self,
+        r: &mut WorldGenRegion,
+        rnd: &mut dyn Rng,
+        s: &mut Sets,
+        origin: P,
+        cr: i32,
+        y: i32,
+        double: bool,
+        fh: i32,
+        flip: bool,
+        side_hole: f32,
+    ) {
         let off = if double { 1 } else { 0 };
         for dx in -cr..=cr + off {
             for dz in -cr..=cr + off {
@@ -1694,7 +1736,18 @@ impl Tree {
 
     /// `PoplarFoliagePlacer.replaceLeavesWithLog`.
     #[allow(clippy::too_many_arguments)]
-    fn poplar_logs(&self, r: &mut WorldGenRegion, rnd: &mut dyn Rng, s: &mut Sets, origin: P, cr: i32, y: i32, double: bool, fh: i32, flip: bool) {
+    fn poplar_logs(
+        &self,
+        r: &mut WorldGenRegion,
+        rnd: &mut dyn Rng,
+        s: &mut Sets,
+        origin: P,
+        cr: i32,
+        y: i32,
+        double: bool,
+        fh: i32,
+        flip: bool,
+    ) {
         let off = if double { 1 } else { 0 };
         for dx in -cr..=cr + off {
             for dz in -cr..=cr + off {

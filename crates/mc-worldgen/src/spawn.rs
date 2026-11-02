@@ -14,7 +14,7 @@
 use mc_data::BlockState;
 use mc_world::ChunkPos;
 
-use crate::climate::{quantize, Param};
+use crate::climate::{Param, quantize};
 use crate::density::{NodeId, Program, SamplerContext};
 use crate::proto::Hm;
 

@@ -4,10 +4,10 @@
 use mc_data::{Block, BlockState};
 use serde_json::Value;
 
-use super::predicate::BlockList;
 use super::FeatureLoader;
-use crate::density::parse::PResult;
+use super::predicate::BlockList;
 use crate::density::DfError;
+use crate::density::parse::PResult;
 use crate::random::Rng;
 use crate::valueprov::{get, get_f32, get_i32};
 
@@ -43,7 +43,9 @@ impl RuleTest {
                 RuleTest::Tag(l.block_tag(tag)?)
             }
             "minecraft:random_block_match" => RuleTest::RandomBlock(l.block(get(v, "block")?)?, get_f32(v, "probability")?),
-            "minecraft:random_blockstate_match" => RuleTest::RandomBlockState(l.block_state(get(v, "block_state")?)?, get_f32(v, "probability")?),
+            "minecraft:random_blockstate_match" => {
+                RuleTest::RandomBlockState(l.block_state(get(v, "block_state")?)?, get_f32(v, "probability")?)
+            }
             "minecraft:height_match" => RuleTest::Height(get_i32(v, "min_inclusive")?, get_i32(v, "max_inclusive")?),
             "minecraft:all_of" => RuleTest::AllOf(list("rules")?),
             "minecraft:any_of" => RuleTest::AnyOf(list("rules")?),

@@ -88,9 +88,7 @@ pub enum PanelPerm {
 
 pub fn panel_allows(role: Role, perm: PanelPerm) -> bool {
     match perm {
-        PanelPerm::CreateInstance | PanelPerm::ManageUsers | PanelPerm::ViewAudit | PanelPerm::PanelSettings => {
-            role >= Role::Admin
-        }
+        PanelPerm::CreateInstance | PanelPerm::ManageUsers | PanelPerm::ViewAudit | PanelPerm::PanelSettings => role >= Role::Admin,
     }
 }
 

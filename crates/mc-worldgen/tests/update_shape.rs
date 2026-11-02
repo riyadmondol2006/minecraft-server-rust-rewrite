@@ -49,7 +49,8 @@ fn update_shape_matches_vanilla() {
     });
     let src = features_common::data_source(&generated);
     let g = features_common::pipeline_generator(&src, "minecraft:overworld", 12345, false);
-    let mut chunks: Vec<ProtoChunk> = (-1..=1).flat_map(|dz| (-1..=1).map(move |dx| (dx, dz))).map(|(dx, dz)| g.new_proto(ChunkPos::new(dx, dz))).collect();
+    let mut chunks: Vec<ProtoChunk> =
+        (-1..=1).flat_map(|dz| (-1..=1).map(move |dx| (dx, dz))).map(|(dx, dz)| g.new_proto(ChunkPos::new(dx, dz))).collect();
     let mut it = chunks.iter_mut();
     let refs: [&mut ProtoChunk; 9] = std::array::from_fn(|_| it.next().unwrap());
     let mut region = WorldGenRegion::new(&g.core, refs);

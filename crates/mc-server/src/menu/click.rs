@@ -125,7 +125,8 @@ pub fn clicked(m: &mut Menu, ctx: &mut Ctx, player: usize, slot: i32, button: i3
                             let cur = m.get(ctx, player, s);
                             let carry = if cur.is_empty() { 0 } else { cur.count };
                             let max = source.max_stack_size().min(m.slot_max_for(s, &source));
-                            let new_count = (quick_craft_place_count(m.quickcraft_slots.len(), m.quickcraft_type, &source) + carry).min(max);
+                            let new_count =
+                                (quick_craft_place_count(m.quickcraft_slots.len(), m.quickcraft_type, &source) + carry).min(max);
                             remaining -= new_count - carry;
                             m.set(ctx, player, s, source.copy_with_count(new_count));
                         }
@@ -457,7 +458,15 @@ fn safe_insert(m: &Menu, ctx: &mut Ctx, player: usize, s: usize, input: &mut Ite
 }
 
 /// vanilla moveItemStackTo(stack, start, end, backwards) — shrinks `stack`.
-pub fn move_item_stack_to(m: &Menu, ctx: &mut Ctx, player: usize, stack: &mut ItemStack, start: usize, end: usize, backwards: bool) -> bool {
+pub fn move_item_stack_to(
+    m: &Menu,
+    ctx: &mut Ctx,
+    player: usize,
+    stack: &mut ItemStack,
+    start: usize,
+    end: usize,
+    backwards: bool,
+) -> bool {
     let mut changed = false;
     let order: Vec<usize> = if backwards { (start..end).rev().collect() } else { (start..end).collect() };
     if stack.is_stackable() {
@@ -532,7 +541,15 @@ pub fn quick_move_finish(m: &mut Menu, ctx: &mut Ctx, player: usize, s: usize, s
 }
 
 /// Common tail of the menus' quickMoveStack: write back, `onTake`, drop result leftovers.
-fn quick_move_tail(m: &mut Menu, ctx: &mut Ctx, player: usize, s: usize, stack: ItemStack, clicked: ItemStack, result_slot: bool) -> ItemStack {
+fn quick_move_tail(
+    m: &mut Menu,
+    ctx: &mut Ctx,
+    player: usize,
+    s: usize,
+    stack: ItemStack,
+    clicked: ItemStack,
+    result_slot: bool,
+) -> ItemStack {
     m.set(ctx, player, s, stack.clone());
     if stack.count == clicked.count {
         return ItemStack::EMPTY;
@@ -585,7 +602,11 @@ fn chest_quick_move(m: &mut Menu, ctx: &mut Ctx, player: usize, s: usize, n: usi
     }
     let clicked = stack.clone();
     let len = m.slots.len();
-    let moved = if s < n { move_item_stack_to(m, ctx, player, &mut stack, n, len, true) } else { move_item_stack_to(m, ctx, player, &mut stack, 0, n, false) };
+    let moved = if s < n {
+        move_item_stack_to(m, ctx, player, &mut stack, n, len, true)
+    } else {
+        move_item_stack_to(m, ctx, player, &mut stack, 0, n, false)
+    };
     if !moved {
         return ItemStack::EMPTY;
     }

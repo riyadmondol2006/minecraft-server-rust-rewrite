@@ -7,12 +7,12 @@
 use mc_data::BlockState;
 use mc_protocol::types::{BlockPos, Direction};
 
+use crate::block::PosExt;
 use crate::block::ids as B;
 use crate::block::props;
 use crate::block::shapes::is_face_sturdy;
 use crate::block::tags::keys;
 use crate::block::{BlockBehaviour, PlaceContext};
-use crate::block::PosExt;
 use crate::game::ctx::Ctx;
 
 /// vanilla `LevelEvent.SOUND_EXTINGUISH_FIRE`
@@ -136,7 +136,11 @@ fn fire_tick_delay(ctx: &mut Ctx) -> i32 {
 
 /// vanilla `FireBlock.isNearRain`
 fn is_near_rain(ctx: &Ctx, pos: BlockPos) -> bool {
-    ctx.is_raining_at(pos) || ctx.is_raining_at(pos.west()) || ctx.is_raining_at(pos.east()) || ctx.is_raining_at(pos.north()) || ctx.is_raining_at(pos.south())
+    ctx.is_raining_at(pos)
+        || ctx.is_raining_at(pos.west())
+        || ctx.is_raining_at(pos.east())
+        || ctx.is_raining_at(pos.north())
+        || ctx.is_raining_at(pos.south())
 }
 
 /// The dimension's `infiniburn` block tag (`DimensionType.infiniburn`).

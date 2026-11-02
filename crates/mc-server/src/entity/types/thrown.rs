@@ -135,7 +135,11 @@ impl Thrown {
         match &hit {
             Hit::Entity { target, .. } => {
                 if let Target::Entity(h) = target
-                    && ctx.level.entities.get(*h).is_some_and(|o| crate::entity::living::entity_has_tag(o.base.kind, "minecraft:redirectable_projectile"))
+                    && ctx
+                        .level
+                        .entities
+                        .get(*h)
+                        .is_some_and(|o| crate::entity::living::entity_has_tag(o.base.kind, "minecraft:redirectable_projectile"))
                 {
                     once("redirecting fireballs / wind charges hit by thrown projectiles");
                 }
@@ -207,7 +211,12 @@ impl Thrown {
                 self.douse_fire(e, ctx, p);
                 self.douse_fire(e, ctx, p.relative(dir.opposite()));
                 // Direction.Plane.HORIZONTAL order: north, east, south, west
-                for d in [mc_protocol::types::Direction::North, mc_protocol::types::Direction::East, mc_protocol::types::Direction::South, mc_protocol::types::Direction::West] {
+                for d in [
+                    mc_protocol::types::Direction::North,
+                    mc_protocol::types::Direction::East,
+                    mc_protocol::types::Direction::South,
+                    mc_protocol::types::Direction::West,
+                ] {
                     self.douse_fire(e, ctx, p.relative(d));
                 }
             }
@@ -377,9 +386,21 @@ impl Thrown {
                     let mut me = projectile_actor(e);
                     // AbstractThrownPotion.calculateHorizontalHurtKnockbackDirection: victim − potion
                     me.projectile = Some(ProjectileInfo { delta: vec::sub(v.pos, e.pos), pierce_level: 0, is_arrow: false });
-                    apply_instantaneous(ctx, Some(me), owner.as_ref().map(|o| o.actor.clone()), v.target, inst.effect, inst.amplifier, scale);
+                    apply_instantaneous(
+                        ctx,
+                        Some(me),
+                        owner.as_ref().map(|o| o.actor.clone()),
+                        v.target,
+                        inst.effect,
+                        inst.amplifier,
+                        scale,
+                    );
                 } else {
-                    let duration = if inst.is_infinite() || inst.duration == 0 { inst.duration } else { crate::loot::java_d2i(scale * inst.duration as f64 * scale_d as f64 + 0.5) };
+                    let duration = if inst.is_infinite() || inst.duration == 0 {
+                        inst.duration
+                    } else {
+                        crate::loot::java_d2i(scale * inst.duration as f64 * scale_d as f64 + 0.5)
+                    };
                     let ne = EffectInstance::new(inst.effect, duration, inst.amplifier, inst.ambient, inst.visible, inst.visible);
                     if !ne.ends_within(20) {
                         crate::combat::add_effect_to(ctx, v.target, ne, Some(effect_source));
@@ -427,7 +448,9 @@ fn pearl_may_teleport(ctx: &Ctx, owner: &PearlOwner) -> bool {
             // same level: alive and not sleeping; other level: canUsePortal(true) = alive
             p.health > 0.0 && !p.removed
         }
-        PearlOwner::Entity(h) => ctx.level.entities.get(h).is_some_and(|o| o.base.is_alive_living() && !crate::entity::living::sleep::is_sleeping(&o.base)),
+        PearlOwner::Entity(h) => {
+            ctx.level.entities.get(h).is_some_and(|o| o.base.is_alive_living() && !crate::entity::living::sleep::is_sleeping(&o.base))
+        }
     }
 }
 
@@ -592,7 +615,14 @@ pub fn extinguish_fire(ctx: &mut Ctx, t: Target) {
             if burning {
                 let (pos, kind) = (o.base.pos, o.base.kind);
                 let r = o.base.living.as_deref_mut().map(|l| (l.random.next_float(), l.random.next_float())).unwrap_or((0.0, 0.0));
-                ctx.play_sound(None, pos, "minecraft:entity.generic.extinguish_fire", crate::entity::living::hurt::sound_source(kind), 0.7, 1.6 + (r.0 - r.1) * 0.4);
+                ctx.play_sound(
+                    None,
+                    pos,
+                    "minecraft:entity.generic.extinguish_fire",
+                    crate::entity::living::hurt::sound_source(kind),
+                    0.7,
+                    1.6 + (r.0 - r.1) * 0.4,
+                );
             }
         }
     }
@@ -606,7 +636,11 @@ pub fn apply_instantaneous(ctx: &mut Ctx, source: Option<Actor>, owner: Option<A
             let is_harm = effects::def(effect).kind == effects::Kind::InstantDamage;
             let inverted = match target {
                 Target::Player(_) => false,
-                Target::Entity(h) => ctx.level.entities.get(h).is_some_and(|o| crate::entity::living::entity_has_tag(o.base.kind, "minecraft:inverted_healing_and_harm")),
+                Target::Entity(h) => ctx
+                    .level
+                    .entities
+                    .get(h)
+                    .is_some_and(|o| crate::entity::living::entity_has_tag(o.base.kind, "minecraft:inverted_healing_and_harm")),
             };
             if is_harm == inverted {
                 let amount = crate::loot::java_d2i(scale * 4i32.wrapping_shl(amp as u32) as f64 + 0.5) as f32;
@@ -660,7 +694,15 @@ pub fn new_at(ctx: &mut Ctx, kind: ThrownKind, pos: Vec3, stack: &ItemStack) -> 
 }
 
 /// Throw `stack` from player `i` like the item classes' `use` (`spawnProjectileFromRotation`).
-pub fn throw_from_player(ctx: &mut Ctx, i: usize, kind: ThrownKind, stack: &ItemStack, y_offset: f32, pow: f32, uncertainty: f32) -> Option<crate::entity::Handle> {
+pub fn throw_from_player(
+    ctx: &mut Ctx,
+    i: usize,
+    kind: ThrownKind,
+    stack: &ItemStack,
+    y_offset: f32,
+    pow: f32,
+    uncertainty: f32,
+) -> Option<crate::entity::Handle> {
     let p = &ctx.players[i];
     let owner = (p.profile.id, p.entity_id);
     let (pos, eye, x_rot, y_rot, known, on_ground) = (p.pos, p.eye_pos().y, p.x_rot, p.y_rot, p.combat.known_movement, p.on_ground);
@@ -755,7 +797,14 @@ mod tests {
 
     #[test]
     fn kinds_round_trip() {
-        for k in [ThrownKind::Snowball, ThrownKind::Egg, ThrownKind::EnderPearl, ThrownKind::ExperienceBottle, ThrownKind::SplashPotion, ThrownKind::LingeringPotion] {
+        for k in [
+            ThrownKind::Snowball,
+            ThrownKind::Egg,
+            ThrownKind::EnderPearl,
+            ThrownKind::ExperienceBottle,
+            ThrownKind::SplashPotion,
+            ThrownKind::LingeringPotion,
+        ] {
             assert_eq!(ThrownKind::from_entity(k.entity_name()), Some(k));
             assert!(mc_data::EntityKind::from_name(k.entity_name()).is_some());
             assert!(ItemStack::of(k.default_item(), 1).is_some());
@@ -776,11 +825,14 @@ mod tests {
         let mut e = EntityBase::new(super::super::kind("minecraft:splash_potion"), 1, Uuid::nil(), Vec3::ZERO);
         t.define_data(&mut e.data);
         let mut s = ItemStack::of("minecraft:splash_potion", 3).unwrap();
-        s.set("minecraft:potion_contents", Tag::Compound({
-            let mut c = Compound::new();
-            c.insert("potion".into(), Tag::String("minecraft:healing".into()));
-            c
-        }));
+        s.set(
+            "minecraft:potion_contents",
+            Tag::Compound({
+                let mut c = Compound::new();
+                c.insert("potion".into(), Tag::String("minecraft:healing".into()));
+                c
+            }),
+        );
         Thrown::set_item(&mut e, &s);
         t.core.set_owner(Some((Uuid::from_u128(7), 5)));
         let mut out = Compound::new();

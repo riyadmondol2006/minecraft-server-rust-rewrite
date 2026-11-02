@@ -13,7 +13,8 @@ use mc_protocol::types::{BlockPos, Vec3};
 
 use crate::entity::ai::goal::GoalSelector;
 use crate::entity::ai::goals::{
-    HurtByTargetGoal, LookAtPlayerGoal, MeleeAttackGoal, MoveThroughVillageGoal, NearestAttackableTargetGoal, RandomLookAroundGoal, RandomStrollGoal, RemoveBlockGoal, SpearUseGoal, TargetKind,
+    HurtByTargetGoal, LookAtPlayerGoal, MeleeAttackGoal, MoveThroughVillageGoal, NearestAttackableTargetGoal, RandomLookAroundGoal,
+    RandomStrollGoal, RemoveBlockGoal, SpearUseGoal, TargetKind,
 };
 use crate::entity::ai::nav::navigation::NavKind;
 use crate::entity::ai::{Mob, MobLike, random_pos};
@@ -56,7 +57,19 @@ pub struct Zombie {
 
 pub const KEYS: &[&str] = &["IsBaby", "CanBreakDoors", "InWaterTime", "DrownedConversionTime"];
 /// [`KEYS`] + the ZombieVillager keys
-pub const ZV_KEYS: &[&str] = &["IsBaby", "CanBreakDoors", "InWaterTime", "DrownedConversionTime", "VillagerData", "VillagerDataFinalized", "Offers", "Gossips", "ConversionTime", "ConversionPlayer", "Xp"];
+pub const ZV_KEYS: &[&str] = &[
+    "IsBaby",
+    "CanBreakDoors",
+    "InWaterTime",
+    "DrownedConversionTime",
+    "VillagerData",
+    "VillagerDataFinalized",
+    "Offers",
+    "Gossips",
+    "ConversionTime",
+    "ConversionPlayer",
+    "Xp",
+];
 
 impl Zombie {
     pub fn new(variant: Variant) -> Zombie {
@@ -68,7 +81,16 @@ impl Zombie {
         let mut mob = Mob::new(k, NavKind::Ground);
         mob.xp_reward = 5;
         let zv = (variant == Variant::ZombieVillager).then(Box::default);
-        Zombie { mob, goals: GoalSelector::default(), targets: GoalSelector::default(), variant, can_break_doors: false, in_water_time: 0, conversion_time: 0, zv }
+        Zombie {
+            mob,
+            goals: GoalSelector::default(),
+            targets: GoalSelector::default(),
+            variant,
+            can_break_doors: false,
+            in_water_time: 0,
+            conversion_time: 0,
+            zv,
+        }
     }
     fn is_baby(e: &EntityBase) -> bool {
         e.data.bool(data::BABY)
@@ -115,13 +137,18 @@ impl Zombie {
         st.attributes.add_or_replace_permanent(attr::KNOCKBACK_RESISTANCE, Modifier::new("minecraft:random_spawn_bonus", kb, Op::AddValue));
         let fr = st.random.next_double() * 1.5 * special as f64;
         if fr > 1.0 {
-            st.attributes.add_or_replace_permanent(attr::FOLLOW_RANGE, Modifier::new("minecraft:zombie_random_spawn_bonus", fr, Op::AddMultipliedTotal));
+            st.attributes.add_or_replace_permanent(
+                attr::FOLLOW_RANGE,
+                Modifier::new("minecraft:zombie_random_spawn_bonus", fr, Op::AddMultipliedTotal),
+            );
         }
         if st.random.next_float() < special * 0.05 {
             let a = st.random.next_double() * 0.25 + 0.5;
-            st.attributes.add_or_replace_permanent(attr::SPAWN_REINFORCEMENTS, Modifier::new("minecraft:leader_zombie_bonus", a, Op::AddValue));
+            st.attributes
+                .add_or_replace_permanent(attr::SPAWN_REINFORCEMENTS, Modifier::new("minecraft:leader_zombie_bonus", a, Op::AddValue));
             let h = st.random.next_double() * 3.0 + 1.0;
-            st.attributes.add_or_replace_permanent(attr::MAX_HEALTH, Modifier::new("minecraft:leader_zombie_bonus", h, Op::AddMultipliedTotal));
+            st.attributes
+                .add_or_replace_permanent(attr::MAX_HEALTH, Modifier::new("minecraft:leader_zombie_bonus", h, Op::AddMultipliedTotal));
             st.refresh_dirty_attributes();
             if !matches!(reason, SpawnReason::Conversion | SpawnReason::Load | SpawnReason::DimensionTravel) {
                 let max = e.liv().max_health();
@@ -181,7 +208,9 @@ impl Zombie {
             }
             Variant::Zombie => {
                 static ONCE: std::sync::Once = std::sync::Once::new();
-                ONCE.call_once(|| tracing::warn!("unimplemented: zombie → drowned conversion (drowned is not simulated); the zombie stays converting"));
+                ONCE.call_once(|| {
+                    tracing::warn!("unimplemented: zombie → drowned conversion (drowned is not simulated); the zombie stays converting")
+                });
                 self.conversion_time = 0;
             }
             // vanilla ZombieVillager.convertsInWater = false (the tracker never runs)
@@ -207,7 +236,9 @@ impl Zombie {
             let mut off = || super::next_int_between(&mut st.random, 7, 40) * super::next_int_between(&mut st.random, -1, 1);
             let (xt, yt, zt) = (x + off(), y + off(), z + off());
             let p = BlockPos::new(xt, yt, zt);
-            if crate::entity::spawn::is_spawn_position_ok(ctx, e.kind, p) && crate::entity::spawn::check_spawn_rules(ctx, e.kind, SpawnReason::Reinforcement, p) {
+            if crate::entity::spawn::is_spawn_position_ok(ctx, e.kind, p)
+                && crate::entity::spawn::check_spawn_rules(ctx, e.kind, SpawnReason::Reinforcement, p)
+            {
                 let pos = Vec3::new(xt as f64, yt as f64, zt as f64);
                 r.base.pos = pos;
                 r.base.old_pos = pos;
@@ -217,16 +248,28 @@ impl Zombie {
                     ctx.players[i].health > 0.0 && !ctx.players[i].is_spectator() && dx * dx + dy * dy + dz * dz < 49.0
                 });
                 let bb = r.base.bb();
-                if !near_player && crate::entity::spawn::is_unobstructed(ctx, &bb, r.base.id) && crate::entity::motion::no_collision(&r.base, ctx, &bb) && !crate::entity::living::fluid::contains_any_liquid(&*ctx.level, &bb) {
+                if !near_player
+                    && crate::entity::spawn::is_unobstructed(ctx, &bb, r.base.id)
+                    && crate::entity::motion::no_collision(&r.base, ctx, &bb)
+                    && !crate::entity::living::fluid::contains_any_liquid(&*ctx.level, &bb)
+                {
                     if let Some(m) = r.logic.mob_mut() {
                         m.target = Some(target).filter(|id| crate::entity::ai::sensing::is_valid_target(ctx, *id));
                     }
                     r.logic.finalize_spawn(&mut r.base, ctx, SpawnReason::Reinforcement, &mut GroupData::default());
                     ctx.add_fresh_entity(r);
                     let st = e.liv();
-                    let existing = st.attributes.get(attr::SPAWN_REINFORCEMENTS).and_then(|i| i.modifier("minecraft:reinforcement_caller_charge")).map(|m| m.amount).unwrap_or(0.0);
+                    let existing = st
+                        .attributes
+                        .get(attr::SPAWN_REINFORCEMENTS)
+                        .and_then(|i| i.modifier("minecraft:reinforcement_caller_charge"))
+                        .map(|m| m.amount)
+                        .unwrap_or(0.0);
                     st.attributes.remove_modifier(attr::SPAWN_REINFORCEMENTS, "minecraft:reinforcement_caller_charge");
-                    st.attributes.add_permanent(attr::SPAWN_REINFORCEMENTS, Modifier::new("minecraft:reinforcement_caller_charge", existing - 0.05, Op::AddValue));
+                    st.attributes.add_permanent(
+                        attr::SPAWN_REINFORCEMENTS,
+                        Modifier::new("minecraft:reinforcement_caller_charge", existing - 0.05, Op::AddValue),
+                    );
                     return;
                 }
             }
@@ -236,20 +279,24 @@ impl Zombie {
 
 impl HurtHooks for Zombie {
     fn hurt_sound(&self, _e: &EntityBase, _src: &DamageSource) -> Option<String> {
-        Some(match self.variant {
-            Variant::Zombie => "minecraft:entity.zombie.hurt",
-            Variant::Husk => "minecraft:entity.husk.hurt",
-            Variant::ZombieVillager => "minecraft:entity.zombie_villager.hurt",
-        }
-        .into())
+        Some(
+            match self.variant {
+                Variant::Zombie => "minecraft:entity.zombie.hurt",
+                Variant::Husk => "minecraft:entity.husk.hurt",
+                Variant::ZombieVillager => "minecraft:entity.zombie_villager.hurt",
+            }
+            .into(),
+        )
     }
     fn death_sound(&self, _e: &EntityBase) -> Option<String> {
-        Some(match self.variant {
-            Variant::Zombie => "minecraft:entity.zombie.death",
-            Variant::Husk => "minecraft:entity.husk.death",
-            Variant::ZombieVillager => "minecraft:entity.zombie_villager.death",
-        }
-        .into())
+        Some(
+            match self.variant {
+                Variant::Zombie => "minecraft:entity.zombie.death",
+                Variant::Husk => "minecraft:entity.husk.death",
+                Variant::ZombieVillager => "minecraft:entity.zombie_villager.death",
+            }
+            .into(),
+        )
     }
     fn is_baby(&self, e: &EntityBase) -> bool {
         Self::is_baby(e)
@@ -302,17 +349,34 @@ impl MobLike for Zombie {
         let same_class = super::ZOMBIES.iter().map(|n| kind(n)).collect();
         self.targets.add(1, HurtByTargetGoal::new(Vec::new()).alert_others(same_class, vec![kind("minecraft:zombified_piglin")]));
         self.targets.add(2, NearestAttackableTargetGoal::players(true));
-        self.targets.add(3, NearestAttackableTargetGoal::new(TargetKind::Kinds(vec![kind("minecraft:villager"), kind("minecraft:wandering_trader")]), false));
+        self.targets.add(
+            3,
+            NearestAttackableTargetGoal::new(
+                TargetKind::Kinds(vec![kind("minecraft:villager"), kind("minecraft:wandering_trader")]),
+                false,
+            ),
+        );
         self.targets.add(3, NearestAttackableTargetGoal::new(TargetKind::Kinds(vec![kind("minecraft:iron_golem")]), true));
-        self.targets.add(5, NearestAttackableTargetGoal::full(TargetKind::Kinds(vec![kind("minecraft:turtle")]), 10, true, false, Some(turtle_baby_on_land)));
+        self.targets.add(
+            5,
+            NearestAttackableTargetGoal::full(
+                TargetKind::Kinds(vec![kind("minecraft:turtle")]),
+                10,
+                true,
+                false,
+                Some(turtle_baby_on_land),
+            ),
+        );
     }
     fn ambient_sound(&self, _e: &EntityBase) -> Option<String> {
-        Some(match self.variant {
-            Variant::Zombie => "minecraft:entity.zombie.ambient",
-            Variant::Husk => "minecraft:entity.husk.ambient",
-            Variant::ZombieVillager => "minecraft:entity.zombie_villager.ambient",
-        }
-        .into())
+        Some(
+            match self.variant {
+                Variant::Zombie => "minecraft:entity.zombie.ambient",
+                Variant::Husk => "minecraft:entity.husk.ambient",
+                Variant::ZombieVillager => "minecraft:entity.zombie_villager.ambient",
+            }
+            .into(),
+        )
     }
     /// vanilla ZombieVillager.tick before super.tick(): the cure countdown
     fn before_tick(&mut self, e: &mut EntityBase, ctx: &mut Ctx) {
@@ -386,7 +450,12 @@ impl MobLike for Zombie {
         // vanilla Husk.doHurtTarget: hunger for 140 × (int) difficulty ticks
         if self.variant == Variant::Husk && empty_hand {
             let ticks = 140 * diff as i32;
-            crate::combat::add_effect_to(ctx, target, crate::entity::effects::EffectInstance::simple(crate::entity::effects::id::HUNGER, ticks, 0), Some(e.id));
+            crate::combat::add_effect_to(
+                ctx,
+                target,
+                crate::entity::effects::EffectInstance::simple(crate::entity::effects::id::HUNGER, ticks, 0),
+                Some(e.id),
+            );
         }
         true
     }
@@ -460,7 +529,8 @@ impl MobLike for Zombie {
             super::populate_default_enchantments(e, ctx, d);
         }
         // (Halloween pumpkins: SpecialDates.isHalloween is date-based; mcrs follows the clock)
-        if e.liv().equipment[crate::combat::items::Slot::Head as usize].is_empty() && is_halloween() && ctx.level.random.next_float() < 0.25 {
+        if e.liv().equipment[crate::combat::items::Slot::Head as usize].is_empty() && is_halloween() && ctx.level.random.next_float() < 0.25
+        {
             let block = if ctx.level.random.next_float() < 0.1 { "minecraft:jack_o_lantern" } else { "minecraft:carved_pumpkin" };
             if let Some(s) = ItemStack::of(block, 1) {
                 e.liv().equipment[crate::combat::items::Slot::Head as usize] = s;
@@ -495,28 +565,28 @@ impl Zombie {
 }
 
 impl Zombie {
-/// vanilla Husk.finalizeSpawn after Zombie.finalizeSpawn (camel husk jockeys: the camel husk /
-/// parched are not simulated — the roll and the spear happen like vanilla, the mounts are
-/// skipped and logged)
-fn husk_finalize(&mut self, e: &mut EntityBase, ctx: &mut Ctx, d: &DifficultyInstance, reason: SpawnReason) {
-    let special = d.special_multiplier();
-    if reason != SpawnReason::Conversion {
-        // vanilla Husk.finalizeSpawn rolls canPickUpLoot again
-        self.mob.can_pick_up_loot = ctx.level.random.next_float() < 0.55 * special;
-    }
-    if reason == SpawnReason::Natural {
-        let p = e.block_position();
-        // vanilla CAMEL_HUSK.getSpawnAABB(x + 0.5, y, z + 0.5): 1.7 × 2.375
-        let bb = crate::physics::Aabb::for_entity(Vec3::new(p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5), 1.7, 2.375);
-        if crate::entity::motion::no_collision(e, ctx, &bb) && ctx.level.random.next_float() < 0.1 {
-            if let Some(s) = ItemStack::of("minecraft:iron_spear", 1) {
-                e.liv().equipment[crate::combat::items::Slot::MainHand as usize] = s;
+    /// vanilla Husk.finalizeSpawn after Zombie.finalizeSpawn (camel husk jockeys: the camel husk /
+    /// parched are not simulated — the roll and the spear happen like vanilla, the mounts are
+    /// skipped and logged)
+    fn husk_finalize(&mut self, e: &mut EntityBase, ctx: &mut Ctx, d: &DifficultyInstance, reason: SpawnReason) {
+        let special = d.special_multiplier();
+        if reason != SpawnReason::Conversion {
+            // vanilla Husk.finalizeSpawn rolls canPickUpLoot again
+            self.mob.can_pick_up_loot = ctx.level.random.next_float() < 0.55 * special;
+        }
+        if reason == SpawnReason::Natural {
+            let p = e.block_position();
+            // vanilla CAMEL_HUSK.getSpawnAABB(x + 0.5, y, z + 0.5): 1.7 × 2.375
+            let bb = crate::physics::Aabb::for_entity(Vec3::new(p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5), 1.7, 2.375);
+            if crate::entity::motion::no_collision(e, ctx, &bb) && ctx.level.random.next_float() < 0.1 {
+                if let Some(s) = ItemStack::of("minecraft:iron_spear", 1) {
+                    e.liv().equipment[crate::combat::items::Slot::MainHand as usize] = s;
+                }
+                static ONCE: std::sync::Once = std::sync::Once::new();
+                ONCE.call_once(|| tracing::warn!("unimplemented: camel husk + parched jockey for husks (types not simulated)"));
             }
-            static ONCE: std::sync::Once = std::sync::Once::new();
-            ONCE.call_once(|| tracing::warn!("unimplemented: camel husk + parched jockey for husks (types not simulated)"));
         }
     }
-}
 }
 
 fn log_jockey() {
@@ -541,7 +611,14 @@ crate::impl_mob_logic!(Zombie);
 
 /// vanilla Zombie.killedEntity (every Zombie subclass): on normal (50 %) / hard difficulty a
 /// killed villager becomes a zombie villager and drops nothing.
-pub fn zombie_killed_entity(ctx: &mut Ctx, killer: i32, killer_silent: bool, killer_pos: BlockPos, victim: &mut EntityBase, victim_logic: &mut dyn std::any::Any) -> bool {
+pub fn zombie_killed_entity(
+    ctx: &mut Ctx,
+    killer: i32,
+    killer_silent: bool,
+    killer_pos: BlockPos,
+    victim: &mut EntityBase,
+    victim_logic: &mut dyn std::any::Any,
+) -> bool {
     let diff = ctx.world.difficulty as i32;
     if diff != 2 && diff != 3 {
         return true;

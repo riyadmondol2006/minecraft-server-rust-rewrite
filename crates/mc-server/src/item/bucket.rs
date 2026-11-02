@@ -33,7 +33,13 @@ fn once(what: &str) {
 /// The fluid a bucket item holds (vanilla `BucketItem.content`).
 pub fn bucket_content(stack: &ItemStack) -> FluidKind {
     match stack.item_name() {
-        "minecraft:water_bucket" | "minecraft:cod_bucket" | "minecraft:salmon_bucket" | "minecraft:pufferfish_bucket" | "minecraft:tropical_fish_bucket" | "minecraft:axolotl_bucket" | "minecraft:tadpole_bucket" => FluidKind::Water,
+        "minecraft:water_bucket"
+        | "minecraft:cod_bucket"
+        | "minecraft:salmon_bucket"
+        | "minecraft:pufferfish_bucket"
+        | "minecraft:tropical_fish_bucket"
+        | "minecraft:axolotl_bucket"
+        | "minecraft:tadpole_bucket" => FluidKind::Water,
         "minecraft:lava_bucket" => FluidKind::Lava,
         _ => FluidKind::Empty,
     }
@@ -78,7 +84,11 @@ fn may_use_item_at(ctx: &Ctx, player: usize, stack: &ItemStack) -> bool {
 
 /// vanilla `BucketItem.getEmptySuccessItem`
 fn empty_success_item(ctx: &Ctx, player: usize, stack: &ItemStack) -> ItemStack {
-    if !ctx.players[player].has_infinite_materials() { ItemStack::of("minecraft:bucket", 1).unwrap_or(ItemStack::EMPTY) } else { stack.clone() }
+    if !ctx.players[player].has_infinite_materials() {
+        ItemStack::of("minecraft:bucket", 1).unwrap_or(ItemStack::EMPTY)
+    } else {
+        stack.clone()
+    }
 }
 
 /// vanilla `BucketItem.use` (incl. `MobBucketItem`): returns the result and
@@ -116,7 +126,10 @@ pub fn use_bucket(ctx: &mut Ctx, player: usize, main_hand: bool, stack: &ItemSta
     }
     if content == FluidKind::Empty && mob.is_none() {
         let state = ctx.block_state(pos);
-        if crate::fluid::container::is_bucket_pickup(state.block()) || state.block() == crate::block::ids::WATER || state.block() == crate::block::ids::LAVA {
+        if crate::fluid::container::is_bucket_pickup(state.block())
+            || state.block() == crate::block::ids::WATER
+            || state.block() == crate::block::ids::LAVA
+        {
             let sound = pickup_sound(state);
             if let Some(taken) = crate::fluid::container::pickup_block(ctx, pos, state) {
                 let taken = ItemStack::of(taken, 1).unwrap_or(ItemStack::EMPTY);
@@ -160,7 +173,14 @@ fn can_be_replaced_by_fluid(state: BlockState) -> bool {
 
 /// vanilla `BucketItem.emptyContents(user, level, pos, hitResult)` (+ `MobBucketItem`'s empty
 /// sound): place `content` at `pos`. `mob_sound` = `Some(empty sound)` for mob buckets.
-pub fn empty_contents(ctx: &mut Ctx, user: Option<usize>, pos: BlockPos, hit: Option<&crate::block::BlockHit>, content: FluidKind, mob_sound: Option<&str>) -> bool {
+pub fn empty_contents(
+    ctx: &mut Ctx,
+    user: Option<usize>,
+    pos: BlockPos,
+    hit: Option<&crate::block::BlockHit>,
+    content: FluidKind,
+    mob_sound: Option<&str>,
+) -> bool {
     let Some(fam) = content.family() else {
         // MobBucketItem with Fluids.EMPTY (sulfur cube): only the sound
         if let Some(s) = mob_sound {
@@ -234,7 +254,8 @@ fn send_particles_alternative(ctx: &Ctx, particle: Vec<u8>, pos: Vec3, count: i3
     for i in ctx.level_players() {
         let p = &ctx.players[i];
         let bp = p.pos;
-        let (bx, by, bz) = (crate::physics::floor(bp.x) as f64 + 0.5, crate::physics::floor(bp.y) as f64 + 0.5, crate::physics::floor(bp.z) as f64 + 0.5);
+        let (bx, by, bz) =
+            (crate::physics::floor(bp.x) as f64 + 0.5, crate::physics::floor(bp.y) as f64 + 0.5, crate::physics::floor(bp.z) as f64 + 0.5);
         if (bx - pos.x).powi(2) + (by - pos.y).powi(2) + (bz - pos.z).powi(2) < 32.0 * 32.0 {
             p.out.send_payload(payload.clone());
         }
@@ -266,7 +287,12 @@ fn spawn_bucket_mob(ctx: &mut Ctx, stack: &ItemStack, kind_name: &str, pos: Bloc
     match crate::entity::mobs::new_mob(ctx, kind, at) {
         Some(mut e) => {
             crate::entity::mobs::snap_to(&mut e.base, at, yaw, 0.0);
-            e.logic.finalize_spawn(&mut e.base, ctx, crate::entity::mobs::SpawnReason::Bucket, &mut crate::entity::mobs::GroupData::default());
+            e.logic.finalize_spawn(
+                &mut e.base,
+                ctx,
+                crate::entity::mobs::SpawnReason::Bucket,
+                &mut crate::entity::mobs::GroupData::default(),
+            );
             if let Some(h) = ctx.add_fresh_entity(e) {
                 crate::entity::mobs::play_ambient_sound(ctx, h);
             }

@@ -66,10 +66,9 @@ fn int_provider_variant(ty: &str) -> Option<C> {
         "minecraft:clamped_normal" => {
             vec![req("mean", C::Float), req("deviation", C::Float), req("min_inclusive", C::Int), req("max_inclusive", C::Int)]
         }
-        "minecraft:weighted_list" => vec![req(
-            "distribution",
-            list(C::Rec(vec![req("data", C::Lazy(int_provider)), req("weight", C::IntRange(0, i32::MAX))])),
-        )],
+        "minecraft:weighted_list" => {
+            vec![req("distribution", list(C::Rec(vec![req("data", C::Lazy(int_provider)), req("weight", C::IntRange(0, i32::MAX))])))]
+        }
         "minecraft:trapezoid" => vec![req("min", C::Int), req("max", C::Int), req("plateau", C::Int)],
         _ => return None,
     }))
@@ -118,7 +117,10 @@ fn sulfur_cube_archetype() -> C {
             })),
         ),
         def("buoyant", C::Bool, json!(false)),
-        opt("explosion", C::Rec(vec![req("power", C::IntRange(0, i32::MAX)), req("causes_fire", C::Bool), req("fuse", C::IntRange(1, i32::MAX))])),
+        opt(
+            "explosion",
+            C::Rec(vec![req("power", C::IntRange(0, i32::MAX)), req("causes_fire", C::Bool), req("fuse", C::IntRange(1, i32::MAX))]),
+        ),
         opt(
             "contact_damage",
             C::Rec(vec![req("damage_type", holder()), req("amount", C::Lazy(float_provider)), req("attribute_to_source", C::Bool)]),
@@ -146,13 +148,16 @@ fn dimension_type() -> C {
         req("has_skylight", C::Bool),
         req("has_ceiling", C::Bool),
         req("has_ender_dragon_fight", C::Bool),
-        req("coordinate_scale", C::Custom(|v| {
-            let d = num(v)?;
-            if !(9.999999747378752E-6..=3.0E7).contains(&d) {
-                return err("coordinate_scale out of range");
-            }
-            Ok(Tag::Double(d))
-        })),
+        req(
+            "coordinate_scale",
+            C::Custom(|v| {
+                let d = num(v)?;
+                if !(9.999999747378752E-6..=3.0E7).contains(&d) {
+                    return err("coordinate_scale out of range");
+                }
+                Ok(Tag::Double(d))
+            }),
+        ),
         req("min_y", C::IntRange(-2032, 2031)),
         req("height", C::IntRange(16, 4064)),
         req("logical_height", C::IntRange(0, 4064)),
@@ -209,7 +214,9 @@ pub fn network_codec(registry: &str) -> Option<C> {
             let assets = || C::Rec(vec![req("wild", C::Id), req("tame", C::Id), req("angry", C::Id)]);
             C::Rec(vec![req("assets", assets()), req("baby_assets", assets())])
         }
-        "wolf_sound_variant" => adult_baby(sounds(&["ambient_sound", "death_sound", "growl_sound", "hurt_sound", "pant_sound", "whine_sound", "step_sound"])),
+        "wolf_sound_variant" => {
+            adult_baby(sounds(&["ambient_sound", "death_sound", "growl_sound", "hurt_sound", "pant_sound", "whine_sound", "step_sound"]))
+        }
         "pig_variant" => {
             let mut f = model_and_texture(&["normal", "cold"]);
             f.push(req("baby_asset_id", C::Id));
@@ -414,11 +421,7 @@ fn common_dialog_data() -> Vec<F> {
 fn dialog_variant(ty: &str) -> Option<C> {
     let mut f = common_dialog_data();
     match ty {
-        "minecraft:notice" => f.push(def(
-            "action",
-            action_button(),
-            json!({"label": {"translate": "gui.ok"}}),
-        )),
+        "minecraft:notice" => f.push(def("action", action_button(), json!({"label": {"translate": "gui.ok"}}))),
         "minecraft:confirmation" => {
             f.push(req("yes", action_button()));
             f.push(req("no", action_button()));
@@ -613,10 +616,16 @@ fn block_predicate() -> C {
         let state_testing = || default_offset();
         Some(C::Rec(match ty {
             "minecraft:matching_blocks" => vec![state_testing(), req("blocks", C::HolderSet)],
-            "minecraft:matching_block_tag" => vec![state_testing(), req("tag", C::Custom(|v| match v {
-                Value::String(s) => Ok(Tag::String(normalize_id(s.trim_start_matches('#'))?)),
-                _ => err("tag"),
-            }))],
+            "minecraft:matching_block_tag" => vec![
+                state_testing(),
+                req(
+                    "tag",
+                    C::Custom(|v| match v {
+                        Value::String(s) => Ok(Tag::String(normalize_id(s.trim_start_matches('#'))?)),
+                        _ => err("tag"),
+                    }),
+                ),
+            ],
             "minecraft:matching_fluids" => vec![state_testing(), req("fluids", C::HolderSet)],
             "minecraft:matching_biomes" => vec![req("biomes", C::HolderSet)],
             "minecraft:has_sturdy_face" => vec![default_offset(), req("direction", C::Enum(DIRECTIONS))],
@@ -658,11 +667,7 @@ fn noise_parameters() -> C {
 }
 
 fn noise_fields() -> Vec<F> {
-    vec![
-        req("seed", C::Long),
-        req("noise", noise_parameters()),
-        req("scale", C::FloatMin { min: 0.0, inclusive: false }),
-    ]
+    vec![req("seed", C::Long), req("noise", noise_parameters()), req("scale", C::FloatMin { min: 0.0, inclusive: false })]
 }
 
 fn block_state_provider_variant(ty: &str) -> Option<C> {
@@ -670,10 +675,9 @@ fn block_state_provider_variant(ty: &str) -> Option<C> {
     Some(C::Rec(match ty {
         "minecraft:copy_properties" => vec![req("source", C::Lazy(provider_holder))],
         "minecraft:simple" => vec![req("state", C::Custom(block_state_compact))],
-        "minecraft:weighted" => vec![req(
-            "entries",
-            list(C::Rec(vec![req("data", C::Custom(block_state_compact)), req("weight", C::IntRange(0, i32::MAX))])),
-        )],
+        "minecraft:weighted" => {
+            vec![req("entries", list(C::Rec(vec![req("data", C::Custom(block_state_compact)), req("weight", C::IntRange(0, i32::MAX))])))]
+        }
         "minecraft:noise" => {
             let mut f = noise_fields();
             f.push(req("states", states()));
@@ -681,21 +685,24 @@ fn block_state_provider_variant(ty: &str) -> Option<C> {
         }
         "minecraft:dual_noise" => {
             let mut f = vec![
-                req("variety", C::Custom(|v| {
-                    // InclusiveRange: [min, max] list or {min_inclusive, max_inclusive}
-                    let (lo, hi) = match v {
-                        Value::Array(a) if a.len() == 2 => (to_i32(&a[0])?, to_i32(&a[1])?),
-                        Value::Object(o) => (
-                            to_i32(o.get("min_inclusive").ok_or_else(|| Error("variety".into()))?)?,
-                            to_i32(o.get("max_inclusive").ok_or_else(|| Error("variety".into()))?)?,
-                        ),
-                        _ => return err("invalid range"),
-                    };
-                    if lo < 1 || hi > 64 || lo > hi {
-                        return err("variety out of range");
-                    }
-                    Ok(list_tag(vec![Tag::Int(lo), Tag::Int(hi)]))
-                })),
+                req(
+                    "variety",
+                    C::Custom(|v| {
+                        // InclusiveRange: [min, max] list or {min_inclusive, max_inclusive}
+                        let (lo, hi) = match v {
+                            Value::Array(a) if a.len() == 2 => (to_i32(&a[0])?, to_i32(&a[1])?),
+                            Value::Object(o) => (
+                                to_i32(o.get("min_inclusive").ok_or_else(|| Error("variety".into()))?)?,
+                                to_i32(o.get("max_inclusive").ok_or_else(|| Error("variety".into()))?)?,
+                            ),
+                            _ => return err("invalid range"),
+                        };
+                        if lo < 1 || hi > 64 || lo > hi {
+                            return err("variety out of range");
+                        }
+                        Ok(list_tag(vec![Tag::Int(lo), Tag::Int(hi)]))
+                    }),
+                ),
                 req("slow_noise", noise_parameters()),
                 req("slow_scale", C::FloatMin { min: 0.0, inclusive: false }),
             ];
@@ -715,18 +722,13 @@ fn block_state_provider_variant(ty: &str) -> Option<C> {
             f
         }
         "minecraft:random_block" => vec![req("blocks", C::HolderSet)],
-        "minecraft:randomized_int" => vec![
-            req("source", C::Lazy(provider_holder)),
-            req("property", C::Str),
-            req("values", C::Lazy(int_provider)),
-        ],
+        "minecraft:randomized_int" => {
+            vec![req("source", C::Lazy(provider_holder)), req("property", C::Str), req("values", C::Lazy(int_provider))]
+        }
         "minecraft:rotated" => vec![req("state", C::Lazy(provider_holder)), opt("direction", C::Enum(DIRECTIONS))],
         "minecraft:rule_based" => vec![
             opt("fallback", C::Lazy(provider_holder)),
-            req(
-                "rules",
-                list(C::Rec(vec![req("if_true", block_predicate()), req("then", C::Lazy(provider_holder))])),
-            ),
+            req("rules", list(C::Rec(vec![req("if_true", block_predicate()), req("then", C::Lazy(provider_holder))]))),
         ],
         _ => return None,
     }))
@@ -740,11 +742,7 @@ fn block_state_provider() -> C {
             // SimpleStateProvider encodes as the bare FULL_CODEC state
             return block_state_full(v.get("state").ok_or_else(|| Error("simple provider without state".into()))?);
         }
-        if v.get("type").is_some() {
-            encode(&C::Dispatch("type", block_state_provider_variant), v)
-        } else {
-            block_state_full(v)
-        }
+        if v.get("type").is_some() { encode(&C::Dispatch("type", block_state_provider_variant), v) } else { block_state_full(v) }
     })
 }
 /// `BlockStateProvider.CODEC` (holder): registered provider id or a direct definition.

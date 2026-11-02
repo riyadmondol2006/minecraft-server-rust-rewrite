@@ -17,8 +17,12 @@ use crate::game::ctx::{Ctx, sound_source};
 use crate::item::ItemStack;
 
 /// vanilla `BeaconBlockEntity.BEACON_EFFECTS` (by required level)
-pub const BEACON_EFFECTS: [&[&str]; 4] =
-    [&["minecraft:speed", "minecraft:haste"], &["minecraft:resistance", "minecraft:jump_boost"], &["minecraft:strength"], &["minecraft:regeneration"]];
+pub const BEACON_EFFECTS: [&[&str]; 4] = [
+    &["minecraft:speed", "minecraft:haste"],
+    &["minecraft:resistance", "minecraft:jump_boost"],
+    &["minecraft:strength"],
+    &["minecraft:regeneration"],
+];
 
 fn is_valid_effect(e: &str) -> bool {
     BEACON_EFFECTS.iter().any(|l| l.contains(&e))

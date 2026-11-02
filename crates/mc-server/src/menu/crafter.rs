@@ -139,14 +139,22 @@ pub fn refresh_recipe_result(m: &Menu, ctx: &Ctx) {
     }
     let input = crate::recipe::CraftingInput::of_positioned(3, 3, &items).input;
     let res = crate::item::resources::get();
-    let out = res.recipes.crafting_recipe_for(&input, None).map(|r| crate::recipe::crafting_assemble(r, &input, &res)).unwrap_or(ItemStack::EMPTY);
+    let out = res
+        .recipes
+        .crafting_recipe_for(&input, None)
+        .map(|r| crate::recipe::crafting_assemble(r, &input, &res))
+        .unwrap_or(ItemStack::EMPTY);
     m.set_local_raw(0, out);
 }
 
 /// ServerboundContainerSlotStateChangedPacket → `CrafterBlockEntity.setSlotState` (+ setChanged)
 pub fn set_slot_state(m: &Menu, ctx: &mut Ctx, player: usize, slot: i32, enabled: bool) {
     let MenuKind::Crafter { pos } = m.kind else { return };
-    let changed = ctx.level.block_entity_mut(pos).and_then(|be| be.logic_as_mut::<CrafterBlockEntity>()).is_some_and(|c| c.set_slot_state(slot, enabled));
+    let changed = ctx
+        .level
+        .block_entity_mut(pos)
+        .and_then(|be| be.logic_as_mut::<CrafterBlockEntity>())
+        .is_some_and(|c| c.set_slot_state(slot, enabled));
     if changed {
         ctx.level.mark_dirty(mc_world::ChunkPos::new(pos.x >> 4, pos.z >> 4));
         let state = ctx.block_state(pos);
@@ -171,7 +179,11 @@ pub fn quick_move(m: &mut Menu, ctx: &mut Ctx, player: usize, s: usize) -> ItemS
         return ItemStack::EMPTY;
     }
     let clicked = stack.clone();
-    let ok = if s < 9 { move_item_stack_to(m, ctx, player, &mut stack, 9, 45, true) } else { move_item_stack_to(m, ctx, player, &mut stack, 0, 9, false) };
+    let ok = if s < 9 {
+        move_item_stack_to(m, ctx, player, &mut stack, 9, 45, true)
+    } else {
+        move_item_stack_to(m, ctx, player, &mut stack, 0, 9, false)
+    };
     if !ok {
         return ItemStack::EMPTY;
     }

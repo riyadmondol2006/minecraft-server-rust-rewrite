@@ -69,7 +69,10 @@ impl Game {
         // vanilla sendAllPlayerInfo: inventory contents, held slot
         {
             let ctx = self.ctx(to);
-            let mut m = std::mem::replace(&mut ctx.players[i].inventory_menu, crate::menu::Menu::new(0, crate::menu::MenuKind::Inventory, Vec::new()));
+            let mut m = std::mem::replace(
+                &mut ctx.players[i].inventory_menu,
+                crate::menu::Menu::new(0, crate::menu::MenuKind::Inventory, Vec::new()),
+            );
             m.send_all_data_to_remote(&ctx, i);
             ctx.players[i].inventory_menu = m;
         }
@@ -248,12 +251,22 @@ pub fn execute_command(g: &mut Game, src: Source, rest: &str) -> Result<(), Comp
     let msg = if targets.len() == 1 {
         Component::translatable(
             "commands.teleport.success.location.single",
-            vec![Component::text(g.players[targets[0]].profile.name.clone()), Component::text(f6(pos.x)), Component::text(f6(pos.y)), Component::text(f6(pos.z))],
+            vec![
+                Component::text(g.players[targets[0]].profile.name.clone()),
+                Component::text(f6(pos.x)),
+                Component::text(f6(pos.y)),
+                Component::text(f6(pos.z)),
+            ],
         )
     } else {
         Component::translatable(
             "commands.teleport.success.location.multiple",
-            vec![Component::text(targets.len().to_string()), Component::text(f6(pos.x)), Component::text(f6(pos.y)), Component::text(f6(pos.z))],
+            vec![
+                Component::text(targets.len().to_string()),
+                Component::text(f6(pos.x)),
+                Component::text(f6(pos.y)),
+                Component::text(f6(pos.z)),
+            ],
         )
     };
     super::commands::feedback(g, src, msg, true);

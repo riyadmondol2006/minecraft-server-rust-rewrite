@@ -51,10 +51,7 @@ pub fn install(shared: &Shared, rt: tokio::runtime::Handle) -> anyhow::Result<()
 }
 
 /// Run `f` on the tick thread and wait for its result (async side of the bridge).
-pub async fn on_tick<T: Send + 'static>(
-    shared: &Shared,
-    f: impl FnOnce(&mut Game) -> T + Send + 'static,
-) -> Result<T, RpcError> {
+pub async fn on_tick<T: Send + 'static>(shared: &Shared, f: impl FnOnce(&mut Game) -> T + Send + 'static) -> Result<T, RpcError> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let task: Box<dyn FnOnce(&mut Game) + Send> = Box::new(move |g| {
         let _ = tx.send(f(g));
@@ -458,7 +455,11 @@ pub fn rpc(g: &mut Game, method: &str, params: &Value) -> Result<Value, RpcError
         "mcrs:players/spawnpoint" => {
             let i = online_param(g, params)?;
             let dim = str_param(params, "dimension").unwrap_or("minecraft:overworld").to_owned();
-            let c = |k: &str| -> Result<i32, RpcError> { i64_param(params, k)?.map(|v| v.clamp(i32::MIN as i64, i32::MAX as i64) as i32).ok_or_else(|| RpcError::invalid_params(format!("missing parameter '{k}'"))) };
+            let c = |k: &str| -> Result<i32, RpcError> {
+                i64_param(params, k)?
+                    .map(|v| v.clamp(i32::MIN as i64, i32::MAX as i64) as i32)
+                    .ok_or_else(|| RpcError::invalid_params(format!("missing parameter '{k}'")))
+            };
             let (x, y, z) = (c("x")?, c("y")?, c("z")?);
             crate::combat::admin::spawnpoint(g, i, &dim, x, y, z).map_err(RpcError::invalid_params)?;
             log_action(g, i, &format!("spawn point set to {x}, {y}, {z} in {dim}"));
@@ -482,9 +483,7 @@ fn log_action(g: &Game, i: usize, what: &str) {
 
 fn item_id(s: &str) -> Result<i32, RpcError> {
     let name = if s.contains(':') { s.to_owned() } else { format!("minecraft:{s}") };
-    let id = mc_data::registries::ITEM
-        .id_of(&name)
-        .ok_or_else(|| RpcError::invalid_params(format!("unknown item {s}")))?;
+    let id = mc_data::registries::ITEM.id_of(&name).ok_or_else(|| RpcError::invalid_params(format!("unknown item {s}")))?;
     if name == "minecraft:air" {
         return Err(RpcError::invalid_params("cannot give air"));
     }

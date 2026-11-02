@@ -326,7 +326,15 @@ impl Minecart {
             }
             hs.len() < 256
         });
-        let minecart_kinds = ["minecraft:minecart", "minecraft:chest_minecart", "minecraft:furnace_minecart", "minecraft:hopper_minecart", "minecraft:tnt_minecart", "minecraft:spawner_minecart", "minecraft:command_block_minecart"];
+        let minecart_kinds = [
+            "minecraft:minecart",
+            "minecraft:chest_minecart",
+            "minecraft:furnace_minecart",
+            "minecraft:hopper_minecart",
+            "minecraft:tnt_minecart",
+            "minecraft:spawner_minecart",
+            "minecraft:command_block_minecart",
+        ];
         let is_cart = |k: mc_data::EntityKind| minecart_kinds.iter().any(|n| crate::entity::types::kind(n) == k);
         if e.delta.x * e.delta.x + e.delta.z * e.delta.z >= RIDABLE_THRESHOLD {
             // rideable: pushable entities are pushed, or picked up as passengers
@@ -556,7 +564,12 @@ impl EntityLogic for Minecart {
         e.data.set(data::HURT, DataValue::Int(10));
         e.sync_velocity = true;
         Self::set_damage(e, Self::damage(e) + amount * 10.0);
-        let creative = src.causing.as_ref().filter(|c| c.is_player).and_then(|c| ctx.players.iter().find(|p| p.entity_id == c.id)).is_some_and(|p| p.abilities.instabuild);
+        let creative = src
+            .causing
+            .as_ref()
+            .filter(|c| c.is_player)
+            .and_then(|c| ctx.players.iter().find(|p| p.entity_id == c.id))
+            .is_some_and(|p| p.abilities.instabuild);
         if !creative && Self::damage(e) > 40.0 {
             self.destroy(e, ctx);
             return true;

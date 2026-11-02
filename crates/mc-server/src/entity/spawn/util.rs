@@ -43,14 +43,19 @@ fn can_spawn_on(_ctx: &Ctx, strategy: Strategy, pos: BlockPos, s: BlockState, ab
             {
                 return false;
             }
-            (a.physical().air || crate::block::registry::is_instance(a.block(), "LiquidBlock")) && (s.physical().solid || n == "minecraft:powder_snow")
+            (a.physical().air || crate::block::registry::is_instance(a.block(), "LiquidBlock"))
+                && (s.physical().solid || n == "minecraft:powder_snow")
         }
         Strategy::OnTopOfCollider | Strategy::OnTopOfColliderNoLeaves => {
             if strategy == Strategy::OnTopOfColliderNoLeaves && crate::block::tags::state_has(s, "minecraft:leaves") {
                 return false;
             }
             let above_empty = crate::block::collision_shape(a, above, &Default::default()).is_empty();
-            above_empty && crate::block::shapes::is_face_full(&crate::block::collision_shape(s, pos, &Default::default()), mc_protocol::types::Direction::Up)
+            above_empty
+                && crate::block::shapes::is_face_full(
+                    &crate::block::collision_shape(s, pos, &Default::default()),
+                    mc_protocol::types::Direction::Up,
+                )
         }
     }
 }
@@ -75,7 +80,17 @@ fn move_to_possible(ctx: &Ctx, range_y: i32, pos: &mut BlockPos, strategy: Strat
 /// vanilla `SpawnUtil.trySpawnMob(type, reason, level, start, attempts, rangeXZ, rangeY,
 /// strategy, checkCollisions)`
 #[allow(clippy::too_many_arguments)]
-pub fn try_spawn_mob(ctx: &mut Ctx, kind: EntityKind, reason: SpawnReason, start: BlockPos, attempts: i32, range_xz: i32, range_y: i32, strategy: Strategy, check_collisions: bool) -> Option<Handle> {
+pub fn try_spawn_mob(
+    ctx: &mut Ctx,
+    kind: EntityKind,
+    reason: SpawnReason,
+    start: BlockPos,
+    attempts: i32,
+    range_xz: i32,
+    range_y: i32,
+    strategy: Strategy,
+    check_collisions: bool,
+) -> Option<Handle> {
     for _ in 0..attempts {
         let dx = ctx.level.random.next_int_bound(range_xz * 2 + 1) - range_xz;
         let dz = ctx.level.random.next_int_bound(range_xz * 2 + 1) - range_xz;

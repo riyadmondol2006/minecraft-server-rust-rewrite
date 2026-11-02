@@ -191,7 +191,12 @@ fn level_pack_lists(world_dir: &std::path::Path) -> (Vec<String>, Vec<String>) {
         }
     };
     let root = mc_anvil::read_gzip_nbt(world_dir.join("level.dat")).ok();
-    let dp = root.as_ref().and_then(|r| r.get("Data")).and_then(|d| d.as_compound()).and_then(|d| d.get("DataPacks")).and_then(|d| d.as_compound());
+    let dp = root
+        .as_ref()
+        .and_then(|r| r.get("Data"))
+        .and_then(|d| d.as_compound())
+        .and_then(|d| d.get("DataPacks"))
+        .and_then(|d| d.as_compound());
     match dp {
         Some(dp) => (list(dp, "Enabled"), list(dp, "Disabled")),
         None => (vec!["vanilla".to_owned()], Vec::new()),

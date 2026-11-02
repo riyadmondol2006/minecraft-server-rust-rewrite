@@ -102,20 +102,13 @@ impl Compressor {
         Self::with_level(threshold, 6)
     }
     pub fn with_level(threshold: i32, level: u32) -> Self {
-        Compressor {
-            threshold,
-            deflate: Compress::new(Compression::new(level.clamp(1, 9)), true),
-            inflate: Decompress::new(true),
-        }
+        Compressor { threshold, deflate: Compress::new(Compression::new(level.clamp(1, 9)), true), inflate: Decompress::new(true) }
     }
 
     /// vanilla: CompressionEncoder.encode — returns the frame body (data-length varint + payload).
     pub fn compress(&mut self, packet: &[u8], out: &mut Vec<u8>) -> Result<()> {
         if packet.len() > MAX_UNCOMPRESSED_LEN {
-            return Err(ProtoError::Compression(format!(
-                "Packet too big (is {}, should be less than 8388608)",
-                packet.len()
-            )));
+            return Err(ProtoError::Compression(format!("Packet too big (is {}, should be less than 8388608)", packet.len())));
         }
         if (packet.len() as i64) < self.threshold as i64 {
             out.put_varint(0);

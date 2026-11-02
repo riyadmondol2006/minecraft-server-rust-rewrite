@@ -30,7 +30,15 @@ pub const FARMER: u8 = 5;
 pub const NITWIT: u8 = 11;
 
 /// vanilla `VillagerType` registry entries.
-pub const TYPES: [&str; 7] = ["minecraft:desert", "minecraft:jungle", "minecraft:plains", "minecraft:savanna", "minecraft:snow", "minecraft:swamp", "minecraft:taiga"];
+pub const TYPES: [&str; 7] = [
+    "minecraft:desert",
+    "minecraft:jungle",
+    "minecraft:plains",
+    "minecraft:savanna",
+    "minecraft:snow",
+    "minecraft:swamp",
+    "minecraft:taiga",
+];
 pub const PLAINS: u8 = 2;
 
 /// vanilla `VillagerData`
@@ -79,8 +87,18 @@ impl VillagerData {
         c
     }
     pub fn from_nbt(c: &Compound) -> VillagerData {
-        let ty = c.get("type").and_then(|t| t.as_str()).and_then(|s| TYPES.iter().position(|x| *x == mc_registry::qualified(s))).map(|i| i as u8).unwrap_or(PLAINS);
-        let profession = c.get("profession").and_then(|t| t.as_str()).and_then(|s| PROFESSIONS.iter().position(|x| *x == mc_registry::qualified(s))).map(|i| i as u8).unwrap_or(NONE);
+        let ty = c
+            .get("type")
+            .and_then(|t| t.as_str())
+            .and_then(|s| TYPES.iter().position(|x| *x == mc_registry::qualified(s)))
+            .map(|i| i as u8)
+            .unwrap_or(PLAINS);
+        let profession = c
+            .get("profession")
+            .and_then(|t| t.as_str())
+            .and_then(|s| PROFESSIONS.iter().position(|x| *x == mc_registry::qualified(s)))
+            .map(|i| i as u8)
+            .unwrap_or(NONE);
         let level = c.get("level").and_then(|t| t.as_i32()).unwrap_or(1);
         VillagerData::new(ty, profession, level)
     }
@@ -161,7 +179,11 @@ pub fn work_sound(profession: u8) -> Option<&'static str> {
 
 /// vanilla `requestedItems` (farmer only)
 pub fn requested_items(profession: u8) -> &'static [&'static str] {
-    if profession == FARMER { &["minecraft:wheat", "minecraft:wheat_seeds", "minecraft:beetroot_seeds", "minecraft:bone_meal"] } else { &[] }
+    if profession == FARMER {
+        &["minecraft:wheat", "minecraft:wheat_seeds", "minecraft:beetroot_seeds", "minecraft:bone_meal"]
+    } else {
+        &[]
+    }
 }
 
 /// vanilla `secondaryPoi` (farmer: farmland)
@@ -184,9 +206,15 @@ pub fn type_by_biome(biome: &str) -> u8 {
         "badlands" | "desert" | "eroded_badlands" | "wooded_badlands" => "desert",
         "bamboo_jungle" | "jungle" | "sparse_jungle" => "jungle",
         "savanna_plateau" | "savanna" | "windswept_savanna" => "savanna",
-        "deep_frozen_ocean" | "frozen_ocean" | "frozen_river" | "ice_spikes" | "snowy_beach" | "snowy_taiga" | "snowy_plains" | "grove" | "snowy_slopes" | "frozen_peaks" | "jagged_peaks" => "snow",
+        "deep_frozen_ocean" | "frozen_ocean" | "frozen_river" | "ice_spikes" | "snowy_beach" | "snowy_taiga" | "snowy_plains" | "grove"
+        | "snowy_slopes" | "frozen_peaks" | "jagged_peaks" => "snow",
         "swamp" | "mangrove_swamp" => "swamp",
-        "old_growth_spruce_taiga" | "old_growth_pine_taiga" | "windswept_gravelly_hills" | "windswept_hills" | "taiga" | "windswept_forest" => "taiga",
+        "old_growth_spruce_taiga"
+        | "old_growth_pine_taiga"
+        | "windswept_gravelly_hills"
+        | "windswept_hills"
+        | "taiga"
+        | "windswept_forest" => "taiga",
         _ => "plains",
     };
     TYPES.iter().position(|x| x.strip_prefix("minecraft:") == Some(t)).map(|i| i as u8).unwrap_or(PLAINS)

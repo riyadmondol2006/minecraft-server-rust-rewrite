@@ -24,7 +24,16 @@ pub fn random_direction(e: &mut EntityBase, h: i32, v: i32) -> BlockPos {
 
 /// vanilla RandomPos.generateRandomDirectionWithinRadians
 #[allow(clippy::too_many_arguments)]
-pub fn random_direction_within_radians(e: &mut EntityBase, min_h: f64, max_h: f64, v: i32, flying_height: i32, x_dir: f64, z_dir: f64, max_rad: f64) -> Option<BlockPos> {
+pub fn random_direction_within_radians(
+    e: &mut EntityBase,
+    min_h: f64,
+    max_h: f64,
+    v: i32,
+    flying_height: i32,
+    x_dir: f64,
+    z_dir: f64,
+    max_rad: f64,
+) -> Option<BlockPos> {
     let r = &mut e.liv().random;
     let center = mth_atan2(z_dir, x_dir) - 1.5707963705062866;
     let y_rad = center + ((2.0 * r.next_float() - 1.0) as f64) * max_rad;
@@ -167,7 +176,16 @@ pub fn default_pos(e: &mut EntityBase, m: &Mob, ctx: &Ctx, h: i32, v: i32, weigh
 
 /// vanilla DefaultRandomPos.getPosTowards
 #[allow(clippy::too_many_arguments)] // vanilla's parameters + the split-out mob state
-pub fn default_pos_towards(e: &mut EntityBase, m: &Mob, ctx: &Ctx, h: i32, v: i32, towards: Vec3, max_rad: f64, weight: Weight) -> Option<Vec3> {
+pub fn default_pos_towards(
+    e: &mut EntityBase,
+    m: &Mob,
+    ctx: &Ctx,
+    h: i32,
+    v: i32,
+    towards: Vec3,
+    max_rad: f64,
+    weight: Weight,
+) -> Option<Vec3> {
     let (dx, dz) = (towards.x - e.pos.x, towards.z - e.pos.z);
     let restrict = mob_restricted(e, m, h as f64);
     generate(ctx, weight, || {
@@ -217,7 +235,17 @@ pub fn land_pos(e: &mut EntityBase, m: &Mob, ctx: &Ctx, h: i32, v: i32, weight: 
 }
 
 #[allow(clippy::too_many_arguments)] // vanilla's parameters + the split-out mob state
-fn land_in_direction(e: &mut EntityBase, m: &Mob, ctx: &Ctx, min_h: f64, max_h: f64, v: i32, dir: (f64, f64), restrict: bool, weight: Weight) -> Option<Vec3> {
+fn land_in_direction(
+    e: &mut EntityBase,
+    m: &Mob,
+    ctx: &Ctx,
+    min_h: f64,
+    max_h: f64,
+    v: i32,
+    dir: (f64, f64),
+    restrict: bool,
+    weight: Weight,
+) -> Option<Vec3> {
     generate(ctx, weight, || {
         let d = random_direction_within_radians(e, min_h, max_h, v, 0, dir.0, dir.1, 1.5707963705062866)?;
         let pos = land_toward(e, m, ctx, max_h, restrict, d)?;

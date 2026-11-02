@@ -66,9 +66,11 @@ pub fn validate_job(kind: &str, cron: &str, params: &Value) -> Result<(), String
         }
         "backup" => {
             if let Some(s) = params.get("scope").and_then(Value::as_str)
-                && s != "world" && s != "full" {
-                    return Err("params.scope must be world or full".into());
-                }
+                && s != "world"
+                && s != "full"
+            {
+                return Err("params.scope must be world or full".into());
+            }
         }
         _ => {}
     }
@@ -113,10 +115,12 @@ pub async fn run_job(app: &Arc<App>, job: &Job) -> Result<String, String> {
         "restart" => {
             let _g = inst.op.lock().await;
             if let Some(warn) = job.params.get("warn_message").and_then(Value::as_str)
-                && let Some(c) = inst.rpc_client() {
-                    let _ = c.call1("minecraft:server/system_message", "message", json!({"message": {"literal": warn}, "overlay": false})).await;
-                    tokio::time::sleep(Duration::from_secs(job.params["warn_seconds"].as_u64().unwrap_or(10).min(300))).await;
-                }
+                && let Some(c) = inst.rpc_client()
+            {
+                let _ =
+                    c.call1("minecraft:server/system_message", "message", json!({"message": {"literal": warn}, "overlay": false})).await;
+                tokio::time::sleep(Duration::from_secs(job.params["warn_seconds"].as_u64().unwrap_or(10).min(300))).await;
+            }
             crate::instance::restart(app, &inst).await
         }
         "start" => {
@@ -230,13 +234,24 @@ pub fn tick_jobs(app: &Arc<App>, t: i64) -> Vec<tokio::task::JoinHandle<()>> {
                 started.push(tokio::spawn(async move { run_and_record(&app2, &job).await }));
             }
             Due::Missed(at) => {
-                let when = chrono::Local.timestamp_opt(at, 0).single().map(|d| d.format("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_else(|| at.to_string());
+                let when = chrono::Local
+                    .timestamp_opt(at, 0)
+                    .single()
+                    .map(|d| d.format("%Y-%m-%d %H:%M:%S").to_string())
+                    .unwrap_or_else(|| at.to_string());
                 let msg = format!("missed run skipped: due at {when}, more than {MISFIRE_GRACE_SECS}s ago (panel down or job disabled)");
                 tracing::warn!("job '{}' ({}): {msg}", job.name, job.instance_id);
                 let _ = app.db.with(|c| {
                     c.execute("UPDATE jobs SET last_run=?2, last_status='skipped', last_message=?3 WHERE id=?1", params![job.id, t, msg])
                 });
-                crate::audit::record_system(app, "job.missed", Some(&job.instance_id), &job.name, json!({"kind": job.kind, "due_at": at, "result": msg}), true);
+                crate::audit::record_system(
+                    app,
+                    "job.missed",
+                    Some(&job.instance_id),
+                    &job.name,
+                    json!({"kind": job.kind, "due_at": at, "result": msg}),
+                    true,
+                );
                 app.emit(Some(&job.instance_id), "job", json!({"id": job.id, "name": job.name, "status": "skipped", "message": msg}));
             }
         }

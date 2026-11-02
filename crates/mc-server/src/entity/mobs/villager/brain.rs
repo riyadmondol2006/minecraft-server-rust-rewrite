@@ -14,12 +14,12 @@ use super::Villager;
 use super::data;
 use crate::block::StateExt;
 use crate::entity::EntityBase;
+use crate::entity::ai::MobLike;
 use crate::entity::ai::brain::behavior::{self, Behavior, DoNothing, Gate, OneShot, Order, Running, Task, Timed};
 use crate::entity::ai::brain::behaviors as b;
 use crate::entity::ai::brain::memory::{self, Cond, GlobalPos, Mem, MemVal, Tracker, WalkTarget};
 use crate::entity::ai::brain::sensors::{self, Sensor};
 use crate::entity::ai::brain::{Activity, ActivitySpec, BrainMob, absent, present, registered};
-use crate::entity::ai::MobLike;
 use crate::entity::ai::sensing;
 use crate::entity::living::hurt::HurtHooks;
 use crate::entity::poi;
@@ -52,11 +52,31 @@ pub fn core(profession: u8, speed: f32) -> Vec<(i32, B)> {
         (2, poi_competitor_scan()),
         (3, Timed::new::<Villager>(LookAndFollowTradingPlayer { speed })),
         (5, b::go_to_wanted_item(speed, false, 4)),
-        (6, b::acquire_poi(move |ctx: &mut Ctx, _v: &Villager, t| acquires(ctx, profession, t), Mem::JobSite, Mem::PotentialJobSite, true, None, |_c, _p| true)),
+        (
+            6,
+            b::acquire_poi(
+                move |ctx: &mut Ctx, _v: &Villager, t| acquires(ctx, profession, t),
+                Mem::JobSite,
+                Mem::PotentialJobSite,
+                true,
+                None,
+                |_c, _p| true,
+            ),
+        ),
         (7, Timed::new::<Villager>(GoToPotentialJobSite { speed })),
         (8, yield_job_site(speed)),
         (10, b::acquire_poi(|_c: &mut Ctx, _v: &Villager, t| t == poi::types::HOME, Mem::Home, Mem::Home, false, Some(14), validate_bed)),
-        (10, b::acquire_poi(|_c: &mut Ctx, _v: &Villager, t| t == poi::types::MEETING, Mem::MeetingPoint, Mem::MeetingPoint, true, Some(14), |_c, _p| true)),
+        (
+            10,
+            b::acquire_poi(
+                |_c: &mut Ctx, _v: &Villager, t| t == poi::types::MEETING,
+                Mem::MeetingPoint,
+                Mem::MeetingPoint,
+                true,
+                Some(14),
+                |_c, _p| true,
+            ),
+        ),
         (10, assign_profession_from_job_site()),
         (10, reset_profession()),
     ]
@@ -117,8 +137,22 @@ pub fn play(speed: f32) -> Vec<(i32, B)> {
             Gate::run_one(
                 &[absent(Mem::VisibleVillagerBabies)],
                 vec![
-                    (b::interact_with("minecraft:villager", 8, |_v: &Villager, _e, _c| true, |_c, _t| true, Mem::InteractionTarget, speed, 2), 2),
-                    (b::interact_with("minecraft:cat", 8, |_v: &Villager, _e, _c| true, |_c, _t| true, Mem::InteractionTarget, speed, 2), 1),
+                    (
+                        b::interact_with(
+                            "minecraft:villager",
+                            8,
+                            |_v: &Villager, _e, _c| true,
+                            |_c, _t| true,
+                            Mem::InteractionTarget,
+                            speed,
+                            2,
+                        ),
+                        2,
+                    ),
+                    (
+                        b::interact_with("minecraft:cat", 8, |_v: &Villager, _e, _c| true, |_c, _t| true, Mem::InteractionTarget, speed, 2),
+                        1,
+                    ),
                     (b::village_bound_random_stroll(speed, 10, 7), 1),
                     (b::set_walk_target_from_look_target(speed, 2), 1),
                     (b::JumpOnBed::new(speed), 2),
@@ -140,7 +174,12 @@ pub fn rest(speed: f32) -> Vec<(i32, B)> {
             5,
             Gate::run_one(
                 &[absent(Mem::Home)],
-                vec![(b::set_closest_home_as_walk_target(speed), 1), (b::inside_brownian_walk(speed), 4), (b::go_to_closest_village(speed, 4), 2), (DoNothing::new(20, 40), 2)],
+                vec![
+                    (b::set_closest_home_as_walk_target(speed), 1),
+                    (b::inside_brownian_walk(speed), 4),
+                    (b::go_to_closest_village(speed, 4), 2),
+                    (DoNothing::new(20, 40), 2),
+                ],
             ),
         ),
         minimal_look(),
@@ -151,13 +190,30 @@ pub fn rest(speed: f32) -> Vec<(i32, B)> {
 /// vanilla getMeetPackage(0.5)
 pub fn meet(speed: f32) -> Vec<(i32, B)> {
     vec![
-        (2, behavior::trigger_gate(Order::Shuffled, Running::RunOne, vec![(b::stroll_around_poi(Mem::MeetingPoint, 0.4, 40), 2), (socialize_at_bell(), 2)])),
+        (
+            2,
+            behavior::trigger_gate(
+                Order::Shuffled,
+                Running::RunOne,
+                vec![(b::stroll_around_poi(Mem::MeetingPoint, 0.4, 40), 2), (socialize_at_bell(), 2)],
+            ),
+        ),
         (10, Timed::new::<Villager>(ShowTradesToPlayer::new(400, 1600))),
         (10, b::set_look_and_interact("minecraft:player", 4)),
         (2, set_walk_target_from_block_memory(Mem::MeetingPoint, speed, 6, 100, 200)),
         (3, Timed::new::<Villager>(GiveGiftToHero::new(100))),
         (3, b::validate_nearby_poi(|_v: &Villager, t| t == poi::types::MEETING, Mem::MeetingPoint)),
-        (3, Gate::new("GateBehavior", &[], &[Mem::InteractionTarget], Order::Ordered, Running::RunOne, vec![(Timed::new::<Villager>(TradeWithVillager::default()), 1)])),
+        (
+            3,
+            Gate::new(
+                "GateBehavior",
+                &[],
+                &[Mem::InteractionTarget],
+                Order::Ordered,
+                Running::RunOne,
+                vec![(Timed::new::<Villager>(TradeWithVillager::default()), 1)],
+            ),
+        ),
         full_look(),
         (99, b::update_activity_from_schedule()),
     ]
@@ -171,9 +227,34 @@ pub fn idle(speed: f32) -> Vec<(i32, B)> {
             Gate::run_one(
                 &[],
                 vec![
-                    (b::interact_with("minecraft:villager", 8, |_v: &Villager, _e, _c| true, |_c, _t| true, Mem::InteractionTarget, speed, 2), 2),
-                    (b::interact_with("minecraft:villager", 8, |v: &Villager, e: &EntityBase, _c| v.can_breed(e), |c, t| super::can_breed_target(c, t.id), Mem::BreedTarget, speed, 2), 1),
-                    (b::interact_with("minecraft:cat", 8, |_v: &Villager, _e, _c| true, |_c, _t| true, Mem::InteractionTarget, speed, 2), 1),
+                    (
+                        b::interact_with(
+                            "minecraft:villager",
+                            8,
+                            |_v: &Villager, _e, _c| true,
+                            |_c, _t| true,
+                            Mem::InteractionTarget,
+                            speed,
+                            2,
+                        ),
+                        2,
+                    ),
+                    (
+                        b::interact_with(
+                            "minecraft:villager",
+                            8,
+                            |v: &Villager, e: &EntityBase, _c| v.can_breed(e),
+                            |c, t| super::can_breed_target(c, t.id),
+                            Mem::BreedTarget,
+                            speed,
+                            2,
+                        ),
+                        1,
+                    ),
+                    (
+                        b::interact_with("minecraft:cat", 8, |_v: &Villager, _e, _c| true, |_c, _t| true, Mem::InteractionTarget, speed, 2),
+                        1,
+                    ),
                     (b::village_bound_random_stroll(speed, 10, 7), 1),
                     (b::set_walk_target_from_look_target(speed, 2), 1),
                     (b::JumpOnBed::new(speed), 1),
@@ -184,8 +265,28 @@ pub fn idle(speed: f32) -> Vec<(i32, B)> {
         (3, Timed::new::<Villager>(GiveGiftToHero::new(100))),
         (3, b::set_look_and_interact("minecraft:player", 4)),
         (3, Timed::new::<Villager>(ShowTradesToPlayer::new(400, 1600))),
-        (3, Gate::new("GateBehavior", &[], &[Mem::InteractionTarget], Order::Ordered, Running::RunOne, vec![(Timed::new::<Villager>(TradeWithVillager::default()), 1)])),
-        (3, Gate::new("GateBehavior", &[], &[Mem::BreedTarget], Order::Ordered, Running::RunOne, vec![(Timed::new::<Villager>(MakeLove { birth: 0 }), 1)])),
+        (
+            3,
+            Gate::new(
+                "GateBehavior",
+                &[],
+                &[Mem::InteractionTarget],
+                Order::Ordered,
+                Running::RunOne,
+                vec![(Timed::new::<Villager>(TradeWithVillager::default()), 1)],
+            ),
+        ),
+        (
+            3,
+            Gate::new(
+                "GateBehavior",
+                &[],
+                &[Mem::BreedTarget],
+                Order::Ordered,
+                Running::RunOne,
+                vec![(Timed::new::<Villager>(MakeLove { birth: 0 }), 1)],
+            ),
+        ),
         full_look(),
         (99, b::update_activity_from_schedule()),
     ]
@@ -207,7 +308,17 @@ pub fn panic(speed: f32) -> Vec<(i32, B)> {
 pub fn pre_raid(speed: f32) -> Vec<(i32, B)> {
     vec![
         (0, b::ring_bell()),
-        (0, behavior::trigger_gate(Order::Shuffled, Running::RunOne, vec![(set_walk_target_from_block_memory_trigger(Mem::MeetingPoint, speed * 1.5, 2, 150, 200), 6), (village_bound_trigger(speed * 1.5), 2)])),
+        (
+            0,
+            behavior::trigger_gate(
+                Order::Shuffled,
+                Running::RunOne,
+                vec![
+                    (set_walk_target_from_block_memory_trigger(Mem::MeetingPoint, speed * 1.5, 2, 150, 200), 6),
+                    (village_bound_trigger(speed * 1.5), 2),
+                ],
+            ),
+        ),
         minimal_look(),
         (99, b::reset_raid_status()),
     ]
@@ -218,7 +329,11 @@ pub fn raid(speed: f32) -> Vec<(i32, B)> {
     vec![
         (
             0,
-            behavior::sequence_if("RaidVictoryStroll", |_v: &mut Villager, _e, _c| false, Box::new(TriggerList(vec![(b::move_to_sky_seeing_spot(speed), 5), (village_bound_trigger(speed * 1.1), 2)]))),
+            behavior::sequence_if(
+                "RaidVictoryStroll",
+                |_v: &mut Villager, _e, _c| false,
+                Box::new(TriggerList(vec![(b::move_to_sky_seeing_spot(speed), 5), (village_bound_trigger(speed * 1.1), 2)])),
+            ),
         ),
         (0, Timed::new::<Villager>(CelebrateSurvivedRaid)),
         (2, behavior::sequence_if("RaidHide", |_v: &mut Villager, _e, _c| false, b::locate_hiding_place(24, speed * 1.4, 1))),
@@ -256,7 +371,17 @@ fn full_look() -> (i32, B) {
 
 /// vanilla getMinimalLookBehavior()
 fn minimal_look() -> (i32, B) {
-    (5, Gate::run_one(&[], vec![(b::look_at_type("minecraft:villager", 8.0), 2), (b::look_at_type("minecraft:player", 8.0), 2), (DoNothing::new(30, 60), 8)]))
+    (
+        5,
+        Gate::run_one(
+            &[],
+            vec![
+                (b::look_at_type("minecraft:villager", 8.0), 2),
+                (b::look_at_type("minecraft:player", 8.0), 2),
+                (DoNothing::new(30, 60), 8),
+            ],
+        ),
+    )
 }
 
 /// TriggerGate.triggerOneShuffled used as a Trigger (raid package sequence second element)
@@ -347,7 +472,10 @@ fn poi_competitor_scan() -> B {
             if t.kind != villager || !t.alive {
                 continue;
             }
-            let competes = crate::entity::ai::brain::read_other::<Villager, _>(ctx, id, |v, _| v.brain_ref().mem.global_pos(Mem::JobSite) == Some(&job) && data::holds_job_site(v.data.profession, ty)).unwrap_or(false);
+            let competes = crate::entity::ai::brain::read_other::<Villager, _>(ctx, id, |v, _| {
+                v.brain_ref().mem.global_pos(Mem::JobSite) == Some(&job) && data::holds_job_site(v.data.profession, ty)
+            })
+            .unwrap_or(false);
             if !competes {
                 continue;
             }
@@ -453,42 +581,54 @@ impl Task<Villager> for GoToPotentialJobSite {
 
 /// vanilla `YieldJobSite.create(speed)`
 fn yield_job_site(speed: f32) -> B {
-    OneShot::new("YieldJobSite", &[present(Mem::PotentialJobSite), absent(Mem::JobSite), present(Mem::NearestLivingEntities), registered(Mem::WalkTarget), registered(Mem::LookTarget)], move |m: &mut Villager, e, ctx, _t| {
-        if m.is_baby(e) || m.data.profession != data::NONE {
-            return false;
-        }
-        let Some(pos) = m.brain_ref().mem.global_pos(Mem::PotentialJobSite).map(|g| g.pos) else { return true };
-        let Some(ty) = poi::get_type(ctx, pos) else { return true };
-        let villager = crate::entity::types::kind("minecraft:villager");
-        let list = m.brain_ref().mem.entities(Mem::NearestLivingEntities).to_vec();
-        for id in list {
-            let Some(t) = sensing::info(ctx, id) else { continue };
-            if t.kind != villager || !t.alive || id == e.id {
-                continue;
+    OneShot::new(
+        "YieldJobSite",
+        &[
+            present(Mem::PotentialJobSite),
+            absent(Mem::JobSite),
+            present(Mem::NearestLivingEntities),
+            registered(Mem::WalkTarget),
+            registered(Mem::LookTarget),
+        ],
+        move |m: &mut Villager, e, ctx, _t| {
+            if m.is_baby(e) || m.data.profession != data::NONE {
+                return false;
             }
-            if !nearby_wants_job_site(ctx, id, ty, pos) {
-                continue;
-            }
-            let st = m.brain();
-            st.mem.erase(Mem::WalkTarget);
-            st.mem.erase(Mem::LookTarget);
-            st.mem.erase(Mem::PotentialJobSite);
-            let dim = ctx.level.dim.name.clone();
-            crate::entity::ai::brain::with_other::<Villager, _>(ctx, id, |v, _| {
-                if !v.brain_ref().mem.has(Mem::JobSite) {
-                    b::set_walk_and_look(v, Tracker::block(pos), speed, 1);
-                    v.brain().mem.set(Mem::PotentialJobSite, MemVal::GlobalPos(GlobalPos::new(&dim, pos)));
+            let Some(pos) = m.brain_ref().mem.global_pos(Mem::PotentialJobSite).map(|g| g.pos) else { return true };
+            let Some(ty) = poi::get_type(ctx, pos) else { return true };
+            let villager = crate::entity::types::kind("minecraft:villager");
+            let list = m.brain_ref().mem.entities(Mem::NearestLivingEntities).to_vec();
+            for id in list {
+                let Some(t) = sensing::info(ctx, id) else { continue };
+                if t.kind != villager || !t.alive || id == e.id {
+                    continue;
                 }
-            });
-            break;
-        }
-        true
-    })
+                if !nearby_wants_job_site(ctx, id, ty, pos) {
+                    continue;
+                }
+                let st = m.brain();
+                st.mem.erase(Mem::WalkTarget);
+                st.mem.erase(Mem::LookTarget);
+                st.mem.erase(Mem::PotentialJobSite);
+                let dim = ctx.level.dim.name.clone();
+                crate::entity::ai::brain::with_other::<Villager, _>(ctx, id, |v, _| {
+                    if !v.brain_ref().mem.has(Mem::JobSite) {
+                        b::set_walk_and_look(v, Tracker::block(pos), speed, 1);
+                        v.brain().mem.set(Mem::PotentialJobSite, MemVal::GlobalPos(GlobalPos::new(&dim, pos)));
+                    }
+                });
+                break;
+            }
+            true
+        },
+    )
 }
 
 /// vanilla `YieldJobSite.nearbyWantsJobsite`
 fn nearby_wants_job_site(ctx: &mut Ctx, id: i32, ty: u8, pos: BlockPos) -> bool {
-    let Some((has_potential, job, profession)) = crate::entity::ai::brain::read_other::<Villager, _>(ctx, id, |v, _| (v.brain_ref().mem.has(Mem::PotentialJobSite), v.brain_ref().mem.global_pos(Mem::JobSite).cloned(), v.data.profession)) else {
+    let Some((has_potential, job, profession)) = crate::entity::ai::brain::read_other::<Villager, _>(ctx, id, |v, _| {
+        (v.brain_ref().mem.has(Mem::PotentialJobSite), v.brain_ref().mem.global_pos(Mem::JobSite).cloned(), v.data.profession)
+    }) else {
         return false;
     };
     if has_potential || !data::holds_job_site(profession, ty) {
@@ -512,27 +652,31 @@ fn nearby_wants_job_site(ctx: &mut Ctx, id: i32, ty: u8, pos: BlockPos) -> bool 
 
 /// vanilla `AssignProfessionFromJobSite.create()`
 fn assign_profession_from_job_site() -> B {
-    OneShot::new("AssignProfessionFromJobSite", &[present(Mem::PotentialJobSite), registered(Mem::JobSite)], |m: &mut Villager, e, ctx, _t| {
-        let Some(g) = m.brain_ref().mem.global_pos(Mem::PotentialJobSite).cloned() else { return false };
-        if !memory::closer_to_center_than(g.pos, e.pos, 2.0) {
-            return false;
-        }
-        m.brain().mem.erase(Mem::PotentialJobSite);
-        m.brain().mem.set(Mem::JobSite, MemVal::GlobalPos(g.clone()));
-        crate::combat::packets::broadcast_entity_event(e, 14);
-        if m.data.profession != data::NONE {
-            return true;
-        }
-        if g.dimension == ctx.level.dim.name
-            && let Some(ty) = poi::get_type(ctx, g.pos)
-            && let Some(p) = data::profession_for_job_site(ty)
-        {
-            let d = data::VillagerData { profession: p, ..m.data };
-            m.set_villager_data(e, d);
-            m.brain().refresh_requested = true;
-        }
-        true
-    })
+    OneShot::new(
+        "AssignProfessionFromJobSite",
+        &[present(Mem::PotentialJobSite), registered(Mem::JobSite)],
+        |m: &mut Villager, e, ctx, _t| {
+            let Some(g) = m.brain_ref().mem.global_pos(Mem::PotentialJobSite).cloned() else { return false };
+            if !memory::closer_to_center_than(g.pos, e.pos, 2.0) {
+                return false;
+            }
+            m.brain().mem.erase(Mem::PotentialJobSite);
+            m.brain().mem.set(Mem::JobSite, MemVal::GlobalPos(g.clone()));
+            crate::combat::packets::broadcast_entity_event(e, 14);
+            if m.data.profession != data::NONE {
+                return true;
+            }
+            if g.dimension == ctx.level.dim.name
+                && let Some(ty) = poi::get_type(ctx, g.pos)
+                && let Some(p) = data::profession_for_job_site(ty)
+            {
+                let d = data::VillagerData { profession: p, ..m.data };
+                m.set_villager_data(e, d);
+                m.brain().refresh_requested = true;
+            }
+            true
+        },
+    )
 }
 
 /// vanilla `ResetProfession.create()`
@@ -687,7 +831,11 @@ impl Task<Villager> for HarvestFarmland {
             for y in -1..=1 {
                 for z in -1..=1 {
                     // vanilla mutPos.set(getX() + x, getY() + y, getZ() + z) (floored doubles)
-                    let p = BlockPos::new(crate::physics::floor(e.pos.x + x as f64), crate::physics::floor(e.pos.y + y as f64), crate::physics::floor(e.pos.z + z as f64));
+                    let p = BlockPos::new(
+                        crate::physics::floor(e.pos.x + x as f64),
+                        crate::physics::floor(e.pos.y + y as f64),
+                        crate::physics::floor(e.pos.z + z as f64),
+                    );
                     if Self::valid_pos(ctx, p) {
                         self.valid.push(p);
                     }
@@ -736,7 +884,14 @@ impl Task<Villager> for HarvestFarmland {
                     }
                     let Some(place) = crate::block::place::item_block(st).map(|bl| bl.default_state()) else { continue };
                     ctx.set_block_and_update(p, place);
-                    ctx.play_sound(None, Vec3::new(p.x as f64, p.y as f64, p.z as f64), "minecraft:item.crop.plant", crate::game::ctx::sound_source::BLOCKS, 1.0, 1.0);
+                    ctx.play_sound(
+                        None,
+                        Vec3::new(p.x as f64, p.y as f64, p.z as f64),
+                        "minecraft:item.crop.plant",
+                        crate::game::ctx::sound_source::BLOCKS,
+                        1.0,
+                        1.0,
+                    );
                     m.inventory[i].shrink(1);
                     if m.inventory[i].count <= 0 {
                         m.inventory[i] = ItemStack::EMPTY;
@@ -749,7 +904,9 @@ impl Task<Villager> for HarvestFarmland {
                 self.above = self.pick(ctx);
                 if let Some(np) = self.above {
                     self.next_ok = t + 20;
-                    m.brain().mem.set(Mem::WalkTarget, MemVal::Walk(WalkTarget { target: Tracker::block(np), speed: 0.5, close_enough: 1 }));
+                    m.brain()
+                        .mem
+                        .set(Mem::WalkTarget, MemVal::Walk(WalkTarget { target: Tracker::block(np), speed: 0.5, close_enough: 1 }));
                     m.brain().mem.set(Mem::LookTarget, MemVal::Look(Tracker::block(np)));
                 }
             }
@@ -998,7 +1155,12 @@ impl Task<Villager> for GiveGiftToHero {
         "GiveGiftToHero"
     }
     fn entry(&self) -> Vec<(Mem, Cond)> {
-        vec![registered(Mem::WalkTarget), registered(Mem::LookTarget), registered(Mem::InteractionTarget), present(Mem::NearestVisiblePlayer)]
+        vec![
+            registered(Mem::WalkTarget),
+            registered(Mem::LookTarget),
+            registered(Mem::InteractionTarget),
+            present(Mem::NearestVisiblePlayer),
+        ]
     }
     fn duration(&self) -> (i32, i32) {
         (self.timeout, self.timeout)
@@ -1068,11 +1230,21 @@ pub fn throw_item(ctx: &mut Ctx, e: &EntityBase, s: ItemStack, target: Vec3) {
 /// vanilla `SetWalkTargetFromBlockMemory.create(memory, speed, closeEnough, tooFar, tooLong)`
 fn set_walk_target_from_block_memory(mem: Mem, speed: f32, close: i32, too_far: i32, too_long: i32) -> B {
     let mut f = set_walk_target_from_block_memory_impl(mem, speed, close, too_far, too_long);
-    OneShot::new("SetWalkTargetFromBlockMemory", &[registered(Mem::CantReachWalkTargetSince), absent(Mem::WalkTarget), present(mem)], move |m: &mut Villager, e, ctx, t| f(m, e, ctx, t))
+    OneShot::new(
+        "SetWalkTargetFromBlockMemory",
+        &[registered(Mem::CantReachWalkTargetSince), absent(Mem::WalkTarget), present(mem)],
+        move |m: &mut Villager, e, ctx, t| f(m, e, ctx, t),
+    )
 }
 
 #[allow(clippy::type_complexity)]
-fn set_walk_target_from_block_memory_impl(mem: Mem, speed: f32, close: i32, too_far: i32, too_long: i32) -> Box<dyn FnMut(&mut Villager, &mut EntityBase, &mut Ctx, i64) -> bool + Send> {
+fn set_walk_target_from_block_memory_impl(
+    mem: Mem,
+    speed: f32,
+    close: i32,
+    too_far: i32,
+    too_long: i32,
+) -> Box<dyn FnMut(&mut Villager, &mut EntityBase, &mut Ctx, i64) -> bool + Send> {
     Box::new(move |m: &mut Villager, e: &mut EntityBase, ctx: &mut Ctx, t: i64| {
         let Some(g) = m.brain_ref().mem.global_pos(mem).cloned() else { return false };
         let cant = m.brain_ref().mem.long(Mem::CantReachWalkTargetSince);
@@ -1099,7 +1271,16 @@ fn set_walk_target_from_block_memory_impl(mem: Mem, speed: f32, close: i32, too_
                     return true;
                 }
                 _ => {
-                    towards = crate::entity::ai::random_pos::default_pos_towards(e, m.ai(), ctx, 15, 7, memory::bottom_center(g.pos), 1.5707963705062866, &w);
+                    towards = crate::entity::ai::random_pos::default_pos_towards(
+                        e,
+                        m.ai(),
+                        ctx,
+                        15,
+                        7,
+                        memory::bottom_center(g.pos),
+                        1.5707963705062866,
+                        &w,
+                    );
                     tries += 1;
                 }
             }
@@ -1116,66 +1297,87 @@ fn set_walk_target_from_block_memory_impl(mem: Mem, speed: f32, close: i32, too_
 
 /// vanilla `PlayTagWithOtherKids.create()`
 fn play_tag_with_other_kids() -> B {
-    OneShot::new("PlayTagWithOtherKids", &[present(Mem::VisibleVillagerBabies), absent(Mem::WalkTarget), registered(Mem::LookTarget), registered(Mem::InteractionTarget)], |m: &mut Villager, e, ctx, _t| {
-        if ctx.level.random.next_int_bound(10) != 0 {
-            return false;
-        }
-        let friends = m.brain_ref().mem.entities(Mem::VisibleVillagerBabies).to_vec();
-        let me = e.id;
-        let target_of = |ctx: &Ctx, id: i32| crate::entity::ai::brain::read_other::<Villager, _>(ctx, id, |v, _| v.brain_ref().mem.entity(Mem::InteractionTarget)).flatten();
-        let chasing_me = friends.iter().any(|f| target_of(ctx, *f) == Some(me));
-        if chasing_me {
-            let w = m.walk_weight();
-            for _ in 0..10 {
-                if let Some(p) = crate::entity::ai::random_pos::land_pos(e, m.ai(), ctx, 20, 8, &w)
-                    && poi::is_village(ctx, memory::containing(p))
-                {
-                    m.brain().mem.set(Mem::WalkTarget, MemVal::Walk(WalkTarget::to_vec(p, 0.6, 0)));
-                    return true;
+    OneShot::new(
+        "PlayTagWithOtherKids",
+        &[present(Mem::VisibleVillagerBabies), absent(Mem::WalkTarget), registered(Mem::LookTarget), registered(Mem::InteractionTarget)],
+        |m: &mut Villager, e, ctx, _t| {
+            if ctx.level.random.next_int_bound(10) != 0 {
+                return false;
+            }
+            let friends = m.brain_ref().mem.entities(Mem::VisibleVillagerBabies).to_vec();
+            let me = e.id;
+            let target_of = |ctx: &Ctx, id: i32| {
+                crate::entity::ai::brain::read_other::<Villager, _>(ctx, id, |v, _| v.brain_ref().mem.entity(Mem::InteractionTarget))
+                    .flatten()
+            };
+            let chasing_me = friends.iter().any(|f| target_of(ctx, *f) == Some(me));
+            if chasing_me {
+                let w = m.walk_weight();
+                for _ in 0..10 {
+                    if let Some(p) = crate::entity::ai::random_pos::land_pos(e, m.ai(), ctx, 20, 8, &w)
+                        && poi::is_village(ctx, memory::containing(p))
+                    {
+                        m.brain().mem.set(Mem::WalkTarget, MemVal::Walk(WalkTarget::to_vec(p, 0.6, 0)));
+                        return true;
+                    }
+                }
+                return true;
+            }
+            // findSomeoneBeingChased: fewest chasers (1..=5), map iteration order (vanilla HashMap
+            // keyed by entity identity: arbitrary)
+            let mut counts: Vec<(i32, i32)> = Vec::new();
+            for f in &friends {
+                if let Some(t) = target_of(ctx, *f) {
+                    match counts.iter_mut().find(|(k, _)| *k == t) {
+                        Some((_, c)) => *c += 1,
+                        None => counts.push((t, 1)),
+                    }
                 }
             }
-            return true;
-        }
-        // findSomeoneBeingChased: fewest chasers (1..=5), map iteration order (vanilla HashMap
-        // keyed by entity identity: arbitrary)
-        let mut counts: Vec<(i32, i32)> = Vec::new();
-        for f in &friends {
-            if let Some(t) = target_of(ctx, *f) {
-                match counts.iter_mut().find(|(k, _)| *k == t) {
-                    Some((_, c)) => *c += 1,
-                    None => counts.push((t, 1)),
-                }
+            counts.sort_by_key(|(_, c)| *c);
+            let chased = counts.iter().find(|(_, c)| *c > 0 && *c <= 5).map(|(k, _)| *k);
+            let kid = chased.or_else(|| friends.first().copied());
+            if let Some(k) = kid {
+                let st = m.brain();
+                st.mem.set(Mem::InteractionTarget, MemVal::Entity(k));
+                st.mem.set(Mem::LookTarget, MemVal::Look(Tracker::entity(k, true)));
+                st.mem.set(Mem::WalkTarget, MemVal::Walk(WalkTarget::to_entity(k, 0.6, 1)));
             }
-        }
-        counts.sort_by_key(|(_, c)| *c);
-        let chased = counts.iter().find(|(_, c)| *c > 0 && *c <= 5).map(|(k, _)| *k);
-        let kid = chased.or_else(|| friends.first().copied());
-        if let Some(k) = kid {
-            let st = m.brain();
-            st.mem.set(Mem::InteractionTarget, MemVal::Entity(k));
-            st.mem.set(Mem::LookTarget, MemVal::Look(Tracker::entity(k, true)));
-            st.mem.set(Mem::WalkTarget, MemVal::Walk(WalkTarget::to_entity(k, 0.6, 1)));
-        }
-        true
-    })
+            true
+        },
+    )
 }
 
 /// vanilla `SocializeAtBell.create()`
 fn socialize_at_bell() -> Box<OneShot<Villager>> {
-    OneShot::new("SocializeAtBell", &[registered(Mem::WalkTarget), registered(Mem::LookTarget), present(Mem::MeetingPoint), present(Mem::NearestVisibleLivingEntities), absent(Mem::InteractionTarget)], |m: &mut Villager, e, ctx, _t| {
-        let Some(g) = m.brain_ref().mem.global_pos(Mem::MeetingPoint).cloned() else { return false };
-        let villager = crate::entity::types::kind("minecraft:villager");
-        if ctx.level.random.next_int_bound(100) == 0 && ctx.level.dim.name == g.dimension && memory::closer_to_center_than(g.pos, e.pos, 4.0) && m.brain_ref().mem.find_closest_visible(ctx, e, |t| t.kind == villager).is_some() {
-            if let Some(t) = m.brain_ref().mem.find_closest_visible(ctx, e, |t| t.kind == villager && dist_sqr(t.pos, e.pos) <= 32.0) {
-                let st = m.brain();
-                st.mem.set(Mem::InteractionTarget, MemVal::Entity(t.id));
-                st.mem.set(Mem::LookTarget, MemVal::Look(Tracker::entity(t.id, true)));
-                st.mem.set(Mem::WalkTarget, MemVal::Walk(WalkTarget::to_entity(t.id, 0.3, 1)));
+    OneShot::new(
+        "SocializeAtBell",
+        &[
+            registered(Mem::WalkTarget),
+            registered(Mem::LookTarget),
+            present(Mem::MeetingPoint),
+            present(Mem::NearestVisibleLivingEntities),
+            absent(Mem::InteractionTarget),
+        ],
+        |m: &mut Villager, e, ctx, _t| {
+            let Some(g) = m.brain_ref().mem.global_pos(Mem::MeetingPoint).cloned() else { return false };
+            let villager = crate::entity::types::kind("minecraft:villager");
+            if ctx.level.random.next_int_bound(100) == 0
+                && ctx.level.dim.name == g.dimension
+                && memory::closer_to_center_than(g.pos, e.pos, 4.0)
+                && m.brain_ref().mem.find_closest_visible(ctx, e, |t| t.kind == villager).is_some()
+            {
+                if let Some(t) = m.brain_ref().mem.find_closest_visible(ctx, e, |t| t.kind == villager && dist_sqr(t.pos, e.pos) <= 32.0) {
+                    let st = m.brain();
+                    st.mem.set(Mem::InteractionTarget, MemVal::Entity(t.id));
+                    st.mem.set(Mem::LookTarget, MemVal::Look(Tracker::entity(t.id, true)));
+                    st.mem.set(Mem::WalkTarget, MemVal::Walk(WalkTarget::to_entity(t.id, 0.3, 1)));
+                }
+                return true;
             }
-            return true;
-        }
-        false
-    })
+            false
+        },
+    )
 }
 
 /// vanilla `BehaviorUtils.targetIsValid(brain, memory, type)`
@@ -1191,7 +1393,9 @@ fn lock_gaze_and_walk(ctx: &mut Ctx, m: &mut Villager, me: i32, other: i32, spee
     b::look_at_entity(m, other);
     crate::entity::ai::brain::with_other::<Villager, _>(ctx, other, |v, _| b::look_at_entity(v, me));
     b::set_walk_and_look(m, Tracker::entity(other, true), speed, close);
-    crate::entity::ai::brain::with_other::<Villager, _>(ctx, other, |v, _| b::set_walk_and_look(v, Tracker::entity(me, true), speed, close));
+    crate::entity::ai::brain::with_other::<Villager, _>(ctx, other, |v, _| {
+        b::set_walk_and_look(v, Tracker::entity(me, true), speed, close)
+    });
 }
 
 /// vanilla `TradeWithVillager`
@@ -1217,8 +1421,14 @@ impl Task<Villager> for TradeWithVillager {
         let Some(other) = m.brain_ref().mem.entity(Mem::InteractionTarget) else { return };
         lock_gaze_and_walk(ctx, m, e.id, other, 0.5, 2);
         let theirs = crate::entity::ai::brain::read_other::<Villager, _>(ctx, other, |v, _| v.data.profession).unwrap_or(data::NONE);
-        let mine: Vec<i32> = data::requested_items(m.data.profession).iter().filter_map(|n| mc_data::registries::ITEM.id_of(n)).map(|i| i as i32).collect();
-        self.trades = data::requested_items(theirs).iter().filter_map(|n| mc_data::registries::ITEM.id_of(n)).map(|i| i as i32).filter(|i| !mine.contains(i)).collect();
+        let mine: Vec<i32> =
+            data::requested_items(m.data.profession).iter().filter_map(|n| mc_data::registries::ITEM.id_of(n)).map(|i| i as i32).collect();
+        self.trades = data::requested_items(theirs)
+            .iter()
+            .filter_map(|n| mc_data::registries::ITEM.id_of(n))
+            .map(|i| i as i32)
+            .filter(|i| !mine.contains(i))
+            .collect();
     }
     fn tick(&mut self, m: &mut Villager, e: &mut EntityBase, ctx: &mut Ctx, t: i64) {
         let Some(other) = m.brain_ref().mem.entity(Mem::InteractionTarget) else { return };
@@ -1229,7 +1439,8 @@ impl Task<Villager> for TradeWithVillager {
         lock_gaze_and_walk(ctx, m, e.id, other, 0.5, 2);
         m.gossip(e, ctx, other, t);
         let farmer = m.data.profession == data::FARMER;
-        let target_wants_food = crate::entity::ai::brain::read_other::<Villager, _>(ctx, other, |v, _| v.wants_more_food()).unwrap_or(false);
+        let target_wants_food =
+            crate::entity::ai::brain::read_other::<Villager, _>(ctx, other, |v, _| v.wants_more_food()).unwrap_or(false);
         if m.has_excess_food() && (farmer || target_wants_food) {
             throw_half_stack(m, e, ctx, |s| super::villager_food(s).is_some(), op);
         }
@@ -1281,7 +1492,9 @@ struct MakeLove {
 
 impl MakeLove {
     fn possible(m: &Villager, e: &EntityBase, ctx: &Ctx) -> bool {
-        target_is_valid(m, e, ctx, Mem::BreedTarget, "minecraft:villager") && m.can_breed(e) && m.brain_ref().mem.entity(Mem::BreedTarget).is_some_and(|id| super::can_breed_target(ctx, id))
+        target_is_valid(m, e, ctx, Mem::BreedTarget, "minecraft:villager")
+            && m.can_breed(e)
+            && m.brain_ref().mem.entity(Mem::BreedTarget).is_some_and(|id| super::can_breed_target(ctx, id))
     }
 }
 
@@ -1357,7 +1570,9 @@ fn try_to_give_birth(m: &mut Villager, e: &mut EntityBase, ctx: &mut Ctx, other:
     match super::breed(m, e, ctx, other) {
         Some(child) => {
             let dim = ctx.level.dim.name.clone();
-            crate::entity::ai::brain::with_other::<Villager, _>(ctx, child, |v, _| v.brain().mem.set(Mem::Home, MemVal::GlobalPos(GlobalPos::new(&dim, bed))));
+            crate::entity::ai::brain::with_other::<Villager, _>(ctx, child, |v, _| {
+                v.brain().mem.set(Mem::Home, MemVal::GlobalPos(GlobalPos::new(&dim, bed)))
+            });
         }
         None => {
             poi::release(ctx, bed);
@@ -1367,17 +1582,23 @@ fn try_to_give_birth(m: &mut Villager, e: &mut EntityBase, ctx: &mut Ctx, other:
 
 /// vanilla `VillagerCalmDown.create()`
 fn calm_down() -> B {
-    OneShot::new("VillagerCalmDown", &[registered(Mem::HurtBy), registered(Mem::HurtByEntity), registered(Mem::NearestHostile)], |m: &mut Villager, e, ctx, _t| {
-        let st = m.brain_ref();
-        let scared = st.mem.has(Mem::HurtBy) || st.mem.has(Mem::NearestHostile) || st.mem.entity(Mem::HurtByEntity).and_then(|id| sensing::info(ctx, id)).is_some_and(|t| dist_sqr(t.pos, e.pos) <= 36.0);
-        if !scared {
-            let st = m.brain();
-            st.mem.erase(Mem::HurtBy);
-            st.mem.erase(Mem::HurtByEntity);
-            st.update_activity_from_schedule(ctx);
-        }
-        true
-    })
+    OneShot::new(
+        "VillagerCalmDown",
+        &[registered(Mem::HurtBy), registered(Mem::HurtByEntity), registered(Mem::NearestHostile)],
+        |m: &mut Villager, e, ctx, _t| {
+            let st = m.brain_ref();
+            let scared = st.mem.has(Mem::HurtBy)
+                || st.mem.has(Mem::NearestHostile)
+                || st.mem.entity(Mem::HurtByEntity).and_then(|id| sensing::info(ctx, id)).is_some_and(|t| dist_sqr(t.pos, e.pos) <= 36.0);
+            if !scared {
+                let st = m.brain();
+                st.mem.erase(Mem::HurtBy);
+                st.mem.erase(Mem::HurtByEntity);
+                st.update_activity_from_schedule(ctx);
+            }
+            true
+        },
+    )
 }
 
 /// vanilla `CelebrateVillagersSurvivedRaid` (raids are not simulated: never starts)

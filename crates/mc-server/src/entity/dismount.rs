@@ -27,7 +27,8 @@ pub fn is_block_dangerous(kind: EntityKind, s: BlockState) -> bool {
         return false;
     }
     let b = s.block().name();
-    (!kind.properties().fire_immune && is_burning_block(s)) || matches!(b, "minecraft:wither_rose" | "minecraft:sweet_berry_bush" | "minecraft:cactus" | "minecraft:powder_snow")
+    (!kind.properties().fire_immune && is_burning_block(s))
+        || matches!(b, "minecraft:wither_rose" | "minecraft:sweet_berry_bush" | "minecraft:cactus" | "minecraft:powder_snow")
 }
 
 /// vanilla `NodeEvaluator.isBurningBlock`
@@ -43,7 +44,10 @@ pub fn is_burning_block(s: BlockState) -> bool {
 /// Local (block-relative) top of a block's collision shape, or `None` if empty.
 fn shape_max_y(ctx: &Ctx, pos: BlockPos, climbable_empty: bool) -> Option<f64> {
     let s = ctx.block_state(pos);
-    if climbable_empty && (crate::block::tags::state_has(s, "minecraft:climbable") || (crate::block::registry::is_instance(s.block(), "TrapDoorBlock") && s.get("open") == Some("true"))) {
+    if climbable_empty
+        && (crate::block::tags::state_has(s, "minecraft:climbable")
+            || (crate::block::registry::is_instance(s.block(), "TrapDoorBlock") && s.get("open") == Some("true")))
+    {
         return None;
     }
     let shape = crate::block::collision_shape(s, pos, &CollisionContext::default());
@@ -201,7 +205,9 @@ pub fn find_stand_up_position(ctx: &Ctx, kind: EntityKind, pos: BlockPos, forwar
         (s.0 + f.0, s.1 + f.1),
     ];
     let above = [(0, 0), (-f.0, -f.1)];
-    let at = |base: BlockPos, offs: &[(i32, i32)], dangerous: bool| offs.iter().find_map(|(dx, dz)| find_safe_dismount_location(ctx, kind, BlockPos::new(base.x + dx, base.y, base.z + dz), dangerous));
+    let at = |base: BlockPos, offs: &[(i32, i32)], dangerous: bool| {
+        offs.iter().find_map(|(dx, dz)| find_safe_dismount_location(ctx, kind, BlockPos::new(base.x + dx, base.y, base.z + dz), dangerous))
+    };
     let bunk = crate::block::registry::is_instance(ctx.block_state(BlockPos::new(pos.x, pos.y - 1, pos.z)).block(), "AbstractBedBlock");
     if bunk {
         let below = BlockPos::new(pos.x, pos.y - 1, pos.z);

@@ -21,7 +21,12 @@ impl BoundingBox {
     }
     /// vanilla: `BoundingBox.intersects`.
     pub fn intersects(&self, o: &BoundingBox) -> bool {
-        self.max_x >= o.min_x && self.min_x <= o.max_x && self.max_z >= o.min_z && self.min_z <= o.max_z && self.max_y >= o.min_y && self.min_y <= o.max_y
+        self.max_x >= o.min_x
+            && self.min_x <= o.max_x
+            && self.max_z >= o.min_z
+            && self.min_z <= o.max_z
+            && self.max_y >= o.min_y
+            && self.min_y <= o.max_y
     }
     /// vanilla: `BoundingBox.encapsulate(pos)` (returns the grown box).
     pub fn encapsulate(&self, x: i32, y: i32, z: i32) -> BoundingBox {

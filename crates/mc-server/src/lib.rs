@@ -9,9 +9,9 @@ pub mod config {
 pub mod advancement; // agent C: advancements, stats, recipe book
 pub mod block;
 pub mod block_entity;
-pub mod command; // agent C: command engine, scoreboard, storage, NBT paths
 pub mod chunk; // agent D: chunk status pipeline
 pub mod combat; // agent A: combat, player living state
+pub mod command; // agent C: command engine, scoreboard, storage, NBT paths
 pub mod data;
 pub mod enchant; // agent C: enchantments
 pub mod entity;
@@ -74,9 +74,7 @@ impl Options {
                     std::process::exit(0);
                 }
                 "--help" | "-h" => {
-                    println!(
-                        "mcrs [--nogui] [--port N] [--world NAME] [--universe DIR] [--vanilla server.jar|dir] [--threads N]"
-                    );
+                    println!("mcrs [--nogui] [--port N] [--world NAME] [--universe DIR] [--vanilla server.jar|dir] [--threads N]");
                     std::process::exit(0);
                 }
                 other => anyhow::bail!("unknown option {other}"),
@@ -107,7 +105,9 @@ fn log_startup_summary(dir: &Path, setup: Option<&logging::LogSetup>) {
         (Some(t), Some(a)) => format!("{} total / {} available", logging::sysinfo::gib(t), logging::sysinfo::gib(a)),
         _ => "unknown".into(),
     };
-    let disk = logging::sysinfo::disk_space(dir).map(|(f, t)| format!("{} free of {}", logging::sysinfo::gib(f), logging::sysinfo::gib(t))).unwrap_or_else(|| "unknown".into());
+    let disk = logging::sysinfo::disk_space(dir)
+        .map(|(f, t)| format!("{} free of {}", logging::sysinfo::gib(f), logging::sysinfo::gib(t)))
+        .unwrap_or_else(|| "unknown".into());
     info!(
         "System: {} ({}), CPU: {} ({} logical), RAM: {ram}, disk: {disk}, Java: not used (native server)",
         s.os,
@@ -158,11 +158,8 @@ fn load_favicon(dir: &Path) -> Option<String> {
     use base64::Engine;
     let bytes = std::fs::read(dir.join("server-icon.png")).ok()?;
     let ok = bytes.len() > 24 && &bytes[..8] == b"\x89PNG\r\n\x1a\n" && &bytes[12..16] == b"IHDR";
-    let (w, h) = if ok {
-        (u32::from_be_bytes(bytes[16..20].try_into().ok()?), u32::from_be_bytes(bytes[20..24].try_into().ok()?))
-    } else {
-        (0, 0)
-    };
+    let (w, h) =
+        if ok { (u32::from_be_bytes(bytes[16..20].try_into().ok()?), u32::from_be_bytes(bytes[20..24].try_into().ok()?)) } else { (0, 0) };
     if w != 64 || h != 64 {
         warn!("server-icon.png must be a 64x64 PNG; ignoring it");
         return None;
@@ -217,11 +214,7 @@ pub fn run(opts: Options) -> anyhow::Result<()> {
         Ok(lang) => mc_protocol::text::set_language(lang),
         Err(e) => warn!("could not load en_us.json for console messages: {e}"),
     }
-    info!(
-        "Loaded {} synchronized registries, tags for {} registries",
-        data.registry_packets.len(),
-        data.tags_packet.registries.len()
-    );
+    info!("Loaded {} synchronized registries, tags for {} registries", data.registry_packets.len(), data.tags_packet.registries.len());
     info!("Default game type: {}", props.gamemode.name().to_uppercase());
     info!("Generating keypair");
     let keypair = mc_protocol::crypto::ServerKeyPair::generate().map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -238,7 +231,9 @@ pub fn run(opts: Options) -> anyhow::Result<()> {
         None
     };
     if props.enforce_secure_profile {
-        warn!("enforce-secure-profile=true: secure (signed) chat is not implemented by mcrs; chat is relayed unsigned and clients are told secure chat is not enforced");
+        warn!(
+            "enforce-secure-profile=true: secure (signed) chat is not implemented by mcrs; chat is relayed unsigned and clients are told secure chat is not enforced"
+        );
     }
     let favicon = load_favicon(&dir);
     let (to_game, rx) = crossbeam_channel::unbounded::<GameMsg>();
@@ -251,15 +246,10 @@ pub fn run(opts: Options) -> anyhow::Result<()> {
     let port = props.server_port;
     let shared = Arc::new(Shared::new(dir.clone(), props, lists, data, keypair, sessions, favicon, to_game.clone(), metrics, engine));
 
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(net_threads)
-        .thread_name("mcrs-net")
-        .enable_all()
-        .build()?;
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(net_threads).thread_name("mcrs-net").enable_all().build()?;
     info!("Starting Minecraft server on {}:{port}", if ip == "0.0.0.0" { "*" } else { &ip });
-    let listener = runtime
-        .block_on(tokio::net::TcpListener::bind((ip.as_str(), port)))
-        .with_context(|| format!("FAILED TO BIND TO PORT {port}"))?;
+    let listener =
+        runtime.block_on(tokio::net::TcpListener::bind((ip.as_str(), port))).with_context(|| format!("FAILED TO BIND TO PORT {port}"))?;
     let source: Arc<dyn mc_registry::ResourceSource> = Arc::from(source);
     let game = game::Game::new(shared.clone(), rx, threads, source.clone())?;
     register_crash_hooks(&shared);
@@ -317,7 +307,9 @@ fn register_crash_hooks(shared: &Arc<Shared>) {
         tx.send(GameMsg::Task(task)).map_err(|_| "the tick thread has stopped".to_string())?;
         match ack_rx.recv_timeout(timeout) {
             Ok(()) => Ok(()),
-            Err(crossbeam_channel::RecvTimeoutError::Timeout) => Err(format!("no answer from the tick thread within {}s", timeout.as_secs())),
+            Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
+                Err(format!("no answer from the tick thread within {}s", timeout.as_secs()))
+            }
             Err(_) => Err("the tick thread stopped before saving".into()),
         }
     });

@@ -146,7 +146,6 @@ impl Abilities {
     }
 }
 
-
 /// vanilla `LivingEntity.SwingState` (server side: only the gate that limits swing packets).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SwingState {

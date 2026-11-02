@@ -33,7 +33,10 @@ pub enum C {
     Float,
     Double,
     IntRange(i32, i32),
-    FloatMin { min: f32, inclusive: bool },
+    FloatMin {
+        min: f32,
+        inclusive: bool,
+    },
     Str,
     /// `Identifier.CODEC`: normalized `namespace:path`.
     Id,
@@ -120,13 +123,8 @@ pub fn normalize_id(s: &str) -> Result<String> {
         None => ("minecraft", s),
     };
     let ns_ok = !ns.is_empty() && ns.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-' | b'.'));
-    let path_ok = !path.is_empty()
-        && path.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-' | b'.' | b'/'));
-    if ns_ok && path_ok {
-        Ok(format!("{ns}:{path}"))
-    } else {
-        err(format!("invalid identifier {s:?}"))
-    }
+    let path_ok = !path.is_empty() && path.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-' | b'.' | b'/'));
+    if ns_ok && path_ok { Ok(format!("{ns}:{path}")) } else { err(format!("invalid identifier {s:?}")) }
 }
 
 fn num(v: &Value) -> Result<f64> {
@@ -154,9 +152,10 @@ fn to_i64(v: &Value) -> Result<i64> {
 fn to_i32(v: &Value) -> Result<i32> {
     // Number.intValue(): for integral JSON values this wraps like (int)long; doubles saturate
     if let Value::Number(n) = v
-        && let Some(i) = n.as_i64() {
-            return Ok(i as i32);
-        }
+        && let Some(i) = n.as_i64()
+    {
+        return Ok(i as i32);
+    }
     Ok(num(v)? as i32)
 }
 
@@ -217,9 +216,7 @@ pub fn encode(c: &C, v: &Value) -> Result<Tag> {
             list_tag(arr.iter().map(|e| encode(inner, e)).collect::<Result<Vec<_>>>()?)
         }
         C::Compact(inner) => match v {
-            Value::Array(arr) if arr.len() != 1 => {
-                list_tag(arr.iter().map(|e| encode(inner, e)).collect::<Result<Vec<_>>>()?)
-            }
+            Value::Array(arr) if arr.len() != 1 => list_tag(arr.iter().map(|e| encode(inner, e)).collect::<Result<Vec<_>>>()?),
             Value::Array(arr) => encode(inner, &arr[0])?,
             other => encode(inner, other)?,
         },
@@ -314,10 +311,7 @@ pub fn encode_fields(fields: &[F], v: &Value) -> Result<Compound> {
             }
             (M::DefaultSource(_), _) => {}
             (M::Always(d), x) => {
-                out.insert(
-                    f.name.to_string(),
-                    encode(&f.c, x.unwrap_or(d)).map_err(|e| Error(format!("{}: {}", f.name, e.0)))?,
-                );
+                out.insert(f.name.to_string(), encode(&f.c, x.unwrap_or(d)).map_err(|e| Error(format!("{}: {}", f.name, e.0)))?);
             }
         }
     }

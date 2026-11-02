@@ -128,12 +128,7 @@ impl Client {
     }
 
     fn handshake(&mut self, intent: i32) -> Result<()> {
-        let h = handshake::Intention {
-            protocol_version: crate::PROTOCOL_VERSION,
-            host: self.host.clone(),
-            port: self.port,
-            intent,
-        };
+        let h = handshake::Intention { protocol_version: crate::PROTOCOL_VERSION, host: self.host.clone(), port: self.port, intent };
         self.send(&h)
     }
 
@@ -171,13 +166,7 @@ impl Client {
 
     /// Like [`join`](Self::join) but completes an online-mode key exchange; `on_hash` receives the
     /// server-id hash (a real client would POST it to the session server's `join` endpoint).
-    pub fn join_online(
-        host: &str,
-        port: u16,
-        name: &str,
-        log: &mut SessionLog,
-        on_hash: &mut dyn FnMut(&str),
-    ) -> Result<Client> {
+    pub fn join_online(host: &str, port: u16, name: &str, log: &mut SessionLog, on_hash: &mut dyn FnMut(&str)) -> Result<Client> {
         Self::join_with(host, port, name, log, Some(on_hash), &JoinOptions::default())
     }
 
@@ -213,9 +202,8 @@ impl Client {
                         return Err(ProtoError::Other("server requires online-mode authentication".into()));
                     };
                     let secret: [u8; 16] = rand::random();
-                    let enc = |d: &[u8]| {
-                        crate::crypto::encrypt_with_public_key(&h.public_key, d).map_err(|e| ProtoError::Other(e.to_string()))
-                    };
+                    let enc =
+                        |d: &[u8]| crate::crypto::encrypt_with_public_key(&h.public_key, d).map_err(|e| ProtoError::Other(e.to_string()));
                     let key = login::Key { secret: enc(&secret)?, challenge: enc(&h.challenge)? };
                     cb(&crate::crypto::server_hash(&h.server_id, &secret, &h.public_key));
                     c.send(&key)?;
@@ -228,9 +216,7 @@ impl Client {
                 _ => {}
             }
         }
-        c.send(&config::ClientInformationS {
-            info: ClientInformation { view_distance: 8, allows_listing: true, ..Default::default() },
-        })?;
+        c.send(&config::ClientInformationS { info: ClientInformation { view_distance: 8, allows_listing: true, ..Default::default() } })?;
         for (channel, data) in &opts.config_payloads {
             c.send(&config::CustomPayloadS { channel: channel.clone(), data: data.clone() })?;
         }
@@ -349,10 +335,7 @@ impl Client {
     }
 
     pub fn chat(&mut self, msg: &str) -> Result<()> {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0);
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
         self.send(&play::Chat {
             message: msg.to_owned(),
             timestamp: now,

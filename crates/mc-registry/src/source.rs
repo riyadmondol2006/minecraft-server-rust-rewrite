@@ -89,8 +89,5 @@ impl ResourceSource for DirSource {
 }
 
 fn safe_path(path: &str) -> bool {
-    !Path::new(path).is_absolute()
-        && Path::new(path)
-            .components()
-            .all(|c| matches!(c, std::path::Component::Normal(_)))
+    !Path::new(path).is_absolute() && Path::new(path).components().all(|c| matches!(c, std::path::Component::Normal(_)))
 }

@@ -118,7 +118,15 @@ fn run_next(u: &mut Update, ctx: &mut Ctx) -> bool {
 }
 
 /// vanilla: NeighborUpdater.executeShapeUpdate
-fn execute_shape_update(ctx: &mut Ctx, dir: Direction, pos: BlockPos, neighbor_pos: BlockPos, neighbor: BlockState, flags: i32, limit: i32) {
+fn execute_shape_update(
+    ctx: &mut Ctx,
+    dir: Direction,
+    pos: BlockPos,
+    neighbor_pos: BlockPos,
+    neighbor: BlockState,
+    flags: i32,
+    limit: i32,
+) {
     let current = ctx.block_state(pos);
     if flags & super::flags::UPDATE_SKIP_SHAPE_UPDATE_ON_WIRE != 0 && current.block() == super::block("minecraft:redstone_wire") {
         return;
@@ -128,7 +136,14 @@ fn execute_shape_update(ctx: &mut Ctx, dir: Direction, pos: BlockPos, neighbor_p
 }
 
 /// vanilla: NeighborUpdater.executeUpdate → BlockState.handleNeighborChanged
-fn execute_update(ctx: &mut Ctx, state: BlockState, pos: BlockPos, changed: Block, orientation: Option<Orientation>, moved_by_piston: bool) {
+fn execute_update(
+    ctx: &mut Ctx,
+    state: BlockState,
+    pos: BlockPos,
+    changed: Block,
+    orientation: Option<Orientation>,
+    moved_by_piston: bool,
+) {
     super::behaviour(state.block()).neighbor_changed(state, ctx, pos, changed, orientation, moved_by_piston);
 }
 
@@ -151,7 +166,15 @@ pub fn initial_orientation(ctx: &mut Ctx, front: Option<Direction>, up: Option<D
 impl Ctx<'_> {
     /// vanilla: Level.neighborShapeChanged → NeighborUpdater.shapeUpdate
     #[allow(clippy::too_many_arguments)]
-    pub fn neighbor_shape_changed(&mut self, dir: Direction, pos: BlockPos, neighbor_pos: BlockPos, neighbor: BlockState, flags: i32, limit: i32) {
+    pub fn neighbor_shape_changed(
+        &mut self,
+        dir: Direction,
+        pos: BlockPos,
+        neighbor_pos: BlockPos,
+        neighbor: BlockState,
+        flags: i32,
+        limit: i32,
+    ) {
         add_and_run(self, pos, Update::Shape { dir, neighbor_state: neighbor, pos, neighbor_pos, flags, limit });
     }
     /// vanilla: Level.neighborChanged(pos, block, orientation)
@@ -159,11 +182,24 @@ impl Ctx<'_> {
         add_and_run(self, pos, Update::Simple { pos, block: changed, orientation });
     }
     /// vanilla: Level.neighborChanged(state, pos, block, orientation, movedByPiston)
-    pub fn neighbor_changed_full(&mut self, state: BlockState, pos: BlockPos, changed: Block, orientation: Option<Orientation>, moved_by_piston: bool) {
+    pub fn neighbor_changed_full(
+        &mut self,
+        state: BlockState,
+        pos: BlockPos,
+        changed: Block,
+        orientation: Option<Orientation>,
+        moved_by_piston: bool,
+    ) {
         add_and_run(self, pos, Update::Full { state, pos, block: changed, orientation, moved_by_piston });
     }
     /// vanilla: Level.updateNeighborsAtExceptFromFacing
-    pub fn update_neighbors_at_except_from_facing(&mut self, pos: BlockPos, block: Block, skip: Option<Direction>, orientation: Option<Orientation>) {
+    pub fn update_neighbors_at_except_from_facing(
+        &mut self,
+        pos: BlockPos,
+        block: Block,
+        skip: Option<Direction>,
+        orientation: Option<Orientation>,
+    ) {
         let idx = if Some(UPDATE_ORDER[0]) == skip { 1 } else { 0 };
         add_and_run(self, pos, Update::Multi { source: pos, block, orientation, skip, idx });
     }

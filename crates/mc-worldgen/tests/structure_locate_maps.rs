@@ -12,10 +12,10 @@ mod structure_common;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use mc_worldgen::structure::StructureRegistry;
 use mc_worldgen::structure::geom::BlockPos;
 use mc_worldgen::structure::integration::StructureManager;
 use mc_worldgen::structure::locate::find_nearest_map_structure_with;
-use mc_worldgen::structure::StructureRegistry;
 use structure_common::*;
 
 #[test]

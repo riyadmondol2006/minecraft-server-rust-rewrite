@@ -12,11 +12,11 @@ use mc_data::BlockState;
 use mc_nbt::Tag;
 use mc_registry::DirSource;
 use mc_world::{ChunkPos, Heightmap, HeightmapType};
+use mc_worldgen::ChunkGenerator;
 use mc_worldgen::density::parse::Loader;
-use mc_worldgen::flat::{property_heightmap_preds, FlatSettings};
+use mc_worldgen::flat::{FlatSettings, property_heightmap_preds};
 use mc_worldgen::proto::Hm;
 use mc_worldgen::tags::BlockSet;
-use mc_worldgen::ChunkGenerator;
 use structure_common::root;
 
 #[test]
@@ -87,7 +87,12 @@ fn flat_presets_match_vanilla() {
                     }
                 }
                 let maps = c.get("Heightmaps").and_then(|t| t.as_compound()).expect("Heightmaps");
-                for t in [HeightmapType::WorldSurface, HeightmapType::OceanFloor, HeightmapType::MotionBlocking, HeightmapType::MotionBlockingNoLeaves] {
+                for t in [
+                    HeightmapType::WorldSurface,
+                    HeightmapType::OceanFloor,
+                    HeightmapType::MotionBlocking,
+                    HeightmapType::MotionBlockingNoLeaves,
+                ] {
                     let Some(Tag::LongArray(data)) = maps.get(t.key()) else {
                         bad.push(format!("{preset} ({cx},{cz}): vanilla has no {}", t.key()));
                         continue;
@@ -98,7 +103,12 @@ fn flat_presets_match_vanilla() {
                         for x in 0..16 {
                             heights += 1;
                             if java.get_relative(x, z) != rh.get_relative(x, z) {
-                                bad.push(format!("{preset} {} ({cx},{cz}) {x},{z}: rust {} java {}", t.key(), rh.get_relative(x, z), java.get_relative(x, z)));
+                                bad.push(format!(
+                                    "{preset} {} ({cx},{cz}) {x},{z}: rust {} java {}",
+                                    t.key(),
+                                    rh.get_relative(x, z),
+                                    java.get_relative(x, z)
+                                ));
                             }
                         }
                     }

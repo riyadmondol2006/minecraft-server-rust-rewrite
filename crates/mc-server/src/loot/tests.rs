@@ -186,7 +186,11 @@ mod diff {
                     for k in 0..6 {
                         let mut c = json!({"table": id, "seed": next_seed(), "this_entity": {"type": ty}});
                         if k >= 2 {
-                            let sword = if k >= 4 { tool("minecraft:diamond_sword", &[("minecraft:looting", 3)]) } else { tool("minecraft:diamond_sword", &[]) };
+                            let sword = if k >= 4 {
+                                tool("minecraft:diamond_sword", &[("minecraft:looting", 3)])
+                            } else {
+                                tool("minecraft:diamond_sword", &[])
+                            };
                             c["killer"] = json!({"mainhand": sword});
                         }
                         if k % 2 == 1 {
@@ -240,7 +244,12 @@ mod diff {
             uuid: uuid::Uuid::new_v3(&uuid::Uuid::NAMESPACE_OID, b"Oracle"),
             pos: Vec3::new(0.5, 100.5, 0.5),
             living: Some(crate::predicate::entity::LivingSnapshot { equipment: vec![("mainhand", mainhand)], ..Default::default() }),
-            player: Some(crate::predicate::entity::PlayerSnapshot { game_mode: "survival", food: 20, saturation: 5.0, ..Default::default() }),
+            player: Some(crate::predicate::entity::PlayerSnapshot {
+                game_mode: "survival",
+                food: 20,
+                saturation: 5.0,
+                ..Default::default()
+            }),
             ..Default::default()
         }
     }
@@ -292,7 +301,8 @@ mod diff {
     #[ignore]
     fn loot_differential() {
         let res = crate::item::resources::install_vanilla_for_tests().expect("vanilla data");
-        let spec: Vec<Value> = serde_json::from_slice(&std::fs::read(run_dir().join("loot_spec.json")).expect("run loot_write_spec")).unwrap();
+        let spec: Vec<Value> =
+            serde_json::from_slice(&std::fs::read(run_dir().join("loot_spec.json")).expect("run loot_write_spec")).unwrap();
         let expected: Vec<Value> =
             serde_json::from_slice(&std::fs::read(run_dir().join("loot_expected.json")).expect("run the oracle")).unwrap();
         assert_eq!(spec.len(), expected.len());
@@ -316,7 +326,11 @@ mod diff {
                 entry.1 += 1;
                 if shown < 25 {
                     shown += 1;
-                    let f = |v: &Vec<Option<Compound>>| v.iter().map(|x| x.as_ref().map(|c| mc_nbt::to_snbt(&Tag::Compound(c.clone()))).unwrap_or("-".into())).collect::<Vec<_>>();
+                    let f = |v: &Vec<Option<Compound>>| {
+                        v.iter()
+                            .map(|x| x.as_ref().map(|c| mc_nbt::to_snbt(&Tag::Compound(c.clone()))).unwrap_or("-".into()))
+                            .collect::<Vec<_>>()
+                    };
                     eprintln!("MISMATCH {}\n  want {:?}\n  got  {:?}", c, f(&want), f(&got));
                 }
             }

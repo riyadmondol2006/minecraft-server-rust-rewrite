@@ -41,7 +41,10 @@ pub fn entity_loot<L: EntityLogic + ?Sized>(ctx: &mut Ctx, e: &EntityBase, logic
     };
     // vanilla: lastHurtByPlayer (within its memory time) and its luck
     let st = e.living.as_deref();
-    let killer = st.filter(|s| s.last_hurt_by_player_memory_time > 0).and_then(|s| s.last_hurt_by_player).and_then(|u| ctx.players.iter().position(|p| p.profile.id == u));
+    let killer = st
+        .filter(|s| s.last_hurt_by_player_memory_time > 0)
+        .and_then(|s| s.last_hurt_by_player)
+        .and_then(|u| ctx.players.iter().position(|p| p.profile.id == u));
     let (last_damage_player, luck) = match killer {
         Some(i) => {
             let p = &ctx.players[i];

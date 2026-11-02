@@ -40,9 +40,8 @@ impl SystemInfo {
             "windows" => "Windows",
             o => o,
         };
-        let distro = read("/etc/os-release").and_then(|s| {
-            s.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=").map(|v| v.trim_matches('"').to_owned()))
-        });
+        let distro = read("/etc/os-release")
+            .and_then(|s| s.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=").map(|v| v.trim_matches('"').to_owned())));
         let cpu_model = read("/proc/cpuinfo").and_then(|s| {
             s.lines().find_map(|l| {
                 let (k, v) = l.split_once(':')?;

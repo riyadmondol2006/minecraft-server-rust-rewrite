@@ -19,11 +19,12 @@ pub static PLATE: Plate = Plate;
 
 /// (MOBS sensitivity, max weight (0 = not weighted), click on, click off) from the jar.
 fn plate_type(b: Block) -> (bool, i32, &'static str, &'static str) {
-    crate::block::vanilla::PLATES
-        .iter()
-        .find(|e| e.0 == b.0)
-        .map(|e| (e.1, e.2 as i32, e.3, e.4))
-        .unwrap_or((false, 0, "minecraft:block.wooden_pressure_plate.click_on", "minecraft:block.wooden_pressure_plate.click_off"))
+    crate::block::vanilla::PLATES.iter().find(|e| e.0 == b.0).map(|e| (e.1, e.2 as i32, e.3, e.4)).unwrap_or((
+        false,
+        0,
+        "minecraft:block.wooden_pressure_plate.click_on",
+        "minecraft:block.wooden_pressure_plate.click_off",
+    ))
 }
 
 fn weighted(b: Block) -> bool {

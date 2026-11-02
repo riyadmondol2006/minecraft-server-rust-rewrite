@@ -208,9 +208,7 @@ impl SkinProvider for CollectionProvider {
     }
 
     async fn fetch(&self, argument: &str, _variant: Option<SkinVariant>) -> Result<Option<Property>, SkinError> {
-        let index = self
-            .index_for(argument)
-            .ok_or_else(|| SkinError::InvalidArgument("no collection skins configured".into()))?;
+        let index = self.index_for(argument).ok_or_else(|| SkinError::InvalidArgument("no collection skins configured".into()))?;
         self.cache.get_or_load(index, || self.load(index)).await
     }
 }
@@ -270,7 +268,12 @@ mod tests {
                 CollectionSource { path: Some("missing.png".into()), ..Default::default() },
                 CollectionSource { path: Some("../escape.png".into()), ..Default::default() },
                 CollectionSource { url: Some("http://127.0.0.1/x.png".into()), ..Default::default() },
-                CollectionSource { url: Some("https://example.com/b.png".into()), name: Some("b".into()), variant: Some(SkinVariant::Slim), ..Default::default() },
+                CollectionSource {
+                    url: Some("https://example.com/b.png".into()),
+                    name: Some("b".into()),
+                    variant: Some(SkinVariant::Slim),
+                    ..Default::default()
+                },
             ],
             ..Default::default()
         };
@@ -285,9 +288,17 @@ mod tests {
         let ok = parse_presigned(r#"{"value":"dg==","signature":"cw=="}"#).unwrap();
         assert_eq!(ok.name, "textures");
         // a SkinRestorer saved-skin file works too
-        let saved = parse_presigned(r#"{"provider":"mojang","value":{"name":"textures","value":"dg==","signature":"cw=="},"version":1}"#).unwrap();
+        let saved =
+            parse_presigned(r#"{"provider":"mojang","value":{"name":"textures","value":"dg==","signature":"cw=="},"version":1}"#).unwrap();
         assert_eq!(saved.value, "dg==");
-        for bad in [r#"{"value":"dg=="}"#, r#"{"value":"dg==","signature":""}"#, r#"{"signature":"cw=="}"#, "[]", "x", r#"{"name":"other","value":"v","signature":"s"}"#] {
+        for bad in [
+            r#"{"value":"dg=="}"#,
+            r#"{"value":"dg==","signature":""}"#,
+            r#"{"signature":"cw=="}"#,
+            "[]",
+            "x",
+            r#"{"name":"other","value":"v","signature":"s"}"#,
+        ] {
             assert!(parse_presigned(bad).is_err(), "{bad}");
         }
     }

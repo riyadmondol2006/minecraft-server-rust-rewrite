@@ -3,14 +3,14 @@
 //!
 //! OWNERSHIP: agent C.
 
-use mc_protocol::{Component, WriteExt, packet};
 use mc_data::packets::play::clientbound as cb;
+use mc_protocol::{Component, WriteExt, packet};
 
+use super::args::Arg;
 use super::exec::{self, Res, arg, players, success, t, tr};
 use super::source::CmdSource;
-use super::args::Arg;
-use super::tree::ParsedContext;
 use super::source::Target;
+use super::tree::ParsedContext;
 use crate::game::Game;
 
 packet! {
@@ -35,7 +35,9 @@ fn player_name(g: &Game, i: usize) -> Component {
 /// vanilla `Advancement.name(holder)`: the title in brackets (frame colour), else the id
 fn advancement_name(a: &crate::advancement::tree::Advancement) -> Component {
     match &a.display {
-        Some(d) => Component::translatable("chat.square_brackets", vec![d.title.clone()]).color(if d.frame == 1 { "dark_purple" } else { "green" }),
+        Some(d) => {
+            Component::translatable("chat.square_brackets", vec![d.title.clone()]).color(if d.frame == 1 { "dark_purple" } else { "green" })
+        }
         None => t(a.id.clone()),
     }
 }
@@ -98,9 +100,20 @@ pub fn advancement(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource
             let who = if targets.len() == 1 { player_name(g, targets[0]) } else { t(targets.len().to_string()) };
             let one = if targets.len() == 1 { "one" } else { "many" };
             if n == 0 {
-                return Err(tr(&format!("commands.advancement.{action}.criterion.{to}.{one}.failure"), vec![t(crit), advancement_name(&m.list[i]), who]));
+                return Err(tr(
+                    &format!("commands.advancement.{action}.criterion.{to}.{one}.failure"),
+                    vec![t(crit), advancement_name(&m.list[i]), who],
+                ));
             }
-            success(g, s, Component::translatable(format!("commands.advancement.{action}.criterion.{to}.{one}.success"), vec![t(crit), advancement_name(&m.list[i]), who]), true);
+            success(
+                g,
+                s,
+                Component::translatable(
+                    format!("commands.advancement.{action}.criterion.{to}.{one}.success"),
+                    vec![t(crit), advancement_name(&m.list[i]), who],
+                ),
+                true,
+            );
             return Ok(n);
         }
         selection(m, i, mode)
@@ -128,7 +141,12 @@ pub fn advancement(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource
     if n == 0 {
         return Err(tr(&format!("commands.advancement.{action}.{what_key}.{to}.{who_key}.failure"), vec![what, who]));
     }
-    success(g, s, Component::translatable(format!("commands.advancement.{action}.{what_key}.{to}.{who_key}.success"), vec![what, who]), true);
+    success(
+        g,
+        s,
+        Component::translatable(format!("commands.advancement.{action}.{what_key}.{to}.{who_key}.success"), vec![what, who]),
+        true,
+    );
     Ok(n)
 }
 
@@ -147,7 +165,11 @@ pub fn title(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> R
     let kind = path.get(2).copied().unwrap_or("");
     let n = targets.len();
     let msg = |single: &str, multi: &str, g: &Game| {
-        if n == 1 { Component::translatable(single.to_owned(), vec![player_name(g, targets[0])]) } else { Component::translatable(multi.to_owned(), vec![t(n.to_string())]) }
+        if n == 1 {
+            Component::translatable(single.to_owned(), vec![player_name(g, targets[0])])
+        } else {
+            Component::translatable(multi.to_owned(), vec![t(n.to_string())])
+        }
     };
     match kind {
         "clear" | "reset" => {

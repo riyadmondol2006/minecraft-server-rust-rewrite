@@ -10,7 +10,7 @@ mod features_common;
 
 use std::path::PathBuf;
 
-use features_common::{compare_features, FStats};
+use features_common::{FStats, compare_features};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -39,7 +39,9 @@ fn main() {
             }
             d => {
                 let dir = PathBuf::from(d);
-                let s = seed.or_else(|| std::fs::read_to_string(dir.join("seed.txt")).ok().and_then(|x| x.trim().parse().ok())).expect("--seed or seed.txt");
+                let s = seed
+                    .or_else(|| std::fs::read_to_string(dir.join("seed.txt")).ok().and_then(|x| x.trim().parse().ok()))
+                    .expect("--seed or seed.txt");
                 let t = std::time::Instant::now();
                 let st = compare_features(&generated, &dir, s);
                 println!("{}  [{:.1}s]", st.report(d), t.elapsed().as_secs_f64());

@@ -47,11 +47,7 @@ const HALF_ROUND_OFF: f64 = 16777215.999999998;
 /// vanilla: `GradientNoise.wrap`.
 #[inline(always)]
 fn wrap(x: f64) -> f64 {
-    if (-HALF_ROUND_OFF..HALF_ROUND_OFF).contains(&x) {
-        x
-    } else {
-        x - (x / 3.3554432E7 + 0.5).floor() * 3.3554432E7
-    }
+    if (-HALF_ROUND_OFF..HALF_ROUND_OFF).contains(&x) { x } else { x - (x / 3.3554432E7 + 0.5).floor() * 3.3554432E7 }
 }
 
 /// vanilla: `GradientNoise` state (permutation table and offsets).
@@ -196,17 +192,7 @@ impl PerlinNoise {
     /// Order of corners: 000, 100, 010, 110, 001, 101, 011, 111 (x, y, z bits).
     #[allow(clippy::too_many_arguments)]
     #[inline(always)]
-    fn corner_setup(
-        b: &GradientBase,
-        x0: i32,
-        x1: i32,
-        fy: i32,
-        fz: i32,
-        rx: f32,
-        rz: f32,
-        g: &mut [[i32; 3]; 8],
-        dxz: &mut [f32; 8],
-    ) {
+    fn corner_setup(b: &GradientBase, x0: i32, x1: i32, fy: i32, fz: i32, rx: f32, rz: f32, g: &mut [[i32; 3]; 8], dxz: &mut [f32; 8]) {
         let xy00 = b.permute(x0.wrapping_add(fy));
         let xy01 = b.permute(x0.wrapping_add(fy).wrapping_add(1));
         let xy10 = b.permute(x1.wrapping_add(fy));
@@ -445,8 +431,7 @@ impl NoiseStack {
     pub fn new(layers: Vec<Layer>) -> Result<Self, String> {
         let mut range = Interval::exact(0.0).map_err(|e| e.0)?;
         for l in &layers {
-            let lr = Interval::mul(l.noise.range()?, Interval::exact(l.amplitude).map_err(|e| e.0)?)
-                .map_err(|e| e.0)?;
+            let lr = Interval::mul(l.noise.range()?, Interval::exact(l.amplitude).map_err(|e| e.0)?).map_err(|e| e.0)?;
             range = Interval::add(range, lr).map_err(|e| e.0)?;
         }
         Ok(NoiseStack { layers, range })
@@ -649,13 +634,9 @@ impl NormalNoiseDef {
             return Err(format!("base_octave {base_octave} out of range [-32, 32]"));
         }
         if !amplitude_modifiers.is_empty() && amplitude_modifiers.len() != octave_count as usize {
-            return Err(format!(
-                "amplitude_modifiers had size {}, but octave_count was {octave_count}",
-                amplitude_modifiers.len()
-            ));
+            return Err(format!("amplitude_modifiers had size {}, but octave_count was {octave_count}", amplitude_modifiers.len()));
         }
-        let octaves =
-            build_octaves(base_octave, base_amplitude, octave_count, normalize != Normalization::Disabled, &amplitude_modifiers);
+        let octaves = build_octaves(base_octave, base_amplitude, octave_count, normalize != Normalization::Disabled, &amplitude_modifiers);
         let mut target_amplitude = mth::java_double_sum(octaves.iter().map(|o| o.amplitude.abs()));
         let mut nf = normalization_factor_for(target_amplitude, &octaves);
         if normalize == Normalization::Legacy && nf != 0.0 {
@@ -698,11 +679,8 @@ impl NormalNoiseDef {
 
     /// vanilla: `NormalNoise.createForLegacyNetherBiome`.
     pub fn create_for_legacy_nether_biome(&self, random: &mut RandomSource) -> Result<Noise, String> {
-        let amps: Vec<f64> = if self.amplitude_modifiers.is_empty() {
-            vec![1.0; self.octave_count as usize]
-        } else {
-            self.amplitude_modifiers.clone()
-        };
+        let amps: Vec<f64> =
+            if self.amplitude_modifiers.is_empty() { vec![1.0; self.octave_count as usize] } else { self.amplitude_modifiers.clone() };
         let first = legacy_fbm_for_nether(random, self.base_octave, &amps)?;
         let second = legacy_fbm_for_nether(random, self.base_octave, &amps)?;
         let vf = (self.normalization_factor * self.base_amplitude) as f32;
@@ -752,11 +730,7 @@ fn legacy_fbm_for_nether(random: &mut RandomSource, first_octave: i32, amps: &[f
     let mut layers = Vec::new();
     for (i, l) in levels.into_iter().enumerate() {
         if let Some(n) = l {
-            layers.push(Layer {
-                noise: Noise::Perlin(Box::new(n)),
-                frequency: factor,
-                amplitude: (value_factor * amps[i]) as f32,
-            });
+            layers.push(Layer { noise: Noise::Perlin(Box::new(n)), frequency: factor, amplitude: (value_factor * amps[i]) as f32 });
         }
         factor *= 2.0;
         value_factor /= 2.0;
@@ -765,7 +739,12 @@ fn legacy_fbm_for_nether(random: &mut RandomSource, first_octave: i32, amps: &[f
 }
 
 /// vanilla: `BlendedNoise.createFbm`.
-pub fn blended_create_fbm(random: &mut RandomSource, first_octave: i32, smear_scale_y: f64, value_factor: f64) -> Result<NoiseStack, String> {
+pub fn blended_create_fbm(
+    random: &mut RandomSource,
+    first_octave: i32,
+    smear_scale_y: f64,
+    value_factor: f64,
+) -> Result<NoiseStack, String> {
     if first_octave > 0 {
         return Err("firstOctave>0".into());
     }
@@ -801,4 +780,3 @@ pub fn blended_fbm_range(first_octave: i32, smear_scale_y: f64, value_factor: f6
 pub fn legacy_simplex(seed: i64) -> SimplexNoise {
     SimplexNoise::new_discard_offset(&mut RandomSource::Legacy(LegacyRandom::new(seed)), true)
 }
-

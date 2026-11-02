@@ -116,10 +116,7 @@ fn player_equipment(p: &Player) -> Vec<(&'static str, ItemStack)> {
 /// `dimension`: the player's dimension id (for the `Dimension` key of its NBT).
 pub fn player_snapshot(p: &Player, dimension: &str) -> EntitySnapshot {
     let mut nbt = crate::game::inventory::player_nbt(p, dimension);
-    nbt.insert(
-        "SelectedItem".into(),
-        p.held_item().to_nbt().map(Tag::Compound).unwrap_or_else(|| Tag::Compound(Compound::new())),
-    );
+    nbt.insert("SelectedItem".into(), p.held_item().to_nbt().map(Tag::Compound).unwrap_or_else(|| Tag::Compound(Compound::new())));
     EntitySnapshot {
         type_name: "minecraft:player".into(),
         uuid: p.profile.id,
@@ -200,7 +197,9 @@ pub fn snapshot_from_nbt(type_name: &str, nbt: Compound, pos: Vec3) -> EntitySna
         tick_count: 0,
         living,
         player: None,
-        team: crate::command::scoreboard::with(|sb| sb.team_of(&nbt.get("UUID").and_then(crate::entity::persist::uuid_from_tag).unwrap_or_default().to_string())),
+        team: crate::command::scoreboard::with(|sb| {
+            sb.team_of(&nbt.get("UUID").and_then(crate::entity::persist::uuid_from_tag).unwrap_or_default().to_string())
+        }),
         nbt: Some(nbt),
         components,
         vehicle: None,
@@ -275,7 +274,14 @@ pub fn block_loot_table(state: BlockState) -> Option<String> {
 /// vanilla `Block.getDrops(state, level, pos, blockEntity, breaker, tool)` (+ `EXPLOSION_RADIUS`
 /// for explosions that decay drops). Call **before** the block entity is removed, or pass it via
 /// [`block_drops_with`].
-pub fn block_drops(ctx: &mut Ctx, pos: BlockPos, state: BlockState, tool: &ItemStack, breaker: Option<usize>, explosion_radius: Option<f32>) -> Vec<ItemStack> {
+pub fn block_drops(
+    ctx: &mut Ctx,
+    pos: BlockPos,
+    state: BlockState,
+    tool: &ItemStack,
+    breaker: Option<usize>,
+    explosion_radius: Option<f32>,
+) -> Vec<ItemStack> {
     let be = ctx.level.block_entity(pos).map(|b| (b.type_name().to_owned(), b.save_full()));
     block_drops_with(ctx, pos, state, be, tool, breaker, explosion_radius)
 }
@@ -318,7 +324,14 @@ pub fn block_drops_with(
 /// vanilla `Block.dropFromBlockInteractLootTable` (`BLOCK_INTERACT` params: block state, origin
 /// at the block centre, optional block entity, interacting entity and tool) → the items (the
 /// caller pops them).
-pub fn block_interact_drops(ctx: &mut Ctx, table_id: &str, pos: BlockPos, state: BlockState, tool: &ItemStack, player: Option<usize>) -> Vec<ItemStack> {
+pub fn block_interact_drops(
+    ctx: &mut Ctx,
+    table_id: &str,
+    pos: BlockPos,
+    state: BlockState,
+    tool: &ItemStack,
+    player: Option<usize>,
+) -> Vec<ItemStack> {
     let res = crate::item::resources::get();
     let Some(table) = res.loot.tables.get(&mc_registry::qualified(table_id)).cloned() else { return Vec::new() };
     let be = ctx.level.block_entity(pos).map(|b| (b.type_name().to_owned(), b.save_full()));
@@ -413,7 +426,8 @@ pub fn unpack_container(ctx: &mut Ctx, pos: BlockPos, player: Option<usize>) -> 
         ctx.level.mark_dirty(mc_world::ChunkPos::new(pos.x >> 4, pos.z >> 4));
         return false;
     };
-    let mut params = LootParams { origin: Some(Vec3::new(pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5)), ..Default::default() };
+    let mut params =
+        LootParams { origin: Some(Vec3::new(pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5)), ..Default::default() };
     if let Some(i) = player {
         params.this_entity = Some(Arc::new(player_snapshot(&ctx.players[i], &ctx.level.name)));
         // vanilla player.getLuck() = LUCK attribute (base 0; effects/items not modelled)

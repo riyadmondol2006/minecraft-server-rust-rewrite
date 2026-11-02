@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use mc_data::{Block, BlockState};
-use mc_light::{DataLayer, LevelLight, LightChunkGetter, LightLayer, LAYER_BYTES};
+use mc_light::{DataLayer, LAYER_BYTES, LevelLight, LightChunkGetter, LightLayer};
 use mc_nbt::Tag;
 use mc_world::{Chunk, ChunkPos, ChunkStatus};
 
@@ -168,13 +168,8 @@ pub fn chunk_from_nbt(cx: i32, cz: i32, raw: &mc_nbt::Compound, dim: Dim) -> VCh
                 continue;
             }
             if let Some(Tag::Compound(bs)) = s.get("block_states") {
-                let palette: Vec<u16> = bs
-                    .get("palette")
-                    .and_then(Tag::as_list)
-                    .expect("palette")
-                    .iter()
-                    .map(|t| block_state_of(&t).0)
-                    .collect();
+                let palette: Vec<u16> =
+                    bs.get("palette").and_then(Tag::as_list).expect("palette").iter().map(|t| block_state_of(&t).0).collect();
                 let data = bs.get("data").and_then(Tag::as_long_array);
                 let section = &mut chunk.sections[idx as usize];
                 section.blocks = mc_world::BlockContainer::from_disk(&palette, data, BlockState::COUNT);
@@ -190,10 +185,8 @@ pub fn load_dimension(world: &Path, dim: Dim) -> HashMap<ChunkPos, VChunk> {
     let dir = world.join("dimensions/minecraft").join(dim.name).join("region");
     let mut out = HashMap::new();
     let Ok(rd) = std::fs::read_dir(&dir) else { return out };
-    let mut files: Vec<PathBuf> = rd
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|e| e == "mca"))
-        .collect();
+    let mut files: Vec<PathBuf> =
+        rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|e| e == "mca")).collect();
     files.sort();
     for f in files {
         for (cx, cz, raw) in read_region(&f) {
@@ -225,12 +218,8 @@ pub fn relight(chunks: &HashMap<ChunkPos, VChunk>, dim: Dim) -> (LevelLight, std
     keys.sort_by_key(|p| (p.x, p.z));
     let t0 = std::time::Instant::now();
     let mut engine = LevelLight::new(dim.min_y, dim.height, dim.has_sky);
-    let init: Vec<(&Chunk, bool)> = keys
-        .iter()
-        .map(|p| &chunks[p])
-        .filter(|c| c.status >= ChunkStatus::InitializeLight)
-        .map(|c| (&c.chunk, false))
-        .collect();
+    let init: Vec<(&Chunk, bool)> =
+        keys.iter().map(|p| &chunks[p]).filter(|c| c.status >= ChunkStatus::InitializeLight).map(|c| (&c.chunk, false)).collect();
     engine.initialize_light(&init, &getter);
     let lit: Vec<(ChunkPos, bool)> = keys.iter().filter(|p| is_lit(&chunks[p])).map(|p| (*p, false)).collect();
     engine.light_chunks(&lit, &getter);
@@ -279,13 +268,7 @@ fn nib(a: &[u8; LAYER_BYTES], i: usize) -> u8 {
 /// Effective values of every section of a column in vanilla's read semantics, from saved
 /// layers plus the set of sections that have a layer (`exists`). Block: no layer → 0. Sky: no
 /// layer → bottom row of the first layer above; above the top layer → 15.
-fn effective(
-    l: LightLayer,
-    saved: &BTreeMap<i32, Nibbles>,
-    exists: &dyn Fn(i32) -> bool,
-    min: i32,
-    max: i32,
-) -> Vec<[u8; 4096]> {
+fn effective(l: LightLayer, saved: &BTreeMap<i32, Nibbles>, exists: &dyn Fn(i32) -> bool, min: i32, max: i32) -> Vec<[u8; 4096]> {
     let mut out = vec![[0u8; 4096]; (max - min) as usize];
     let top = (min..max).rev().find(|&y| exists(y) || saved.contains_key(&y)).map(|y| y + 1);
     for sy in min..max {
@@ -387,11 +370,7 @@ pub fn final_chunks(chunks: &HashMap<ChunkPos, VChunk>, radius: i32) -> Vec<Chun
         .keys()
         .copied()
         .filter(|p| {
-            (-radius..=radius).all(|dx| {
-                (-radius..=radius).all(|dz| {
-                    chunks.get(&ChunkPos::new(p.x + dx, p.z + dz)).is_some_and(is_lit)
-                })
-            })
+            (-radius..=radius).all(|dx| (-radius..=radius).all(|dz| chunks.get(&ChunkPos::new(p.x + dx, p.z + dz)).is_some_and(is_lit)))
         })
         .collect();
     v.sort_by_key(|p| (p.x, p.z));
@@ -412,13 +391,7 @@ pub fn saved_layers(v: &VChunk) -> Vec<(i32, Option<DataLayer>, Option<DataLayer
     ys.sort_unstable();
     ys.dedup();
     ys.into_iter()
-        .map(|y| {
-            (
-                y,
-                v.block.get(&y).map(|a| DataLayer::from_bytes(a.clone())),
-                v.sky.get(&y).map(|a| DataLayer::from_bytes(a.clone())),
-            )
-        })
+        .map(|y| (y, v.block.get(&y).map(|a| DataLayer::from_bytes(a.clone())), v.sky.get(&y).map(|a| DataLayer::from_bytes(a.clone()))))
         .collect()
 }
 

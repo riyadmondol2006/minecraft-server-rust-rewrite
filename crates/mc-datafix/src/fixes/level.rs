@@ -2,9 +2,9 @@
 
 use super::util::*;
 use crate::engine::{Fix, choice_key, decodes};
+use crate::map;
 use crate::types::{T, TypeRef as R};
 use crate::value::Value;
-use crate::map;
 
 /// vanilla: LevelDatToSavedDataPreparationFix
 pub fn saved_data_preparation(v: &mut Value) {
@@ -12,9 +12,12 @@ pub fn saved_data_preparation(v: &mut Value) {
     if let Some(mut fight) = v.remove("DragonFight") {
         let respawning = as_bool_or(fight.get("IsRespawning"), false);
         for (a, b) in [
-            ("NeedsStateScanning", "needs_state_scanning"), ("DragonKilled", "dragon_killed"),
-            ("PreviouslyKilled", "previously_killed"), ("Dragon", "dragon_uuid"),
-            ("ExitPortalLocation", "exit_portal_location"), ("Gateways", "gateways"),
+            ("NeedsStateScanning", "needs_state_scanning"),
+            ("DragonKilled", "dragon_killed"),
+            ("PreviouslyKilled", "previously_killed"),
+            ("Dragon", "dragon_uuid"),
+            ("ExitPortalLocation", "exit_portal_location"),
+            ("Gateways", "gateways"),
         ] {
             fight.rename_field(a, b);
         }
@@ -79,38 +82,42 @@ fn be_id_of(v: &Value, cx: &crate::engine::Cx) -> Option<String> {
 /// vanilla: RemoveBlockEntityTagFix (component data structure)
 pub fn remove_block_entity_tag(key: u32, ids: &'static [&'static str]) -> Fix {
     let drop = move |id: Option<String>| id.is_some_and(|i| ids.contains(&i.as_str()));
-    fix_t(key, "RemoveBlockEntityTagFix", vec![
-        on(R::ItemStack, move |v, cx| {
-            if let Some(c) = v.get_mut("components")
-                && drop(c.get("minecraft:block_entity_data").and_then(|b| be_id_of(b, cx)))
-            {
-                c.remove("minecraft:block_entity_data");
-                cx.reread_input(c, R::DataComponents);
-            }
-            Ok(())
-        }),
-        on_named(R::Entity, "minecraft:falling_block", move |v, cx| {
-            if drop(v.get("TileEntityData").and_then(|b| be_id_of(b, cx))) {
-                v.remove("TileEntityData");
-                cx.reread_input(v, R::Entity);
-            }
-            Ok(())
-        }),
-        on(R::Structure, move |v, cx| {
-            if let Some(Value::List(blocks)) = v.get_mut("blocks") {
-                for b in blocks {
-                    if drop(b.get("nbt").and_then(|n| be_id_of(n, cx))) {
-                        b.remove("nbt");
+    fix_t(
+        key,
+        "RemoveBlockEntityTagFix",
+        vec![
+            on(R::ItemStack, move |v, cx| {
+                if let Some(c) = v.get_mut("components")
+                    && drop(c.get("minecraft:block_entity_data").and_then(|b| be_id_of(b, cx)))
+                {
+                    c.remove("minecraft:block_entity_data");
+                    cx.reread_input(c, R::DataComponents);
+                }
+                Ok(())
+            }),
+            on_named(R::Entity, "minecraft:falling_block", move |v, cx| {
+                if drop(v.get("TileEntityData").and_then(|b| be_id_of(b, cx))) {
+                    v.remove("TileEntityData");
+                    cx.reread_input(v, R::Entity);
+                }
+                Ok(())
+            }),
+            on(R::Structure, move |v, cx| {
+                if let Some(Value::List(blocks)) = v.get_mut("blocks") {
+                    for b in blocks {
+                        if drop(b.get("nbt").and_then(|n| be_id_of(n, cx))) {
+                            b.remove("nbt");
+                        }
                     }
                 }
-            }
-            Ok(())
-        }),
-        on(R::Chunk, move |v, cx| {
-            if let Some(Value::List(bes)) = v.get_mut("block_entities") {
-                bes.retain(|b| !drop(be_id_of(b, cx)));
-            }
-            Ok(())
-        }),
-    ])
+                Ok(())
+            }),
+            on(R::Chunk, move |v, cx| {
+                if let Some(Value::List(bes)) = v.get_mut("block_entities") {
+                    bes.retain(|b| !drop(be_id_of(b, cx)));
+                }
+                Ok(())
+            }),
+        ],
+    )
 }

@@ -136,7 +136,11 @@ fn latest_log_debug_log_rotation_and_crash_reports() {
     assert!(latest.contains("System: ") && latest.contains("Java: not used"), "system line");
     assert!(latest.contains("[Server thread/INFO]: Stopping server"));
     assert!(latest.contains("[Server] logging e2e"), "console say");
-    assert_eq!(stdout.lines().filter(|l| vanilla_shape(l)).count(), latest.lines().filter(|l| vanilla_shape(l)).count(), "console = latest.log");
+    assert_eq!(
+        stdout.lines().filter(|l| vanilla_shape(l)).count(),
+        latest.lines().filter(|l| vanilla_shape(l)).count(),
+        "console = latest.log"
+    );
     let archives: Vec<String> = std::fs::read_dir(dir.join("logs"))
         .unwrap()
         .flatten()

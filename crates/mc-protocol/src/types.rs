@@ -50,8 +50,7 @@ pub enum Direction {
 }
 
 impl Direction {
-    pub const ALL: [Direction; 6] =
-        [Direction::Down, Direction::Up, Direction::North, Direction::South, Direction::West, Direction::East];
+    pub const ALL: [Direction; 6] = [Direction::Down, Direction::Up, Direction::North, Direction::South, Direction::West, Direction::East];
     pub fn from_id(id: i32) -> Option<Self> {
         Self::ALL.get(usize::try_from(id).ok()?).copied()
     }
@@ -405,12 +404,7 @@ mod tests {
 
     #[test]
     fn lpvec3_round_trip() {
-        for v in [
-            Vec3::ZERO,
-            Vec3::new(0.1, -0.5, 0.25),
-            Vec3::new(3.9, 0.0, -2.0),
-            Vec3::new(100.0, -1000.0, 5.5),
-        ] {
+        for v in [Vec3::ZERO, Vec3::new(0.1, -0.5, 0.25), Vec3::new(3.9, 0.0, -2.0), Vec3::new(100.0, -1000.0, 5.5)] {
             let mut w = Vec::new();
             LpVec3::enc(&v, &mut w);
             let d = LpVec3::dec(&mut Reader::new(&w)).unwrap();
@@ -440,12 +434,7 @@ mod tests {
 
     #[test]
     fn untrusted_item_round_trip() {
-        let it = ItemStack {
-            item: 1,
-            count: 64,
-            added: vec![RawComponent { type_id: 5, data: vec![1, 2, 3] }],
-            removed: vec![7],
-        };
+        let it = ItemStack { item: 1, count: 64, added: vec![RawComponent { type_id: 5, data: vec![1, 2, 3] }], removed: vec![7] };
         let mut w = Vec::new();
         UntrustedItem::enc(&it, &mut w);
         assert_eq!(UntrustedItem::dec(&mut Reader::new(&w)).unwrap(), it);

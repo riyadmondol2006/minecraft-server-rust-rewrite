@@ -69,9 +69,7 @@ fn bans_json(g: &Game) -> Value {
             .banned_players
             .entries
             .iter()
-            .map(|b| {
-                json!({ "player": { "id": b.uuid, "name": b.name }, "reason": b.reason, "source": b.source, "expires": b.expires })
-            })
+            .map(|b| json!({ "player": { "id": b.uuid, "name": b.name }, "reason": b.reason, "source": b.source, "expires": b.expires }))
             .collect(),
     )
 }
@@ -201,7 +199,11 @@ pub fn handle(g: &mut Game, method: &str, params: Value) -> R {
             }
             for (id, name) in &resolved {
                 g.shared.notify(
-                    if method.ends_with("/remove") { "minecraft:notification/allowlist/removed" } else { "minecraft:notification/allowlist/added" },
+                    if method.ends_with("/remove") {
+                        "minecraft:notification/allowlist/removed"
+                    } else {
+                        "minecraft:notification/allowlist/added"
+                    },
                     json!({ "player": player_json(id, name) }),
                 );
             }
@@ -292,8 +294,7 @@ pub fn handle(g: &mut Game, method: &str, params: Value) -> R {
                 let notif = json!({ "ip": ban.ip, "reason": ban.reason, "source": ban.source, "expires": ban.expires });
                 g.shared.lists.lock().banned_ips.add(ban);
                 g.shared.notify("minecraft:notification/ip_bans/added", json!({ "player": notif }));
-                let victims: Vec<Uuid> =
-                    g.players.iter().filter(|p| p.addr.ip().to_string() == ip).map(|p| p.profile.id).collect();
+                let victims: Vec<Uuid> = g.players.iter().filter(|p| p.addr.ip().to_string() == ip).map(|p| p.profile.id).collect();
                 for v in victims {
                     kick_online(g, &v, mc_protocol::Component::translatable("multiplayer.disconnect.ip_banned", vec![]));
                 }
@@ -305,9 +306,10 @@ pub fn handle(g: &mut Game, method: &str, params: Value) -> R {
             let arr = req(&params, "ip")?;
             for v in arr.as_array().ok_or_else(|| RpcError::invalid_params("expected array of ips"))? {
                 if let Some(ip) = v.as_str()
-                    && g.shared.lists.lock().banned_ips.remove(ip) {
-                        g.shared.notify("minecraft:notification/ip_bans/removed", json!({ "player": ip }));
-                    }
+                    && g.shared.lists.lock().banned_ips.remove(ip)
+                {
+                    g.shared.notify("minecraft:notification/ip_bans/removed", json!({ "player": ip }));
+                }
             }
             save_lists(g);
             Ok(ip_bans_json(g))
@@ -318,9 +320,7 @@ pub fn handle(g: &mut Game, method: &str, params: Value) -> R {
             Ok(ip_bans_json(g))
         }
         // ---- players ----
-        "minecraft:players" => {
-            Ok(Value::Array(g.players.iter().map(|p| player_json(&p.profile.id, &p.profile.name)).collect()))
-        }
+        "minecraft:players" => Ok(Value::Array(g.players.iter().map(|p| player_json(&p.profile.id, &p.profile.name)).collect())),
         "minecraft:players/kick" => {
             let arr = req(&params, "kick")?;
             let mut kicked = Vec::new();
@@ -516,8 +516,7 @@ pub fn handle(g: &mut Game, method: &str, params: Value) -> R {
         "minecraft:serversettings/status_heartbeat_interval" | "minecraft:serversettings/status_heartbeat_interval/set" => {
             setting!(g, method, params, "status-heartbeat-interval", status_heartbeat_interval, "seconds", "seconds", int)
         }
-        "minecraft:serversettings/operator_user_permission_level"
-        | "minecraft:serversettings/operator_user_permission_level/set" => {
+        "minecraft:serversettings/operator_user_permission_level" | "minecraft:serversettings/operator_user_permission_level/set" => {
             setting!(g, method, params, "op-permission-level", op_permission_level, "level", "level", int)
         }
         "minecraft:serversettings/hide_online_players" | "minecraft:serversettings/hide_online_players/set" => {
@@ -527,7 +526,16 @@ pub fn handle(g: &mut Game, method: &str, params: Value) -> R {
             setting!(g, method, params, "enable-status", enable_status, "enable", "enabled", bool)
         }
         "minecraft:serversettings/entity_broadcast_range" | "minecraft:serversettings/entity_broadcast_range/set" => {
-            setting!(g, method, params, "entity-broadcast-range-percentage", entity_broadcast_range_percentage, "percentage_points", "percentage_points", int)
+            setting!(
+                g,
+                method,
+                params,
+                "entity-broadcast-range-percentage",
+                entity_broadcast_range_percentage,
+                "percentage_points",
+                "percentage_points",
+                int
+            )
         }
         // ---- game rules ----
         "minecraft:gamerules" => Ok(Value::Array(g.world.rules.rules.iter().map(|(k, v)| rule_json(k, v)).collect())),
@@ -572,11 +580,7 @@ fn enforce_allowlist(g: &mut Game) {
     let victims: Vec<Uuid> = {
         let props = g.shared.props.read();
         let lists = g.shared.lists.lock();
-        g.players
-            .iter()
-            .filter(|p| !crate::net::login::is_whitelisted(&props, &lists, &p.profile.id))
-            .map(|p| p.profile.id)
-            .collect()
+        g.players.iter().filter(|p| !crate::net::login::is_whitelisted(&props, &lists, &p.profile.id)).map(|p| p.profile.id).collect()
     };
     for id in victims {
         kick_online(g, &id, mc_protocol::Component::translatable("multiplayer.disconnect.not_whitelisted", vec![]));

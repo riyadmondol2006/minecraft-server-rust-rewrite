@@ -154,7 +154,9 @@ pub fn recheck_openers(ctx: &mut Ctx, pos: BlockPos) {
     let Some(c) = ctx.level.block_entity(pos).and_then(|be| be.logic_as::<ChestBlockEntity>()) else { return };
     let range = c.max_interaction_range + 4.0;
     let prev = c.open_count;
-    let search = crate::physics::Aabb::new(pos.x as f64, pos.y as f64, pos.z as f64, pos.x as f64 + 1.0, pos.y as f64 + 1.0, pos.z as f64 + 1.0).inflate(range, range, range);
+    let search =
+        crate::physics::Aabb::new(pos.x as f64, pos.y as f64, pos.z as f64, pos.x as f64 + 1.0, pos.y as f64 + 1.0, pos.z as f64 + 1.0)
+            .inflate(range, range, range);
     let li = ctx.li;
     let users: Vec<f64> = ctx
         .players

@@ -12,11 +12,7 @@ enum Line {
     /// Comment, blank line or anything else that is not a key/value pair; kept verbatim.
     Raw(String),
     /// A key/value entry. `raw` holds the original physical lines (None once modified).
-    Entry {
-        key: String,
-        value: String,
-        raw: Option<String>,
-    },
+    Entry { key: String, value: String, raw: Option<String> },
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -81,17 +77,18 @@ impl PropertiesFile {
         let mut found = false;
         for idx in (0..self.lines.len()).rev() {
             if let Line::Entry { key: k, value: v, raw } = &mut self.lines[idx]
-                && k == key {
-                    if !found {
-                        found = true;
-                        if v != value {
-                            *v = value.to_string();
-                            *raw = None;
-                        }
-                    } else {
-                        self.lines.remove(idx);
+                && k == key
+            {
+                if !found {
+                    found = true;
+                    if v != value {
+                        *v = value.to_string();
+                        *raw = None;
                     }
+                } else {
+                    self.lines.remove(idx);
                 }
+            }
         }
         if !found {
             self.lines.push(Line::Entry { key: key.to_string(), value: value.to_string(), raw: None });
@@ -226,29 +223,31 @@ fn unescape(s: &str) -> String {
             Some('u') => {
                 let hex: String = chars.clone().take(4).collect();
                 if hex.len() == 4
-                    && let Ok(v) = u16::from_str_radix(&hex, 16) {
-                        for _ in 0..4 {
-                            chars.next();
-                        }
-                        // Surrogate pairs come as two escapes.
-                        if (0xD800..0xDC00).contains(&v) {
-                            let mut look = chars.clone();
-                            if look.next() == Some('\\') && look.next() == Some('u') {
-                                let lo: String = look.clone().take(4).collect();
-                                if let Ok(lo) = u16::from_str_radix(&lo, 16)
-                                    && (0xDC00..0xE000).contains(&lo) {
-                                        for _ in 0..6 {
-                                            chars.next();
-                                        }
-                                        let cp = 0x10000 + (((v as u32) - 0xD800) << 10) + (lo as u32 - 0xDC00);
-                                        out.push(char::from_u32(cp).unwrap_or('\u{FFFD}'));
-                                        continue;
-                                    }
+                    && let Ok(v) = u16::from_str_radix(&hex, 16)
+                {
+                    for _ in 0..4 {
+                        chars.next();
+                    }
+                    // Surrogate pairs come as two escapes.
+                    if (0xD800..0xDC00).contains(&v) {
+                        let mut look = chars.clone();
+                        if look.next() == Some('\\') && look.next() == Some('u') {
+                            let lo: String = look.clone().take(4).collect();
+                            if let Ok(lo) = u16::from_str_radix(&lo, 16)
+                                && (0xDC00..0xE000).contains(&lo)
+                            {
+                                for _ in 0..6 {
+                                    chars.next();
+                                }
+                                let cp = 0x10000 + (((v as u32) - 0xD800) << 10) + (lo as u32 - 0xDC00);
+                                out.push(char::from_u32(cp).unwrap_or('\u{FFFD}'));
+                                continue;
                             }
                         }
-                        out.push(char::from_u32(v as u32).unwrap_or('\u{FFFD}'));
-                        continue;
                     }
+                    out.push(char::from_u32(v as u32).unwrap_or('\u{FFFD}'));
+                    continue;
+                }
                 // Java throws "Malformed \uxxxx encoding"; keep it literally instead.
                 out.push_str("\\u");
             }

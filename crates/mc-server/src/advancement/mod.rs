@@ -9,9 +9,9 @@
 pub mod progress;
 pub mod recipe_book;
 pub mod recipe_display;
+pub mod stats;
 pub mod tree;
 pub mod triggers;
-pub mod stats;
 
 use std::path::PathBuf;
 

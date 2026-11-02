@@ -6,15 +6,15 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use super::{FeatureImpl, FeatureLoader};
-use crate::density::parse::{normalize_id, PResult};
 use crate::density::DfError;
+use crate::density::parse::{PResult, normalize_id};
 use crate::random::Rng;
 use crate::region::WorldGenRegion;
 use crate::structure::geom::{Axis, BlockPos, BoundingBox, Direction, Mirror, Rotation};
 use crate::structure::integration::RegionLevel;
 use crate::structure::place::place_in_world;
 use crate::structure::processor::{Processor, ProcessorRegistry};
-use crate::structure::template::{load_template, PlaceSettings, Template};
+use crate::structure::template::{PlaceSettings, Template, load_template};
 use crate::valueprov::Weighted;
 
 /// vanilla `Block.UPDATE_NONE` (`UPDATE_INVISIBLE | UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS`).
@@ -73,7 +73,8 @@ impl Fossil {
         if fossils.len() != overlays.len() {
             return Err(DfError("Fossil structure lists must be equal lengths".into()));
         }
-        let max_empty_corners = crate::valueprov::get(v, "max_empty_corners_allowed")?.as_i64().ok_or_else(|| DfError("max_empty_corners_allowed".into()))?;
+        let max_empty_corners =
+            crate::valueprov::get(v, "max_empty_corners_allowed")?.as_i64().ok_or_else(|| DfError("max_empty_corners_allowed".into()))?;
         if !(0..=7).contains(&max_empty_corners) {
             return Err(DfError("max_empty_corners_allowed out of range [0, 7]".into()));
         }
@@ -159,7 +160,12 @@ impl TemplateFeature {
                     let mut out = Vec::with_capacity(a.len());
                     for r in a {
                         let name = r.as_str().ok_or_else(|| DfError("rotation must be a string".into()))?;
-                        out.push(Rotation::ALL.into_iter().find(|x| x.name() == name).ok_or_else(|| DfError(format!("unknown rotation {name}")))?);
+                        out.push(
+                            Rotation::ALL
+                                .into_iter()
+                                .find(|x| x.name() == name)
+                                .ok_or_else(|| DfError(format!("unknown rotation {name}")))?,
+                        );
                     }
                     out
                 }

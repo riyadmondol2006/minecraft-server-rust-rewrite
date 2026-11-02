@@ -41,7 +41,9 @@ fn audit_rows(p: &Panel, action: &str) -> Vec<(String, String, bool, String)> {
         .db
         .with(|c| {
             let mut st = c.prepare("SELECT username, target, success, details FROM audit WHERE action=?1 ORDER BY id")?;
-            let v = st.query_map([action], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0, r.get(3)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let v = st
+                .query_map([action], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0, r.get(3)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(v)
         })
         .unwrap()
@@ -211,17 +213,23 @@ async fn skins_stopped_instance_edits_mcrs_toml() {
     let fields: Vec<&str> = v["fields"].as_array().unwrap().iter().map(|f| f["field"].as_str().unwrap()).collect();
     assert!(fields.iter().any(|f| f.contains("timeout")) && fields.iter().any(|f| f.contains("apply_delay")), "{fields:?}");
     let text = std::fs::read_to_string(dir.join("mcrs.toml")).unwrap();
-    assert_eq!(mc_skins::SkinsConfig::from_toml_document(&text).unwrap().providers.mineskin.api_key, "top-secret-key", "stored, and the invalid post wrote nothing");
+    assert_eq!(
+        mc_skins::SkinsConfig::from_toml_document(&text).unwrap().providers.mineskin.api_key,
+        "top-secret-key",
+        "stored, and the invalid post wrote nothing"
+    );
 
     // per-player actions need the running server; input is validated first
     let mut png = Vec::new();
     png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
     let (s, _) = op.raw("POST", "/instances/rs/skins/players/Steve/upload", Some((png, "application/octet-stream"))).await;
     assert_eq!(s, 422);
-    let (s, _) = op.raw("POST", "/instances/rs/skins/players/Steve/upload", Some((vec![0u8; (1 << 20) + 1], "application/octet-stream"))).await;
+    let (s, _) =
+        op.raw("POST", "/instances/rs/skins/players/Steve/upload", Some((vec![0u8; (1 << 20) + 1], "application/octet-stream"))).await;
     assert_eq!(s, 413);
     let skin = mc_panel::skins::encode_png(64, 64, &vec![200u8; 64 * 64 * 4]);
-    let (s, v) = op.raw("POST", "/instances/rs/skins/players/Steve/upload?variant=slim", Some((skin.clone(), "application/octet-stream"))).await;
+    let (s, v) =
+        op.raw("POST", "/instances/rs/skins/players/Steve/upload?variant=slim", Some((skin.clone(), "application/octet-stream"))).await;
     assert_eq!(s, 409, "{v}");
     let (s, _) = op.raw("POST", "/instances/rs/skins/players/Steve/upload?variant=huge", Some((skin, "application/octet-stream"))).await;
     assert_eq!(s, 422);

@@ -12,7 +12,9 @@ use mc_protocol::types::{BlockPos, Direction};
 
 use super::super::bonemeal::Source;
 use super::super::tags::keys;
-use super::super::{BlockBehaviour, BlockHit, EntityRef, HORIZONTAL, InteractionResult, PlaceContext, PosExt, flags, ids as B, props, registry, shapes};
+use super::super::{
+    BlockBehaviour, BlockHit, EntityRef, HORIZONTAL, InteractionResult, PlaceContext, PosExt, flags, ids as B, props, registry, shapes,
+};
 use crate::fluid::FluidKind;
 use crate::game::ctx::Ctx;
 
@@ -52,7 +54,8 @@ fn cactus_can_survive(ctx: &Ctx, pos: BlockPos) -> bool {
         }
     }
     let below = ctx.block_state(pos.below());
-    (below.block() == B::CACTUS || keys::SUPPORTS_CACTUS.state(below)) && !registry::is_instance(ctx.block_state(pos.above()).block(), "LiquidBlock")
+    (below.block() == B::CACTUS || keys::SUPPORTS_CACTUS.state(below))
+        && !registry::is_instance(ctx.block_state(pos.above()).block(), "LiquidBlock")
 }
 
 impl BlockBehaviour for Cactus {
@@ -594,7 +597,11 @@ impl BlockBehaviour for Bamboo {
             let top = pos.above_n(above + i);
             let top_state = ctx.block_state(top);
             let growth = top.above();
-            if total + i >= 16 || props::STAGE.int(top_state) == 1 || !ctx.block_state(growth).is_air() || !ctx.inside_build_height(growth.y) {
+            if total + i >= 16
+                || props::STAGE.int(top_state) == 1
+                || !ctx.block_state(growth).is_air()
+                || !ctx.inside_build_height(growth.y)
+            {
                 return;
             }
             grow_bamboo(ctx, top_state, top, total + i);

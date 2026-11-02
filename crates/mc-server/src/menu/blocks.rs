@@ -150,7 +150,9 @@ impl BlockBehaviour for CartographyTable {
         "CartographyTableBlock"
     }
     fn use_without_item(&self, _state: BlockState, ctx: &mut Ctx, pos: BlockPos, player: usize, _hit: &BlockHit) -> InteractionResult {
-        open(ctx, player, Component::translatable("container.cartography_table", vec![]), |_, id| super::station::cartography_menu(id, pos));
+        open(ctx, player, Component::translatable("container.cartography_table", vec![]), |_, id| {
+            super::station::cartography_menu(id, pos)
+        });
         stat(ctx, player, "minecraft:interact_with_cartography_table");
         InteractionResult::Success
     }
@@ -372,7 +374,15 @@ impl BlockBehaviour for Hopper {
         }
     }
     /// vanilla HopperBlock.neighborChanged: checkPoweredState
-    fn neighbor_changed(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, _changed: Block, _o: Option<crate::block::Orientation>, _moved: bool) {
+    fn neighbor_changed(
+        &self,
+        state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        _changed: Block,
+        _o: Option<crate::block::Orientation>,
+        _moved: bool,
+    ) {
         hopper_check_powered(ctx, pos, state);
     }
     fn affect_neighbors_after_removal(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, _moved: bool) {
@@ -414,7 +424,15 @@ impl BlockBehaviour for Dispenser {
         InteractionResult::Success
     }
     /// vanilla DispenserBlock.neighborChanged (trigger → 4-tick scheduled tick)
-    fn neighbor_changed(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, _changed: Block, _o: Option<crate::block::Orientation>, _moved: bool) {
+    fn neighbor_changed(
+        &self,
+        state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        _changed: Block,
+        _o: Option<crate::block::Orientation>,
+        _moved: bool,
+    ) {
         crate::block::dispenser::neighbor_changed(ctx, pos, state);
     }
     /// vanilla DispenserBlock.tick → dispenseFrom (DropperBlock.dispenseFrom for droppers)
@@ -456,7 +474,15 @@ impl BlockBehaviour for Crafter {
     fn set_placed_by(&self, ctx: &mut Ctx, pos: BlockPos, state: BlockState, _player: Option<usize>, _item: &crate::item::ItemStack) {
         crate::block::crafter::set_placed_by(ctx, pos, state);
     }
-    fn neighbor_changed(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, _changed: Block, _o: Option<crate::block::Orientation>, _moved: bool) {
+    fn neighbor_changed(
+        &self,
+        state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        _changed: Block,
+        _o: Option<crate::block::Orientation>,
+        _moved: bool,
+    ) {
         crate::block::crafter::neighbor_changed(ctx, pos, state);
     }
     fn tick(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos) {
@@ -508,7 +534,16 @@ impl BlockBehaviour for Lectern {
         }
         InteractionResult::Success
     }
-    fn use_item_on(&self, item: &crate::item::ItemStack, state: BlockState, ctx: &mut Ctx, pos: BlockPos, player: usize, main_hand: bool, _hit: &BlockHit) -> InteractionResult {
+    fn use_item_on(
+        &self,
+        item: &crate::item::ItemStack,
+        state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        player: usize,
+        main_hand: bool,
+        _hit: &BlockHit,
+    ) -> InteractionResult {
         if state.get("has_book") == Some("true") {
             return InteractionResult::TryEmptyHandInteraction;
         }
@@ -553,7 +588,11 @@ impl BlockBehaviour for Lectern {
         if state.get("has_book") != Some("true") {
             return 0;
         }
-        ctx.level.block_entity(pos).and_then(|be| be.logic_as::<super::lectern::LecternBlockEntity>()).map(|l| l.redstone_signal()).unwrap_or(0)
+        ctx.level
+            .block_entity(pos)
+            .and_then(|be| be.logic_as::<super::lectern::LecternBlockEntity>())
+            .map(|l| l.redstone_signal())
+            .unwrap_or(0)
     }
 }
 

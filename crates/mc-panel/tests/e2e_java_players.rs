@@ -14,7 +14,8 @@ const GAME: u16 = 25668;
 const MGMT: u16 = 25669;
 
 async fn act(c: &mut Client, players: &[&str], action: &str, params: Value) -> Value {
-    let (s, v) = c.post("/instances/j/players/action", json!({"action": action, "players": players, "params": params, "confirm": true})).await;
+    let (s, v) =
+        c.post("/instances/j/players/action", json!({"action": action, "players": players, "params": params, "confirm": true})).await;
     assert_eq!(s, 200, "{action}: {v}");
     println!("{action} {players:?} -> {}", v["results"]);
     v
@@ -38,8 +39,11 @@ async fn official_server_player_management() {
     let p = start_panel().await;
     let mut c = owner(&p).await;
     let (s, v) = c
-        .post("/instances", json!({"name": "E2E Java players", "id": "j", "kind": "java", "server_jar": jar, "accept_eula": true,
-            "server_port": GAME, "rpc_port": MGMT, "online_mode": false, "xms_mb": 512, "xmx_mb": 1536}))
+        .post(
+            "/instances",
+            json!({"name": "E2E Java players", "id": "j", "kind": "java", "server_jar": jar, "accept_eula": true,
+            "server_port": GAME, "rpc_port": MGMT, "online_mode": false, "xms_mb": 512, "xmx_mb": 1536}),
+        )
         .await;
     assert_eq!(s, 200, "{v}");
     let (s, v) = c.req("PATCH", "/instances/j", Some(json!({"tps_probe_secs": 0}))).await;
@@ -75,10 +79,13 @@ async fn official_server_player_management() {
     assert!(row["ping_ms"].is_null(), "ping is not available on the official server");
 
     // Injection attempts are rejected before anything reaches the console.
-    for bad in [json!({"action": "heal", "players": ["JavaBot\nstop"]}), json!({"action": "heal", "players": ["JavaBot stop"]}),
-                json!({"action": "give", "players": ["JavaBot"], "params": {"item": "minecraft:stone 1\nstop"}}),
-                json!({"action": "teleport", "players": ["JavaBot"], "params": {"x": 1, "y": "2\nstop", "z": 3}}),
-                json!({"action": "message", "players": ["JavaBot"], "params": {"text": "hi\nstop"}})] {
+    for bad in [
+        json!({"action": "heal", "players": ["JavaBot\nstop"]}),
+        json!({"action": "heal", "players": ["JavaBot stop"]}),
+        json!({"action": "give", "players": ["JavaBot"], "params": {"item": "minecraft:stone 1\nstop"}}),
+        json!({"action": "teleport", "players": ["JavaBot"], "params": {"x": 1, "y": "2\nstop", "z": 3}}),
+        json!({"action": "message", "players": ["JavaBot"], "params": {"text": "hi\nstop"}}),
+    ] {
         let (s, v) = c.post("/instances/j/players/action", bad.clone()).await;
         assert_eq!(s, 422, "{bad} -> {v}");
     }

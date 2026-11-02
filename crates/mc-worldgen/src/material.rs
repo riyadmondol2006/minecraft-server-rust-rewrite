@@ -8,14 +8,14 @@ use mc_data::{Block, BlockState};
 use serde_json::Value;
 
 use crate::biome::{BiomeRegistry, TemperatureNoises};
-use crate::density::parse::{field, int_value, normalize_id, Loader, PResult};
+use crate::density::parse::{Loader, PResult, field, int_value, normalize_id};
 use crate::density::{DfArc, DfError, NodeId, NoiseRef, Program, SamplerContext};
 use crate::generator::GeneratorCore;
 use crate::hash::sha256;
 use crate::mth;
 use crate::proto::{Hm, ProtoChunk};
 use crate::random::{PositionalRandomFactory, RandomSource};
-use crate::settings::{parse_block_state, NoiseGeneratorSettings};
+use crate::settings::{NoiseGeneratorSettings, parse_block_state};
 use crate::state::StateBuilder;
 use crate::tags::resolve_tag;
 use crate::terrain::NoiseChunk;
@@ -178,9 +178,8 @@ impl RuleParser<'_, '_> {
             Value::Object(_) => {
                 let ty = normalize_id(field(v, "type")?.as_str().unwrap_or(""));
                 let int = |k: &str| -> PResult<i32> { int_value(field(v, k)?) };
-                let boolean = |k: &str| -> PResult<bool> {
-                    field(v, k)?.as_bool().ok_or_else(|| DfError(format!("{k} must be a boolean")))
-                };
+                let boolean =
+                    |k: &str| -> PResult<bool> { field(v, k)?.as_bool().ok_or_else(|| DfError(format!("{k} must be a boolean"))) };
                 Ok(match ty.as_str() {
                     "minecraft:biome" => CondDef::Biome(Arc::new(self.biome_set(field(v, "biome_is")?, reg)?)),
                     "minecraft:noise_threshold" => {
@@ -416,13 +415,7 @@ impl MaterialSystem {
     }
 
     /// vanilla: `MaterialSystem.buildSurface`.
-    pub fn build_surface<'r>(
-        &self,
-        core: &GeneratorCore,
-        chunk: &mut ProtoChunk,
-        nc: &mut NoiseChunk,
-        region: &crate::proto::Region<'r>,
-    ) {
+    pub fn build_surface<'r>(&self, core: &GeneratorCore, chunk: &mut ProtoChunk, nc: &mut NoiseChunk, region: &crate::proto::Region<'r>) {
         let prog = &*core.state.program;
         let motion = &core.terrain.motion;
         let reg = &core.biomes;
@@ -455,7 +448,8 @@ impl MaterialSystem {
         let highest = chunk.highest_filled_section_index();
         let max_block_y = ((min_y >> 4) + highest) * 16 + 15;
         let full = nc.volume;
-        let narrowed = DensityVolume::unit(full.size_x, (max_block_y - full.min_y + 1).max(1), full.size_z, full.min_x, full.min_y, full.min_z);
+        let narrowed =
+            DensityVolume::unit(full.size_x, (max_block_y - full.min_y + 1).max(1), full.size_z, full.min_x, full.min_y, full.min_z);
         let gen_ctx = GenContext {
             min_gen_y: min_y.max(core.settings.noise.min_y),
             gen_depth: chunk.height.min(core.settings.noise.height),
@@ -631,7 +625,15 @@ impl MaterialSystem {
     }
 
     /// vanilla: `MaterialSystem.erodedBadlandsExtension`.
-    fn eroded_badlands_extension(&self, prog: &Program, chunk: &mut ProtoChunk, motion: &crate::proto::HmPreds, bx: i32, bz: i32, height: i32) {
+    fn eroded_badlands_extension(
+        &self,
+        prog: &Program,
+        chunk: &mut ProtoChunk,
+        motion: &crate::proto::HmPreds,
+        bx: i32,
+        bz: i32,
+        height: i32,
+    ) {
         let n = &prog.noises;
         let pillar_buffer = mth::min_d(
             (n[self.noises.badlands_surface as usize].get(bx as f64, 0.0, bz as f64) as f64 * 8.25).abs(),
@@ -709,10 +711,7 @@ impl MaterialSystem {
         while y >= min_surface {
             let cur = chunk.get(x, y, z);
             let place = (cur.is_air() && y < extension_top as i32 && random.next_double() > 0.01)
-                || (cur.block() == sb.water
-                    && y > extension_bottom as i32
-                    && y < self.sea_level
-                    && random.next_double() > 0.15);
+                || (cur.block() == sb.water && y > extension_bottom as i32 && y < self.sea_level && random.next_double() > 0.15);
             if place && !chunk.is_outside(y) {
                 if snow_depth <= max_snow_depth && y > min_snow_height {
                     chunk.set_block_state(x, y, z, sb.snow_block, motion);
@@ -854,8 +853,8 @@ impl RuleCtx<'_> {
     fn surface_secondary(&mut self) -> f64 {
         if self.last_secondary != self.last_xz {
             self.last_secondary = self.last_xz;
-            self.secondary = self.prog.noises[self.sys.noises.surface_secondary as usize]
-                .get(self.block_x as f64, 0.0, self.block_z as f64) as f64;
+            self.secondary =
+                self.prog.noises[self.sys.noises.surface_secondary as usize].get(self.block_x as f64, 0.0, self.block_z as f64) as f64;
         }
         self.secondary
     }
@@ -936,7 +935,16 @@ enum Rule {
     Bandlands,
     Sequence(Vec<Rule>),
     Condition(Cond, Box<Rule>),
-    OreVein { density: Getter, richness: Getter, gap: Getter, random: PositionalRandomFactory, ore: BlockState, raw_ore: BlockState, filler: BlockState, chance: f32 },
+    OreVein {
+        density: Getter,
+        richness: Getter,
+        gap: Getter,
+        random: PositionalRandomFactory,
+        ore: BlockState,
+        raw_ore: BlockState,
+        filler: BlockState,
+        chance: f32,
+    },
 }
 
 enum LazyKind {
@@ -1093,8 +1101,7 @@ fn compute_lazy(kind: &LazyKind, ctx: &mut RuleCtx) -> bool {
         }
         LazyKind::Water { offset, mul, add_stone_depth } => {
             ctx.water_height == i32::MIN
-                || ctx.block_y + if *add_stone_depth { ctx.stone_above } else { 0 }
-                    >= ctx.water_height + offset + ctx.surface_depth * mul
+                || ctx.block_y + if *add_stone_depth { ctx.stone_above } else { 0 } >= ctx.water_height + offset + ctx.surface_depth * mul
         }
         LazyKind::Steep => ctx.gradient_x <= -4 || ctx.gradient_z >= 4,
         LazyKind::Hole => ctx.surface_depth <= 0,

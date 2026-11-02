@@ -103,10 +103,9 @@ impl NameSet {
 fn set_elements(v: &Value) -> PResult<Vec<String>> {
     match v {
         Value::String(s) => Ok(vec![s.clone()]),
-        Value::Array(a) => a
-            .iter()
-            .map(|e| e.as_str().map(str::to_owned).ok_or_else(|| "holder set elements must be ids".to_owned()))
-            .collect(),
+        Value::Array(a) => {
+            a.iter().map(|e| e.as_str().map(str::to_owned).ok_or_else(|| "holder set elements must be ids".to_owned())).collect()
+        }
         _ => Err("expected a holder set (id, #tag or list of ids)".into()),
     }
 }
@@ -235,10 +234,7 @@ impl Doubles {
                 let x = n.as_f64().unwrap_or(0.0);
                 Doubles { min: Some(x), max: Some(x) }
             }
-            Value::Object(o) => Doubles {
-                min: o.get("min").and_then(|v| v.as_f64()),
-                max: o.get("max").and_then(|v| v.as_f64()),
-            },
+            Value::Object(o) => Doubles { min: o.get("min").and_then(|v| v.as_f64()), max: o.get("max").and_then(|v| v.as_f64()) },
             _ => return Err("expected a double range".into()),
         };
         if let (Some(a), Some(b)) = (b.min, b.max)
@@ -304,9 +300,7 @@ pub fn compare_nbt(expected: Option<&Tag>, actual: Option<&Tag>, partial: bool) 
         return false;
     }
     match (e, a) {
-        (Tag::Compound(ec), Tag::Compound(ac)) => {
-            ac.len() >= ec.len() && ec.iter().all(|(k, v)| compare_nbt(Some(v), ac.get(k), partial))
-        }
+        (Tag::Compound(ec), Tag::Compound(ac)) => ac.len() >= ec.len() && ec.iter().all(|(k, v)| compare_nbt(Some(v), ac.get(k), partial)),
         (Tag::List(el), Tag::List(al)) if partial => {
             if el.is_empty() {
                 return al.is_empty();
@@ -340,12 +334,24 @@ pub struct ComponentMatchers {
 /// vanilla `DataComponentPredicate` types (`DataComponentPredicates`)
 #[derive(Clone, Debug)]
 pub enum ComponentPredicate {
-    Damage { durability: Ints, damage: Ints },
-    Enchantments { stored: bool, list: Vec<EnchantmentPredicate> },
-    Potions { potions: Option<NameSet>, effects: Option<Value> },
+    Damage {
+        durability: Ints,
+        damage: Ints,
+    },
+    Enchantments {
+        stored: bool,
+        list: Vec<EnchantmentPredicate>,
+    },
+    Potions {
+        potions: Option<NameSet>,
+        effects: Option<Value>,
+    },
     CustomData(NbtPredicate),
     JukeboxPlayable(Option<NameSet>),
-    Trim { material: Option<NameSet>, pattern: Option<NameSet> },
+    Trim {
+        material: Option<NameSet>,
+        pattern: Option<NameSet>,
+    },
     /// vanilla `AnyValue`: a component type used as predicate type (component present)
     AnyValue(String),
     /// Parsed type mcrs cannot evaluate yet (evaluates to false).

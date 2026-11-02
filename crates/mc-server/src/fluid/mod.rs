@@ -16,9 +16,9 @@
 
 pub mod bubble_column;
 pub mod container;
-pub mod liquid_block;
 #[cfg(test)]
 mod flow_tests;
+pub mod liquid_block;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -27,12 +27,12 @@ use std::sync::OnceLock;
 use mc_data::BlockState;
 use mc_protocol::types::{BlockPos, Direction};
 
+use crate::block::PosExt;
 use crate::block::ids as B;
 use crate::block::props;
 use crate::block::shapes::merged_face_occludes;
 use crate::block::tags::keys;
 use crate::block::{HORIZONTAL, StateExt};
-use crate::block::PosExt;
 use crate::game::ctx::Ctx;
 use crate::ticks::FluidType;
 
@@ -311,7 +311,11 @@ pub fn fluid_state(s: BlockState) -> FluidState {
                         "minecraft:flowing_lava" => FluidKind::FlowingLava,
                         _ => FluidKind::Empty,
                     };
-                    if kind == FluidKind::Empty { FluidState::EMPTY } else { FluidState { kind, amount: f.amount.clamp(1, 8), falling: false } }
+                    if kind == FluidKind::Empty {
+                        FluidState::EMPTY
+                    } else {
+                        FluidState { kind, amount: f.amount.clamp(1, 8), falling: false }
+                    }
                 };
                 pack(fs)
             })
@@ -483,7 +487,10 @@ pub fn get_new_liquid(ctx: &Ctx, fam: Family, pos: BlockPos, state: BlockState) 
     let above_pos = pos.above();
     let above = ctx.block_state(above_pos);
     let above_fluid = fluid_state(above);
-    if !above_fluid.is_empty() && above_fluid.family() == Some(fam) && can_pass_through_wall(ctx, Direction::Up, pos, state, above_pos, above) {
+    if !above_fluid.is_empty()
+        && above_fluid.family() == Some(fam)
+        && can_pass_through_wall(ctx, Direction::Up, pos, state, above_pos, above)
+    {
         return FluidState::flowing(fam, 8, true);
     }
     let amount = highest - fam.drop_off(ctx);
@@ -506,11 +513,19 @@ fn wall_shape(state: BlockState, pos: BlockPos) -> crate::physics::shape::Placed
 
 /// vanilla `FlowingFluid.canPassThroughWall` (the result for non-dynamic shapes depends only on
 /// the two states and the direction, so it is cached like vanilla's `OCCLUSION_CACHE`).
-pub fn can_pass_through_wall(_ctx: &Ctx, dir: Direction, source_pos: BlockPos, source: BlockState, target_pos: BlockPos, target: BlockState) -> bool {
+pub fn can_pass_through_wall(
+    _ctx: &Ctx,
+    dir: Direction,
+    source_pos: BlockPos,
+    source: BlockState,
+    target_pos: BlockPos,
+    target: BlockState,
+) -> bool {
     thread_local! {
         static CACHE: RefCell<HashMap<(u16, u16, u8), bool>> = RefCell::new(HashMap::new());
     }
-    let dynamic = crate::block::vanilla::DYNAMIC_SHAPE[source.block().0 as usize] || crate::block::vanilla::DYNAMIC_SHAPE[target.block().0 as usize];
+    let dynamic =
+        crate::block::vanilla::DYNAMIC_SHAPE[source.block().0 as usize] || crate::block::vanilla::DYNAMIC_SHAPE[target.block().0 as usize];
     let key = (source.0, target.0, dir as u8);
     if !dynamic && let Some(v) = CACHE.with(|c| c.borrow().get(&key).copied()) {
         return v;
@@ -650,7 +665,8 @@ fn can_pass_through(
     test: BlockState,
     test_fluid: FluidState,
 ) -> bool {
-    can_maybe_pass_through(ctx, fam, source_pos, source, dir, test_pos, test, test_fluid) && can_hold_specific_fluid(ctx, test_pos, test, fluid)
+    can_maybe_pass_through(ctx, fam, source_pos, source, dir, test_pos, test, test_fluid)
+        && can_hold_specific_fluid(ctx, test_pos, test, fluid)
 }
 
 /// vanilla `FlowingFluid.canMaybePassThrough`
@@ -698,7 +714,8 @@ pub fn get_spread(ctx: &Ctx, fam: Family, pos: BlockPos, state: BlockState) -> V
             continue;
         }
         let sc = sc.get_or_insert_with(|| SpreadContext { origin: pos, states: HashMap::new(), holes: HashMap::new() });
-        let distance = if sc.is_hole(ctx, fam, test_pos) { 0 } else { get_slope_distance(ctx, fam, test_pos, 1, d.opposite(), test_state, sc) };
+        let distance =
+            if sc.is_hole(ctx, fam, test_pos) { 0 } else { get_slope_distance(ctx, fam, test_pos, 1, d.opposite(), test_state, sc) };
         if distance < lowest {
             result = [None; 6];
         }

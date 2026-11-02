@@ -88,7 +88,8 @@ pub fn write_config(dir: &Path, json: serde_json::Value) -> Result<SkinsConfig, 
     if back.clone().sanitized() != cfg.clone().sanitized() {
         return Err(ConfigWriteError::Other("mcrs.toml [skins] did not read back identically; not written".into()));
     }
-    crate::fsutil::write_atomic(&dir.join(MCRS_TOML), new.as_bytes()).map_err(|e| ConfigWriteError::Other(format!("writing mcrs.toml: {e}")))?;
+    crate::fsutil::write_atomic(&dir.join(MCRS_TOML), new.as_bytes())
+        .map_err(|e| ConfigWriteError::Other(format!("writing mcrs.toml: {e}")))?;
     Ok(back)
 }
 
@@ -241,7 +242,13 @@ pub fn decode_skin_rgba(data: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
                 4 => {
                     let p = a + b - c;
                     let (pa, pb, pc) = ((p - a).abs(), (p - b).abs(), (p - c).abs());
-                    if pa <= pb && pa <= pc { a } else if pb <= pc { b } else { c }
+                    if pa <= pb && pa <= pc {
+                        a
+                    } else if pb <= pc {
+                        b
+                    } else {
+                        c
+                    }
                 }
                 _ => return Err("bad PNG filter".into()),
             };
@@ -405,8 +412,14 @@ mod tests {
     #[test]
     fn texture_allow_list_blocks_ssrf() {
         let h = "0123456789abcdef0123456789abcdef";
-        assert_eq!(canonical_texture_url(&format!("http://textures.minecraft.net/texture/{h}")).unwrap(), format!("https://textures.minecraft.net/texture/{h}"));
-        assert_eq!(canonical_texture_url(&format!("https://TEXTURES.minecraft.net/texture/{}", h.to_uppercase())).unwrap(), format!("https://textures.minecraft.net/texture/{h}"));
+        assert_eq!(
+            canonical_texture_url(&format!("http://textures.minecraft.net/texture/{h}")).unwrap(),
+            format!("https://textures.minecraft.net/texture/{h}")
+        );
+        assert_eq!(
+            canonical_texture_url(&format!("https://TEXTURES.minecraft.net/texture/{}", h.to_uppercase())).unwrap(),
+            format!("https://textures.minecraft.net/texture/{h}")
+        );
         for bad in [
             format!("http://127.0.0.1/texture/{h}"),
             format!("http://localhost/texture/{h}"),

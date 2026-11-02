@@ -54,11 +54,7 @@ impl ServerKeyPair {
     pub fn generate() -> Result<Self, CryptError> {
         let mut rng = rand::thread_rng();
         let private = RsaPrivateKey::new(&mut rng, 1024).map_err(|e| CryptError::Rsa(e.to_string()))?;
-        let public_der = RsaPublicKey::from(&private)
-            .to_public_key_der()
-            .map_err(|e| CryptError::Rsa(e.to_string()))?
-            .as_bytes()
-            .to_vec();
+        let public_der = RsaPublicKey::from(&private).to_public_key_der().map_err(|e| CryptError::Rsa(e.to_string()))?.as_bytes().to_vec();
         Ok(ServerKeyPair { private, public_der })
     }
     /// vanilla: Crypt.decryptUsingKey (RSA/ECB/PKCS1Padding)
@@ -76,8 +72,7 @@ impl ServerKeyPair {
 pub fn encrypt_with_public_key(public_der: &[u8], data: &[u8]) -> Result<Vec<u8>, CryptError> {
     use rsa::pkcs8::DecodePublicKey;
     let key = RsaPublicKey::from_public_key_der(public_der).map_err(|e| CryptError::Rsa(e.to_string()))?;
-    key.encrypt(&mut rand::thread_rng(), Pkcs1v15Encrypt, data)
-        .map_err(|e| CryptError::Rsa(e.to_string()))
+    key.encrypt(&mut rand::thread_rng(), Pkcs1v15Encrypt, data).map_err(|e| CryptError::Rsa(e.to_string()))
 }
 
 /// vanilla: `new BigInteger(Crypt.digestData(serverId, publicKey, secretKey)).toString(16)` —

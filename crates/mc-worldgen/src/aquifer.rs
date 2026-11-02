@@ -343,9 +343,7 @@ impl NoiseAquifer {
             }
             return Some(fluid_state);
         }
-        if fluid_state.block() == self.blocks.water_block
-            && self.picker.compute(x, y - 1, z).at(y - 1).block() == self.blocks.lava_block
-        {
+        if fluid_state.block() == self.blocks.water_block && self.picker.compute(x, y - 1, z).at(y - 1).block() == self.blocks.lava_block {
             self.should_schedule_fluid_update = true;
             return Some(fluid_state);
         }
@@ -377,9 +375,8 @@ impl NoiseAquifer {
         let may23 = sim23 >= FLOWING_UPDATE_SIMILARITY && s2 != s3;
         let may13 = sim13 >= FLOWING_UPDATE_SIMILARITY && s1 != s3;
         if !may12 && !may23 && !may13 {
-            self.should_schedule_fluid_update = sim13 >= FLOWING_UPDATE_SIMILARITY
-                && similarity(d1, d4) >= FLOWING_UPDATE_SIMILARITY
-                && s1 != self.status(prog, ctx, i4);
+            self.should_schedule_fluid_update =
+                sim13 >= FLOWING_UPDATE_SIMILARITY && similarity(d1, d4) >= FLOWING_UPDATE_SIMILARITY && s1 != self.status(prog, ctx, i4);
         } else {
             self.should_schedule_fluid_update = true;
         }
@@ -542,4 +539,3 @@ impl NoiseAquifer {
         t
     }
 }
-

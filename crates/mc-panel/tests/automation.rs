@@ -113,7 +113,8 @@ async fn failed_job_and_failed_backup_alert() {
     let mut c = owner(&p).await;
     java_instance(&p, &mut c, "fj").await;
     // a console command while the server is stopped fails
-    let jid = create_job(&mut c, "fj", json!({"name": "say", "kind": "command", "cron": "0 4 * * *", "params": {"command": "say hi"}})).await;
+    let jid =
+        create_job(&mut c, "fj", json!({"name": "say", "kind": "command", "cron": "0 4 * * *", "params": {"command": "say hi"}})).await;
     let (s, _) = c.post(&format!("/instances/fj/jobs/{jid}/run"), json!({})).await;
     assert_eq!(s, 202);
     let a = wait_for(&mut c, "/alerts?instance=fj", 10, |v| v.as_array().unwrap().iter().any(|a| a["kind"] == "job_failed")).await;
@@ -211,11 +212,15 @@ async fn pregen_shows_process_usage_while_running() {
     tokio::spawn(mc_panel::metrics::run_sampler_every(p.app.clone(), Duration::from_secs(2)));
     let mut c = owner(&p).await;
     let (s, v) = c
-        .post("/instances", json!({"name": "pregen", "id": "pg", "kind": "rust", "binary": bin, "vanilla_jar": jar, "accept_eula": true,
-            "server_port": 25970, "rpc_port": 25971, "online_mode": false}))
+        .post(
+            "/instances",
+            json!({"name": "pregen", "id": "pg", "kind": "rust", "binary": bin, "vanilla_jar": jar, "accept_eula": true,
+            "server_port": 25970, "rpc_port": 25971, "online_mode": false}),
+        )
         .await;
     assert_eq!(s, 200, "{v}");
-    let (s, v) = c.req("PUT", "/instances/pg/properties", Some(json!({"changes": {"view-distance": "3", "simulation-distance": "3"}}))).await;
+    let (s, v) =
+        c.req("PUT", "/instances/pg/properties", Some(json!({"changes": {"view-distance": "3", "simulation-distance": "3"}}))).await;
     assert_eq!(s, 200, "{v}");
     let (s, v) = c.post("/instances/pg/start", json!({})).await;
     assert!(s.is_success(), "{v}");

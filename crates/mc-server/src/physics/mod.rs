@@ -62,14 +62,7 @@ impl Aabb {
     }
     /// vanilla: AABB.move
     pub fn moved(&self, d: Vec3) -> Aabb {
-        Aabb::new(
-            self.min[0] + d.x,
-            self.min[1] + d.y,
-            self.min[2] + d.z,
-            self.max[0] + d.x,
-            self.max[1] + d.y,
-            self.max[2] + d.z,
-        )
+        Aabb::new(self.min[0] + d.x, self.min[1] + d.y, self.min[2] + d.z, self.max[0] + d.x, self.max[1] + d.y, self.max[2] + d.z)
     }
     /// vanilla: AABB.expandTowards
     pub fn expand_towards(&self, d: Vec3) -> Aabb {
@@ -114,11 +107,7 @@ impl Aabb {
         (self.xsize() + self.ysize() + self.zsize()) / 3.0
     }
     pub fn center(&self) -> Vec3 {
-        Vec3::new(
-            (self.min[0] + self.max[0]) / 2.0,
-            (self.min[1] + self.max[1]) / 2.0,
-            (self.min[2] + self.max[2]) / 2.0,
-        )
+        Vec3::new((self.min[0] + self.max[0]) / 2.0, (self.min[1] + self.max[1]) / 2.0, (self.min[2] + self.max[2]) / 2.0)
     }
     /// vanilla: AABB.getBottomCenter
     pub fn bottom_center(&self) -> Vec3 {

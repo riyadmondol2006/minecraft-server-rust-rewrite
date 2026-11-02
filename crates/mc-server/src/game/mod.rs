@@ -9,8 +9,8 @@ pub mod handlers;
 pub mod inventory;
 pub mod level;
 pub mod movement;
-pub mod player;
 pub mod perf_report; // feature D: mcrs:perf/report
+pub mod player;
 pub mod pregen;
 pub mod rpc;
 pub mod skins;
@@ -27,9 +27,9 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError};
 use mc_data::BlockState;
+use mc_protocol::Component;
 use mc_protocol::packets::play::{self, SpawnInfo, info_action};
 use mc_protocol::types::Vec3;
-use mc_protocol::Component;
 use mc_world::ChunkPos;
 use mc_worldgen::flat::FlatGenerator;
 
@@ -37,10 +37,10 @@ use crate::chunk::WorldGen;
 use sha2::{Digest, Sha256};
 use tracing::{error, info, warn};
 
-use crate::shared::{ConnId, GameMsg, JoinRequest, OnlinePlayer, Shared};
-use level::Level;
 use crate::item::ItemStack;
+use crate::shared::{ConnId, GameMsg, JoinRequest, OnlinePlayer, Shared};
 use ctx::{Deferred, EntityIds};
+use level::Level;
 use player::{Abilities, ChunkSender, INVENTORY_SLOTS, Player, view_positions};
 use world::{GeneratorSettings, WorldState};
 
@@ -123,16 +123,10 @@ impl Game {
         // parallel work the tick thread waits for (chunk packets): its own small pool at normal
         // priority, so it is never queued behind (niced) generation jobs
         let tick_threads = (std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) / 2).clamp(1, 4);
-        let tick_pool = Arc::new(
-            rayon::ThreadPoolBuilder::new().num_threads(tick_threads).thread_name(|i| format!("mcrs-tickpool-{i}")).build()?,
-        );
+        let tick_pool =
+            Arc::new(rayon::ThreadPoolBuilder::new().num_threads(tick_threads).thread_name(|i| format!("mcrs-tickpool-{i}")).build()?);
         let io_threads = shared.engine.threads.io_threads.clamp(1, 64);
-        let io_pool = Arc::new(
-            rayon::ThreadPoolBuilder::new()
-                .num_threads(io_threads)
-                .thread_name(|i| format!("mcrs-io-{i}"))
-                .build()?,
-        );
+        let io_pool = Arc::new(rayon::ThreadPoolBuilder::new().num_threads(io_threads).thread_name(|i| format!("mcrs-io-{i}")).build()?);
         let dim = data
             .dimension_types
             .get("minecraft:overworld")
@@ -182,7 +176,8 @@ impl Game {
             let g = mc_worldgen::NoiseChunkGenerator::new(source.as_ref(), name, world.seed, ids).map_err(|e| anyhow::anyhow!("{e}"))?;
             let Some(reg) = &registry else { return Ok(WorldGen::noise(name, g, None)) };
             // the structure generator owns a separate noise generator (an Arc cycle otherwise)
-            let sg_noise = mc_worldgen::NoiseChunkGenerator::new(source.as_ref(), name, world.seed, ids).map_err(|e| anyhow::anyhow!("{e}"))?;
+            let sg_noise =
+                mc_worldgen::NoiseChunkGenerator::new(source.as_ref(), name, world.seed, ids).map_err(|e| anyhow::anyhow!("{e}"))?;
             let sg = mc_worldgen::structure::StructureGenerator::new(reg.clone(), sg_noise).map_err(|e| anyhow::anyhow!("{e:?}"))?;
             let manager = Arc::new(mc_worldgen::structure::integration::StructureManager::new(sg));
             let hooks = Arc::new(crate::chunk::LockedHooks { inner: manager.clone(), lock: Arc::new(parking_lot::Mutex::new(())) });
@@ -347,11 +342,7 @@ impl Game {
                     && next_tick.saturating_duration_since(last_overload_warning) >= Duration::from_secs(10) + tick_len * 100
                 {
                     let ticks = (behind.as_nanos() / tick_len.as_nanos()) as u32;
-                    warn!(
-                        "Can't keep up! Is the server overloaded? Running {}ms or {} ticks behind",
-                        behind.as_millis(),
-                        ticks
-                    );
+                    warn!("Can't keep up! Is the server overloaded? Running {}ms or {} ticks behind", behind.as_millis(), ticks);
                     // mcrs: which phase was slow (logging & diagnostics)
                     if let Some(b) = crate::logging::take_slowest_tick() {
                         warn!("Slowest tick since the last warning: {b}");
@@ -551,9 +542,7 @@ impl Game {
             }
             GameMsg::KickDuplicate { id, done } => {
                 while let Some(i) = self.players.iter().position(|p| p.profile.id == id) {
-                    self.players[i]
-                        .out
-                        .disconnect(Component::translatable("multiplayer.disconnect.duplicate_login", vec![]));
+                    self.players[i].out.disconnect(Component::translatable("multiplayer.disconnect.duplicate_login", vec![]));
                     self.remove_player(i, "duplicate login");
                 }
                 let _ = done.send(());
@@ -762,10 +751,7 @@ impl Game {
         p.last_good = p.pos;
         skins::on_join(self, &mut p); // skins hook: saved skin into the profile before it is broadcast
         let addr = if props.log_ips { p.addr.to_string() } else { "<ip address withheld>".into() };
-        info!(
-            "{}[/{}] logged in with entity id {} at ({}, {}, {})",
-            p.profile.name, addr, p.entity_id, p.pos.x, p.pos.y, p.pos.z
-        );
+        info!("{}[/{}] logged in with entity id {} at ({}, {}, {})", p.profile.name, addr, p.entity_id, p.pos.x, p.pos.y, p.pos.z);
         {
             let mut lists = self.shared.lists.lock();
             lists.usercache.touch(&id, &p.profile.name);
@@ -794,8 +780,7 @@ impl Game {
         // vanilla: sendPlayerPermissionLevel → entity event 24..=28
         p.send(&play::EntityEvent { entity_id: p.entity_id, event: (24 + p.op_level.clamp(0, 4)) as i8 });
         p.send(&commands::commands_packet_for(&self.shared, p.op_level));
-        let joined = Component::translatable("multiplayer.player.joined", vec![Component::text(p.profile.name.clone())])
-            .color("yellow");
+        let joined = Component::translatable("multiplayer.player.joined", vec![Component::text(p.profile.name.clone())]).color("yellow");
         self.broadcast_system(joined);
         let (pos, yr, xr) = (p.pos, p.y_rot, p.x_rot);
         p.teleport(self.tick, pos, yr, xr);
@@ -848,10 +833,7 @@ impl Game {
         }
         // vanilla UpdateRecipes + sendInitialRecipeBook (agent C hook)
         crate::advancement::recipe_book::send_on_join(&p);
-        p.send(&play::SetEntityData {
-            id: p.entity_id,
-            values: vec![(16, play::EntityDataValue::Byte(p.info.model_customisation as i8))],
-        });
+        p.send(&play::SetEntityData { id: p.entity_id, values: vec![(16, play::EntityDataValue::Byte(p.info.model_customisation as i8))] });
         p.last_sent_data = entity_data(&p);
         p.last_equipment = Vec::new();
         p.send(&play::SetHealth { health: p.health, food: p.food, saturation: p.saturation });
@@ -899,7 +881,10 @@ impl Game {
         {
             let li = self.players[i].level;
             let mut ctx = self.ctx(li);
-            let mut inv = std::mem::replace(&mut ctx.players[i].inventory_menu, crate::menu::Menu::new(0, crate::menu::MenuKind::Inventory, Vec::new()));
+            let mut inv = std::mem::replace(
+                &mut ctx.players[i].inventory_menu,
+                crate::menu::Menu::new(0, crate::menu::MenuKind::Inventory, Vec::new()),
+            );
             inv.removed(&mut ctx, i);
             ctx.players[i].inventory_menu = inv;
             if let Some(mut m) = ctx.players[i].container_menu.take() {
@@ -917,8 +902,7 @@ impl Game {
         skins::on_disconnect(self, p.profile.id); // skins hook
         crate::item::resources::player_left(&p.profile.id); // agent C hook
         info!("{} lost connection: {reason}", p.profile.name);
-        let left = Component::translatable("multiplayer.player.left", vec![Component::text(p.profile.name.clone())])
-            .color("yellow");
+        let left = Component::translatable("multiplayer.player.left", vec![Component::text(p.profile.name.clone())]).color("yellow");
         self.broadcast_system(left);
         self.broadcast(&play::PlayerInfoRemove { ids: vec![p.profile.id] });
         for o in &mut self.players {
@@ -1105,11 +1089,8 @@ impl Game {
             return;
         }
         for li in 0..self.levels.len() {
-            let all: Vec<ChunkPos> = plans
-                .iter()
-                .filter(|(i, _)| self.players[*i].level == li)
-                .flat_map(|(_, v)| v.iter().copied())
-                .collect();
+            let all: Vec<ChunkPos> =
+                plans.iter().filter(|(i, _)| self.players[*i].level == li).flat_map(|(_, v)| v.iter().copied()).collect();
             self.levels[li].encode_missing(&all);
         }
         for (i, chunks) in plans {
@@ -1327,10 +1308,7 @@ fn flat_generator(
     min_y: i32,
     height: u32,
 ) -> anyhow::Result<FlatGenerator> {
-    let biome_id = data
-        .registries
-        .biome_id(biome)
-        .ok_or_else(|| anyhow::anyhow!("unknown biome {biome} in flat settings"))?;
+    let biome_id = data.registries.biome_id(biome).ok_or_else(|| anyhow::anyhow!("unknown biome {biome} in flat settings"))?;
     let mut l = Vec::new();
     for (b, h) in layers {
         let s = BlockState::parse(b).ok_or_else(|| anyhow::anyhow!("unknown block {b} in flat settings"))?;

@@ -17,7 +17,12 @@ const SOUND_SOURCE_RECORDS: i32 = 2;
 /// vanilla `ItemStack.is(TagKey<Item>)` from the synced tag data (rarely used here).
 pub fn item_in_tag(ctx: &Ctx, item: i32, tag: &str) -> bool {
     let tag = tag.trim_start_matches('#');
-    ctx.data().tags_packet.registries.iter().filter(|r| r.registry == "minecraft:item").any(|r| r.tags.iter().any(|t| t.name == tag && t.entries.contains(&item)))
+    ctx.data()
+        .tags_packet
+        .registries
+        .iter()
+        .filter(|r| r.registry == "minecraft:item")
+        .any(|r| r.tags.iter().any(|t| t.name == tag && t.entries.contains(&item)))
 }
 
 // ---- redstone lamp -----------------------------------------------------------------------------
@@ -256,7 +261,16 @@ impl BlockBehaviour for Note {
             ctx.set_block_and_update(pos, props::POWERED.with_bool(state, signal));
         }
     }
-    fn use_item_on(&self, item: &crate::item::ItemStack, _state: BlockState, ctx: &mut Ctx, _pos: BlockPos, _player: usize, _main: bool, hit: &BlockHit) -> InteractionResult {
+    fn use_item_on(
+        &self,
+        item: &crate::item::ItemStack,
+        _state: BlockState,
+        ctx: &mut Ctx,
+        _pos: BlockPos,
+        _player: usize,
+        _main: bool,
+        hit: &BlockHit,
+    ) -> InteractionResult {
         if hit.face == Direction::Up && item_in_tag(ctx, item.item, "minecraft:note_block_top_instruments") {
             return InteractionResult::Pass;
         }
@@ -285,7 +299,15 @@ impl BlockBehaviour for Note {
         }
         // vanilla playSeededSound(..., RECORDS, 3.0, pitch, level.getRandom().nextLong())
         let seed = ctx.level.random.next_long();
-        play_seeded(ctx, Vec3::new(pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5), sound, SOUND_SOURCE_RECORDS, 3.0, pitch, seed);
+        play_seeded(
+            ctx,
+            Vec3::new(pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5),
+            sound,
+            SOUND_SOURCE_RECORDS,
+            3.0,
+            pitch,
+            seed,
+        );
         true
     }
 }

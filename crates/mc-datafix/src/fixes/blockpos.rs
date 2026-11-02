@@ -5,7 +5,8 @@ use crate::engine::{Fix, Rule};
 use crate::types::TypeRef as R;
 use crate::value::Value;
 
-const PATROLLING: [&str; 6] = ["minecraft:witch", "minecraft:ravager", "minecraft:pillager", "minecraft:illusioner", "minecraft:evoker", "minecraft:vindicator"];
+const PATROLLING: [&str; 6] =
+    ["minecraft:witch", "minecraft:ravager", "minecraft:pillager", "minecraft:illusioner", "minecraft:evoker", "minecraft:vindicator"];
 
 /// `Dynamic.renameAndFixField(old, new, fixBlockPos)`
 fn rename_pos(v: &mut Value, old: &str, new: &str) {

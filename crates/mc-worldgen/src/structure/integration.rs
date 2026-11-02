@@ -221,7 +221,8 @@ impl StructureHooks for StructureManager {
         let mut out = Vec::new();
         for (structure, sources) in refs.iter() {
             // after-place steps that walk every piece of the start
-            let whole = matches!(self.g.reg.structures[*structure].kind, super::StructureKind::Mansion | super::StructureKind::DesertPyramid);
+            let whole =
+                matches!(self.g.reg.structures[*structure].kind, super::StructureKind::Mansion | super::StructureKind::DesertPyramid);
             for c in sources {
                 for m in self.starts_at(*c).iter() {
                     let st = m.lock().unwrap_or_else(|e| e.into_inner());

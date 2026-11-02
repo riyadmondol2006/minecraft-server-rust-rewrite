@@ -1001,7 +1001,9 @@ impl Selector {
 
     fn sort_and_limit(&self, g: &Game, pos: Vec3, mut v: Vec<Target>) -> Vec<Target> {
         if v.len() > 1 {
-            let dist = |t: &Target| facts(g, *t).map(|f| (f.pos.x - pos.x).powi(2) + (f.pos.y - pos.y).powi(2) + (f.pos.z - pos.z).powi(2)).unwrap_or(f64::MAX);
+            let dist = |t: &Target| {
+                facts(g, *t).map(|f| (f.pos.x - pos.x).powi(2) + (f.pos.y - pos.y).powi(2) + (f.pos.z - pos.z).powi(2)).unwrap_or(f64::MAX)
+            };
             match self.order {
                 Order::Arbitrary => {}
                 Order::Nearest => v.sort_by(|a, b| dist(a).total_cmp(&dist(b))),
@@ -1181,6 +1183,8 @@ mod tests {
         assert_eq!(e.cursor, 0);
         let mut r = StringReader::new("@e[type=pig]");
         assert!(parse_entity_argument(&mut r, &src, false, true).unwrap_err().plain().contains("argument.player.entities"));
-        assert!(slot_index("container.5") == Some(vec![5]) && slot_index("armor.*").unwrap().len() == 5 && slot_index("hotbar.9").is_none());
+        assert!(
+            slot_index("container.5") == Some(vec![5]) && slot_index("armor.*").unwrap().len() == 5 && slot_index("hotbar.9").is_none()
+        );
     }
 }

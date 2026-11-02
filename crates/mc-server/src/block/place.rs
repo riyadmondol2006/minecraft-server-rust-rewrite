@@ -36,8 +36,9 @@ pub struct PlaceContext {
 impl PlaceContext {
     /// vanilla `new BlockPlaceContext(level, player, hand, item, hit)`.
     pub fn new(ctx: &Ctx, player: Option<usize>, main_hand: bool, item: ItemStack, hit: BlockHit) -> PlaceContext {
-        let (y_rot, x_rot, secondary_use) =
-            player.map(|i| (ctx.players[i].y_rot, ctx.players[i].x_rot, ctx.players[i].is_secondary_use_active())).unwrap_or((0.0, 0.0, false));
+        let (y_rot, x_rot, secondary_use) = player
+            .map(|i| (ctx.players[i].y_rot, ctx.players[i].x_rot, ctx.players[i].is_secondary_use_active()))
+            .unwrap_or((0.0, 0.0, false));
         let mut c = PlaceContext {
             player,
             main_hand,
@@ -56,7 +57,8 @@ impl PlaceContext {
     /// vanilla `BlockPlaceContext.at(context, pos, direction)`
     pub fn at(&self, ctx: &Ctx, pos: BlockPos, dir: Direction) -> PlaceContext {
         let (sx, sy, sz) = dir.step();
-        let loc = Vec3::new(pos.x as f64 + 0.5 + sx as f64 * 0.5, pos.y as f64 + 0.5 + sy as f64 * 0.5, pos.z as f64 + 0.5 + sz as f64 * 0.5);
+        let loc =
+            Vec3::new(pos.x as f64 + 0.5 + sx as f64 * 0.5, pos.y as f64 + 0.5 + sy as f64 * 0.5, pos.z as f64 + 0.5 + sz as f64 * 0.5);
         let hit = BlockHit { pos, face: dir, location: loc, inside: false };
         PlaceContext::new(ctx, self.player, self.main_hand, self.item.clone(), hit)
     }
@@ -316,7 +318,8 @@ pub fn place_block_item(ctx: &mut Ctx, place: PlaceContext) -> InteractionResult
     // vanilla: getPlaceSound(state) with the SoundType's volume/pitch, to everyone near but the
     // placer (SolidBucketItem: its own place sound)
     if let Some(&(sound, volume, pitch)) = super::classes::BLOCK_PLACE_SOUND.get(placed.block().0 as usize) {
-        let sound = if registry::item_is_instance(place.item.item, "SolidBucketItem") { "minecraft:item.bucket.empty_powder_snow" } else { sound };
+        let sound =
+            if registry::item_is_instance(place.item.item, "SolidBucketItem") { "minecraft:item.bucket.empty_powder_snow" } else { sound };
         ctx.play_block_sound(place.player, pos, sound, sound_source::BLOCKS, (volume + 1.0) / 2.0, pitch * 0.8);
     }
     ctx.game_event(super::game_event::BLOCK_PLACE, pos, place.player.map(super::game_event::EventSource::Player));

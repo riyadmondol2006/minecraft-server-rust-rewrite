@@ -129,7 +129,9 @@ pub async fn create(app: &Arc<App>, inst: &Arc<Instance>, kind: &str, note: &str
     .await
     .map_err(|e| e.to_string());
     if running {
-        let _ = inst.command_and_wait("save-on", &["Automatic saving is now enabled", "Saving is already turned on"], Duration::from_secs(30)).await;
+        let _ = inst
+            .command_and_wait("save-on", &["Automatic saving is now enabled", "Saving is already turned on"], Duration::from_secs(30))
+            .await;
     }
     let (size, sha) = res?.map_err(|e| format!("archive failed: {e}"))?;
     // Verify by reading the archive back.

@@ -2,12 +2,8 @@
 use crate::{Error, Result};
 
 /// Registered flags in registry (creation) order.
-pub const FEATURE_FLAGS: [&str; 4] = [
-    "minecraft:vanilla",
-    "minecraft:trade_rebalance",
-    "minecraft:redstone_experiments",
-    "minecraft:minecart_improvements",
-];
+pub const FEATURE_FLAGS: [&str; 4] =
+    ["minecraft:vanilla", "minecraft:trade_rebalance", "minecraft:redstone_experiments", "minecraft:minecart_improvements"];
 
 /// A set of the registered feature flags (a bit set in registry order).
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -40,11 +36,7 @@ impl FeatureSet {
                 None => unknown.push(n.as_ref().to_string()),
             }
         }
-        if unknown.is_empty() {
-            Ok(FeatureSet(bits))
-        } else {
-            Err(Error(format!("Unknown feature ids: {unknown:?}")))
-        }
+        if unknown.is_empty() { Ok(FeatureSet(bits)) } else { Err(Error(format!("Unknown feature ids: {unknown:?}"))) }
     }
     /// Lenient variant (`FeatureFlagRegistry.fromNames`): unknown ids are returned separately.
     pub fn from_names_lenient<S: AsRef<str>>(names: &[S]) -> (FeatureSet, Vec<String>) {
@@ -60,12 +52,7 @@ impl FeatureSet {
     }
     /// Names in registry order.
     pub fn names(&self) -> Vec<String> {
-        FEATURE_FLAGS
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| self.0 & (1 << i) != 0)
-            .map(|(_, n)| n.to_string())
-            .collect()
+        FEATURE_FLAGS.iter().enumerate().filter(|(i, _)| self.0 & (1 << i) != 0).map(|(_, n)| n.to_string()).collect()
     }
     pub fn contains(&self, name: &str) -> bool {
         Self::bit(name).is_some_and(|b| self.0 & b != 0)
@@ -94,7 +81,8 @@ impl FeatureSet {
 /// Built-in registry elements that require a non-vanilla feature (derived from the 26.3 jar with
 /// `tools/FeatureDump.java`): in 26.3 only this game rule is gated; blocks, items and entities
 /// are not.
-pub const GATED_ELEMENTS: &[(&str, &str, &str)] = &[("minecraft:game_rule", "minecraft:max_minecart_speed", "minecraft:minecart_improvements")];
+pub const GATED_ELEMENTS: &[(&str, &str, &str)] =
+    &[("minecraft:game_rule", "minecraft:max_minecart_speed", "minecraft:minecart_improvements")];
 
 /// `FeatureElement.requiredFeatures()` of a built-in registry element.
 pub fn required_features(registry: &str, id: &str) -> FeatureSet {

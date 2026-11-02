@@ -18,7 +18,8 @@ pub fn can_be_hurt_by(stack: &ItemStack, src: &DamageSource) -> bool {
     let Some(t) = v.get("types").and_then(|t| t.as_str()) else { return true };
     let Some(d) = crate::data::installed() else { return true };
     let tag = mc_registry::qualified(t.trim_start_matches('#'));
-    let in_tag = d.registries.all_tags().get("minecraft:damage_type").and_then(|m| m.get(&tag)).is_some_and(|v| v.contains(&(src.ty.id as u32)));
+    let in_tag =
+        d.registries.all_tags().get("minecraft:damage_type").and_then(|m| m.get(&tag)).is_some_and(|v| v.contains(&(src.ty.id as u32)));
     !in_tag
 }
 
@@ -69,7 +70,8 @@ pub fn hurt_equipment(e: &mut EntityBase, _ctx: &mut Ctx, src: &DamageSource, da
     let mut broken = Vec::new();
     for &slot in slots {
         let s = &st.equipment[slot as usize];
-        let damage_on_hurt = items::component(s, "minecraft:equippable").map(|v| items::bool_of(&v, "damage_on_hurt", true)).unwrap_or(false);
+        let damage_on_hurt =
+            items::component(s, "minecraft:equippable").map(|v| items::bool_of(&v, "damage_on_hurt", true)).unwrap_or(false);
         if items::equippable_slot(s).is_some() && damage_on_hurt && s.is_damageable_item() && can_be_hurt_by(s, src) {
             let mut stack = std::mem::take(&mut st.equipment[slot as usize]);
             if hurt_and_break(&mut stack, dmg, false, &mut st.random) {
@@ -119,7 +121,8 @@ pub fn hurt_player_equipment(ctx: &mut Ctx, i: usize, src: &DamageSource, damage
     for &slot in slots {
         let Some(idx) = player_slot_index(&ctx.players[i], slot) else { continue };
         let s = &ctx.players[i].inventory[idx];
-        let damage_on_hurt = items::component(s, "minecraft:equippable").map(|v| items::bool_of(&v, "damage_on_hurt", true)).unwrap_or(false);
+        let damage_on_hurt =
+            items::component(s, "minecraft:equippable").map(|v| items::bool_of(&v, "damage_on_hurt", true)).unwrap_or(false);
         if items::equippable_slot(s).is_some() && damage_on_hurt && s.is_damageable_item() && can_be_hurt_by(s, src) {
             let p = &mut ctx.players[i];
             let mut stack = std::mem::take(&mut p.inventory[idx]);

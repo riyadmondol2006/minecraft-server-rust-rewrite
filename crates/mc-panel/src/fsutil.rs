@@ -119,10 +119,11 @@ pub fn write_atomic(p: &Path, data: &[u8]) -> io::Result<()> {
         f.sync_all()?;
     }
     if let Ok(m) = std::fs::symlink_metadata(p)
-        && m.file_type().is_symlink() {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(io::Error::other("refusing to replace a symlink"));
-        }
+        && m.file_type().is_symlink()
+    {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(io::Error::other("refusing to replace a symlink"));
+    }
     std::fs::rename(&tmp, p)
 }
 

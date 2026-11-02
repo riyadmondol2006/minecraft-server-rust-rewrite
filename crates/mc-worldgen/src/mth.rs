@@ -160,24 +160,8 @@ pub fn lerp2_f(a1: f32, a2: f32, x00: f32, x10: f32, x01: f32, x11: f32) -> f32 
 /// vanilla: `Mth.lerp3(float...)`.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
-pub fn lerp3_f(
-    a1: f32,
-    a2: f32,
-    a3: f32,
-    x000: f32,
-    x100: f32,
-    x010: f32,
-    x110: f32,
-    x001: f32,
-    x101: f32,
-    x011: f32,
-    x111: f32,
-) -> f32 {
-    lerp_f(
-        a3,
-        lerp2_f(a1, a2, x000, x100, x010, x110),
-        lerp2_f(a1, a2, x001, x101, x011, x111),
-    )
+pub fn lerp3_f(a1: f32, a2: f32, a3: f32, x000: f32, x100: f32, x010: f32, x110: f32, x001: f32, x101: f32, x011: f32, x111: f32) -> f32 {
+    lerp_f(a3, lerp2_f(a1, a2, x000, x100, x010, x110), lerp2_f(a1, a2, x001, x101, x011, x111))
 }
 
 /// vanilla: `Mth.smoothstep(float)` = `x * x * x * (x * (x * 6 - 15) + 10)`.
@@ -243,7 +227,13 @@ pub fn quantize(value: f64, resolution: i32) -> i32 {
 /// Java `Math.signum(float)`.
 #[inline]
 pub fn signum_f(x: f32) -> f32 {
-    if x.is_nan() || x == 0.0 { x } else if x > 0.0 { 1.0 } else { -1.0 }
+    if x.is_nan() || x == 0.0 {
+        x
+    } else if x > 0.0 {
+        1.0
+    } else {
+        -1.0
+    }
 }
 
 /// Java `Math.round(float)` (exact JDK algorithm, ties toward positive infinity).
@@ -270,10 +260,7 @@ pub fn round_f(a: f32) -> i32 {
 #[inline]
 pub fn get_seed(x: i32, y: i32, z: i32) -> i64 {
     let seed = (x.wrapping_mul(3129871) as i64) ^ (z as i64).wrapping_mul(116129781) ^ (y as i64);
-    seed.wrapping_mul(seed)
-        .wrapping_mul(42317861)
-        .wrapping_add(seed.wrapping_mul(11))
-        >> 16
+    seed.wrapping_mul(seed).wrapping_mul(42317861).wrapping_add(seed.wrapping_mul(11)) >> 16
 }
 
 /// vanilla: `BlockPos.asLong` (26/12/26 bit packing).
@@ -339,11 +326,7 @@ pub fn quart_to_block(v: i32) -> i32 {
 /// vanilla: `LinearCongruentialGenerator.next`.
 #[inline(always)]
 pub fn lcg_next(rval: i64, c: i64) -> i64 {
-    rval.wrapping_mul(
-        rval.wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407),
-    )
-    .wrapping_add(c)
+    rval.wrapping_mul(rval.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)).wrapping_add(c)
 }
 
 /// Java `DoubleStream.sum()` (Kahan-compensated, JDK 18+ `computeFinalSum`).

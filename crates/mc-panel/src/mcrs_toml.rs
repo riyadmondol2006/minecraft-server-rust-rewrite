@@ -25,19 +25,97 @@ pub struct TomlKey {
 }
 
 pub static KEYS: &[TomlKey] = &[
-    TomlKey { key: "threads.worker-threads", kind: TKind::Int { min: 0, max: 1024 }, default: "0", description: "Async network worker threads (0 = number of CPU cores).", effective: true },
-    TomlKey { key: "threads.chunk-gen-threads", kind: TKind::Int { min: 0, max: 1024 }, default: "0", description: "World-generation worker threads (0 = cores - 1, at least 1).", effective: true },
-    TomlKey { key: "threads.io-threads", kind: TKind::Int { min: 1, max: 64 }, default: "2", description: "Region-file IO threads.", effective: true },
-    TomlKey { key: "threads.lighting-threads", kind: TKind::Int { min: 0, max: 1024 }, default: "0", description: "Light-engine worker threads. Accepted but NOT effective: mcrs lights on the tick thread and shares the worker pool.", effective: false },
-    TomlKey { key: "cache.chunk-cache-size", kind: TKind::Int { min: 0, max: 1_000_000 }, default: "4096", description: "Chunks kept in memory after they leave every player's view.", effective: true },
-    TomlKey { key: "cache.region-cache-size", kind: TKind::Int { min: 8, max: 65536 }, default: "256", description: "Open region file handles kept cached.", effective: true },
-    TomlKey { key: "storage.compression-level", kind: TKind::Int { min: 1, max: 9 }, default: "6", description: "Deflate level for chunk data (algorithm comes from region-file-compression).", effective: true },
-    TomlKey { key: "storage.network-compression-level", kind: TKind::Int { min: 1, max: 9 }, default: "6", description: "zlib level for compressed packets.", effective: true },
-    TomlKey { key: "limits.view-distance-cap", kind: TKind::Int { min: 2, max: 64 }, default: "32", description: "Upper bound for view-distance / simulation-distance (vanilla: 32; mcrs allows up to 64).", effective: true },
-    TomlKey { key: "limits.max-pregen-radius", kind: TKind::Int { min: 1, max: 100_000 }, default: "4000", description: "Largest radius (in chunks) accepted by mcrs:pregen/start.", effective: true },
-    TomlKey { key: "metrics.enabled", kind: TKind::Bool, default: "true", description: "Serve mcrs:metrics over the management protocol.", effective: true },
-    TomlKey { key: "world.bonus-chest", kind: TKind::Bool, default: "false", description: "Place a bonus chest at spawn when mcrs creates a new world (vanilla `generateBonusChest`).", effective: true },
-    TomlKey { key: "skins.enabled", kind: TKind::Bool, default: "true", description: "Built-in skin restoring: true, false or \"auto\" (see docs/skins.md; edit it on the Skins page).", effective: true },
+    TomlKey {
+        key: "threads.worker-threads",
+        kind: TKind::Int { min: 0, max: 1024 },
+        default: "0",
+        description: "Async network worker threads (0 = number of CPU cores).",
+        effective: true,
+    },
+    TomlKey {
+        key: "threads.chunk-gen-threads",
+        kind: TKind::Int { min: 0, max: 1024 },
+        default: "0",
+        description: "World-generation worker threads (0 = cores - 1, at least 1).",
+        effective: true,
+    },
+    TomlKey {
+        key: "threads.io-threads",
+        kind: TKind::Int { min: 1, max: 64 },
+        default: "2",
+        description: "Region-file IO threads.",
+        effective: true,
+    },
+    TomlKey {
+        key: "threads.lighting-threads",
+        kind: TKind::Int { min: 0, max: 1024 },
+        default: "0",
+        description: "Light-engine worker threads. Accepted but NOT effective: mcrs lights on the tick thread and shares the worker pool.",
+        effective: false,
+    },
+    TomlKey {
+        key: "cache.chunk-cache-size",
+        kind: TKind::Int { min: 0, max: 1_000_000 },
+        default: "4096",
+        description: "Chunks kept in memory after they leave every player's view.",
+        effective: true,
+    },
+    TomlKey {
+        key: "cache.region-cache-size",
+        kind: TKind::Int { min: 8, max: 65536 },
+        default: "256",
+        description: "Open region file handles kept cached.",
+        effective: true,
+    },
+    TomlKey {
+        key: "storage.compression-level",
+        kind: TKind::Int { min: 1, max: 9 },
+        default: "6",
+        description: "Deflate level for chunk data (algorithm comes from region-file-compression).",
+        effective: true,
+    },
+    TomlKey {
+        key: "storage.network-compression-level",
+        kind: TKind::Int { min: 1, max: 9 },
+        default: "6",
+        description: "zlib level for compressed packets.",
+        effective: true,
+    },
+    TomlKey {
+        key: "limits.view-distance-cap",
+        kind: TKind::Int { min: 2, max: 64 },
+        default: "32",
+        description: "Upper bound for view-distance / simulation-distance (vanilla: 32; mcrs allows up to 64).",
+        effective: true,
+    },
+    TomlKey {
+        key: "limits.max-pregen-radius",
+        kind: TKind::Int { min: 1, max: 100_000 },
+        default: "4000",
+        description: "Largest radius (in chunks) accepted by mcrs:pregen/start.",
+        effective: true,
+    },
+    TomlKey {
+        key: "metrics.enabled",
+        kind: TKind::Bool,
+        default: "true",
+        description: "Serve mcrs:metrics over the management protocol.",
+        effective: true,
+    },
+    TomlKey {
+        key: "world.bonus-chest",
+        kind: TKind::Bool,
+        default: "false",
+        description: "Place a bonus chest at spawn when mcrs creates a new world (vanilla `generateBonusChest`).",
+        effective: true,
+    },
+    TomlKey {
+        key: "skins.enabled",
+        kind: TKind::Bool,
+        default: "true",
+        description: "Built-in skin restoring: true, false or \"auto\" (see docs/skins.md; edit it on the Skins page).",
+        effective: true,
+    },
 ];
 
 pub fn find(key: &str) -> Option<&'static TomlKey> {
@@ -97,11 +175,8 @@ pub fn validate(key: &str, v: &serde_json::Value) -> Result<(), String> {
 
 /// Apply validated changes (`null` removes the key, restoring the engine default).
 pub fn apply(doc: &mut DocumentMut, changes: &serde_json::Map<String, serde_json::Value>) -> Result<(), Vec<(String, String)>> {
-    let errors: Vec<(String, String)> = changes
-        .iter()
-        .filter(|(_, v)| !v.is_null())
-        .filter_map(|(k, v)| validate(k, v).err().map(|e| (k.clone(), e)))
-        .collect();
+    let errors: Vec<(String, String)> =
+        changes.iter().filter(|(_, v)| !v.is_null()).filter_map(|(k, v)| validate(k, v).err().map(|e| (k.clone(), e))).collect();
     if !errors.is_empty() {
         return Err(errors);
     }

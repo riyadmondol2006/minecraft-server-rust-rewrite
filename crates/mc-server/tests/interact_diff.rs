@@ -40,7 +40,9 @@ impl Side {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut srv = if vanilla { Server::vanilla(&dir, port)? } else { Server::mcrs(&dir, port)? };
-        for c in ["gamerule spawn_mobs false", "gamerule advance_time false", "gamerule advance_weather false", "gamerule random_tick_speed 0"] {
+        for c in
+            ["gamerule spawn_mobs false", "gamerule advance_time false", "gamerule advance_weather false", "gamerule random_tick_speed 0"]
+        {
             srv.console(c);
         }
         let mut log = SessionLog::default();
@@ -148,31 +150,142 @@ fn steps() -> Vec<Step> {
     vec![
         st("hoe on grass (top)", &[], Some("minecraft:iron_hoe"), (2.5, -60.0, 0.5, 0.0, 60.0), Act::On((2, y, 2), Direction::Up)),
         st("hoe on grass from below", &[], None, (2.5, -60.0, 0.5, 0.0, 60.0), Act::On((3, y, 2), Direction::Down)),
-        st("hoe on grass under stone", &[f("setblock 4 -60 2 minecraft:stone")], None, (3.5, -60.0, 0.5, 0.0, 60.0), Act::On((4, y, 2), Direction::Up)),
-        st("hoe on coarse dirt (side)", &[f("setblock 5 -61 2 minecraft:coarse_dirt")], None, (5.5, -60.0, 0.5, 0.0, 60.0), Act::On((5, y, 2), Direction::North)),
-        st("hoe on rooted dirt", &[f("setblock 6 -61 2 minecraft:rooted_dirt")], None, (6.5, -60.0, 0.5, 0.0, 60.0), Act::On((6, y, 2), Direction::Up)),
+        st(
+            "hoe on grass under stone",
+            &[f("setblock 4 -60 2 minecraft:stone")],
+            None,
+            (3.5, -60.0, 0.5, 0.0, 60.0),
+            Act::On((4, y, 2), Direction::Up),
+        ),
+        st(
+            "hoe on coarse dirt (side)",
+            &[f("setblock 5 -61 2 minecraft:coarse_dirt")],
+            None,
+            (5.5, -60.0, 0.5, 0.0, 60.0),
+            Act::On((5, y, 2), Direction::North),
+        ),
+        st(
+            "hoe on rooted dirt",
+            &[f("setblock 6 -61 2 minecraft:rooted_dirt")],
+            None,
+            (6.5, -60.0, 0.5, 0.0, 60.0),
+            Act::On((6, y, 2), Direction::Up),
+        ),
         st("shovel on grass", &[], Some("minecraft:stone_shovel"), (2.5, -60.0, 2.5, 0.0, 60.0), Act::On((2, y, 4), Direction::Up)),
         st("shovel on farmland", &[], None, (2.5, -60.0, 2.5, 0.0, 60.0), Act::On((2, y, 2), Direction::Up)),
-        st("axe strips a log", &[f("setblock 2 -60 6 minecraft:oak_log[axis=x]")], Some("minecraft:diamond_axe"), (2.5, -60.0, 4.5, 0.0, 30.0), Act::On((2, -60, 6), Direction::Up)),
-        st("axe scrapes copper stairs", &[f("setblock 3 -60 6 minecraft:weathered_cut_copper_stairs[facing=east,half=top]")], None, (3.5, -60.0, 4.5, 0.0, 30.0), Act::On((3, -60, 6), Direction::Up)),
-        st("axe removes wax", &[f("setblock 4 -60 6 minecraft:waxed_exposed_copper_door[half=lower,facing=south]"), f("setblock 4 -59 6 minecraft:waxed_exposed_copper_door[half=upper,facing=south]")], None, (4.5, -60.0, 4.5, 0.0, 30.0), Act::On((4, -60, 6), Direction::North)),
-        st("axe on plain copper", &[f("setblock 5 -60 6 minecraft:copper_block")], None, (5.5, -60.0, 4.5, 0.0, 30.0), Act::On((5, -60, 6), Direction::Up)),
+        st(
+            "axe strips a log",
+            &[f("setblock 2 -60 6 minecraft:oak_log[axis=x]")],
+            Some("minecraft:diamond_axe"),
+            (2.5, -60.0, 4.5, 0.0, 30.0),
+            Act::On((2, -60, 6), Direction::Up),
+        ),
+        st(
+            "axe scrapes copper stairs",
+            &[f("setblock 3 -60 6 minecraft:weathered_cut_copper_stairs[facing=east,half=top]")],
+            None,
+            (3.5, -60.0, 4.5, 0.0, 30.0),
+            Act::On((3, -60, 6), Direction::Up),
+        ),
+        st(
+            "axe removes wax",
+            &[
+                f("setblock 4 -60 6 minecraft:waxed_exposed_copper_door[half=lower,facing=south]"),
+                f("setblock 4 -59 6 minecraft:waxed_exposed_copper_door[half=upper,facing=south]"),
+            ],
+            None,
+            (4.5, -60.0, 4.5, 0.0, 30.0),
+            Act::On((4, -60, 6), Direction::North),
+        ),
+        st(
+            "axe on plain copper",
+            &[f("setblock 5 -60 6 minecraft:copper_block")],
+            None,
+            (5.5, -60.0, 4.5, 0.0, 30.0),
+            Act::On((5, -60, 6), Direction::Up),
+        ),
         st("honeycomb waxes copper", &[], Some("minecraft:honeycomb 4"), (5.5, -60.0, 4.5, 0.0, 30.0), Act::On((5, -60, 6), Direction::Up)),
-        st("flint and steel on stone", &[f("setblock 2 -61 8 minecraft:stone")], Some("minecraft:flint_and_steel"), (2.5, -60.0, 6.5, 0.0, 60.0), Act::On((2, y, 8), Direction::Up)),
-        st("flint and steel lights a campfire", &[f("setblock 3 -60 8 minecraft:campfire[lit=false]")], None, (3.5, -60.0, 6.5, 0.0, 30.0), Act::On((3, -60, 8), Direction::Up)),
-        st("flint and steel lights a portal", &[f("fill 5 -60 8 8 -56 8 minecraft:obsidian"), f("fill 6 -59 8 7 -57 8 minecraft:air")], None, (6.5, -60.0, 6.5, 0.0, 30.0), Act::On((6, -60, 8), Direction::Up)),
-        st("fire charge", &[f("setblock 10 -61 8 minecraft:stone")], Some("minecraft:fire_charge 3"), (10.5, -60.0, 6.5, 0.0, 60.0), Act::On((10, y, 8), Direction::Up)),
-        st("water bottle makes mud", &[f("setblock 12 -61 8 minecraft:dirt")], Some("minecraft:potion[potion_contents={potion:\"minecraft:water\"}]"), (12.5, -60.0, 6.5, 0.0, 60.0), Act::On((12, y, 8), Direction::Up)),
-        st("empty bucket takes a source", &[f("setblock 2 -61 10 minecraft:water"), f("setblock 2 -60 10 minecraft:air")], Some("minecraft:bucket"), (2.5, -59.8, 10.5, 0.0, 90.0), Act::Air(0.0, 90.0)),
+        st(
+            "flint and steel on stone",
+            &[f("setblock 2 -61 8 minecraft:stone")],
+            Some("minecraft:flint_and_steel"),
+            (2.5, -60.0, 6.5, 0.0, 60.0),
+            Act::On((2, y, 8), Direction::Up),
+        ),
+        st(
+            "flint and steel lights a campfire",
+            &[f("setblock 3 -60 8 minecraft:campfire[lit=false]")],
+            None,
+            (3.5, -60.0, 6.5, 0.0, 30.0),
+            Act::On((3, -60, 8), Direction::Up),
+        ),
+        st(
+            "flint and steel lights a portal",
+            &[f("fill 5 -60 8 8 -56 8 minecraft:obsidian"), f("fill 6 -59 8 7 -57 8 minecraft:air")],
+            None,
+            (6.5, -60.0, 6.5, 0.0, 30.0),
+            Act::On((6, -60, 8), Direction::Up),
+        ),
+        st(
+            "fire charge",
+            &[f("setblock 10 -61 8 minecraft:stone")],
+            Some("minecraft:fire_charge 3"),
+            (10.5, -60.0, 6.5, 0.0, 60.0),
+            Act::On((10, y, 8), Direction::Up),
+        ),
+        st(
+            "water bottle makes mud",
+            &[f("setblock 12 -61 8 minecraft:dirt")],
+            Some("minecraft:potion[potion_contents={potion:\"minecraft:water\"}]"),
+            (12.5, -60.0, 6.5, 0.0, 60.0),
+            Act::On((12, y, 8), Direction::Up),
+        ),
+        st(
+            "empty bucket takes a source",
+            &[f("setblock 2 -61 10 minecraft:water"), f("setblock 2 -60 10 minecraft:air")],
+            Some("minecraft:bucket"),
+            (2.5, -59.8, 10.5, 0.0, 90.0),
+            Act::Air(0.0, 90.0),
+        ),
         st("water bucket places it back", &[], None, (2.5, -59.8, 10.5, 0.0, 90.0), Act::Air(0.0, 90.0)),
         // creative: vanilla ignites this non-moving test client although the lava is 1.3 blocks
         // below its feet (open question, see STATUS); creative players take no lava damage
-        st("lava bucket into a pit (creative)", &[f("fill 4 -62 10 4 -61 10 minecraft:air"), f("setblock 4 -63 10 minecraft:stone"), f("gamemode creative Tester")], Some("minecraft:lava_bucket"), (4.5, -59.8, 10.5, 0.0, 90.0), Act::Air(0.0, 90.0)),
-        st("water bucket waterlogs a slab", &[f("gamemode survival Tester"), f("setblock 6 -60 10 minecraft:oak_slab")], Some("minecraft:water_bucket"), (6.5, -58.8, 10.5, 0.0, 90.0), Act::Air(0.0, 90.0)),
+        st(
+            "lava bucket into a pit (creative)",
+            &[f("fill 4 -62 10 4 -61 10 minecraft:air"), f("setblock 4 -63 10 minecraft:stone"), f("gamemode creative Tester")],
+            Some("minecraft:lava_bucket"),
+            (4.5, -59.8, 10.5, 0.0, 90.0),
+            Act::Air(0.0, 90.0),
+        ),
+        st(
+            "water bucket waterlogs a slab",
+            &[f("gamemode survival Tester"), f("setblock 6 -60 10 minecraft:oak_slab")],
+            Some("minecraft:water_bucket"),
+            (6.5, -58.8, 10.5, 0.0, 90.0),
+            Act::Air(0.0, 90.0),
+        ),
         st("empty bucket un-waterlogs it", &[], None, (6.5, -58.8, 10.5, 0.0, 90.0), Act::Air(0.0, 90.0)),
-        st("bucket on flowing water", &[f("setblock 8 -61 10 minecraft:water[level=3]")], Some("minecraft:bucket"), (8.5, -59.8, 10.5, 0.0, 90.0), Act::Air(0.0, 90.0)),
-        st("glass bottle fills", &[f("setblock 10 -61 10 minecraft:water")], Some("minecraft:glass_bottle 2"), (10.5, -59.8, 10.5, 0.0, 90.0), Act::Air(0.0, 90.0)),
-        st("powder snow bucket", &[], Some("minecraft:powder_snow_bucket"), (12.5, -60.0, 8.5, 0.0, 60.0), Act::On((12, y, 10), Direction::Up)),
+        st(
+            "bucket on flowing water",
+            &[f("setblock 8 -61 10 minecraft:water[level=3]")],
+            Some("minecraft:bucket"),
+            (8.5, -59.8, 10.5, 0.0, 90.0),
+            Act::Air(0.0, 90.0),
+        ),
+        st(
+            "glass bottle fills",
+            &[f("setblock 10 -61 10 minecraft:water")],
+            Some("minecraft:glass_bottle 2"),
+            (10.5, -59.8, 10.5, 0.0, 90.0),
+            Act::Air(0.0, 90.0),
+        ),
+        st(
+            "powder snow bucket",
+            &[],
+            Some("minecraft:powder_snow_bucket"),
+            (12.5, -60.0, 8.5, 0.0, 60.0),
+            Act::On((12, y, 10), Direction::Up),
+        ),
     ]
 }
 
@@ -258,7 +371,14 @@ fn pump_capture(s: &mut Side, ms: u64, ids: &[i32]) -> Vec<(i32, Vec<u8>)> {
                 let _ = s.c.send(&play::ChunkBatchReceived { desired_chunks_per_tick: 64.0 });
             }
             Ok(Cb::PlayerPosition(t)) => {
-                let _ = s.c.send(&play::AcceptTeleportation { id: t.teleport_id, x: t.change.pos.x, y: t.change.pos.y, z: t.change.pos.z, y_rot: t.change.y_rot, x_rot: t.change.x_rot });
+                let _ = s.c.send(&play::AcceptTeleportation {
+                    id: t.teleport_id,
+                    x: t.change.pos.x,
+                    y: t.change.pos.y,
+                    z: t.change.pos.z,
+                    y_rot: t.change.y_rot,
+                    x_rot: t.change.x_rot,
+                });
             }
             Ok(Cb::AddEntity(a)) => out.push((-1, a.id.to_be_bytes().iter().chain(a.entity_type.to_be_bytes().iter()).copied().collect())),
             _ => {}
@@ -294,7 +414,12 @@ fn trading_matches_vanilla() {
             (ty == villager_type).then_some(eid)
         });
         let vid = vid.expect("villager AddEntity");
-        let _ = s.c.send(&play::Interact { entity_id: vid, hand: Hand::Main, location: mc_protocol::types::Vec3::new(0.0, 1.0, 0.0), sneaking: false });
+        let _ = s.c.send(&play::Interact {
+            entity_id: vid,
+            hand: Hand::Main,
+            location: mc_protocol::types::Vec3::new(0.0, 1.0, 0.0),
+            sneaking: false,
+        });
         let got = pump_capture(s, 1000, &[cbid::OPEN_SCREEN, cbid::MERCHANT_OFFERS]);
         for (id, body) in &got {
             if *id == cbid::OPEN_SCREEN {

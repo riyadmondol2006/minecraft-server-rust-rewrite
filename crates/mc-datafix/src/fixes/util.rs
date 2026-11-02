@@ -48,9 +48,7 @@ pub fn renamer(pairs: &'static [(&'static str, &'static str)]) -> Renamer {
 }
 /// `map.getOrDefault(id, id)` without namespacing.
 pub fn raw_renamer(pairs: &'static [(&'static str, &'static str)]) -> Renamer {
-    std::sync::Arc::new(move |id: &str| {
-        pairs.iter().find(|(a, _)| *a == id).map(|(_, b)| (*b).to_owned()).unwrap_or_else(|| id.to_owned())
-    })
+    std::sync::Arc::new(move |id: &str| pairs.iter().find(|(a, _)| *a == id).map(|(_, b)| (*b).to_owned()).unwrap_or_else(|| id.to_owned()))
 }
 /// `DataFixers.createRenamer(from, to)`
 pub fn renamer1(from: &'static str, to: &'static str) -> Renamer {
@@ -68,34 +66,42 @@ fn rename_string(v: &mut Value, r: &Renamer) {
 
 /// `NamespacedTypeRenameFix` / `ItemRenameFix` (rename every value of a namespaced-string type).
 pub fn rename_type(key: u32, name: &'static str, t: TypeRef, r: Renamer) -> Fix {
-    fix(key, name, vec![on(t, move |v, _| {
-        rename_string(v, &r);
-        Ok(())
-    })])
+    fix(
+        key,
+        name,
+        vec![on(t, move |v, _| {
+            rename_string(v, &r);
+            Ok(())
+        })],
+    )
 }
 
 /// `LegacyBlockRenameFix` (block names, `{Name}` block states, flat block state strings).
 pub fn legacy_block_rename(key: u32, name: &'static str, r: Renamer) -> Fix {
     let r1 = r.clone();
     let r2 = r.clone();
-    fix(key, name, vec![
-        on(TypeRef::BlockName, move |v, _| {
-            rename_string(v, &r1);
-            Ok(())
-        }),
-        on(TypeRef::BlockState, move |v, _| {
-            if let Some(n) = v.get_str("Name").map(|s| r2(s)) {
-                v.set("Name", Value::String(n));
-            }
-            Ok(())
-        }),
-        on(TypeRef::FlatBlockState, move |v, _| {
-            if let Value::String(s) = v {
-                *s = fix_flat_block_state(s, &r);
-            }
-            Ok(())
-        }),
-    ])
+    fix(
+        key,
+        name,
+        vec![
+            on(TypeRef::BlockName, move |v, _| {
+                rename_string(v, &r1);
+                Ok(())
+            }),
+            on(TypeRef::BlockState, move |v, _| {
+                if let Some(n) = v.get_str("Name").map(|s| r2(s)) {
+                    v.set("Name", Value::String(n));
+                }
+                Ok(())
+            }),
+            on(TypeRef::FlatBlockState, move |v, _| {
+                if let Value::String(s) = v {
+                    *s = fix_flat_block_state(s, &r);
+                }
+                Ok(())
+            }),
+        ],
+    )
 }
 
 /// vanilla: LegacyBlockRenameFix.fixFlatBlockState
@@ -118,12 +124,16 @@ fn fix_flat_block_state(s: &str, r: &Renamer) -> String {
 
 /// `BlockEntityRenameFix` / `EntityRenameFix` choice-key renames.
 pub fn rename_choice(key: u32, name: &'static str, t: TypeRef, r: Renamer) -> Fix {
-    fix(key, name, vec![on(t, move |v, _| {
-        if let Some(id) = v.get_str("id").map(|s| r(s)) {
-            v.set("id", Value::String(id));
-        }
-        Ok(())
-    })])
+    fix(
+        key,
+        name,
+        vec![on(t, move |v, _| {
+            if let Some(id) = v.get_str("id").map(|s| r(s)) {
+                v.set("id", Value::String(id));
+            }
+            Ok(())
+        })],
+    )
 }
 
 /// The namespaced id of an item stack (typed `id` field).
@@ -138,14 +148,18 @@ pub fn item_tag_fix(
     filter: impl Fn(&str) -> bool + Send + Sync + 'static,
     f: impl Fn(&mut Value, &mut Cx) -> Result<()> + Send + Sync + 'static,
 ) -> Fix {
-    fix(key, name, vec![on(TypeRef::ItemStack, move |v, cx| {
-        if item_id(v).is_some_and(&filter)
-            && let Some(tag) = v.get_mut("tag")
-        {
-            f(tag, cx)?;
-        }
-        Ok(())
-    })])
+    fix(
+        key,
+        name,
+        vec![on(TypeRef::ItemStack, move |v, cx| {
+            if item_id(v).is_some_and(&filter)
+                && let Some(tag) = v.get_mut("tag")
+            {
+                f(tag, cx)?;
+            }
+            Ok(())
+        })],
+    )
 }
 
 /// `Dynamic.updateMapValues` on keys.
@@ -160,11 +174,9 @@ pub fn rename_keys(v: &mut Value, f: impl Fn(&str) -> String) {
 
 /// `ExtraDataFixUtils.fixBlockPos`: `{X,Y,Z}` -> int array.
 pub fn fix_block_pos(v: &mut Value) {
-    let (Some(x), Some(y), Some(z)) = (
-        v.get("X").and_then(Value::as_number),
-        v.get("Y").and_then(Value::as_number),
-        v.get("Z").and_then(Value::as_number),
-    ) else {
+    let (Some(x), Some(y), Some(z)) =
+        (v.get("X").and_then(Value::as_number), v.get("Y").and_then(Value::as_number), v.get("Z").and_then(Value::as_number))
+    else {
         return;
     };
     *v = Value::IntArray(vec![x.int_value(), y.int_value(), z.int_value()]);
@@ -172,11 +184,9 @@ pub fn fix_block_pos(v: &mut Value) {
 
 /// `ExtraDataFixUtils.fixInlineBlockPos`
 pub fn fix_inline_block_pos(v: &mut Value, fx: &str, fy: &str, fz: &str, new_field: &str) {
-    let (Some(x), Some(y), Some(z)) = (
-        v.get(fx).and_then(Value::as_number),
-        v.get(fy).and_then(Value::as_number),
-        v.get(fz).and_then(Value::as_number),
-    ) else {
+    let (Some(x), Some(y), Some(z)) =
+        (v.get(fx).and_then(Value::as_number), v.get(fy).and_then(Value::as_number), v.get(fz).and_then(Value::as_number))
+    else {
         return;
     };
     v.remove(fx);

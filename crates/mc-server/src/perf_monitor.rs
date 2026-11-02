@@ -400,7 +400,8 @@ impl PerfMonitor {
                 "profiled": st.profile.is_some(),
             });
             if let Some((kinds, chunks)) = &st.profile {
-                v["top_entity_types"] = kinds.iter().map(|(k, n, ns)| json!({"type": kind_name(*k), "count": n, "ms": ms(*ns as f64 / 1000.0)})).collect();
+                v["top_entity_types"] =
+                    kinds.iter().map(|(k, n, ns)| json!({"type": kind_name(*k), "count": n, "ms": ms(*ns as f64 / 1000.0)})).collect();
                 v["top_chunks"] = chunks
                     .iter()
                     .map(|(li, c, n, ns)| json!({"dimension": level_name(*li), "chunk_x": c.x, "chunk_z": c.z, "entities": n, "ms": ms(*ns as f64 / 1000.0)}))

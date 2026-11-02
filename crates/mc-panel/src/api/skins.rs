@@ -173,7 +173,12 @@ pub async fn set_config(State(app): State<Arc<App>>, actor: Actor, Path(id): Pat
 
 /// `POST /instances/{id}/skins/enabled` `{enabled: true|false|"auto"}` — the master switch
 /// (operator). `auto` (the default) = active exactly when `online-mode=false`.
-pub async fn set_enabled(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+pub async fn set_enabled(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Players)?;
     rust_only(&inst)?;
     not_transitional(&inst)?;
@@ -192,11 +197,20 @@ pub async fn set_enabled(State(app): State<Arc<App>>, actor: Actor, Path(id): Pa
     let mut cfg = current;
     cfg["enabled"] = json!(enabled);
     let r = apply_config(&inst, cfg).await;
-    actor.audit(&app, "skins.enabled", Some(&id), "[skins] enabled", json!({"enabled": enabled, "via": r.as_ref().ok().map(|x| x.2)}), r.is_ok());
+    actor.audit(
+        &app,
+        "skins.enabled",
+        Some(&id),
+        "[skins] enabled",
+        json!({"enabled": enabled, "via": r.as_ref().ok().map(|x| x.2)}),
+        r.is_ok(),
+    );
     let (_, new, how) = r?;
     let dir = inst.cfg.read().dir.clone();
     let effective = effective_of(&new["effective"], &new["config"], &dir);
-    Ok(Json(json!({"source": how, "enabled": new["config"]["enabled"], "effective": effective, "config": new["config"], "warnings": new["warnings"]})))
+    Ok(Json(
+        json!({"source": how, "enabled": new["config"]["enabled"], "effective": effective, "config": new["config"], "warnings": new["warnings"]}),
+    ))
 }
 
 fn player_param(p: &str) -> ApiResult<String> {
@@ -237,7 +251,15 @@ fn web_url(s: &str) -> ApiResult<String> {
     Ok(u.to_string())
 }
 
-async fn audited(app: &App, actor: &Actor, id: &str, action: &str, player: &str, details: Value, r: Result<Value, ApiError>) -> ApiResult<Json<Value>> {
+async fn audited(
+    app: &App,
+    actor: &Actor,
+    id: &str,
+    action: &str,
+    player: &str,
+    details: Value,
+    r: Result<Value, ApiError>,
+) -> ApiResult<Json<Value>> {
     let mut d = details;
     if let Err(e) = &r {
         d["error"] = json!(e.message);
@@ -247,7 +269,12 @@ async fn audited(app: &App, actor: &Actor, id: &str, action: &str, player: &str,
 }
 
 /// `POST /instances/{id}/skins/players/{player}/set` `{source: "mojang"|"url", value, variant?}`
-pub async fn set_skin(State(app): State<Arc<App>>, actor: Actor, Path((id, player)): Path<(String, String)>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+pub async fn set_skin(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path((id, player)): Path<(String, String)>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Players)?;
     rust_only(&inst)?;
     let player = player_param(&player)?;
@@ -334,9 +361,6 @@ pub async fn face(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<Stri
     access(&app, &actor, &id, Perm::View)?;
     skins::canonical_texture_url(&q.url).map_err(bad)?;
     let png = app.textures.face(&q.url).await.map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, "texture_error", e))?;
-    Ok((
-        [(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "private, max-age=86400, immutable")],
-        png.as_ref().clone(),
-    )
+    Ok(([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "private, max-age=86400, immutable")], png.as_ref().clone())
         .into_response())
 }

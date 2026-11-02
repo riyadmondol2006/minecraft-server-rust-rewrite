@@ -285,9 +285,14 @@ fn full_registry_data_matches_vanilla() {
     let (rv, rr) = (regs(&v), regs(&r));
     assert_eq!(rv.len(), 32, "the official server sent every synchronized registry");
     assert_eq!(rv.len(), rr.len());
-    let with_data: usize = rv.iter().map(|b| decode_body::<RegistryData>(b).unwrap().entries.iter().filter(|e| e.data.is_some()).count()).sum();
+    let with_data: usize =
+        rv.iter().map(|b| decode_body::<RegistryData>(b).unwrap().entries.iter().filter(|e| e.data.is_some()).count()).sum();
     assert!(with_data > 400, "vanilla sent full data ({with_data} entries)");
-    println!("{} registry_data packets, {with_data} entries with NBT, {} bytes: identical", rv.len(), rv.iter().map(Vec::len).sum::<usize>());
+    println!(
+        "{} registry_data packets, {with_data} entries with NBT, {} bytes: identical",
+        rv.len(),
+        rv.iter().map(Vec::len).sum::<usize>()
+    );
     let mut differing = Vec::new();
     for (a, b) in rv.iter().zip(&rr) {
         if a != b {

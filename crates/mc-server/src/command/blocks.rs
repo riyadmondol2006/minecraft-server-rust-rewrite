@@ -212,7 +212,9 @@ pub fn test_block_predicate(arg: &Arg, state: BlockState, be_nbt: Option<&Compou
         (None, None) => return false,
     }
     match nbt {
-        Some(n) => be_nbt.is_some_and(|be| crate::predicate::compare_nbt(Some(&Tag::Compound(n.clone())), Some(&Tag::Compound(be.clone())), true)),
+        Some(n) => {
+            be_nbt.is_some_and(|be| crate::predicate::compare_nbt(Some(&Tag::Compound(n.clone())), Some(&Tag::Compound(be.clone())), true))
+        }
         None => true,
     }
 }

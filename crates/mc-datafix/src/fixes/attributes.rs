@@ -64,14 +64,7 @@ fn uuid_string(v: Option<&Value>) -> Option<String> {
     let msb = ((ints[0] as i64) << 32) | (ints[1] as i64 & 0xffff_ffff);
     let lsb = ((ints[2] as i64) << 32) | (ints[3] as i64 & 0xffff_ffff);
     let (m, l) = (msb as u64, lsb as u64);
-    Some(format!(
-        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
-        m >> 32,
-        (m >> 16) & 0xffff,
-        m & 0xffff,
-        l >> 48,
-        l & 0xffff_ffff_ffff
-    ))
+    Some(format!("{:08x}-{:04x}-{:04x}-{:04x}-{:012x}", m >> 32, (m >> 16) & 0xffff, m & 0xffff, l >> 48, l & 0xffff_ffff_ffff))
 }
 
 /// vanilla: AttributeModifierIdFix.fixModifiers (Object2ObjectArrayMap: insertion order, put
@@ -157,28 +150,32 @@ fn fix_entity(v: &mut Value) {
 }
 
 pub fn attribute_modifier_id_fix(key: u32) -> Fix {
-    fix(key, "AttributeIdFix", vec![
-        on(R::ItemStack, |v, _| {
-            if let Some(c) = v.get_mut("components") {
-                c.update("minecraft:attribute_modifiers", |am| {
-                    am.update("modifiers", |m| {
-                        if let Some(l) = m.stream() {
-                            *m = Value::List(fix_modifiers(l));
-                        }
-                    })
-                });
-            }
-            Ok(())
-        }),
-        on(R::Entity, |v, _| {
-            fix_entity(v);
-            Ok(())
-        }),
-        on(R::Player, |v, _| {
-            fix_entity(v);
-            Ok(())
-        }),
-    ])
+    fix(
+        key,
+        "AttributeIdFix",
+        vec![
+            on(R::ItemStack, |v, _| {
+                if let Some(c) = v.get_mut("components") {
+                    c.update("minecraft:attribute_modifiers", |am| {
+                        am.update("modifiers", |m| {
+                            if let Some(l) = m.stream() {
+                                *m = Value::List(fix_modifiers(l));
+                            }
+                        })
+                    });
+                }
+                Ok(())
+            }),
+            on(R::Entity, |v, _| {
+                fix_entity(v);
+                Ok(())
+            }),
+            on(R::Player, |v, _| {
+                fix_entity(v);
+                Ok(())
+            }),
+        ],
+    )
 }
 
 #[cfg(test)]

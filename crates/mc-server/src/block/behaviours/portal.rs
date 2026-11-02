@@ -7,11 +7,11 @@
 use mc_data::BlockState;
 use mc_protocol::types::{BlockPos, Direction};
 
+use crate::block::PosExt;
 use crate::block::ids as B;
 use crate::block::props;
 use crate::block::tags::TagKey;
 use crate::block::{BlockBehaviour, flags};
-use crate::block::PosExt;
 use crate::game::ctx::Ctx;
 use crate::physics::Axis;
 
@@ -178,7 +178,15 @@ impl BlockBehaviour for NetherPortal {
     fn class_name(&self) -> &'static str {
         "NetherPortalBlock"
     }
-    fn update_shape(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, dir: Direction, _np: BlockPos, neighbor: BlockState) -> BlockState {
+    fn update_shape(
+        &self,
+        state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        dir: Direction,
+        _np: BlockPos,
+        neighbor: BlockState,
+    ) -> BlockState {
         use crate::block::shapes::DirExt;
         let update_axis = dir.axis();
         let axis = if props::AXIS.str(state) == Some("z") { Axis::Z } else { Axis::X };

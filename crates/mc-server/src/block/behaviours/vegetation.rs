@@ -21,7 +21,9 @@ use mc_protocol::types::{BlockPos, Direction};
 
 use super::super::bonemeal::Source;
 use super::super::tags::{TagKey, keys};
-use super::super::{BlockBehaviour, BlockHit, EntityRef, HORIZONTAL, InteractionResult, PlaceContext, PosExt, flags, ids as B, props, registry, shapes};
+use super::super::{
+    BlockBehaviour, BlockHit, EntityRef, HORIZONTAL, InteractionResult, PlaceContext, PosExt, flags, ids as B, props, registry, shapes,
+};
 use crate::fluid::FluidKind;
 use crate::game::ctx::Ctx;
 use crate::item::ItemStack;
@@ -167,11 +169,19 @@ pub fn may_place_on(ctx: &Ctx, plant: Block, ground: BlockState, gpos: BlockPos)
         Kind::Stem | Kind::AttachedStem => stem_support(plant).state(ground),
         Kind::NetherWart => keys::SUPPORTS_NETHER_WART.state(ground),
         Kind::NetherRoots => {
-            if plant == B::WARPED_ROOTS { keys::SUPPORTS_WARPED_ROOTS.state(ground) } else { keys::SUPPORTS_CRIMSON_ROOTS.state(ground) }
+            if plant == B::WARPED_ROOTS {
+                keys::SUPPORTS_WARPED_ROOTS.state(ground)
+            } else {
+                keys::SUPPORTS_CRIMSON_ROOTS.state(ground)
+            }
         }
         Kind::NetherSprouts => keys::SUPPORTS_NETHER_SPROUTS.state(ground),
         Kind::NetherFungus => {
-            if plant == B::WARPED_FUNGUS { keys::SUPPORTS_WARPED_FUNGUS.state(ground) } else { keys::SUPPORTS_CRIMSON_FUNGUS.state(ground) }
+            if plant == B::WARPED_FUNGUS {
+                keys::SUPPORTS_WARPED_FUNGUS.state(ground)
+            } else {
+                keys::SUPPORTS_CRIMSON_FUNGUS.state(ground)
+            }
         }
         Kind::Azalea => keys::SUPPORTS_AZALEA.state(ground),
         Kind::Dry | Kind::ShortDryGrass | Kind::TallDryGrass => keys::SUPPORTS_DRY_VEGETATION.state(ground),
@@ -182,9 +192,12 @@ pub fn may_place_on(ctx: &Ctx, plant: Block, ground: BlockState, gpos: BlockPos)
             let above = ctx.fluid_state(gpos.above());
             (fluid_tag(here.kind, "minecraft:supports_lily_pad") || keys::SUPPORTS_LILY_PAD.state(ground)) && above.kind == FluidKind::Empty
         }
-        Kind::Seagrass | Kind::TallSeagrass => shapes::is_face_sturdy(ground, gpos, Direction::Up) && !keys::CANNOT_SUPPORT_SEAGRASS.state(ground),
+        Kind::Seagrass | Kind::TallSeagrass => {
+            shapes::is_face_sturdy(ground, gpos, Direction::Up) && !keys::CANNOT_SUPPORT_SEAGRASS.state(ground)
+        }
         Kind::SeaPickle => {
-            !shapes::face_shape_is_empty(&shapes::local_collision_shape(ground, gpos), Direction::Up) || shapes::is_face_sturdy(ground, gpos, Direction::Up)
+            !shapes::face_shape_is_empty(&shapes::local_collision_shape(ground, gpos), Direction::Up)
+                || shapes::is_face_sturdy(ground, gpos, Direction::Up)
         }
         Kind::CactusFlower => {
             // vanilla reads the block at `pos` again (the ground)
@@ -608,9 +621,21 @@ impl BlockBehaviour for Vegetation {
         }
     }
 
-    fn use_item_on(&self, item: &ItemStack, state: BlockState, _ctx: &mut Ctx, _pos: BlockPos, _player: usize, _main: bool, _hit: &BlockHit) -> InteractionResult {
+    fn use_item_on(
+        &self,
+        item: &ItemStack,
+        state: BlockState,
+        _ctx: &mut Ctx,
+        _pos: BlockPos,
+        _player: usize,
+        _main: bool,
+        _hit: &BlockHit,
+    ) -> InteractionResult {
         // SweetBerryBushBlock.useItemOn: bone meal on a growing bush goes to the item
-        if kind(state.block()) == Kind::SweetBerry && props::AGE.int(state) != 3 && mc_data::registries::ITEM.id_of("minecraft:bone_meal").is_some_and(|id| id as i32 == item.item) {
+        if kind(state.block()) == Kind::SweetBerry
+            && props::AGE.int(state) != 3
+            && mc_data::registries::ITEM.id_of("minecraft:bone_meal").is_some_and(|id| id as i32 == item.item)
+        {
             return InteractionResult::Pass;
         }
         InteractionResult::TryEmptyHandInteraction
@@ -623,7 +648,14 @@ impl BlockBehaviour for Vegetation {
         // SweetBerryBushBlock.useWithoutItem
         super::drop_from_block_interact_loot_table(ctx, "minecraft:harvest/sweet_berry_bush", pos, state, None, Some(player));
         let pitch = 0.8 + ctx.level.random.next_float() * 0.4;
-        ctx.play_block_sound(None, pos, "minecraft:block.sweet_berry_bush.pick_berries", crate::game::ctx::sound_source::BLOCKS, 1.0, pitch);
+        ctx.play_block_sound(
+            None,
+            pos,
+            "minecraft:block.sweet_berry_bush.pick_berries",
+            crate::game::ctx::sound_source::BLOCKS,
+            1.0,
+            pitch,
+        );
         let new = props::AGE.with_int(state, 1);
         ctx.set_block(pos, new, flags::UPDATE_CLIENTS);
         ctx.game_event(super::super::game_event::BLOCK_CHANGE, pos, Some(super::super::game_event::EventSource::Player(player)));
@@ -678,7 +710,10 @@ impl BlockBehaviour for Vegetation {
             // SaplingBlock.isValidBonemealTarget: canGrow (draws from the level random), then the
             // shortest tree's base height must fit in the world
             Kind::Sapling => match crate::block::tree::grower_of(b) {
-                Some(g) => crate::block::tree::can_grow(ctx, g, pos, state) && ctx.inside_build_height(pos.y + crate::block::tree::minimum_height(ctx, g).unwrap_or(0)),
+                Some(g) => {
+                    crate::block::tree::can_grow(ctx, g, pos, state)
+                        && ctx.inside_build_height(pos.y + crate::block::tree::minimum_height(ctx, g).unwrap_or(0))
+                }
                 None => tree_can_grow(ctx, state, pos),
             },
             Kind::Propagule => !(props::HANGING.bool(state) && props::AGE.int(state) == 4),

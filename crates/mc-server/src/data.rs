@@ -56,9 +56,7 @@ impl GameData {
         if let Ok(v) = std::env::var("MCRS_VANILLA") {
             return Ok(PathBuf::from(v));
         }
-        Err(anyhow!(
-            "vanilla data not found: put your official 26.3 server.jar next to mcrs, or pass --vanilla <server.jar|dir>"
-        ))
+        Err(anyhow!("vanilla data not found: put your official 26.3 server.jar next to mcrs, or pass --vanilla <server.jar|dir>"))
     }
 
     /// Load data and return the resource source too (world generators read worldgen JSON from it
@@ -85,10 +83,8 @@ impl GameData {
         }
         let in_use = registries.known_packs_in_use();
         let known_packs = in_use.iter().map(protocol_pack).collect();
-        let registry_packets = registries
-            .synced_for(&in_use)
-            .map(registry_data)
-            .map_err(|e| anyhow!("encoding synchronized registries: {}", e.0))?;
+        let registry_packets =
+            registries.synced_for(&in_use).map(registry_data).map_err(|e| anyhow!("encoding synchronized registries: {}", e.0))?;
         for (reg, entries) in &registries.registries {
             if ids.contains_key(reg) {
                 continue;
@@ -125,9 +121,7 @@ impl GameData {
 
         let mut dimension_types = HashMap::new();
         for (name, &id) in ids.get("minecraft:dimension_type").ok_or_else(|| anyhow!("no dimension types"))? {
-            let j = registries
-                .get_json("minecraft:dimension_type", name)
-                .ok_or_else(|| anyhow!("dimension type {name} missing"))?;
+            let j = registries.get_json("minecraft:dimension_type", name).ok_or_else(|| anyhow!("dimension type {name} missing"))?;
             let min_y = j.get("min_y").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
             let height = j.get("height").and_then(|v| v.as_u64()).unwrap_or(256) as u32;
             dimension_types.insert(
@@ -221,11 +215,8 @@ impl GameData {
     }
 
     pub fn world_clocks(&self) -> Vec<(String, i32)> {
-        let mut v: Vec<_> = self
-            .ids
-            .get("minecraft:world_clock")
-            .map(|m| m.iter().map(|(k, v)| (k.clone(), *v)).collect())
-            .unwrap_or_default();
+        let mut v: Vec<_> =
+            self.ids.get("minecraft:world_clock").map(|m| m.iter().map(|(k, v)| (k.clone(), *v)).collect()).unwrap_or_default();
         v.sort_by_key(|(_, id)| *id);
         v
     }

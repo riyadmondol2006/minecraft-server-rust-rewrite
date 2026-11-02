@@ -111,7 +111,11 @@ fn attributes_filter_to_syncable_and_keep_identity_default_rule() {
     let mut with = base.clone();
     with["attributes"] = json!({"minecraft:gameplay/can_start_raid": false});
     let t = encode(&dt, &with).unwrap();
-    assert_eq!(t.as_compound().unwrap()["attributes"], Tag::Compound(Default::default()), "only unsyncable attributes -> empty map is still written");
+    assert_eq!(
+        t.as_compound().unwrap()["attributes"],
+        Tag::Compound(Default::default()),
+        "only unsyncable attributes -> empty map is still written"
+    );
     with["attributes"] = json!({"minecraft:visual/sky_color": "#ABCDEF", "minecraft:gameplay/can_start_raid": false});
     let t = encode(&dt, &with).unwrap();
     let a = t.as_compound().unwrap()["attributes"].as_compound().unwrap().clone();
@@ -167,7 +171,8 @@ fn every_vanilla_entry_matches_the_java_network_codec() {
 
 #[test]
 fn stress_pack_entries_match_the_java_network_codec() {
-    let (generated, dump, pack) = (root().join("reference/generated"), root().join("run/storage2/netdump-stress"), root().join("run/storage2/stresspack"));
+    let (generated, dump, pack) =
+        (root().join("reference/generated"), root().join("run/storage2/netdump-stress"), root().join("run/storage2/stresspack"));
     if !generated.exists() || !dump.exists() || !pack.exists() {
         eprintln!("skipped: needs run/storage2/{{netdump-stress,stresspack}} (tools/gen_stress_pack.py + NetDump)");
         return;
@@ -184,7 +189,9 @@ fn stress_pack_entries_match_the_java_network_codec() {
 // ---- feature packs ----
 
 fn vanilla_with_feature_packs() -> Arc<dyn ResourceSource> {
-    let m = |f: &str| format!(r#"{{"pack":{{"description":"t","min_format":121,"max_format":121}},"features":{{"enabled":["minecraft:{f}"]}}}}"#);
+    let m = |f: &str| {
+        format!(r#"{{"pack":{{"description":"t","min_format":121,"max_format":121}},"features":{{"enabled":["minecraft:{f}"]}}}}"#)
+    };
     Arc::new(
         Memory::default()
             .with("data/minecraft/datapacks/trade_rebalance/pack.mcmeta", m("trade_rebalance"))
@@ -214,27 +221,47 @@ fn configure_matches_minecraft_server() {
     assert_eq!(c.disabled, ["minecart_improvements", "redstone_experiments", "trade_rebalance"]);
     assert_eq!(c.features, FeatureSet::VANILLA);
     // new world with a feature pack requested
-    let c = repo.configure(&WorldDataConfig { enabled: vec!["vanilla".into(), "trade_rebalance".into()], disabled: vec![], features: FeatureSet::VANILLA }, true, false);
+    let c = repo.configure(
+        &WorldDataConfig { enabled: vec!["vanilla".into(), "trade_rebalance".into()], disabled: vec![], features: FeatureSet::VANILLA },
+        true,
+        false,
+    );
     assert_eq!(c.enabled, ["vanilla", "trade_rebalance"]);
     assert_eq!(c.features.names(), ["minecraft:vanilla", "minecraft:trade_rebalance"]);
     // existing world: a selected pack whose feature is not enabled is dropped
-    let c = repo.configure(&WorldDataConfig { enabled: vec!["vanilla".into(), "trade_rebalance".into()], disabled: vec![], features: FeatureSet::VANILLA }, false, false);
+    let c = repo.configure(
+        &WorldDataConfig { enabled: vec!["vanilla".into(), "trade_rebalance".into()], disabled: vec![], features: FeatureSet::VANILLA },
+        false,
+        false,
+    );
     assert_eq!(c.enabled, ["vanilla"]);
     assert!(c.disabled.contains(&"trade_rebalance".to_string()));
     // existing world: an enabled feature forces its feature pack on
     let c = repo.configure(
-        &WorldDataConfig { enabled: vec!["vanilla".into()], disabled: vec![], features: FeatureSet::from_names(&["vanilla", "minecart_improvements"]).unwrap() },
+        &WorldDataConfig {
+            enabled: vec!["vanilla".into()],
+            disabled: vec![],
+            features: FeatureSet::from_names(&["vanilla", "minecart_improvements"]).unwrap(),
+        },
         false,
         false,
     );
     assert_eq!(c.enabled, ["vanilla", "minecart_improvements"]);
     // safe mode: only vanilla (feature packs are still forced on for the world's enabled features)
-    let c = repo.configure(&WorldDataConfig { enabled: vec!["vanilla".into(), "trade_rebalance".into()], disabled: vec![], features: FeatureSet::VANILLA }, false, true);
+    let c = repo.configure(
+        &WorldDataConfig { enabled: vec!["vanilla".into(), "trade_rebalance".into()], disabled: vec![], features: FeatureSet::VANILLA },
+        false,
+        true,
+    );
     assert_eq!(c.enabled, ["vanilla"]);
     let c = repo.configure(&WorldDataConfig { enabled: vec!["vanilla".into()], disabled: vec![], features: FeatureSet::ALL }, false, true);
     assert_eq!(c.enabled, ["vanilla", "minecart_improvements", "redstone_experiments", "trade_rebalance"]);
     // unknown packs are ignored; nothing selected -> vanilla
-    let c = repo.configure(&WorldDataConfig { enabled: vec!["file/gone".into()], disabled: vec![], features: FeatureSet::VANILLA }, false, false);
+    let c = repo.configure(
+        &WorldDataConfig { enabled: vec!["file/gone".into()], disabled: vec![], features: FeatureSet::VANILLA },
+        false,
+        false,
+    );
     assert_eq!(c.enabled, ["vanilla"]);
 }
 
@@ -253,10 +280,14 @@ fn feature_pack_layers_override_vanilla_and_report_known_packs() {
 
 #[test]
 fn pack_features_in_mcmeta_are_validated() {
-    let ok = Memory::default().with("pack.mcmeta", r#"{"pack":{"description":"t","min_format":121,"max_format":121},"features":{"enabled":["minecraft:trade_rebalance"]}}"#);
+    let ok = Memory::default().with(
+        "pack.mcmeta",
+        r#"{"pack":{"description":"t","min_format":121,"max_format":121},"features":{"enabled":["minecraft:trade_rebalance"]}}"#,
+    );
     let mut stack = PackStack::new(Arc::new(Memory::default()));
     stack.push(Arc::new(ok)).unwrap();
-    let bad = Memory::default().with("pack.mcmeta", r#"{"pack":{"description":"t","min_format":121,"max_format":121},"features":{"enabled":["minecraft:nope"]}}"#);
+    let bad = Memory::default()
+        .with("pack.mcmeta", r#"{"pack":{"description":"t","min_format":121,"max_format":121},"features":{"enabled":["minecraft:nope"]}}"#);
     assert!(stack.push(Arc::new(bad)).is_err());
 }
 
@@ -270,7 +301,10 @@ fn official_jar_is_the_core_known_pack_and_everything_encodes() {
     let reg = DataRegistries::load(&JarSource::new(jar).unwrap()).unwrap();
     assert!(reg.known_packs_in_use().contains(&CORE_PACK));
     let known = reg.synced_for(&[CORE_PACK]).unwrap();
-    assert!(known.iter().all(|r| r.entries.iter().all(|e| e.data.is_none())), "vanilla entries are not sent to a client with minecraft:core");
+    assert!(
+        known.iter().all(|r| r.entries.iter().all(|e| e.data.is_none())),
+        "vanilla entries are not sent to a client with minecraft:core"
+    );
     let all = reg.synced_with_data().unwrap();
     let n: usize = all.iter().map(|r| r.entries.len()).sum();
     assert_eq!(n, 432);

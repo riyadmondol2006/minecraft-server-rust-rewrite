@@ -8,7 +8,10 @@ use super::{PlacedFeature, StepData};
 
 type Node = (usize, u32); // (step, featureIndex): the vanilla comparator order
 
-pub fn build_features_per_step<'a>(sources: &[u16], features_of: impl Fn(u16) -> &'a Vec<Vec<Arc<PlacedFeature>>>) -> Result<Vec<StepData>, String> {
+pub fn build_features_per_step<'a>(
+    sources: &[u16],
+    features_of: impl Fn(u16) -> &'a Vec<Vec<Arc<PlacedFeature>>>,
+) -> Result<Vec<StepData>, String> {
     let mut feature_index: HashMap<u32, u32> = HashMap::new();
     let mut by_node: HashMap<Node, Arc<PlacedFeature>> = HashMap::new();
     let mut edges: BTreeMap<Node, BTreeSet<Node>> = BTreeMap::new();
@@ -56,7 +59,13 @@ pub fn build_features_per_step<'a>(sources: &[u16], features_of: impl Fn(u16) ->
 }
 
 /// vanilla `Graph.depthFirstSearch` (post-order; `true` on a cycle).
-fn dfs(edges: &BTreeMap<Node, BTreeSet<Node>>, discovered: &mut BTreeSet<Node>, visiting: &mut BTreeSet<Node>, out: &mut Vec<Node>, cur: Node) -> bool {
+fn dfs(
+    edges: &BTreeMap<Node, BTreeSet<Node>>,
+    discovered: &mut BTreeSet<Node>,
+    visiting: &mut BTreeSet<Node>,
+    out: &mut Vec<Node>,
+    cur: Node,
+) -> bool {
     if discovered.contains(&cur) {
         return false;
     }

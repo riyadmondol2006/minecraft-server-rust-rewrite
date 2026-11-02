@@ -25,12 +25,7 @@ enum Task {
     JoinWorld,
 }
 
-pub async fn configuration_phase(
-    shared: Arc<Shared>,
-    conn: Conn,
-    profile: GameProfile,
-    transferred: bool,
-) -> Result<(), ProtoError> {
+pub async fn configuration_phase(shared: Arc<Shared>, conn: Conn, profile: GameProfile, transferred: bool) -> Result<(), ProtoError> {
     let (name, id) = (profile.name.clone(), profile.id);
     let r = configure(shared, conn, profile, transferred).await;
     if let Err(e) = &r {
@@ -65,7 +60,13 @@ async fn configure(shared: Arc<Shared>, mut conn: Conn, profile: GameProfile, tr
     let (coc_enabled, pack) = {
         let p = shared.props.read();
         let pack = (!p.resource_pack.is_empty()).then(|| {
-            (p.resource_pack.clone(), p.resource_pack_sha1.clone(), p.require_resource_pack, p.resource_pack_prompt.clone(), p.resource_pack_id.clone())
+            (
+                p.resource_pack.clone(),
+                p.resource_pack_sha1.clone(),
+                p.require_resource_pack,
+                p.resource_pack_prompt.clone(),
+                p.resource_pack_id.clone(),
+            )
         });
         (p.enable_code_of_conduct, pack)
     };
@@ -237,8 +238,7 @@ async fn start_task(
                 .then(|| serde_json::from_str::<serde_json::Value>(prompt).ok())
                 .flatten()
                 .and_then(|v| Component::from_json(&v).ok());
-            conn.send(&cp::ResourcePackPush { id, url: url.clone(), hash: sha1.clone(), required: *required, prompt })
-                .await
+            conn.send(&cp::ResourcePackPush { id, url: url.clone(), hash: sha1.clone(), required: *required, prompt }).await
         }
         Some(Task::JoinWorld) => conn.send(&cp::FinishConfiguration {}).await,
         None => Ok(()),
@@ -266,10 +266,7 @@ fn is_untrusted_link_allowed(s: &str) -> bool {
     let scheme_ok = scheme.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
         && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
     let illegal = |c: char| c.is_control() || c.is_whitespace() || matches!(c, '<' | '>' | '"' | '{' | '}' | '|' | '\\' | '^' | '`');
-    scheme_ok
-        && !rest.is_empty()
-        && !s.chars().any(illegal)
-        && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+    scheme_ok && !rest.is_empty() && !s.chars().any(illegal) && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
 }
 
 /// Test hook (`MCRS_TEST_EXTRA_KNOWN_PACK=namespace:id:version`): also offer this known pack, so
@@ -414,7 +411,16 @@ mod tests {
         assert_eq!(server_links("https://example.com/bugs?a=1#x").len(), 1);
         assert_eq!(server_links("HTTP://Example.com").len(), 1);
         assert_eq!(server_links("https://example.com/bugs")[0], cp::ServerLink { kind: Ok(0), link: "https://example.com/bugs".into() });
-        for bad in ["", "example.com", "ftp://example.com", "javascript:alert(1)", "file:///etc/passwd", "https://exa mple.com", "https://a.b/<x>", "1http://a"] {
+        for bad in [
+            "",
+            "example.com",
+            "ftp://example.com",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "https://exa mple.com",
+            "https://a.b/<x>",
+            "1http://a",
+        ] {
             assert!(server_links(bad).is_empty(), "{bad:?}");
         }
     }

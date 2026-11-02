@@ -169,7 +169,11 @@ impl Sensing {
         }
         let r = has_line_of_sight(e, ctx, t);
         // bounded by the number of distinct targets a mob's goals query in one tick
-        if r { self.seen.push(t.id) } else { self.unseen.push(t.id) }
+        if r {
+            self.seen.push(t.id)
+        } else {
+            self.unseen.push(t.id)
+        }
         r
     }
 }
@@ -220,7 +224,13 @@ impl TargetingConditions {
     }
     /// vanilla test(level, targeter, target) with a mob targeter (`sensing` = its LOS cache;
     /// `None` for non-mob targeters).
-    pub fn test(&self, ctx: &Ctx, targeter: Option<(&EntityBase, Option<&mut Sensing>)>, t: &TargetInfo, selector: Option<&dyn Fn(&TargetInfo) -> bool>) -> bool {
+    pub fn test(
+        &self,
+        ctx: &Ctx,
+        targeter: Option<(&EntityBase, Option<&mut Sensing>)>,
+        t: &TargetInfo,
+        selector: Option<&dyn Fn(&TargetInfo) -> bool>,
+    ) -> bool {
         if targeter.as_ref().is_some_and(|(e, _)| e.id == t.id) || !t.seen_by_anyone() {
             return false;
         }
@@ -263,7 +273,8 @@ pub fn can_attack(ctx: &Ctx, e: &EntityBase, t: &TargetInfo) -> bool {
     }
     // vanilla IronGolem.canAttack: never creepers, never players when player-built
     if e.kind == crate::entity::types::kind("minecraft:iron_golem")
-        && (t.kind == crate::entity::types::kind("minecraft:creeper") || (t.is_player() && crate::entity::mobs::golem::is_player_created(e)))
+        && (t.kind == crate::entity::types::kind("minecraft:creeper")
+            || (t.is_player() && crate::entity::mobs::golem::is_player_created(e)))
     {
         return false;
     }
@@ -300,7 +311,12 @@ pub fn no_creative_or_spectator(t: &TargetInfo) -> bool {
 
 /// vanilla EntityGetter.getNearestPlayer(x, y, z, maxDist, predicate) — `max_dist < 0` = any.
 /// Returns (player index, distance²).
-pub fn nearest_player(ctx: &Ctx, pos: Vec3, max_dist: f64, mut filter: impl FnMut(&crate::game::player::Player) -> bool) -> Option<(usize, f64)> {
+pub fn nearest_player(
+    ctx: &Ctx,
+    pos: Vec3,
+    max_dist: f64,
+    mut filter: impl FnMut(&crate::game::player::Player) -> bool,
+) -> Option<(usize, f64)> {
     let mut best = -1.0f64;
     let mut found = None;
     for i in ctx.level_players() {
@@ -346,7 +362,15 @@ pub fn living_in(ctx: &Ctx, area: &Aabb, exclude: i32) -> Vec<TargetInfo> {
 
 /// vanilla TargetingConditions-filtered nearest (`getNearestEntity(list, conditions, source, x, y,
 /// z)`): the first strictly-closest candidate in list order.
-pub fn nearest_of(ctx: &Ctx, e: &EntityBase, sensing: &mut Sensing, list: &[TargetInfo], cond: &TargetingConditions, pos: Vec3, selector: Option<&dyn Fn(&TargetInfo) -> bool>) -> Option<TargetInfo> {
+pub fn nearest_of(
+    ctx: &Ctx,
+    e: &EntityBase,
+    sensing: &mut Sensing,
+    list: &[TargetInfo],
+    cond: &TargetingConditions,
+    pos: Vec3,
+    selector: Option<&dyn Fn(&TargetInfo) -> bool>,
+) -> Option<TargetInfo> {
     let mut best = -1.0f64;
     let mut found: Option<&TargetInfo> = None;
     for t in list {
@@ -386,14 +410,38 @@ pub struct DimRules {
 
 pub fn dim_rules(ctx: &Ctx) -> DimRules {
     match ctx.level.dim.name.as_str() {
-        "minecraft:overworld" | "minecraft:overworld_caves" => DimRules { ambient_light: 0.0, monster_spawn_block_light_limit: 0, monster_spawn_light_level: (0, 7), day_timeline: true, piglin_safe: false },
-        "minecraft:the_nether" => DimRules { ambient_light: 0.1, monster_spawn_block_light_limit: 15, monster_spawn_light_level: (7, 7), day_timeline: false, piglin_safe: true },
-        "minecraft:the_end" => DimRules { ambient_light: 0.25, monster_spawn_block_light_limit: 0, monster_spawn_light_level: (15, 15), day_timeline: false, piglin_safe: false },
+        "minecraft:overworld" | "minecraft:overworld_caves" => DimRules {
+            ambient_light: 0.0,
+            monster_spawn_block_light_limit: 0,
+            monster_spawn_light_level: (0, 7),
+            day_timeline: true,
+            piglin_safe: false,
+        },
+        "minecraft:the_nether" => DimRules {
+            ambient_light: 0.1,
+            monster_spawn_block_light_limit: 15,
+            monster_spawn_light_level: (7, 7),
+            day_timeline: false,
+            piglin_safe: true,
+        },
+        "minecraft:the_end" => DimRules {
+            ambient_light: 0.25,
+            monster_spawn_block_light_limit: 0,
+            monster_spawn_light_level: (15, 15),
+            day_timeline: false,
+            piglin_safe: false,
+        },
         other => {
             static ONCE: std::sync::Once = std::sync::Once::new();
             let o = other.to_string();
             ONCE.call_once(move || tracing::warn!("unimplemented: data-driven dimension type rules for {o}; using overworld values"));
-            DimRules { ambient_light: 0.0, monster_spawn_block_light_limit: 0, monster_spawn_light_level: (0, 7), day_timeline: true, piglin_safe: false }
+            DimRules {
+                ambient_light: 0.0,
+                monster_spawn_block_light_limit: 0,
+                monster_spawn_light_level: (0, 7),
+                day_timeline: true,
+                piglin_safe: false,
+            }
         }
     }
 }
@@ -536,17 +584,32 @@ pub struct Category {
     pub no_despawn_distance: i32,
 }
 
-pub const MONSTER: Category = Category { name: "monster", max: 70, friendly: false, persistent: false, despawn_distance: 128, no_despawn_distance: 32 };
-pub const CREATURE: Category = Category { name: "creature", max: 10, friendly: true, persistent: true, despawn_distance: 128, no_despawn_distance: 32 };
-pub const AMBIENT: Category = Category { name: "ambient", max: 15, friendly: true, persistent: false, despawn_distance: 128, no_despawn_distance: 32 };
-pub const AXOLOTLS: Category = Category { name: "axolotls", max: 5, friendly: true, persistent: false, despawn_distance: 128, no_despawn_distance: 32 };
-pub const UNDERGROUND_WATER_CREATURE: Category = Category { name: "underground_water_creature", max: 5, friendly: true, persistent: false, despawn_distance: 128, no_despawn_distance: 32 };
-pub const WATER_CREATURE: Category = Category { name: "water_creature", max: 5, friendly: true, persistent: false, despawn_distance: 128, no_despawn_distance: 32 };
-pub const WATER_AMBIENT: Category = Category { name: "water_ambient", max: 20, friendly: true, persistent: false, despawn_distance: 64, no_despawn_distance: 32 };
-pub const MISC: Category = Category { name: "misc", max: -1, friendly: true, persistent: true, despawn_distance: 128, no_despawn_distance: 32 };
+pub const MONSTER: Category =
+    Category { name: "monster", max: 70, friendly: false, persistent: false, despawn_distance: 128, no_despawn_distance: 32 };
+pub const CREATURE: Category =
+    Category { name: "creature", max: 10, friendly: true, persistent: true, despawn_distance: 128, no_despawn_distance: 32 };
+pub const AMBIENT: Category =
+    Category { name: "ambient", max: 15, friendly: true, persistent: false, despawn_distance: 128, no_despawn_distance: 32 };
+pub const AXOLOTLS: Category =
+    Category { name: "axolotls", max: 5, friendly: true, persistent: false, despawn_distance: 128, no_despawn_distance: 32 };
+pub const UNDERGROUND_WATER_CREATURE: Category = Category {
+    name: "underground_water_creature",
+    max: 5,
+    friendly: true,
+    persistent: false,
+    despawn_distance: 128,
+    no_despawn_distance: 32,
+};
+pub const WATER_CREATURE: Category =
+    Category { name: "water_creature", max: 5, friendly: true, persistent: false, despawn_distance: 128, no_despawn_distance: 32 };
+pub const WATER_AMBIENT: Category =
+    Category { name: "water_ambient", max: 20, friendly: true, persistent: false, despawn_distance: 64, no_despawn_distance: 32 };
+pub const MISC: Category =
+    Category { name: "misc", max: -1, friendly: true, persistent: true, despawn_distance: 128, no_despawn_distance: 32 };
 
 /// Spawn categories in vanilla enum order (NaturalSpawner iterates `MobCategory.values()`).
-pub const CATEGORIES: [Category; 8] = [MONSTER, CREATURE, AMBIENT, AXOLOTLS, UNDERGROUND_WATER_CREATURE, WATER_CREATURE, WATER_AMBIENT, MISC];
+pub const CATEGORIES: [Category; 8] =
+    [MONSTER, CREATURE, AMBIENT, AXOLOTLS, UNDERGROUND_WATER_CREATURE, WATER_CREATURE, WATER_AMBIENT, MISC];
 
 /// Generated vanilla EntityType properties: (name, category, fire_immune,
 /// can_spawn_far_from_player, allowed_in_peaceful, client_tracking_range, update_interval,

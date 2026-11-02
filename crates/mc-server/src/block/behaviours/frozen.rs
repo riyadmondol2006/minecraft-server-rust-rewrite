@@ -70,7 +70,15 @@ impl BlockBehaviour for Ice {
             melt(ctx, state, pos);
         }
     }
-    fn player_destroy(&self, ctx: &mut Ctx, player: usize, pos: BlockPos, state: BlockState, be: Option<(String, mc_nbt::Compound)>, tool: &ItemStack) {
+    fn player_destroy(
+        &self,
+        ctx: &mut Ctx,
+        player: usize,
+        pos: BlockPos,
+        state: BlockState,
+        be: Option<(String, mc_nbt::Compound)>,
+        tool: &ItemStack,
+    ) {
         super::drop_resources_with(ctx, state, pos, be, tool, Some(player));
         ice_player_destroy(ctx, pos, tool);
     }
@@ -112,7 +120,8 @@ impl BlockBehaviour for FrostedIce {
     fn tick(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos) {
         let b = state.block();
         if ctx.level.random.next_int_bound(3) == 0 || fewer_neighbours_than(ctx, b, pos, 4) {
-            let brightness = if ctx.level.name == "minecraft:the_end" { ctx.block_brightness(pos) } else { ctx.max_local_raw_brightness(pos) };
+            let brightness =
+                if ctx.level.name == "minecraft:the_end" { ctx.block_brightness(pos) } else { ctx.max_local_raw_brightness(pos) };
             if brightness > 11 - props::AGE.int(state) - light_dampening(state) && slightly_melt(ctx, state, pos) {
                 for d in Direction::ALL {
                     let np = pos.relative(d);
@@ -128,7 +137,15 @@ impl BlockBehaviour for FrostedIce {
         let delay = super::vegetation::next_int_between(ctx, 20, 40);
         ctx.schedule_tick(pos, b, delay);
     }
-    fn neighbor_changed(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, changed: Block, _o: Option<super::super::Orientation>, _moved: bool) {
+    fn neighbor_changed(
+        &self,
+        state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        changed: Block,
+        _o: Option<super::super::Orientation>,
+        _moved: bool,
+    ) {
         if changed == state.block() && fewer_neighbours_than(ctx, state.block(), pos, 2) {
             melt(ctx, state, pos);
         }
@@ -139,7 +156,15 @@ impl BlockBehaviour for FrostedIce {
             melt(ctx, state, pos);
         }
     }
-    fn player_destroy(&self, ctx: &mut Ctx, player: usize, pos: BlockPos, state: BlockState, be: Option<(String, mc_nbt::Compound)>, tool: &ItemStack) {
+    fn player_destroy(
+        &self,
+        ctx: &mut Ctx,
+        player: usize,
+        pos: BlockPos,
+        state: BlockState,
+        be: Option<(String, mc_nbt::Compound)>,
+        tool: &ItemStack,
+    ) {
         super::drop_resources_with(ctx, state, pos, be, tool, Some(player));
         ice_player_destroy(ctx, pos, tool);
     }

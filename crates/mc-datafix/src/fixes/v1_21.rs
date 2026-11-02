@@ -4,173 +4,246 @@ use super::util::*;
 use super::v1_20::{component_remainder, feature_flag_remove};
 use crate::engine::{Fix, Rule};
 use crate::ident::ensure_namespaced;
+use crate::map;
 use crate::text::{extract_translation_string, translatable_component_json};
 use crate::types::TypeRef as R;
 use crate::value::Value;
-use crate::map;
 use std::sync::OnceLock;
 
 pub fn fixes(out: &mut Vec<Fix>) {
-    out.push(fix_t(k(3938, 0), "Fix Arrow stored weapon", vec![
-        on_named(R::Entity, "minecraft:arrow", |v, cx| {
-            cx.reread(v, R::Entity);
-            Ok(())
-        }),
-        on_named(R::Entity, "minecraft:spectral_arrow", |v, cx| {
-            cx.reread(v, R::Entity);
-            Ok(())
-        }),
-    ]));
+    out.push(fix_t(
+        k(3938, 0),
+        "Fix Arrow stored weapon",
+        vec![
+            on_named(R::Entity, "minecraft:arrow", |v, cx| {
+                cx.reread(v, R::Entity);
+                Ok(())
+            }),
+            on_named(R::Entity, "minecraft:spectral_arrow", |v, cx| {
+                cx.reread(v, R::Entity);
+                Ok(())
+            }),
+        ],
+    ));
     out.push(feature_flag_remove(k(3939, 0), "Remove 1.21 feature toggle", &["minecraft:update_1_21"]));
     out.push(super::attributes::attribute_modifier_id_fix(k(3945, 0)));
-    out.push(fix(k(3945, 0), "JukeboxTicksSinceSongStartedFix", vec![on_named(R::BlockEntity, "minecraft:jukebox", |v, _| {
-        let since = v.get("TickCount").and_then(Value::as_long).unwrap_or(0).wrapping_sub(v.get("RecordStartTick").and_then(Value::as_long).unwrap_or(0));
-        v.remove("IsPlaying");
-        v.remove("TickCount");
-        v.remove("RecordStartTick");
-        if since > 0 {
-            v.set("ticks_since_song_started", Value::Long(since));
-        }
-        Ok(())
-    })]));
-    out.push(fix(k(4054, 0), "OminousBannerRarityFix", vec![
-        on_named(R::BlockEntity, "minecraft:banner", |v, cx| {
-            ominous_rarity(v, cx);
+    out.push(fix(
+        k(3945, 0),
+        "JukeboxTicksSinceSongStartedFix",
+        vec![on_named(R::BlockEntity, "minecraft:jukebox", |v, _| {
+            let since = v
+                .get("TickCount")
+                .and_then(Value::as_long)
+                .unwrap_or(0)
+                .wrapping_sub(v.get("RecordStartTick").and_then(Value::as_long).unwrap_or(0));
+            v.remove("IsPlaying");
+            v.remove("TickCount");
+            v.remove("RecordStartTick");
+            if since > 0 {
+                v.set("ticks_since_song_started", Value::Long(since));
+            }
             Ok(())
-        }),
-        on(R::ItemStack, |v, cx| {
-            if v.get_str("id") == Some("minecraft:white_banner") {
+        })],
+    ));
+    out.push(fix(
+        k(4054, 0),
+        "OminousBannerRarityFix",
+        vec![
+            on_named(R::BlockEntity, "minecraft:banner", |v, cx| {
                 ominous_rarity(v, cx);
+                Ok(())
+            }),
+            on(R::ItemStack, |v, cx| {
+                if v.get_str("id") == Some("minecraft:white_banner") {
+                    ominous_rarity(v, cx);
+                }
+                Ok(())
+            }),
+        ],
+    ));
+    out.push(fix(
+        k(4055, 0),
+        "AttributeIdPrefixFix",
+        attributes_rename(
+            |id| {
+                let ns = ensure_namespaced(id);
+                for p in ["generic.", "horse.", "player.", "zombie."] {
+                    let np = ensure_namespaced(p);
+                    if let Some(rest) = ns.strip_prefix(np.as_str()) {
+                        return format!("minecraft:{rest}");
+                    }
+                }
+                id.to_owned()
+            },
+            true,
+        ),
+    ));
+    out.push(fix_t(
+        k(4059, 0),
+        "Food to consumable fix",
+        vec![on(R::DataComponents, |v, cx| {
+            if let Some(food) = v.get("minecraft:food").cloned() {
+                let eat = food.get("eat_seconds").and_then(Value::as_float).unwrap_or(1.6);
+                let effects: Vec<Value> = food
+                    .get("effects")
+                    .and_then(Value::stream)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|e| {
+                        map! {
+                            "type" => "minecraft:apply_effects",
+                            "effects" => Value::List(e.get("effect").cloned().into_iter().collect()),
+                            "probability" => Value::Float(e.get("probability").and_then(Value::as_float).unwrap_or(1.0)),
+                        }
+                    })
+                    .collect();
+                if let Some(r) = food.get("using_converts_to") {
+                    v.set("minecraft:use_remainder", r.clone());
+                }
+                let mut f = food.clone();
+                f.remove("eat_seconds");
+                f.remove("effects");
+                f.remove("using_converts_to");
+                v.set("minecraft:food", f);
+                v.set(
+                    "minecraft:consumable",
+                    map! { "consume_seconds" => Value::Float(eat), "on_consume_effects" => Value::List(effects) },
+                );
+            }
+            cx.reread(v, R::DataComponents);
+            Ok(())
+        })],
+    ));
+    out.push(fix(
+        k(4061, 0),
+        "TrialSpawnerConfigInRegistryFix",
+        vec![on_named(R::BlockEntity, "minecraft:trial_spawner", |v, _| {
+            let (Some(n), Some(o)) = (v.get("normal_config"), v.get("ominous_config")) else { return Ok(()) };
+            if let Some(loc) = trial_configs().iter().find(|(a, b, _)| a.same(n) && b.same(o)).map(|(_, _, l)| *l) {
+                v.set("normal_config", Value::String(format!("minecraft:{loc}/normal")));
+                v.set("ominous_config", Value::String(format!("minecraft:{loc}/ominous")));
             }
             Ok(())
-        }),
-    ]));
-    out.push(fix(k(4055, 0), "AttributeIdPrefixFix", attributes_rename(|id| {
-        let ns = ensure_namespaced(id);
-        for p in ["generic.", "horse.", "player.", "zombie."] {
-            let np = ensure_namespaced(p);
-            if let Some(rest) = ns.strip_prefix(np.as_str()) {
-                return format!("minecraft:{rest}");
+        })],
+    ));
+    out.push(component_remainder(
+        k(4064, 0),
+        "FireResistantToDamageResistantComponentFix",
+        "minecraft:fire_resistant",
+        "minecraft:damage_resistant",
+        |_| Some(map! { "types" => "#minecraft:is_fire" }),
+    ));
+    out.push(fix_t(
+        k(4067, 0),
+        "BoatSplitFix",
+        vec![on(R::Entity, |v, _| {
+            // vanilla quirk: the remainder update after the type cast misses, so "Type" stays
+            let Some(id) = crate::engine::choice_key(v) else { return Ok(()) };
+            let chest = id == "minecraft:chest_boat";
+            if id != "minecraft:boat" && !chest {
+                return Ok(());
             }
-        }
-        id.to_owned()
-    }, true)));
-    out.push(fix_t(k(4059, 0), "Food to consumable fix", vec![on(R::DataComponents, |v, cx| {
-        if let Some(food) = v.get("minecraft:food").cloned() {
-            let eat = food.get("eat_seconds").and_then(Value::as_float).unwrap_or(1.6);
-            let effects: Vec<Value> = food
-                .get("effects")
-                .and_then(Value::stream)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|e| {
-                    map! {
-                        "type" => "minecraft:apply_effects",
-                        "effects" => Value::List(e.get("effect").cloned().into_iter().collect()),
-                        "probability" => Value::Float(e.get("probability").and_then(Value::as_float).unwrap_or(1.0)),
-                    }
-                })
-                .collect();
-            if let Some(r) = food.get("using_converts_to") {
-                v.set("minecraft:use_remainder", r.clone());
-            }
-            let mut f = food.clone();
-            f.remove("eat_seconds");
-            f.remove("effects");
-            f.remove("using_converts_to");
-            v.set("minecraft:food", f);
-            v.set("minecraft:consumable", map! { "consume_seconds" => Value::Float(eat), "on_consume_effects" => Value::List(effects) });
-        }
-        cx.reread(v, R::DataComponents);
-        Ok(())
-    })]));
-    out.push(fix(k(4061, 0), "TrialSpawnerConfigInRegistryFix", vec![on_named(R::BlockEntity, "minecraft:trial_spawner", |v, _| {
-        let (Some(n), Some(o)) = (v.get("normal_config"), v.get("ominous_config")) else { return Ok(()) };
-        if let Some(loc) = trial_configs().iter().find(|(a, b, _)| a.same(n) && b.same(o)).map(|(_, _, l)| *l) {
-            v.set("normal_config", Value::String(format!("minecraft:{loc}/normal")));
-            v.set("ominous_config", Value::String(format!("minecraft:{loc}/ominous")));
-        }
-        Ok(())
-    })]));
-    out.push(component_remainder(k(4064, 0), "FireResistantToDamageResistantComponentFix", "minecraft:fire_resistant", "minecraft:damage_resistant", |_| {
-        Some(map! { "types" => "#minecraft:is_fire" })
-    }));
-    out.push(fix_t(k(4067, 0), "BoatSplitFix", vec![on(R::Entity, |v, _| {
-        // vanilla quirk: the remainder update after the type cast misses, so "Type" stays
-        let Some(id) = crate::engine::choice_key(v) else { return Ok(()) };
-        let chest = id == "minecraft:chest_boat";
-        if id != "minecraft:boat" && !chest {
-            return Ok(());
-        }
-        let variant = v.get_str("Type").map(str::to_owned);
-        let new_id = boat_id(variant.as_deref(), chest);
-        v.set("id", Value::str(new_id));
-        Ok(())
-    })]));
+            let variant = v.get_str("Type").map(str::to_owned);
+            let new_id = boat_id(variant.as_deref(), chest);
+            v.set("id", Value::str(new_id));
+            Ok(())
+        })],
+    ));
     out.push(feature_flag_remove(k(4067, 0), "Remove Bundle experimental feature flag", &["minecraft:bundle"]));
     out.push(component_remainder(k(4068, 0), "LockComponentPredicateFix", "minecraft:lock", "minecraft:lock", fix_lock));
-    out.push(fix(k(4068, 0), "ContainerBlockEntityLockPredicateFix", vec![on(R::BlockEntity, |v, cx| {
-        // target: the block entity choice; block entities of unknown ids are not typed
-        if crate::engine::choice_key(v).is_some_and(|k| cx.input.block_entities.contains_key(&k))
-            && let Some(l) = v.remove("Lock")
-            && let Some(n) = fix_lock(l)
-        {
-            v.set("lock", n);
-        }
-        Ok(())
-    })]));
+    out.push(fix(
+        k(4068, 0),
+        "ContainerBlockEntityLockPredicateFix",
+        vec![on(R::BlockEntity, |v, cx| {
+            // target: the block entity choice; block entities of unknown ids are not typed
+            if crate::engine::choice_key(v).is_some_and(|k| cx.input.block_entities.contains_key(&k))
+                && let Some(l) = v.remove("Lock")
+                && let Some(n) = fix_lock(l)
+            {
+                v.set("lock", n);
+            }
+            Ok(())
+        })],
+    ));
     out.push(add_choices(k(4070, 0), "Added Pale Oak Boat and Pale Oak Chest Boat", R::Entity));
     out.push(add_choices(k(4071, 0), "Added Creaking", R::Entity));
     out.push(add_choices(k(4071, 0), "Added Creaking Heart", R::BlockEntity));
-    out.push(fix(k(4081, 0), "EntitySalmonSizeFix", vec![on_named(R::Entity, "minecraft:salmon", |v, _| {
-        if as_string_or(v.get("type"), "medium") != "large" {
-            v.set("type", Value::str("medium"));
-        }
-        Ok(())
-    })]));
-    out.push(fix(k(4173, 0), "Rename TNT Minecart fuse", vec![on_named(R::Entity, "minecraft:tnt_minecart", |v, _| {
-        v.rename_field("TNTFuse", "fuse");
-        Ok(())
-    })]));
-    out.push(fix_t(k(4175, 0), "equippable asset rename fix", vec![on(R::DataComponents, |v, cx| {
-        let t = crate::types::ofields(vec![("allowed_entities", crate::types::or(crate::types::r(R::EntityName), crate::types::list(crate::types::r(R::EntityName))))]);
-        if let Some(e) = v.get_mut("minecraft:equippable")
-            && crate::engine::decodes(e, &t, cx.input)
-        {
-            e.rename_field("model", "asset_id");
-        }
-        Ok(())
-    })]));
-    out.push(fix(k(4175, 0), "Custom Model Data expansion", vec![on(R::DataComponents, |v, _| {
-        v.update("minecraft:custom_model_data", |c| {
-            let f = c.as_float().unwrap_or(0.0);
-            *c = map! { "floats" => Value::List(vec![Value::Float(f)]) };
-        });
-        Ok(())
-    })]));
-    out.push(fix(k(4176, 0), "BlockEntityLockToComponentFix", vec![on(R::BlockEntity, |v, _| {
-        if let Some(l) = v.get("lock").cloned() {
-            match invalid_lock(l) {
-                Some(n) => v.set("lock", n),
-                None => {
-                    v.remove("lock");
+    out.push(fix(
+        k(4081, 0),
+        "EntitySalmonSizeFix",
+        vec![on_named(R::Entity, "minecraft:salmon", |v, _| {
+            if as_string_or(v.get("type"), "medium") != "large" {
+                v.set("type", Value::str("medium"));
+            }
+            Ok(())
+        })],
+    ));
+    out.push(fix(
+        k(4173, 0),
+        "Rename TNT Minecart fuse",
+        vec![on_named(R::Entity, "minecraft:tnt_minecart", |v, _| {
+            v.rename_field("TNTFuse", "fuse");
+            Ok(())
+        })],
+    ));
+    out.push(fix_t(
+        k(4175, 0),
+        "equippable asset rename fix",
+        vec![on(R::DataComponents, |v, cx| {
+            let t = crate::types::ofields(vec![(
+                "allowed_entities",
+                crate::types::or(crate::types::r(R::EntityName), crate::types::list(crate::types::r(R::EntityName))),
+            )]);
+            if let Some(e) = v.get_mut("minecraft:equippable")
+                && crate::engine::decodes(e, &t, cx.input)
+            {
+                e.rename_field("model", "asset_id");
+            }
+            Ok(())
+        })],
+    ));
+    out.push(fix(
+        k(4175, 0),
+        "Custom Model Data expansion",
+        vec![on(R::DataComponents, |v, _| {
+            v.update("minecraft:custom_model_data", |c| {
+                let f = c.as_float().unwrap_or(0.0);
+                *c = map! { "floats" => Value::List(vec![Value::Float(f)]) };
+            });
+            Ok(())
+        })],
+    ));
+    out.push(fix(
+        k(4176, 0),
+        "BlockEntityLockToComponentFix",
+        vec![on(R::BlockEntity, |v, _| {
+            if let Some(l) = v.get("lock").cloned() {
+                match invalid_lock(l) {
+                    Some(n) => v.set("lock", n),
+                    None => {
+                        v.remove("lock");
+                    }
                 }
             }
-        }
-        Ok(())
-    })]));
+            Ok(())
+        })],
+    ));
     out.push(component_remainder(k(4176, 0), "InvalidLockComponentPredicateFix", "minecraft:lock", "minecraft:lock", invalid_lock));
     out.push(feature_flag_remove(k(4180, 0), "Remove Winter Drop toggle", &["minecraft:winter_drop"]));
     for id in ["minecraft:furnace", "minecraft:smoker", "minecraft:blast_furnace"] {
-        out.push(fix(k(4181, 0), "BlockEntityFurnaceBurnTimeFix", vec![on_named(R::BlockEntity, id, |v, _| {
-            v.rename_field("CookTime", "cooking_time_spent");
-            v.rename_field("CookTimeTotal", "cooking_total_time");
-            v.rename_field("BurnTime", "lit_time_remaining");
-            if let Some(l) = v.get("lit_time_remaining").cloned() {
-                v.set("lit_total_time", l);
-            }
-            Ok(())
-        })]));
+        out.push(fix(
+            k(4181, 0),
+            "BlockEntityFurnaceBurnTimeFix",
+            vec![on_named(R::BlockEntity, id, |v, _| {
+                v.rename_field("CookTime", "cooking_time_spent");
+                v.rename_field("CookTimeTotal", "cooking_total_time");
+                v.rename_field("BurnTime", "lit_time_remaining");
+                if let Some(l) = v.get("lit_time_remaining").cloned() {
+                    v.set("lit_total_time", l);
+                }
+                Ok(())
+            })],
+        ));
     }
     for (name, id, from, to) in [
         ("Villager follow range fix undo", "minecraft:villager", 48.0, 16.0),
@@ -180,19 +253,23 @@ pub fn fixes(out: &mut Vec<Fix>) {
         ("Piglin Brute follow range fix", "minecraft:piglin_brute", 16.0, 12.0),
         ("Warden follow range fix", "minecraft:warden", 16.0, 24.0),
     ] {
-        out.push(fix(k(4187, 0), name, vec![on_named(R::Entity, id, move |v, _| {
-            v.update("attributes", |a| {
-                let mut l = a.stream().unwrap_or_default();
-                for at in &mut l {
-                    if ensure_namespaced(at.get_str("id").unwrap_or("")) == "minecraft:follow_range" {
-                        let base = at.get("base").and_then(Value::as_double).unwrap_or(0.0);
-                        at.set("base", Value::Double(if base == from { to } else { base }));
+        out.push(fix(
+            k(4187, 0),
+            name,
+            vec![on_named(R::Entity, id, move |v, _| {
+                v.update("attributes", |a| {
+                    let mut l = a.stream().unwrap_or_default();
+                    for at in &mut l {
+                        if ensure_namespaced(at.get_str("id").unwrap_or("")) == "minecraft:follow_range" {
+                            let base = at.get("base").and_then(Value::as_double).unwrap_or(0.0);
+                            at.set("base", Value::Double(if base == from { to } else { base }));
+                        }
                     }
-                }
-                *a = Value::List(l);
-            });
-            Ok(())
-        })]));
+                    *a = Value::List(l);
+                });
+                Ok(())
+            })],
+        ));
     }
 }
 
@@ -223,7 +300,8 @@ fn boat_id(variant: Option<&str>, chest: bool) -> &'static str {
 /// vanilla: OminousBannerRarityFix.fix on the `components` field (typed DATA_COMPONENTS)
 fn ominous_rarity(v: &mut Value, _cx: &mut crate::engine::Cx) {
     let Some(c) = v.get_mut("components") else { return };
-    let ominous = c.get("minecraft:item_name").and_then(Value::as_str).and_then(extract_translation_string).as_deref() == Some("block.minecraft.ominous_banner");
+    let ominous = c.get("minecraft:item_name").and_then(Value::as_str).and_then(extract_translation_string).as_deref()
+        == Some("block.minecraft.ominous_banner");
     if ominous {
         c.set("minecraft:item_name", Value::String(translatable_component_json("block.minecraft.ominous_banner")));
         c.set("minecraft:rarity", Value::str("uncommon"));

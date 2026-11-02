@@ -62,11 +62,24 @@ pub enum Arg {
     Profile(Selector),
     Coords(Coordinates),
     /// block_state: state + explicitly given property names + NBT
-    Block { state: mc_data::BlockState, props: Vec<(String, String)>, nbt: Option<Compound> },
+    Block {
+        state: mc_data::BlockState,
+        props: Vec<(String, String)>,
+        nbt: Option<Compound>,
+    },
     /// block_predicate: block or `#tag` with property filters and NBT
-    BlockPredicate { tag: Option<String>, block: Option<mc_data::Block>, props: Vec<(String, String)>, nbt: Option<Compound> },
+    BlockPredicate {
+        tag: Option<String>,
+        block: Option<mc_data::Block>,
+        props: Vec<(String, String)>,
+        nbt: Option<Compound>,
+    },
     /// item_stack: item + component patch
-    Item { item: i32, added: Vec<(String, Tag)>, removed: Vec<String> },
+    Item {
+        item: i32,
+        added: Vec<(String, Tag)>,
+        removed: Vec<String>,
+    },
     /// item_predicate (raw text kept; tested by `item_predicate::test`)
     ItemPredicate(super::item_predicate::ItemPredicateArg),
     /// text component (persistent NBT form)
@@ -562,7 +575,9 @@ pub fn parse(_node: usize, name: &str, p: &Value, r: &mut StringReader, src: &Cm
         "minecraft:nbt_compound_tag" => Arg::Compound(read_compound_arg(r)?),
         "minecraft:nbt_tag" => Arg::Nbt(super::snbt::read_tag(r)?),
         "minecraft:nbt_path" => Arg::Path(NbtPath::read(r)?),
-        "minecraft:resource_location" | "minecraft:dimension" | "minecraft:resource_key" | "minecraft:loot_predicate_key" => Arg::Id(read_identifier(r)?),
+        "minecraft:resource_location" | "minecraft:dimension" | "minecraft:resource_key" | "minecraft:loot_predicate_key" => {
+            Arg::Id(read_identifier(r)?)
+        }
         "minecraft:resource" => {
             // vanilla ResourceArgument: the element must exist
             let id = read_identifier(r)?;
@@ -625,8 +640,14 @@ pub fn parse(_node: usize, name: &str, p: &Value, r: &mut StringReader, src: &Cm
             }
             Arg::Str(pattern)
         }
-        "minecraft:loot_table" | "minecraft:loot_predicate" | "minecraft:loot_modifier" | "minecraft:context_int_provider"
-        | "minecraft:context_float_provider" | "minecraft:slot_source" | "minecraft:dialog" | "minecraft:feature" => read_holder(r, name)?,
+        "minecraft:loot_table"
+        | "minecraft:loot_predicate"
+        | "minecraft:loot_modifier"
+        | "minecraft:context_int_provider"
+        | "minecraft:context_float_provider"
+        | "minecraft:slot_source"
+        | "minecraft:dialog"
+        | "minecraft:feature" => read_holder(r, name)?,
         "minecraft:objective" | "minecraft:team" => Arg::Name(r.read_unquoted_string()),
         "minecraft:objective_criteria" => {
             let start = r.cursor;
@@ -682,7 +703,9 @@ pub fn parse(_node: usize, name: &str, p: &Value, r: &mut StringReader, src: &Cm
                 let part: String = digits[a..b].iter().collect();
                 match part.chars().position(|c| !c.is_ascii_hexdigit()) {
                     None => Ok(i32::from_str_radix(&part, 16).unwrap_or(0)),
-                    Some(i) => Err(CmdError::tr("command.exception", vec![t(format!("Error at index {i} in: \"{part}\""))]).with_context(r)),
+                    Some(i) => {
+                        Err(CmdError::tr("command.exception", vec![t(format!("Error at index {i} in: \"{part}\""))]).with_context(r))
+                    }
                 }
             };
             let v = match digits.len() {
@@ -707,7 +730,9 @@ pub fn parse(_node: usize, name: &str, p: &Value, r: &mut StringReader, src: &Cm
             };
             let ticks = crate::enchant::java_round_f32(v * mul as f32);
             if ticks < min {
-                return Err(CmdError::tr("argument.time.tick_count_too_low", vec![t(min.to_string()), t(ticks.to_string())]).with_context(r));
+                return Err(
+                    CmdError::tr("argument.time.tick_count_too_low", vec![t(min.to_string()), t(ticks.to_string())]).with_context(r)
+                );
             }
             Arg::Time(ticks)
         }
@@ -757,7 +782,9 @@ pub fn parse(_node: usize, name: &str, p: &Value, r: &mut StringReader, src: &Cm
                 }
             }
         }
-        "minecraft:heightmap" => named(r, &["world_surface", "motion_blocking", "motion_blocking_no_leaves", "ocean_floor"], "argument.enum.invalid")?,
+        "minecraft:heightmap" => {
+            named(r, &["world_surface", "motion_blocking", "motion_blocking_no_leaves", "ocean_floor"], "argument.enum.invalid")?
+        }
         "minecraft:template_mirror" => named(r, &["none", "left_right", "front_back"], "argument.enum.invalid")?,
         "minecraft:template_rotation" => named(r, &["none", "clockwise_90", "180", "counterclockwise_90"], "argument.enum.invalid")?,
         "minecraft:swing_animation" => named(r, &["whack", "stab"], "argument.swing_animation.invalid")?,

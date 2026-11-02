@@ -58,11 +58,7 @@ pub fn is_equippable_in_slot<M: MobLike>(m: &M, e: &EntityBase, stack: &ItemStac
 
 /// vanilla `EquipmentSlot.limit`: armour/body/saddle slots hold one item, hands are unlimited
 pub fn slot_limit(slot: Slot, mut stack: ItemStack) -> ItemStack {
-    if slot.is_hand() {
-        stack
-    } else {
-        stack.split(1)
-    }
+    if slot.is_hand() { stack } else { stack.split(1) }
 }
 
 /// vanilla `EnchantmentHelper.has(stack, PREVENT_ARMOR_CHANGE)`
@@ -119,7 +115,10 @@ pub fn can_replace_current_item_default<M: MobLike>(m: &M, e: &EntityBase, new: 
             return false;
         }
         let (nd, od) = (approximate_attribute_with(e, new, attr::ARMOR, slot), approximate_attribute_with(e, current, attr::ARMOR, slot));
-        let (nt, ot) = (approximate_attribute_with(e, new, attr::ARMOR_TOUGHNESS, slot), approximate_attribute_with(e, current, attr::ARMOR_TOUGHNESS, slot));
+        let (nt, ot) = (
+            approximate_attribute_with(e, new, attr::ARMOR_TOUGHNESS, slot),
+            approximate_attribute_with(e, current, attr::ARMOR_TOUGHNESS, slot),
+        );
         if nd != od {
             return nd > od;
         }
@@ -139,7 +138,10 @@ pub fn can_replace_current_item_default<M: MobLike>(m: &M, e: &EntityBase, new: 
                 return true;
             }
         }
-        let (na, oa) = (approximate_attribute_with(e, new, attr::ATTACK_DAMAGE, slot), approximate_attribute_with(e, current, attr::ATTACK_DAMAGE, slot));
+        let (na, oa) = (
+            approximate_attribute_with(e, new, attr::ATTACK_DAMAGE, slot),
+            approximate_attribute_with(e, current, attr::ATTACK_DAMAGE, slot),
+        );
         if na != oa {
             return na > oa;
         }
@@ -158,7 +160,11 @@ pub fn on_equip_item(e: &EntityBase, ctx: &mut Ctx, slot: Slot, old: &ItemStack,
     if !silent && eq.get("slot").and_then(|v| v.as_str()).and_then(Slot::by_name) == Some(slot) {
         let sound = match eq.get("equip_sound") {
             Some(Value::String(s)) => mc_registry::qualified(s),
-            Some(Value::Object(o)) => o.get("sound_id").and_then(|v| v.as_str()).map(mc_registry::qualified).unwrap_or_else(|| "minecraft:item.armor.equip_generic".into()),
+            Some(Value::Object(o)) => o
+                .get("sound_id")
+                .and_then(|v| v.as_str())
+                .map(mc_registry::qualified)
+                .unwrap_or_else(|| "minecraft:item.armor.equip_generic".into()),
             _ => "minecraft:item.armor.equip_generic".into(),
         };
         let src = crate::entity::living::hurt::sound_source(e.kind);

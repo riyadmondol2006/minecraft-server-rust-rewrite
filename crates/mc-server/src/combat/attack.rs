@@ -219,11 +219,16 @@ pub fn attack(ctx: &mut Ctx, i: usize, target: Target) {
     let total = damage + magic_boost;
     // vanilla isSweepAttack: full strength, no crit/knockback, on ground, slow, sword
     let p = &ctx.players[i];
-    let sweep = full && !crit && !knockback_attack && p.on_ground && {
-        let known = p.combat.known_movement;
-        let max = p.combat.living.speed as f64 * 2.5;
-        known.x * known.x + known.z * known.z < max * max
-    } && items::has_tag(p.held_item(), "minecraft:swords");
+    let sweep = full
+        && !crit
+        && !knockback_attack
+        && p.on_ground
+        && {
+            let known = p.combat.known_movement;
+            let max = p.combat.living.speed as f64 * 2.5;
+            known.x * known.x + known.z * known.z < max * max
+        }
+        && items::has_tag(p.held_item(), "minecraft:swords");
     let old_health = match target {
         Target::Player(j) => ctx.players[j].health,
         Target::Entity(h) => ctx.level.entities.get(h).map(|e| e.base.health()).unwrap_or(0.0),
@@ -234,7 +239,8 @@ pub fn attack(ctx: &mut Ctx, i: usize, target: Target) {
     };
     let was_hurt = super::hurt(ctx, target, &src, total);
     if was_hurt {
-        let kb = super::enchant::modify_knockback(&weapon, (ctx.players[i].combat.living.attributes.value(attr::ATTACK_KNOCKBACK) as f32) / 2.0);
+        let kb =
+            super::enchant::modify_knockback(&weapon, (ctx.players[i].combat.living.attributes.value(attr::ATTACK_KNOCKBACK) as f32) / 2.0);
         cause_extra_knockback(ctx, i, target, kb + if knockback_attack { 0.5 } else { 0.0 }, old_movement);
         if sweep {
             do_sweep_attack(ctx, i, target, damage, &src, scale);
@@ -283,7 +289,14 @@ pub fn attack(ctx: &mut Ctx, i: usize, target: Target) {
                     Target::Player(j) => ctx.players[j].height() as f64,
                     Target::Entity(h) => ctx.level.entities.get(h).map(|e| e.base.dims()[1] as f64).unwrap_or(1.0),
                 };
-                super::packets::send_particles(ctx, super::packets::simple_particle("minecraft:damage_indicator"), Vec3::new(tp.x, tp.y + h * 0.5, tp.z), count, [0.1, 0.0, 0.1], 0.2);
+                super::packets::send_particles(
+                    ctx,
+                    super::packets::simple_particle("minecraft:damage_indicator"),
+                    Vec3::new(tp.x, tp.y + h * 0.5, tp.z),
+                    count,
+                    [0.1, 0.0, 0.1],
+                    0.2,
+                );
             }
         }
         super::food::cause_food_exhaustion(&mut ctx.players[i], 0.1);
@@ -294,7 +307,11 @@ pub fn attack(ctx: &mut Ctx, i: usize, target: Target) {
 
 fn on_climbable(ctx: &Ctx, i: usize) -> bool {
     let p = &ctx.players[i];
-    let s = ctx.block_state(mc_protocol::types::BlockPos::new(crate::physics::floor(p.pos.x), crate::physics::floor(p.pos.y), crate::physics::floor(p.pos.z)));
+    let s = ctx.block_state(mc_protocol::types::BlockPos::new(
+        crate::physics::floor(p.pos.x),
+        crate::physics::floor(p.pos.y),
+        crate::physics::floor(p.pos.z),
+    ));
     crate::block::tags::state_has(s, "minecraft:climbable")
 }
 
@@ -381,7 +398,9 @@ fn do_sweep_attack(ctx: &mut Ctx, i: usize, target: Target, base_damage: f32, sr
     let tid = target_id(ctx, target);
     let mut nearby: Vec<Target> = Vec::new();
     ctx.level.entities.query(&area, |h, e| {
-        if e.base.living.is_some() && Some(e.base.id) != tid && e.base.kind.properties().category != "misc" || (e.base.living.is_some() && Some(e.base.id) != tid) {
+        if e.base.living.is_some() && Some(e.base.id) != tid && e.base.kind.properties().category != "misc"
+            || (e.base.living.is_some() && Some(e.base.id) != tid)
+        {
             let d = crate::physics::vec::distance_to_sqr(me, e.base.pos);
             if d < 9.0 {
                 nearby.push(Target::Entity(h));
@@ -390,7 +409,11 @@ fn do_sweep_attack(ctx: &mut Ctx, i: usize, target: Target, base_damage: f32, sr
         true
     });
     for j in ctx.level_players().collect::<Vec<_>>() {
-        if j != i && Some(ctx.players[j].entity_id) != tid && ctx.players[j].bounding_box().intersects(&area) && crate::physics::vec::distance_to_sqr(me, ctx.players[j].pos) < 9.0 {
+        if j != i
+            && Some(ctx.players[j].entity_id) != tid
+            && ctx.players[j].bounding_box().intersects(&area)
+            && crate::physics::vec::distance_to_sqr(me, ctx.players[j].pos) < 9.0
+        {
             nearby.push(Target::Player(j));
         }
     }
@@ -441,7 +464,12 @@ pub fn blocked_by_item(ctx: &mut Ctx, attacker: &Actor, defender: usize, _src: &
     // vanilla Player.blockUsingItem → attacker.getSecondsToDisableBlocking() (Weapon component)
     let seconds = match super::target_of_id(ctx, attacker.id) {
         Some(Target::Player(j)) => items::weapon(ctx.players[j].held_item()).map(|w| w.1).unwrap_or(0.0),
-        Some(Target::Entity(h)) => ctx.level.entities.get(h).and_then(|e| e.base.living.as_deref().and_then(|l| items::weapon(l.main_hand()).map(|w| w.1))).unwrap_or(0.0),
+        Some(Target::Entity(h)) => ctx
+            .level
+            .entities
+            .get(h)
+            .and_then(|e| e.base.living.as_deref().and_then(|l| items::weapon(l.main_hand()).map(|w| w.1)))
+            .unwrap_or(0.0),
         None => 0.0,
     };
     if seconds > 0.0 {

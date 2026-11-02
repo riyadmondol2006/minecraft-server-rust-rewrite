@@ -34,7 +34,13 @@ fn name_tag(ctx: &mut Ctx, player: usize, main_hand: bool, e: &mut EntityBase, l
 }
 
 /// vanilla `ItemStack.interactLivingEntity(player, target, hand)` for the held item.
-pub fn interact_living_entity(ctx: &mut Ctx, player: usize, main_hand: bool, e: &mut EntityBase, logic: &mut dyn EntityLogic) -> InteractionResult {
+pub fn interact_living_entity(
+    ctx: &mut Ctx,
+    player: usize,
+    main_hand: bool,
+    e: &mut EntityBase,
+    logic: &mut dyn EntityLogic,
+) -> InteractionResult {
     let stack = held(ctx, player, main_hand);
     if stack.is_empty() {
         return InteractionResult::Pass;
@@ -47,7 +53,13 @@ pub fn interact_living_entity(ctx: &mut Ctx, player: usize, main_hand: bool, e: 
 
 /// vanilla `Mob.checkAndHandleImportantInteractions` (name tags; spawn eggs on mobs are not
 /// implemented).
-pub fn important_interactions(ctx: &mut Ctx, player: usize, main_hand: bool, e: &mut EntityBase, logic: &mut dyn EntityLogic) -> InteractionResult {
+pub fn important_interactions(
+    ctx: &mut Ctx,
+    player: usize,
+    main_hand: bool,
+    e: &mut EntityBase,
+    logic: &mut dyn EntityLogic,
+) -> InteractionResult {
     let stack = held(ctx, player, main_hand);
     if stack.is("minecraft:name_tag") {
         let r = name_tag(ctx, player, main_hand, e, logic);
@@ -83,7 +95,12 @@ mod tests {
         w.run("summon minecraft:cow 2.5 -60 0.5 {NoAI:1b}");
         let (h, id) = {
             let l = &w.g.levels[0];
-            let h = l.entities.handles().into_iter().find(|h| l.entities.get(*h).is_some_and(|e| e.base.kind == crate::entity::types::kind("minecraft:cow"))).unwrap();
+            let h = l
+                .entities
+                .handles()
+                .into_iter()
+                .find(|h| l.entities.get(*h).is_some_and(|e| e.base.kind == crate::entity::types::kind("minecraft:cow")))
+                .unwrap();
             (h, l.entities.get(h).unwrap().base.id)
         };
         let mut tag = crate::item::ItemStack::of("minecraft:name_tag", 2).unwrap();

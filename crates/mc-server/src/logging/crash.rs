@@ -38,15 +38,16 @@ static CTX: OnceLock<CrashCtx> = OnceLock::new();
 
 /// Install the panic hook; `dir` = server directory (crash-reports/ is created inside).
 pub fn install(dir: &Path) {
-    if CTX.set(CrashCtx {
-        dir: dir.to_path_buf(),
-        save: Mutex::new(None),
-        status: Mutex::new(None),
-        non_fatal_reports: AtomicU32::new(0),
-        handling: AtomicBool::new(false),
-        started: std::time::Instant::now(),
-    })
-    .is_err()
+    if CTX
+        .set(CrashCtx {
+            dir: dir.to_path_buf(),
+            save: Mutex::new(None),
+            status: Mutex::new(None),
+            non_fatal_reports: AtomicU32::new(0),
+            handling: AtomicBool::new(false),
+            started: std::time::Instant::now(),
+        })
+        .is_err()
     {
         return;
     }
@@ -113,7 +114,9 @@ fn handle_panic(info: &std::panic::PanicHookInfo<'_>) {
     let mut save_note = String::new();
     if fatal {
         if thread == SERVER_THREAD {
-            save_note = "not saved: the panic happened on the tick thread, whose state cannot be saved safely; the last save on disk is kept".into();
+            save_note =
+                "not saved: the panic happened on the tick thread, whose state cannot be saved safely; the last save on disk is kept"
+                    .into();
         } else if let Some(save) = ctx.save.lock().as_ref() {
             tracing::error!("Saving the world before exiting (panic outside the tick thread)");
             save_note = match save(Duration::from_secs(60)) {
@@ -270,7 +273,16 @@ mod tests {
         std::fs::write(d.path().join("server.properties"), "management-server-secret=CRASHSECRET-7f3a9c2e41b8\nmotd=hi\n").unwrap();
         std::fs::write(d.path().join("mcrs.toml"), "[skins.providers.mineskin]\napi_key = \"msk_CRASHKEY_00112233\"\n").unwrap();
         let ex = "mcrs panic: boom\n\tat src/x.rs:1:1\n\tthread: Server thread\nstack backtrace:\n   0: x";
-        let r = build_report(d.path(), "Exception in server tick loop", ex, SERVER_THREAD, "src/x.rs:1:1", "not saved", &[("Player Count".into(), "0 / 20".into())], Duration::from_secs(5));
+        let r = build_report(
+            d.path(),
+            "Exception in server tick loop",
+            ex,
+            SERVER_THREAD,
+            "src/x.rs:1:1",
+            "not saved",
+            &[("Player Count".into(), "0 / 20".into())],
+            Duration::from_secs(5),
+        );
         assert!(r.starts_with("---- Minecraft Crash Report ----\n// "));
         assert!(r.contains("\nDescription: Exception in server tick loop\n\nmcrs panic: boom\n"));
         assert!(r.contains("-- System Details --\nDetails:\n\tMinecraft Version: 26.3"));
@@ -278,7 +290,10 @@ mod tests {
         assert!(!r.contains("CRASHSECRET") && !r.contains("msk_CRASHKEY"), "{r}");
         let p = write_report(d.path(), &r).unwrap();
         let name = p.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(name.starts_with("crash-") && name.ends_with("-server.txt") && name.len() == "crash-2026-11-02_19.35.30-server.txt".len(), "{name}");
+        assert!(
+            name.starts_with("crash-") && name.ends_with("-server.txt") && name.len() == "crash-2026-11-02_19.35.30-server.txt".len(),
+            "{name}"
+        );
         let p2 = write_report(d.path(), &r).unwrap();
         assert_ne!(p, p2);
     }

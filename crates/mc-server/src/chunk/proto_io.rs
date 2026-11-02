@@ -106,10 +106,7 @@ pub fn proto_be_nbt(pos: (i32, i32, i32), be: &ProtoBe) -> Compound {
     let exit = take("exit_portal");
     let exact = take("exact_teleport");
     // keys a template/structure set verbatim (SNBT); applied last like `loadWithComponents`
-    let rest: Vec<(String, Tag)> = extra
-        .iter()
-        .filter_map(|(k, v)| mc_nbt::parse_snbt(v).ok().map(|t| (k.to_string(), t)))
-        .collect();
+    let rest: Vec<(String, Tag)> = extra.iter().filter_map(|(k, v)| mc_nbt::parse_snbt(v).ok().map(|t| (k.to_string(), t))).collect();
     match id {
         "minecraft:mob_spawner" => {
             // vanilla BaseSpawner.save with the field defaults
@@ -367,9 +364,9 @@ pub fn data_to_gen(d: ChunkData, generator: &NoiseChunkGenerator, biomes: &Biome
             }
         }
         for (i, b) in sec.biomes.to_values().into_iter().enumerate() {
-            let internal = biomes.internal(b).ok_or_else(|| {
-                format!("chunk {pos}: biome id {b} is not produced by this dimension's generator (data pack changed?)")
-            })?;
+            let internal = biomes
+                .internal(b)
+                .ok_or_else(|| format!("chunk {pos}: biome id {b} is not produced by this dimension's generator (data pack changed?)"))?;
             let (y, z, x) = (i >> 4, (i >> 2) & 3, i & 3);
             p.biomes[((si * 4 + y) * 4 + z) * 4 + x] = internal;
         }

@@ -77,14 +77,7 @@ pub fn status_error(status: StatusCode, retry_after: Option<Duration>) -> SkinEr
 
 /// `Retry-After` in seconds (HTTP-date form is not used by these APIs).
 pub fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
-    headers
-        .get(reqwest::header::RETRY_AFTER)?
-        .to_str()
-        .ok()?
-        .trim()
-        .parse::<u64>()
-        .ok()
-        .map(|s| Duration::from_secs(s.min(3600)))
+    headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?.trim().parse::<u64>().ok().map(|s| Duration::from_secs(s.min(3600)))
 }
 
 /// Read a response body but never more than `limit` bytes.
@@ -210,14 +203,24 @@ mod tests {
     #[test]
     fn status_mapping() {
         assert!(matches!(status_error(StatusCode::NOT_FOUND, None), SkinError::NotFound(_)));
-        assert!(matches!(status_error(StatusCode::TOO_MANY_REQUESTS, Some(Duration::from_secs(3))), SkinError::RateLimited { retry_after: Some(_) }));
+        assert!(matches!(
+            status_error(StatusCode::TOO_MANY_REQUESTS, Some(Duration::from_secs(3))),
+            SkinError::RateLimited { retry_after: Some(_) }
+        ));
         assert!(matches!(status_error(StatusCode::BAD_GATEWAY, None), SkinError::Http(m) if m.contains("502")));
     }
 
     #[tokio::test]
     async fn literal_private_urls_never_connect() {
         let d = Downloader::new(&HttpSettings::default()).unwrap();
-        for u in ["http://127.0.0.1:9/a.png", "http://[::1]:9/a.png", "http://169.254.169.254/", "http://10.1.1.1/", "file:///etc/passwd", "http://localhost:9/"] {
+        for u in [
+            "http://127.0.0.1:9/a.png",
+            "http://[::1]:9/a.png",
+            "http://169.254.169.254/",
+            "http://10.1.1.1/",
+            "file:///etc/passwd",
+            "http://localhost:9/",
+        ] {
             let e = d.fetch_png(&Url::parse(u).unwrap()).await.unwrap_err();
             assert!(matches!(e, SkinError::InvalidArgument(_)), "{u}: {e:?}");
         }
@@ -228,8 +231,23 @@ mod tests {
         let png = test_png(64, 64);
         let big = vec![0u8; MAX_SKIN_BYTES + 10];
         let app = Router::new()
-            .route("/ok.png", get({ let png = png.clone(); move || { let png = png.clone(); async move { png } } }))
-            .route("/big.png", get(move || { let big = big.clone(); async move { big } }))
+            .route(
+                "/ok.png",
+                get({
+                    let png = png.clone();
+                    move || {
+                        let png = png.clone();
+                        async move { png }
+                    }
+                }),
+            )
+            .route(
+                "/big.png",
+                get(move || {
+                    let big = big.clone();
+                    async move { big }
+                }),
+            )
             .route("/html", get(|| async { "<html>nope</html>" }))
             .route("/wrong-size.png", get(|| async { test_png(128, 128) }))
             .route("/missing", get(|| async { AxStatus::NOT_FOUND }))
@@ -251,7 +269,16 @@ mod tests {
     async fn redirects_to_private_addresses_are_refused() {
         let png = test_png(64, 64);
         let app = Router::new()
-            .route("/ok.png", get({ let png = png.clone(); move || { let png = png.clone(); async move { png } } }))
+            .route(
+                "/ok.png",
+                get({
+                    let png = png.clone();
+                    move || {
+                        let png = png.clone();
+                        async move { png }
+                    }
+                }),
+            )
             .route("/to-metadata", get(|| async { (AxStatus::FOUND, [(header::LOCATION, "http://169.254.169.254/latest/meta-data")]) }))
             .route("/to-loopback", get(|| async { (AxStatus::FOUND, [(header::LOCATION, "http://127.0.0.1:1/x.png")]) }))
             .route("/to-v6", get(|| async { (AxStatus::MOVED_PERMANENTLY, [(header::LOCATION, "http://[::ffff:10.0.0.1]/x.png")]) }))

@@ -15,9 +15,7 @@ const VERSIONS: [&str; 8] = ["1.18.2", "1.19.4", "1.20.1", "1.20.6", "1.21.1", "
 const DIMS: [(&str, &str); 3] = [("overworld", ""), ("the_nether", "DIM-1"), ("the_end", "DIM1")];
 
 fn run_dir() -> PathBuf {
-    std::env::var_os("DATAFIX_RUN")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../run/datafix"))
+    std::env::var_os("DATAFIX_RUN").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../run/datafix"))
 }
 
 fn records(dir: &Path) -> BTreeMap<(String, usize, usize), mc_nbt::Compound> {
@@ -58,7 +56,13 @@ fn force_upgrade_worlds_match_exactly() {
         for (dim, legacy) in DIMS {
             for kind in ["region", "entities", "poi"] {
                 let modern = orig.join("dimensions/minecraft").join(dim).join(kind);
-                let src = if modern.exists() { modern } else if legacy.is_empty() { orig.join(kind) } else { orig.join(legacy).join(kind) };
+                let src = if modern.exists() {
+                    modern
+                } else if legacy.is_empty() {
+                    orig.join(kind)
+                } else {
+                    orig.join(legacy).join(kind)
+                };
                 let vanilla = records(&up.join("dimensions/minecraft").join(dim).join(kind));
                 for (key, rec) in records(&src) {
                     let from = mc_datafix::data_version(&rec).unwrap_or(-1);
@@ -67,7 +71,8 @@ fn force_upgrade_worlds_match_exactly() {
                         "entities" => DataKind::Entities,
                         _ => DataKind::Poi,
                     };
-                    let van_rec = vanilla.get(&key).cloned().unwrap_or_else(|| panic!("{v} {dim} {kind} {key:?} missing in vanilla output"));
+                    let van_rec =
+                        vanilla.get(&key).cloned().unwrap_or_else(|| panic!("{v} {dim} {kind} {key:?} missing in vanilla output"));
                     if mc_datafix::data_version(&van_rec) != Some(mc_datafix::CURRENT_VERSION) {
                         skipped += 1;
                         continue;

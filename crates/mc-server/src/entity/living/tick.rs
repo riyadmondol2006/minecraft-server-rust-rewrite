@@ -64,7 +64,14 @@ fn liv_random_float(e: &mut EntityBase) -> f32 {
 }
 
 /// vanilla LivingEntity.causeFallDamage (+ the subclass part after `super.causeFallDamage`)
-pub fn cause_fall_damage(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx: &mut Ctx, fall_distance: f64, multiplier: f32, source: &DamageSource) -> bool {
+pub fn cause_fall_damage(
+    e: &mut EntityBase,
+    logic: &mut dyn EntityLogic,
+    ctx: &mut Ctx,
+    fall_distance: f64,
+    multiplier: f32,
+    source: &DamageSource,
+) -> bool {
     if e.living.is_none() {
         return false;
     }
@@ -73,7 +80,14 @@ pub fn cause_fall_damage(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx: &
     damaged
 }
 
-fn living_cause_fall_damage(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx: &mut Ctx, fall_distance: f64, multiplier: f32, source: &DamageSource) -> bool {
+fn living_cause_fall_damage(
+    e: &mut EntityBase,
+    logic: &mut dyn EntityLogic,
+    ctx: &mut Ctx,
+    fall_distance: f64,
+    multiplier: f32,
+    source: &DamageSource,
+) -> bool {
     let effective = {
         let st = liv(e);
         match st.impulse_impact_pos {
@@ -141,7 +155,14 @@ pub fn block_fall_sound(state: BlockState) -> Option<(String, f32, f32)> {
 }
 
 /// vanilla LivingEntity.checkFallDamage → Entity.checkFallDamage (fallOn) for a living entity.
-pub fn living_check_fall_damage(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx: &mut Ctx, ya: f64, on_state: BlockState, pos: BlockPos) {
+pub fn living_check_fall_damage(
+    e: &mut EntityBase,
+    logic: &mut dyn EntityLogic,
+    ctx: &mut Ctx,
+    ya: f64,
+    on_state: BlockState,
+    pos: BlockPos,
+) {
     if !e.in_water() {
         update_fluid_interaction(e, logic, ctx);
     }
@@ -295,7 +316,8 @@ pub fn living_base_tick(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx: &m
         let eye_block = BlockPos::new(floor(e.pos.x), floor(e.eye_y()), floor(e.pos.z));
         let kind = e.kind;
         if liv(e).fluid.eye_in(Fluid::Water) && ctx.block_state(eye_block).block().name() != "minecraft:bubble_column" {
-            let can_drown = !(super::entity_has_tag(kind, "minecraft:can_breathe_under_water") || effects::has_water_breathing(&liv(e).effects));
+            let can_drown =
+                !(super::entity_has_tag(kind, "minecraft:can_breathe_under_water") || effects::has_water_breathing(&liv(e).effects));
             if can_drown {
                 let air = e.data.int(base::AIR_SUPPLY);
                 let air = super::decrease_air(liv(e), air);

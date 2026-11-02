@@ -7,7 +7,7 @@ mod diff_common;
 
 use std::path::Path;
 
-use diff_common::{compare_dir, Mode, Stats};
+use diff_common::{Mode, Stats, compare_dir};
 
 fn root() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -90,7 +90,10 @@ fn terrain_with_carvers_matches_vanilla_exactly() {
         let mut dirs: Vec<_> = rd.flatten().map(|e| e.path()).collect();
         dirs.sort();
         for d in dirs {
-            let (Ok(region), Ok(seed)) = (std::fs::read_to_string(d.join("region.txt")), std::fs::read_to_string(d.join("seed.txt"))) else { continue };
+            let (Ok(region), Ok(seed)) = (std::fs::read_to_string(d.join("region.txt")), std::fs::read_to_string(d.join("seed.txt")))
+            else {
+                continue;
+            };
             let dim = region.split_whitespace().next().unwrap().to_string();
             regions.push((dim, seed.trim().parse().unwrap(), d.join("terrain")));
         }
@@ -106,6 +109,9 @@ fn terrain_with_carvers_matches_vanilla_exactly() {
         total.add(&s);
     }
     eprintln!("{}", total.report("TOTAL terrain+carvers"));
-    assert!(!regions.is_empty(), "no carver dumps under run/worldgen-features/dumps (run `WG_RUN=run/worldgen-features crates/mc-worldgen/oracle/oracle.sh campaign carvers`)");
+    assert!(
+        !regions.is_empty(),
+        "no carver dumps under run/worldgen-features/dumps (run `WG_RUN=run/worldgen-features crates/mc-worldgen/oracle/oracle.sh campaign carvers`)"
+    );
     assert!(failures.is_empty(), "mismatches:\n{}", failures.join("\n"));
 }

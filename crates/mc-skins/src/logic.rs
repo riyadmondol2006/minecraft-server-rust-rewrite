@@ -105,13 +105,7 @@ fn persist(store: &SkinStore, uuid: Uuid, value: SkinValue) {
     }
 }
 
-async fn fetch_and_save(
-    env: &LoginEnv<'_>,
-    uuid: Uuid,
-    name: &str,
-    ctx: &SkinContext,
-    original: Option<Property>,
-) -> bool {
+async fn fetch_and_save(env: &LoginEnv<'_>, uuid: Uuid, name: &str, ctx: &SkinContext, original: Option<Property>) -> bool {
     tracing::debug!("fetching {name}'s skin from '{}'", ctx.provider);
     match fetch_value(env.providers, ctx).await {
         Ok(value) => {
@@ -126,11 +120,7 @@ async fn fetch_and_save(
             }
         }
         Err(e) => {
-            tracing::warn!(
-                "failed to fetch skin '{}:{}' for {name}: {e}",
-                ctx.provider,
-                ctx.argument.as_deref().unwrap_or("")
-            );
+            tracing::warn!("failed to fetch skin '{}:{}' for {name}: {e}", ctx.provider, ctx.argument.as_deref().unwrap_or(""));
             false
         }
     }
@@ -181,9 +171,7 @@ pub fn refresh_context(saved: Option<&SkinValue>, profile_has_textures: bool, pr
     match saved {
         Some(s) if s.provider == UPLOAD_PROVIDER => None,
         Some(s) => Some((s.context(), true)),
-        None if profile_has_textures => {
-            Some((SkinContext::new(crate::config::names::MOJANG, Some(profile_name.to_owned()), None), false))
-        }
+        None if profile_has_textures => Some((SkinContext::new(crate::config::names::MOJANG, Some(profile_name.to_owned()), None), false)),
         None => None,
     }
 }
@@ -201,10 +189,7 @@ pub(crate) mod tests {
     use std::sync::Arc;
 
     pub(crate) fn tex(url: &str) -> Property {
-        Property::textures(
-            encode_textures_json(&json!({"timestamp": 1, "textures": {"SKIN": {"url": url}}})),
-            Some(format!("sig-{url}")),
-        )
+        Property::textures(encode_textures_json(&json!({"timestamp": 1, "textures": {"SKIN": {"url": url}}})), Some(format!("sig-{url}")))
     }
 
     /// Scripted provider: `results[argument]` is the outcome; calls are recorded.
@@ -280,7 +265,8 @@ pub(crate) mod tests {
         }
 
         async fn login(&self, id: Uuid, name: &str, current: Option<&Property>) -> Result<Option<SkinValue>, SkinError> {
-            let env = LoginEnv { active: self.cfg.enabled.is_active(false), config: &self.cfg, store: &self.store, providers: &self.registry };
+            let env =
+                LoginEnv { active: self.cfg.enabled.is_active(false), config: &self.cfg, store: &self.store, providers: &self.registry };
             on_login(&env, id, name, current).await
         }
     }

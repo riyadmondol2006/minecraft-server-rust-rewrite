@@ -21,7 +21,14 @@ fn main() {
     let world = std::path::PathBuf::from(&a[1]);
     let root = repo_root();
     let mut child = std::process::Command::new("python3")
-        .args(["-I", root.join("crates/mc-light/tools/vanilla.py").to_str().unwrap(), "serve", world.to_str().unwrap(), "45", "gamerule fire_spread_radius_around_player 0;gamerule random_tick_speed 0;gamerule spawn_mobs false"])
+        .args([
+            "-I",
+            root.join("crates/mc-light/tools/vanilla.py").to_str().unwrap(),
+            "serve",
+            world.to_str().unwrap(),
+            "45",
+            "gamerule fire_spread_radius_around_player 0;gamerule random_tick_speed 0;gamerule spawn_mobs false",
+        ])
         .stdout(std::process::Stdio::piped())
         .spawn()
         .expect("start vanilla");

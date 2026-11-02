@@ -57,25 +57,15 @@ impl Block {
         (i.first_state..i.first_state + i.state_count).map(BlockState)
     }
     pub fn properties(self) -> impl Iterator<Item = &'static PropertyDef> {
-        self.info()
-            .properties
-            .iter()
-            .map(|&p| &PROPERTIES[p as usize])
+        self.info().properties.iter().map(|&p| &PROPERTIES[p as usize])
     }
     /// Look up a block by name (`minecraft:stone` or `stone`).
     pub fn from_name(name: &str) -> Option<Block> {
         static MAP: OnceLock<HashMap<&'static str, u16>> = OnceLock::new();
-        let map = MAP.get_or_init(|| {
-            BLOCKS
-                .iter()
-                .enumerate()
-                .map(|(i, b)| (b.name, i as u16))
-                .collect()
-        });
+        let map = MAP.get_or_init(|| BLOCKS.iter().enumerate().map(|(i, b)| (b.name, i as u16)).collect());
         let key = name.strip_prefix("minecraft:").unwrap_or(name);
         // All vanilla blocks are namespaced `minecraft:`.
-        map.get(format!("minecraft:{key}").as_str())
-            .map(|&i| Block(i))
+        map.get(format!("minecraft:{key}").as_str()).map(|&i| Block(i))
     }
     pub const COUNT: usize = crate::generated::blocks::BLOCK_COUNT;
 }
@@ -104,14 +94,14 @@ impl BlockState {
     #[inline]
     pub fn is_air(self) -> bool {
         static AIRS: OnceLock<[u16; 3]> = OnceLock::new();
-        let a = AIRS.get_or_init(|| {
-            ["air", "cave_air", "void_air"].map(|n| Block::from_name(n).unwrap().info().first_state)
-        });
+        let a = AIRS.get_or_init(|| ["air", "cave_air", "void_air"].map(|n| Block::from_name(n).unwrap().info().first_state));
         a.contains(&self.0)
     }
 
     /// True exactly when vanilla's fluid state is nonempty.
-    pub fn has_fluid(self) -> bool { !self.fluid().is_empty() }
+    pub fn has_fluid(self) -> bool {
+        !self.fluid().is_empty()
+    }
 
     /// Value index of each property, in [`BlockInfo::properties`] order.
     fn decompose(self) -> impl Iterator<Item = (&'static PropertyDef, usize)> {
@@ -124,16 +114,12 @@ impl BlockState {
             out[i] = (p, rem % len);
             rem /= len;
         }
-        out.into_iter()
-            .take(n)
-            .map(|(p, v)| (&PROPERTIES[p as usize], v))
+        out.into_iter().take(n).map(|(p, v)| (&PROPERTIES[p as usize], v))
     }
 
     /// Value of property `name`, e.g. `state.get("facing") == Some("north")`.
     pub fn get(self, name: &str) -> Option<&'static str> {
-        self.decompose()
-            .find(|(p, _)| p.name == name)
-            .map(|(p, v)| p.values[v])
+        self.decompose().find(|(p, _)| p.name == name).map(|(p, v)| p.values[v])
     }
 
     /// All property (name, value) pairs in state ordering.
@@ -162,10 +148,7 @@ impl BlockState {
 
     /// Build a state from a block and a list of property values. Unspecified properties take the
     /// block's default values. Returns `None` for unknown properties or values.
-    pub fn from_properties<'a>(
-        block: Block,
-        props: impl IntoIterator<Item = (&'a str, &'a str)>,
-    ) -> Option<BlockState> {
+    pub fn from_properties<'a>(block: Block, props: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<BlockState> {
         let mut s = block.default_state();
         for (k, v) in props {
             s = s.with(k, v)?;
@@ -180,10 +163,7 @@ impl BlockState {
             None => (s, ""),
         };
         let block = Block::from_name(name.trim())?;
-        let iter = props
-            .split(',')
-            .filter(|p| !p.trim().is_empty())
-            .map(|kv| kv.split_once('=').map(|(k, v)| (k.trim(), v.trim())));
+        let iter = props.split(',').filter(|p| !p.trim().is_empty()).map(|kv| kv.split_once('=').map(|(k, v)| (k.trim(), v.trim())));
         let mut state = block.default_state();
         for kv in iter {
             let (k, v) = kv?;
@@ -235,8 +215,7 @@ mod tests {
 
     #[test]
     fn stairs_roundtrip() {
-        let s = BlockState::parse("minecraft:oak_stairs[facing=east,half=bottom,waterlogged=true]")
-            .unwrap();
+        let s = BlockState::parse("minecraft:oak_stairs[facing=east,half=bottom,waterlogged=true]").unwrap();
         assert_eq!(s.get("facing"), Some("east"));
         assert_eq!(s.get("half"), Some("bottom"));
         assert_eq!(s.get("shape"), Some("straight"));

@@ -23,7 +23,11 @@ fn main() {
                 for (i, &v) in sec.iter().enumerate() {
                     if mc_data::BlockState(v as u16).block().name() == name {
                         n += 1;
-                        first.get_or_insert((c.x * 16 + (i & 15) as i32, min_y + (si * 16 + (i >> 8)) as i32, c.z * 16 + ((i >> 4) & 15) as i32));
+                        first.get_or_insert((
+                            c.x * 16 + (i & 15) as i32,
+                            min_y + (si * 16 + (i >> 8)) as i32,
+                            c.z * 16 + ((i >> 4) & 15) as i32,
+                        ));
                     }
                 }
             }

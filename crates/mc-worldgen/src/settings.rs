@@ -4,7 +4,7 @@
 use mc_data::{Block, BlockState};
 use serde_json::Value;
 
-use crate::density::parse::{field, int_value, normalize_id, Loader, PResult};
+use crate::density::parse::{Loader, PResult, field, int_value, normalize_id};
 use crate::density::{DfArc, DfError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

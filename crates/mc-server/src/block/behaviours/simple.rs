@@ -8,7 +8,9 @@ use mc_data::{Block, BlockState};
 use mc_protocol::types::{BlockPos, Direction};
 
 use super::super::tags::TagKey;
-use super::super::{BlockBehaviour, BlockHit, EntityRef, InteractionResult, PlaceContext, PosExt, flags, ids as B, props, registry, shapes};
+use super::super::{
+    BlockBehaviour, BlockHit, EntityRef, InteractionResult, PlaceContext, PosExt, flags, ids as B, props, registry, shapes,
+};
 use crate::fluid::FluidKind;
 use crate::game::ctx::{Ctx, sound_source};
 use crate::item::ItemStack;
@@ -63,9 +65,20 @@ impl BlockBehaviour for RedstoneOre {
             ore_interact(ctx, state, pos);
         }
     }
-    fn use_item_on(&self, item: &ItemStack, state: BlockState, ctx: &mut Ctx, pos: BlockPos, player: usize, main_hand: bool, hit: &BlockHit) -> InteractionResult {
+    fn use_item_on(
+        &self,
+        item: &ItemStack,
+        state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        player: usize,
+        main_hand: bool,
+        hit: &BlockHit,
+    ) -> InteractionResult {
         ore_interact(ctx, state, pos);
-        if super::super::place::item_block(item).is_some() && PlaceContext::new(ctx, Some(player), main_hand, item.clone(), *hit).can_place(ctx) {
+        if super::super::place::item_block(item).is_some()
+            && PlaceContext::new(ctx, Some(player), main_hand, item.clone(), *hit).can_place(ctx)
+        {
             return InteractionResult::Pass;
         }
         InteractionResult::Success
@@ -151,7 +164,15 @@ impl BlockBehaviour for Sponge {
         }
         try_absorb_water(ctx, pos);
     }
-    fn neighbor_changed(&self, _state: BlockState, ctx: &mut Ctx, pos: BlockPos, _changed: Block, _o: Option<super::super::Orientation>, _moved: bool) {
+    fn neighbor_changed(
+        &self,
+        _state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        _changed: Block,
+        _o: Option<super::super::Orientation>,
+        _moved: bool,
+    ) {
         try_absorb_water(ctx, pos);
     }
 }

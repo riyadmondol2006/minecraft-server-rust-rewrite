@@ -87,7 +87,9 @@ pub fn item_json(slot: i32, c: &Compound) -> Option<Value> {
             }
             match k.as_str() {
                 "minecraft:custom_name" | "minecraft:item_name" => {
-                    if v.get("custom_name").is_none_or(Value::is_null) && let Some(n) = plain_text(t) {
+                    if v.get("custom_name").is_none_or(Value::is_null)
+                        && let Some(n) = plain_text(t)
+                    {
                         v["custom_name"] = json!(n);
                     }
                 }
@@ -96,7 +98,8 @@ pub fn item_json(slot: i32, c: &Compound) -> Option<Value> {
                     // 1.21.5+: {"minecraft:sharpness": 5}; older: {levels: {...}}
                     let map = t.as_compound().map(|m| m.get_compound("levels").unwrap_or(m));
                     if let Some(m) = map {
-                        let list: Vec<Value> = m.iter().take(64).filter_map(|(e, l)| Some(json!({"id": e, "level": l.as_i32()?}))).collect();
+                        let list: Vec<Value> =
+                            m.iter().take(64).filter_map(|(e, l)| Some(json!({"id": e, "level": l.as_i32()?}))).collect();
                         let key = if k == "minecraft:enchantments" { "enchantments" } else { "stored_enchantments" };
                         v[key] = json!(list);
                     }
@@ -293,7 +296,8 @@ pub fn list_offline(world: &Path, names: &std::collections::HashMap<String, Stri
         if !meta.is_file() {
             continue;
         }
-        let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let mtime =
+            meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
         if files.len() >= MAX_OFFLINE {
             truncated = true;
             break;
@@ -353,7 +357,10 @@ mod tests {
         assert_eq!(inv[2]["slot"], 39, "head = 39");
         assert_eq!(inv[3]["slot"], 40, "offhand = 40");
         assert_eq!(d["ender_chest"][0]["slot"], 26);
-        assert_eq!(d["effects"][0], json!({"effect": "minecraft:speed", "amplifier": 1, "duration": 600, "ambient": false, "particles": true}));
+        assert_eq!(
+            d["effects"][0],
+            json!({"effect": "minecraft:speed", "amplifier": 1, "duration": 600, "ambient": false, "particles": true})
+        );
         assert_eq!(d["spawn"]["x"], 1);
         assert_eq!(d["spawn"]["forced"], true);
         assert_eq!(d["last_death"]["dimension"], "minecraft:the_nether");
@@ -362,7 +369,10 @@ mod tests {
     #[test]
     fn missing_values_are_null_not_invented() {
         let d = details_from_nbt(&Compound::new());
-        let Tag::Compound(only_speed) = mc_nbt::parse_snbt(r#"{attributes: [{id: "minecraft:movement_speed", base: 0.1d}]}"#).unwrap() else { panic!() };
+        let Tag::Compound(only_speed) = mc_nbt::parse_snbt(r#"{attributes: [{id: "minecraft:movement_speed", base: 0.1d}]}"#).unwrap()
+        else {
+            panic!()
+        };
         assert_eq!(details_from_nbt(&only_speed)["max_health"], 20.0, "absent attribute = player default");
         for k in ["pos", "health", "food", "game_mode", "max_health", "spawn", "ender_chest"] {
             assert!(d[k].is_null(), "{k}");
@@ -371,7 +381,12 @@ mod tests {
 
     #[test]
     fn legacy_equipment_slots() {
-        let Tag::Compound(c) = mc_nbt::parse_snbt(r#"{Inventory: [{Slot: 103b, id: "minecraft:iron_helmet", Count: 1b}, {Slot: -106b, id: "minecraft:shield", Count: 1b}]}"#).unwrap() else { panic!() };
+        let Tag::Compound(c) = mc_nbt::parse_snbt(
+            r#"{Inventory: [{Slot: 103b, id: "minecraft:iron_helmet", Count: 1b}, {Slot: -106b, id: "minecraft:shield", Count: 1b}]}"#,
+        )
+        .unwrap() else {
+            panic!()
+        };
         let d = details_from_nbt(&c);
         assert_eq!(d["inventory"][0]["slot"], 39);
         assert_eq!(d["inventory"][1]["slot"], 40);

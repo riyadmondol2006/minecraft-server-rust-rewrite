@@ -42,26 +42,46 @@ pub struct Rewards {
 #[derive(Clone, Debug)]
 pub enum Spec {
     /// `inventory_changed`
-    InventoryChanged { items: Vec<ItemPredicate>, occupied: Ints, full: Ints, empty: Ints },
+    InventoryChanged {
+        items: Vec<ItemPredicate>,
+        occupied: Ints,
+        full: Ints,
+        empty: Ints,
+    },
     /// `recipe_unlocked` (`recipes`: one id or a list)
     RecipeUnlocked(Vec<String>),
     /// `recipe_crafted` / `crafter_recipe_crafted`
-    RecipeCrafted { recipes: Vec<String>, ingredients: Vec<ItemPredicate> },
+    RecipeCrafted {
+        recipes: Vec<String>,
+        ingredients: Vec<ItemPredicate>,
+    },
     /// `consume_item`, `filled_bucket`, `used_totem`, `using_item`, `shot_crossbow`,
     /// `item_durability_changed` (item only)
     Item(Option<ItemPredicate>),
     /// `enchanted_item`
-    EnchantedItem { item: Option<ItemPredicate>, levels: Ints },
+    EnchantedItem {
+        item: Option<ItemPredicate>,
+        levels: Ints,
+    },
     /// `brewed_potion`
     BrewedPotion(Option<String>),
     /// `construct_beacon`
     ConstructBeacon(Ints),
     /// `changed_dimension`
-    ChangedDimension { from: Option<String>, to: Option<String> },
+    ChangedDimension {
+        from: Option<String>,
+        to: Option<String>,
+    },
     /// `player_killed_entity` / `entity_killed_player` (entity condition only; killing_blow kept raw)
-    Killed { entity: Option<Holder<Condition>>, killing_blow: Option<Value> },
+    Killed {
+        entity: Option<Holder<Condition>>,
+        killing_blow: Option<Value>,
+    },
     /// `villager_trade` (`TradeTrigger`: villager entity conditions + result item predicate)
-    Trade { villager: Option<Holder<Condition>>, item: Option<ItemPredicate> },
+    Trade {
+        villager: Option<Holder<Condition>>,
+        item: Option<ItemPredicate>,
+    },
     /// `placed_block` / `item_used_on_block` (location conditions)
     ItemUsedOnLocation(Option<Holder<Condition>>),
     /// `location`, `tick`, `slept_in_bed`, `hero_of_the_village`, `avoid_vibration` (player only)
@@ -94,7 +114,8 @@ pub struct Advancement {
 fn condition_holder(v: &Value, tags: &Tags) -> PResult<Holder<Condition>> {
     match v {
         Value::Array(a) => {
-            let terms: PResult<Vec<Holder<Condition>>> = a.iter().map(|c| crate::loot::parse_holder(c, |x| Condition::parse(x, tags))).collect();
+            let terms: PResult<Vec<Holder<Condition>>> =
+                a.iter().map(|c| crate::loot::parse_holder(c, |x| Condition::parse(x, tags))).collect();
             Ok(Holder::Direct(Arc::new(Condition::AllOf(terms?))))
         }
         _ => crate::loot::parse_holder(v, |x| Condition::parse(x, tags)),
@@ -146,8 +167,12 @@ fn parse_spec(trigger: &str, c: &serde_json::Map<String, Value>, tags: &Tags) ->
             entity: c.get("entity").map(|v| condition_holder(v, tags)).transpose()?,
             killing_blow: c.get("killing_blow").cloned(),
         },
-        "villager_trade" => Spec::Trade { villager: c.get("villager").map(|v| condition_holder(v, tags)).transpose()?, item: opt_item(c, "item", tags)? },
-        "placed_block" | "item_used_on_block" | "default_block_use" | "any_block_use" => Spec::ItemUsedOnLocation(c.get("location").map(|v| condition_holder(v, tags)).transpose()?),
+        "villager_trade" => {
+            Spec::Trade { villager: c.get("villager").map(|v| condition_holder(v, tags)).transpose()?, item: opt_item(c, "item", tags)? }
+        }
+        "placed_block" | "item_used_on_block" | "default_block_use" | "any_block_use" => {
+            Spec::ItemUsedOnLocation(c.get("location").map(|v| condition_holder(v, tags)).transpose()?)
+        }
         "location" | "tick" | "slept_in_bed" | "hero_of_the_village" | "avoid_vibration" => Spec::Player,
         "impossible" => Spec::Impossible,
         _ => Spec::Unsupported,
@@ -207,7 +232,10 @@ impl Advancement {
         if let Some(Value::Object(r)) = o.get("rewards") {
             rewards.experience = r.get("experience").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
             let list = |k: &str| -> Vec<String> {
-                r.get(k).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(mc_registry::qualified)).collect()).unwrap_or_default()
+                r.get(k)
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_str().map(mc_registry::qualified)).collect())
+                    .unwrap_or_default()
             };
             rewards.recipes = list("recipes");
             rewards.loot = list("loot");
@@ -302,7 +330,13 @@ impl Manager {
                 layout(&mut m, r);
             }
         }
-        let mut unsupported: Vec<&str> = m.list.iter().flat_map(|a| a.criteria.iter()).filter(|(_, c)| matches!(c.spec, Spec::Unsupported)).map(|(_, c)| c.trigger.as_str()).collect();
+        let mut unsupported: Vec<&str> = m
+            .list
+            .iter()
+            .flat_map(|a| a.criteria.iter())
+            .filter(|(_, c)| matches!(c.spec, Spec::Unsupported))
+            .map(|(_, c)| c.trigger.as_str())
+            .collect();
         unsupported.sort_unstable();
         unsupported.dedup();
         if !unsupported.is_empty() {
@@ -342,9 +376,30 @@ struct Pos {
 /// vanilla `TreeNodePosition.run(root)`
 fn layout(m: &mut Manager, root: usize) {
     let mut nodes: Vec<Pos> = Vec::new();
-    fn build(m: &Manager, nodes: &mut Vec<Pos>, adv: usize, parent: Option<usize>, prev: Option<usize>, child_index: i32, depth: i32) -> usize {
+    fn build(
+        m: &Manager,
+        nodes: &mut Vec<Pos>,
+        adv: usize,
+        parent: Option<usize>,
+        prev: Option<usize>,
+        child_index: i32,
+        depth: i32,
+    ) -> usize {
         let me = nodes.len();
-        nodes.push(Pos { adv, parent, previous_sibling: prev, child_index, children: Vec::new(), ancestor: me, thread: None, x: depth, y: -1.0, modv: 0.0, change: 0.0, shift: 0.0 });
+        nodes.push(Pos {
+            adv,
+            parent,
+            previous_sibling: prev,
+            child_index,
+            children: Vec::new(),
+            ancestor: me,
+            thread: None,
+            x: depth,
+            y: -1.0,
+            modv: 0.0,
+            change: 0.0,
+            shift: 0.0,
+        });
         let mut previous = None;
         for &c in &m.children[adv] {
             previous = add_child(m, nodes, me, c, previous);

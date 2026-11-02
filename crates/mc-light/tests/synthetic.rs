@@ -189,7 +189,10 @@ fn incremental_equals_from_scratch_random_edits() {
                         a.lowest_source_y(x, z),
                         b.lowest_source_y(x, z),
                         "round {round}: sources differ at chunk {p} local {x},{z}; column: {:?}",
-                        (25..50).rev().map(|y| chunks[p].get_block(x as u32, y, z as u32).block().name().trim_start_matches("minecraft:")).collect::<Vec<_>>()
+                        (25..50)
+                            .rev()
+                            .map(|y| chunks[p].get_block(x as u32, y, z as u32).block().name().trim_start_matches("minecraft:"))
+                            .collect::<Vec<_>>()
                     );
                 }
             }
@@ -210,7 +213,11 @@ fn incremental_equals_from_scratch_random_edits() {
                             let n = (0..4096).filter(|&k| (a[k >> 1] >> ((k & 1) * 4)) & 15 != (b[k >> 1] >> ((k & 1) * 4)) & 15).count();
                             panic!(
                                 "round {round}: {l:?} {p} section {sy}: {n} nibbles differ, first local x{} y{} z{}: incremental {} fresh {}",
-                                k & 15, k >> 8, (k >> 4) & 15, (a[k >> 1] >> ((k & 1) * 4)) & 15, (b[k >> 1] >> ((k & 1) * 4)) & 15
+                                k & 15,
+                                k >> 8,
+                                (k >> 4) & 15,
+                                (a[k >> 1] >> ((k & 1) * 4)) & 15,
+                                (b[k >> 1] >> ((k & 1) * 4)) & 15
                             );
                         }
                     }
@@ -248,9 +255,9 @@ fn unload_and_reload_restores_saved_light() {
     // next to them; the column itself is no longer lit and its sources are gone
     assert!(!e.light_on_in_column(pos));
     assert!(e.sky_sources(pos).is_none());
-    let layers = saved.into_iter().map(|s| {
-        (s.y, s.block_light.map(mc_light::DataLayer::from_bytes), s.sky_light.map(mc_light::DataLayer::from_bytes))
-    });
+    let layers = saved
+        .into_iter()
+        .map(|s| (s.y, s.block_light.map(mc_light::DataLayer::from_bytes), s.sky_light.map(mc_light::DataLayer::from_bytes)));
     e.load_chunk_light(pos, layers);
     e.initialize_light(&[(&chunks[&pos], true)], &chunks);
     e.light_chunks(&[(pos, true)], &chunks);

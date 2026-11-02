@@ -21,8 +21,8 @@ use crate::block::InteractionResult;
 use crate::entity::ai::brain::memory::{Mem, MemVal};
 use crate::entity::ai::brain::{self as brainmod, Brain, BrainMob, BrainState, Schedule};
 use crate::entity::ai::goal::GoalSelector;
-use crate::entity::ai::nav::navigation::NavKind;
 use crate::entity::ai::nav::PathType;
+use crate::entity::ai::nav::navigation::NavKind;
 use crate::entity::ai::{Mob, MobLike};
 use crate::entity::damage::DamageSource;
 use crate::entity::difficulty::DifficultyInstance;
@@ -471,7 +471,9 @@ impl Villager {
         if !(ts < self.last_gossip_time || ts >= self.last_gossip_time + 1200) {
             return;
         }
-        let Some((tl, tg)) = brainmod::read_other::<Villager, _>(ctx, target, |v, _| (v.last_gossip_time, v.gossips.clone())) else { return };
+        let Some((tl, tg)) = brainmod::read_other::<Villager, _>(ctx, target, |v, _| (v.last_gossip_time, v.gossips.clone())) else {
+            return;
+        };
         if ts >= tl && ts < tl + 1200 {
             return;
         }
@@ -549,7 +551,19 @@ impl Villager {
             return;
         }
         let golem = crate::entity::types::kind("minecraft:iron_golem");
-        if crate::entity::spawn::util::try_spawn_mob(ctx, golem, SpawnReason::MobSummoned, e.block_position(), 10, 8, 6, crate::entity::spawn::util::Strategy::LegacyIronGolem, false).is_none() {
+        if crate::entity::spawn::util::try_spawn_mob(
+            ctx,
+            golem,
+            SpawnReason::MobSummoned,
+            e.block_position(),
+            10,
+            8,
+            6,
+            crate::entity::spawn::util::Strategy::LegacyIronGolem,
+            false,
+        )
+        .is_none()
+        {
             return;
         }
         crate::entity::ai::brain::sensors::golem_detected(&mut self.brain);
@@ -846,7 +860,8 @@ impl MobLike for Villager {
     fn wants_to_pick_up(&self, _e: &EntityBase, _ctx: &Ctx, stack: &ItemStack) -> bool {
         let res = crate::item::resources::get();
         let requested = data::requested_items(self.data.profession).iter().any(|n| stack.is(n));
-        (res.item_in_tag("minecraft:villager_picks_up", stack.item) || villager_food(stack).is_some() || requested) && self.can_add_item(stack)
+        (res.item_in_tag("minecraft:villager_picks_up", stack.item) || villager_food(stack).is_some() || requested)
+            && self.can_add_item(stack)
     }
     fn pick_up_item(&mut self, e: &mut EntityBase, ctx: &mut Ctx, item: crate::entity::Handle) {
         // vanilla InventoryCarrier.pickUpItem
@@ -947,8 +962,16 @@ impl MobLike for Villager {
         self.after_brain_made(e, None);
     }
     fn mob_interact(&mut self, e: &mut EntityBase, ctx: &mut Ctx, player: usize, main_hand: bool) -> InteractionResult {
-        let held = if main_hand { ctx.players[player].held_item().clone() } else { ctx.players[player].inventory[crate::game::player::OFFHAND_SLOT].clone() };
-        if !held.is("minecraft:villager_spawn_egg") && e.is_alive_living() && self.trading_player.is_none() && !crate::entity::living::sleep::is_sleeping(e) {
+        let held = if main_hand {
+            ctx.players[player].held_item().clone()
+        } else {
+            ctx.players[player].inventory[crate::game::player::OFFHAND_SLOT].clone()
+        };
+        if !held.is("minecraft:villager_spawn_egg")
+            && e.is_alive_living()
+            && self.trading_player.is_none()
+            && !crate::entity::living::sleep::is_sleeping(e)
+        {
             if self.is_baby_v() {
                 self.set_unhappy(e, ctx);
                 return InteractionResult::Success;

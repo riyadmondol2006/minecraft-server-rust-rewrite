@@ -17,8 +17,8 @@ pub mod double_plant;
 pub mod farmland;
 pub mod fire;
 pub mod frozen;
-pub mod growing;
 pub mod gravity;
+pub mod growing;
 pub mod heads;
 pub mod leaves;
 pub mod lever;
@@ -201,7 +201,14 @@ pub fn capture_block_entity(ctx: &Ctx, pos: BlockPos) -> Option<(String, mc_nbt:
 
 /// vanilla `Block.dropFromBlockInteractLootTable` (`LootContextParamSets.BLOCK_INTERACT`), each
 /// stack popped at `pos` (vanilla `Block.popResource`). Returns whether anything dropped.
-pub fn drop_from_block_interact_loot_table(ctx: &mut Ctx, table: &str, pos: BlockPos, state: BlockState, tool: Option<&ItemStack>, player: Option<usize>) -> bool {
+pub fn drop_from_block_interact_loot_table(
+    ctx: &mut Ctx,
+    table: &str,
+    pos: BlockPos,
+    state: BlockState,
+    tool: Option<&ItemStack>,
+    player: Option<usize>,
+) -> bool {
     let res = crate::item::resources::get();
     let Some(t) = res.loot.tables.get(table).cloned() else {
         tracing::warn!("missing loot table {table}");
@@ -247,14 +254,8 @@ pub fn placement_waterlogged(ctx: &Ctx, pos: BlockPos) -> bool {
 pub fn is_exception_for_connection(state: BlockState) -> bool {
     let b = state.block();
     super::registry::is_instance(b, "LeavesBlock")
-        || [
-            "minecraft:barrier",
-            "minecraft:carved_pumpkin",
-            "minecraft:jack_o_lantern",
-            "minecraft:melon",
-            "minecraft:pumpkin",
-        ]
-        .contains(&b.name())
+        || ["minecraft:barrier", "minecraft:carved_pumpkin", "minecraft:jack_o_lantern", "minecraft:melon", "minecraft:pumpkin"]
+            .contains(&b.name())
         || tag(state, "minecraft:shulker_boxes")
 }
 

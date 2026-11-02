@@ -7,7 +7,7 @@
 use super::context::SamplerContext;
 use super::spline::SplineProg;
 use super::{Axis, Metric, RoundOp};
-use crate::mth::{self, clamp_f, cube_f, lerp3_f, lerp_f, max_f, min_f, signum_f, sqrt_f, square_f};
+use crate::mth::{self, clamp_f, cube_f, lerp_f, lerp3_f, max_f, min_f, signum_f, sqrt_f, square_f};
 use crate::noise::{Noise, SimplexNoise};
 use crate::volume::DensityVolume;
 
@@ -24,18 +24,63 @@ pub enum ContextKey {
 pub enum Node {
     Constant(f32),
     /// `NoiseFunction.Sampler`.
-    Noise { noise: u32, xz: f64, y: f64 },
+    Noise {
+        noise: u32,
+        xz: f64,
+        y: f64,
+    },
     /// `NoiseFunction.ShiftedXzSampler`.
-    NoiseXz { sx: NodeId, sz: NodeId, noise: u32, xz: f64, y: f64 },
+    NoiseXz {
+        sx: NodeId,
+        sz: NodeId,
+        noise: u32,
+        xz: f64,
+        y: f64,
+    },
     /// `NoiseFunction.ShiftedXyzSampler`.
-    NoiseXyz { sx: NodeId, sy: NodeId, sz: NodeId, noise: u32, xz: f64, y: f64 },
+    NoiseXyz {
+        sx: NodeId,
+        sy: NodeId,
+        sz: NodeId,
+        noise: u32,
+        xz: f64,
+        y: f64,
+    },
     /// `ShiftNoiseFunction.ShiftB` anonymous sampler.
-    ShiftB { noise: u32 },
-    EndIslands { simplex: u32 },
-    DistanceToPoint { x: i32, y: i32, z: i32, metric: Metric },
-    GradientClamped { axis: Axis, from: i32, min: i32, max: i32, from_value: f32, factor: f32 },
-    GradientRepeat { axis: Axis, from: i32, range: i32, from_value: f32, factor: f32 },
-    GradientMirrored { axis: Axis, from: i32, range: i32, from_value: f32, factor: f32 },
+    ShiftB {
+        noise: u32,
+    },
+    EndIslands {
+        simplex: u32,
+    },
+    DistanceToPoint {
+        x: i32,
+        y: i32,
+        z: i32,
+        metric: Metric,
+    },
+    GradientClamped {
+        axis: Axis,
+        from: i32,
+        min: i32,
+        max: i32,
+        from_value: f32,
+        factor: f32,
+    },
+    GradientRepeat {
+        axis: Axis,
+        from: i32,
+        range: i32,
+        from_value: f32,
+        factor: f32,
+    },
+    GradientMirrored {
+        axis: Axis,
+        from: i32,
+        range: i32,
+        from_value: f32,
+        factor: f32,
+    },
     Abs(NodeId),
     Square(NodeId),
     Cube(NodeId),
@@ -63,23 +108,61 @@ pub enum Node {
     Pow(NodeId, NodeId),
     RoundInteger(RoundOp, NodeId),
     Round(RoundOp, NodeId, NodeId),
-    Spline { prog: Box<SplineProg>, coords: Vec<NodeId> },
+    Spline {
+        prog: Box<SplineProg>,
+        coords: Vec<NodeId>,
+    },
     Lerp(NodeId, NodeId, NodeId),
     LerpConstFirst(NodeId, f32, NodeId),
     LerpConstSecond(NodeId, NodeId, f32),
     Clamp(NodeId, f32, f32),
-    RangeChoice { input: NodeId, min: f32, max: f32, in_range: NodeId, out_range: NodeId },
-    RangeChoiceConst { input: NodeId, min: f32, max: f32, in_range: f32, out_range: f32 },
-    IntervalSelect { input: NodeId, thresholds: Vec<f32>, samplers: Vec<NodeId> },
-    IntervalSelectSingle { input: NodeId, threshold: f32, below: NodeId, above: NodeId },
-    Caching { id: u32, input: NodeId },
+    RangeChoice {
+        input: NodeId,
+        min: f32,
+        max: f32,
+        in_range: NodeId,
+        out_range: NodeId,
+    },
+    RangeChoiceConst {
+        input: NodeId,
+        min: f32,
+        max: f32,
+        in_range: f32,
+        out_range: f32,
+    },
+    IntervalSelect {
+        input: NodeId,
+        thresholds: Vec<f32>,
+        samplers: Vec<NodeId>,
+    },
+    IntervalSelectSingle {
+        input: NodeId,
+        threshold: f32,
+        below: NodeId,
+        above: NodeId,
+    },
+    Caching {
+        id: u32,
+        input: NodeId,
+    },
     BlendDensity(NodeId),
-    Interpolated { input: NodeId, cxz: i32, cy: i32, inv_xz: f32, inv_y: f32 },
+    Interpolated {
+        input: NodeId,
+        cxz: i32,
+        cy: i32,
+        inv_xz: f32,
+        inv_y: f32,
+    },
     SliceX(NodeId, i32),
     SliceY(NodeId, i32),
     SliceZ(NodeId, i32),
     SliceXz(NodeId, i32, i32),
-    FindTopSurface { density: NodeId, upper: NodeId, lower: i32, cell_height: i32 },
+    FindTopSurface {
+        density: NodeId,
+        upper: NodeId,
+        lower: i32,
+        cell_height: i32,
+    },
     /// `ContextBoundSampler` with a constant fallback.
     ContextBound(ContextKey, f32),
 }
@@ -162,11 +245,7 @@ fn gradient_compute(node: &Node, c: i32) -> f32 {
             let rel = c.wrapping_sub(from);
             let tile = mth::floor_div(rel, range);
             let local = rel.wrapping_sub(tile.wrapping_mul(range));
-            if tile & 1 == 0 {
-                from_value + local as f32 * factor
-            } else {
-                from_value + range.wrapping_sub(local) as f32 * factor
-            }
+            if tile & 1 == 0 { from_value + local as f32 * factor } else { from_value + range.wrapping_sub(local) as f32 * factor }
         }
         _ => unreachable!(),
     }
@@ -183,9 +262,7 @@ impl Program {
         let node = &self.nodes[id as usize];
         match *node {
             Node::Constant(v) => v,
-            Node::Noise { noise, xz, y: ys } => {
-                self.noises[noise as usize].get(x as f64 * xz, y as f64 * ys, z as f64 * xz)
-            }
+            Node::Noise { noise, xz, y: ys } => self.noises[noise as usize].get(x as f64 * xz, y as f64 * ys, z as f64 * xz),
             Node::NoiseXz { sx, sz, noise, xz, y: ys } => {
                 let nx = x as f64 * xz + self.sample_value(ctx, sx, x, y, z) as f64;
                 let ny = y as f64 * ys;
@@ -199,15 +276,10 @@ impl Program {
                 self.noises[noise as usize].get(nx, ny, nz)
             }
             Node::ShiftB { noise } => self.noises[noise as usize].get(z as f64 * 0.25, x as f64 * 0.25, 0.0) * 4.0,
-            Node::EndIslands { simplex } => {
-                (end_island_height(&self.simplex[simplex as usize], x / 8, z / 8) - 8.0) / 128.0
+            Node::EndIslands { simplex } => (end_island_height(&self.simplex[simplex as usize], x / 8, z / 8) - 8.0) / 128.0,
+            Node::DistanceToPoint { x: px, y: py, z: pz, metric: m } => {
+                metric(m, px.wrapping_sub(x) as f32, py.wrapping_sub(y) as f32, pz.wrapping_sub(z) as f32)
             }
-            Node::DistanceToPoint { x: px, y: py, z: pz, metric: m } => metric(
-                m,
-                px.wrapping_sub(x) as f32,
-                py.wrapping_sub(y) as f32,
-                pz.wrapping_sub(z) as f32,
-            ),
             Node::GradientClamped { axis, .. } | Node::GradientRepeat { axis, .. } | Node::GradientMirrored { axis, .. } => {
                 gradient_compute(node, axis.choose(x, y, z))
             }
@@ -312,11 +384,7 @@ impl Program {
             Node::Clamp(i, lo, hi) => clamp_f(self.sample_value(ctx, i, x, y, z), lo, hi),
             Node::RangeChoice { input, min, max, in_range, out_range } => {
                 let v = self.sample_value(ctx, input, x, y, z);
-                if v >= min && v < max {
-                    self.sample_value(ctx, in_range, x, y, z)
-                } else {
-                    self.sample_value(ctx, out_range, x, y, z)
-                }
+                if v >= min && v < max { self.sample_value(ctx, in_range, x, y, z) } else { self.sample_value(ctx, out_range, x, y, z) }
             }
             Node::RangeChoiceConst { input, min, max, in_range, out_range } => {
                 let v = self.sample_value(ctx, input, x, y, z);
@@ -329,11 +397,7 @@ impl Program {
             }
             Node::IntervalSelectSingle { input, threshold, below, above } => {
                 let v = self.sample_value(ctx, input, x, y, z);
-                if v < threshold {
-                    self.sample_value(ctx, below, x, y, z)
-                } else {
-                    self.sample_value(ctx, above, x, y, z)
-                }
+                if v < threshold { self.sample_value(ctx, below, x, y, z) } else { self.sample_value(ctx, above, x, y, z) }
             }
             Node::Caching { id: cid, input } => {
                 if !ctx.caches_enabled() {
@@ -490,36 +554,34 @@ impl Program {
                 }
             }
             Node::DistanceToPoint { .. } => self.naive_volume(ctx, id, out, vol),
-            Node::GradientClamped { axis, .. } | Node::GradientRepeat { axis, .. } | Node::GradientMirrored { axis, .. } => {
-                match axis {
-                    Axis::X => {
-                        for ix in 0..vol.size_x {
-                            let v = gradient_compute(node, vol.block_x(ix));
-                            for iz in 0..vol.size_z {
-                                let s = vol.index_unchecked(ix, 0, iz);
-                                out[s..s + vol.size_y as usize].fill(v);
-                            }
-                        }
-                    }
-                    Axis::Y => {
-                        for iy in 0..vol.size_y {
-                            let v = gradient_compute(node, vol.block_y(iy));
-                            for iz in 0..vol.size_z {
-                                for ix in 0..vol.size_x {
-                                    out[vol.index_unchecked(ix, iy, iz)] = v;
-                                }
-                            }
-                        }
-                    }
-                    Axis::Z => {
+            Node::GradientClamped { axis, .. } | Node::GradientRepeat { axis, .. } | Node::GradientMirrored { axis, .. } => match axis {
+                Axis::X => {
+                    for ix in 0..vol.size_x {
+                        let v = gradient_compute(node, vol.block_x(ix));
                         for iz in 0..vol.size_z {
-                            let v = gradient_compute(node, vol.block_z(iz));
-                            let s = vol.index_unchecked(0, 0, iz);
-                            out[s..s + (vol.size_x * vol.size_y) as usize].fill(v);
+                            let s = vol.index_unchecked(ix, 0, iz);
+                            out[s..s + vol.size_y as usize].fill(v);
                         }
                     }
                 }
-            }
+                Axis::Y => {
+                    for iy in 0..vol.size_y {
+                        let v = gradient_compute(node, vol.block_y(iy));
+                        for iz in 0..vol.size_z {
+                            for ix in 0..vol.size_x {
+                                out[vol.index_unchecked(ix, iy, iz)] = v;
+                            }
+                        }
+                    }
+                }
+                Axis::Z => {
+                    for iz in 0..vol.size_z {
+                        let v = gradient_compute(node, vol.block_z(iz));
+                        let s = vol.index_unchecked(0, 0, iz);
+                        out[s..s + (vol.size_x * vol.size_y) as usize].fill(v);
+                    }
+                }
+            },
             Node::Abs(i) => self.map_unary(ctx, i, out, vol, |v| v.abs()),
             Node::Square(i) => self.map_unary(ctx, i, out, vol, square_f),
             Node::Cube(i) => self.map_unary(ctx, i, out, vol, cube_f),
@@ -900,10 +962,7 @@ impl Program {
                     let v110 = cb[cv.index_unchecked(nx, ny, cz)];
                     let v011 = cb[cv.index_unchecked(cx, ny, nz)];
                     let v111 = cb[cv.index_unchecked(nx, ny, nz)];
-                    Self::fill_cell(
-                        out, vol, &cv, cxz, cy, inv_xz, inv_y, cx, cyi, cz,
-                        [v000, v100, v010, v110, v001, v101, v011, v111],
-                    );
+                    Self::fill_cell(out, vol, &cv, cxz, cy, inv_xz, inv_y, cx, cyi, cz, [v000, v100, v010, v110, v001, v101, v011, v111]);
                     v000 = v010;
                     v100 = v110;
                     v001 = v011;

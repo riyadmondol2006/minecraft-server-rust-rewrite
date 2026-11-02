@@ -74,7 +74,13 @@ fn main() {
     for (ri, g) in grand.iter().enumerate() {
         println!(
             "TOTAL radius {ri}: {} chunks, {} exact, sections {}/{} values equal, nibbles {}/{} = {:.6}%",
-            g.chunks, g.chunks_exact, g.sections_values_equal, g.sections, g.nibbles_equal, g.nibbles, g.nibble_rate()
+            g.chunks,
+            g.chunks_exact,
+            g.sections_values_equal,
+            g.sections,
+            g.nibbles_equal,
+            g.nibbles,
+            g.nibble_rate()
         );
     }
 }

@@ -19,8 +19,8 @@ use crate::rbac::{self, Perm, Role};
 mod account;
 mod files;
 mod instances;
-mod player_mgmt;
 mod performance; // feature D: performance advisor
+mod player_mgmt;
 mod players;
 mod skins;
 mod system;
@@ -118,9 +118,18 @@ impl From<crate::rpc::RpcError> for ApiError {
                     Some(Value::String(s)) if !s.is_empty() => s.clone(),
                     _ => message,
                 };
-                let fields = data.filter(|d| d.as_array().is_some_and(|a| a.iter().all(|f| f["field"].is_string() && f["message"].is_string())));
+                let fields =
+                    data.filter(|d| d.as_array().is_some_and(|a| a.iter().all(|f| f["field"].is_string() && f["message"].is_string())));
                 if let Some(f) = fields {
-                    let summary = f.as_array().map(|a| a.iter().filter_map(|x| Some(format!("{}: {}", x["field"].as_str()?, x["message"].as_str()?))).collect::<Vec<_>>().join("; ")).unwrap_or_default();
+                    let summary = f
+                        .as_array()
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|x| Some(format!("{}: {}", x["field"].as_str()?, x["message"].as_str()?)))
+                                .collect::<Vec<_>>()
+                                .join("; ")
+                        })
+                        .unwrap_or_default();
                     validation(summary).with_fields(f)
                 } else if human.starts_with("not implemented yet") {
                     unsupported(format!("mcrs: {human}"))
@@ -149,10 +158,11 @@ pub struct Actor {
 pub fn client_ip(app: &App, parts: &Parts) -> String {
     if app.cfg.trust_proxy_headers
         && let Some(xff) = parts.headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
-            && let Some(first) = xff.split(',').next()
-                && let Ok(ip) = first.trim().parse::<IpAddr>() {
-                    return ip.to_string();
-                }
+        && let Some(first) = xff.split(',').next()
+        && let Ok(ip) = first.trim().parse::<IpAddr>()
+    {
+        return ip.to_string();
+    }
     parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip().to_string()).unwrap_or_else(|| "unknown".into())
 }
 
@@ -161,9 +171,10 @@ pub fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
         let Ok(s) = v.to_str() else { continue };
         for part in s.split(';') {
             if let Some((k, val)) = part.trim().split_once('=')
-                && k == name {
-                    return Some(val.to_string());
-                }
+                && k == name
+            {
+                return Some(val.to_string());
+            }
         }
     }
     None
@@ -205,8 +216,11 @@ impl FromRequestParts<Arc<App>> for Actor {
         let mutating = is_mutating(&parts.method);
         // API token
         if let Some(authz) = parts.headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
-            let token = authz.strip_prefix("Bearer ").ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "malformed Authorization header"))?;
-            let t = auth::lookup_api_token(&app.db, token.trim()).ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "invalid API token"))?;
+            let token = authz
+                .strip_prefix("Bearer ")
+                .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "malformed Authorization header"))?;
+            let t = auth::lookup_api_token(&app.db, token.trim())
+                .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "invalid API token"))?;
             if t.read_only && mutating {
                 return Err(forbidden("this API token is read-only"));
             }
@@ -216,8 +230,10 @@ impl FromRequestParts<Arc<App>> for Actor {
             return Ok(Actor { user: t.user, ip, session_hash: None, token_id: Some(t.token_id) });
         }
         // Session cookie
-        let token = cookie(&parts.headers, auth::SESSION_COOKIE).ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "not logged in"))?;
-        let s = auth::lookup_session(&app.db, &token).ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "session expired"))?;
+        let token = cookie(&parts.headers, auth::SESSION_COOKIE)
+            .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "not logged in"))?;
+        let s = auth::lookup_session(&app.db, &token)
+            .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "session expired"))?;
         if s.mfa_pending {
             return Err(ApiError::new(StatusCode::UNAUTHORIZED, "mfa_required", "two-factor authentication required"));
         }
@@ -231,7 +247,11 @@ impl FromRequestParts<Arc<App>> for Actor {
             }
         }
         if app.setting_bool("require_2fa") && !s.user.totp_enabled && !allowed_without_2fa(&path) {
-            return Err(ApiError::new(StatusCode::FORBIDDEN, "2fa_setup_required", "this panel requires two-factor authentication; set it up under Account"));
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "2fa_setup_required",
+                "this panel requires two-factor authentication; set it up under Account",
+            ));
         }
         Ok(Actor { user: s.user, ip, session_hash: Some(s.id_hash), token_id: None })
     }
@@ -251,8 +271,12 @@ pub fn granted_role(app: &App, user_id: i64, instance_id: &str) -> Option<Role> 
     app.db
         .with(|c| {
             use rusqlite::OptionalExtension;
-            c.query_row("SELECT role FROM instance_access WHERE user_id=?1 AND instance_id=?2", rusqlite::params![user_id, instance_id], |r| r.get::<_, String>(0))
-                .optional()
+            c.query_row(
+                "SELECT role FROM instance_access WHERE user_id=?1 AND instance_id=?2",
+                rusqlite::params![user_id, instance_id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
         })
         .ok()
         .flatten()

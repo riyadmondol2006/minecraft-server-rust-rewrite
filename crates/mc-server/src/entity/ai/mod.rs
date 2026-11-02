@@ -180,7 +180,14 @@ pub trait MobLike: EntityLogic + HurtHooks + Sized + 'static {
     }
     /// vanilla finalizeSpawn of the type (call [`crate::entity::mobs::base_finalize`] where
     /// vanilla calls super.finalizeSpawn)
-    fn finalize(&mut self, e: &mut EntityBase, ctx: &mut Ctx, d: &crate::entity::difficulty::DifficultyInstance, reason: crate::entity::mobs::SpawnReason, group: &mut crate::entity::mobs::GroupData) {
+    fn finalize(
+        &mut self,
+        e: &mut EntityBase,
+        ctx: &mut Ctx,
+        d: &crate::entity::difficulty::DifficultyInstance,
+        reason: crate::entity::mobs::SpawnReason,
+        group: &mut crate::entity::mobs::GroupData,
+    ) {
         crate::entity::mobs::base_finalize(self, e, ctx);
     }
     /// vanilla isAggressive-dependent visuals / sounds on target change
@@ -214,7 +221,13 @@ pub trait MobLike: EntityLogic + HurtHooks + Sized + 'static {
         true
     }
     /// vanilla Mob.canReplaceCurrentItem
-    fn can_replace_current_item(&self, e: &EntityBase, new: &crate::item::ItemStack, current: &crate::item::ItemStack, slot: crate::combat::items::Slot) -> bool {
+    fn can_replace_current_item(
+        &self,
+        e: &EntityBase,
+        new: &crate::item::ItemStack,
+        current: &crate::item::ItemStack,
+        slot: crate::combat::items::Slot,
+    ) -> bool {
         crate::entity::mobs::pickup::can_replace_current_item_default(self, e, new, current, slot)
     }
     /// vanilla Mob.getPickupReach()
@@ -255,7 +268,8 @@ pub trait MobLike: EntityLogic + HurtHooks + Sized + 'static {
     fn player_touch(&mut self, e: &mut EntityBase, ctx: &mut Ctx, player: usize) {}
     /// vanilla Entity.push(pusher) subclass part: `pusher` pushed this mob (cube mobs hurt
     /// iron golems)
-    fn pushed_by(&mut self, e: &mut EntityBase, ctx: &mut Ctx, pusher: &mut EntityBase, pusher_logic: &mut dyn crate::entity::EntityLogic) {}
+    fn pushed_by(&mut self, e: &mut EntityBase, ctx: &mut Ctx, pusher: &mut EntityBase, pusher_logic: &mut dyn crate::entity::EntityLogic) {
+    }
     /// vanilla isSensitiveToWater (endermen: drowning damage in water or rain)
     fn is_sensitive_to_water(&self) -> bool {
         false
@@ -404,7 +418,10 @@ pub fn mob_tick<M: MobLike>(m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) {
     let changes = living::collect_equipment_changes(e.liv());
     if !changes.is_empty() {
         let reg: &crate::data::GameData = &ctx.shared.data;
-        let pkt = mc_protocol::packets::play::SetEquipment { id: e.id, slots: changes.into_iter().map(|(s, st)| (s as u8, st.to_network(reg))).collect() };
+        let pkt = mc_protocol::packets::play::SetEquipment {
+            id: e.id,
+            slots: changes.into_iter().map(|(s, st)| (s as u8, st.to_network(reg))).collect(),
+        };
         e.tracked.broadcast(&pkt);
         living::tick::clamp_health_after_attributes(e);
     }
@@ -501,7 +518,9 @@ fn ai_step<M: MobLike>(m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) {
         let item_kind = crate::entity::types::kind("minecraft:item");
         let mut found: Vec<(crate::entity::Handle, crate::item::ItemStack)> = Vec::new();
         ctx.level.entities.query(&area, |h, x| {
-            if x.base.kind == item_kind && x.base.removed.is_none() && x.base.bb().intersects(&area)
+            if x.base.kind == item_kind
+                && x.base.removed.is_none()
+                && x.base.bb().intersects(&area)
                 && let Some(it) = x.logic_as::<crate::entity::types::item::ItemEntity>()
                 && !it.item.is_empty()
                 && it.pickup_delay <= 0
@@ -641,7 +660,12 @@ pub fn check_despawn<M: MobLike>(m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) {
     }
     let no_despawn = cat.no_despawn_distance.wrapping_mul(cat.no_despawn_distance);
     // vanilla evaluates `random.nextInt(800)` only after the persistence and idle checks
-    if !persistent && e.liv().no_action_time > 600 && e.liv().random.next_int_bound(800) == 0 && dist_sqr > no_despawn as f64 && <M as MobLike>::remove_when_far_away(m, e, dist_sqr) {
+    if !persistent
+        && e.liv().no_action_time > 600
+        && e.liv().random.next_int_bound(800) == 0
+        && dist_sqr > no_despawn as f64
+        && <M as MobLike>::remove_when_far_away(m, e, dist_sqr)
+    {
         e.discard();
     } else if dist_sqr < no_despawn as f64 {
         e.liv().no_action_time = 0;
@@ -703,7 +727,12 @@ pub fn load_mob_common(m: &mut Mob, e: &mut EntityBase, c: &Compound) {
     }
     let r = c.get("home_radius").and_then(|v| v.as_i32()).unwrap_or(-1);
     if r >= 0 {
-        let p = c.get("home_pos").and_then(|v| v.as_int_array()).filter(|a| a.len() == 3).map(|a| BlockPos::new(a[0], a[1], a[2])).unwrap_or(BlockPos::new(0, 0, 0));
+        let p = c
+            .get("home_pos")
+            .and_then(|v| v.as_int_array())
+            .filter(|a| a.len() == 3)
+            .map(|a| BlockPos::new(a[0], a[1], a[2]))
+            .unwrap_or(BlockPos::new(0, 0, 0));
         m.home = Some((p, r));
     }
     m.left_handed = c.get("LeftHanded").and_then(|v| v.as_bool()).unwrap_or(false);

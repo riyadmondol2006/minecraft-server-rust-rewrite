@@ -37,7 +37,9 @@ fn running_client(inst: &Instance) -> ApiResult<Arc<crate::rpc::RpcClient>> {
 
 pub fn world_dir(inst: &Instance) -> std::path::PathBuf {
     let cfg = inst.cfg.read();
-    let props = std::fs::read(cfg.properties_path()).map(|b| crate::properties::PropertiesFile::parse(&crate::instance::decode_properties(&b))).unwrap_or_default();
+    let props = std::fs::read(cfg.properties_path())
+        .map(|b| crate::properties::PropertiesFile::parse(&crate::instance::decode_properties(&b)))
+        .unwrap_or_default();
     let name = props.get("level-name").filter(|n| crate::props_schema::validate_level_name(n).is_ok()).unwrap_or("world").to_string();
     cfg.dir.join(name)
 }
@@ -46,7 +48,8 @@ pub fn world_dir(inst: &Instance) -> std::path::PathBuf {
 fn session_starts(app: &App, id: &str) -> HashMap<String, i64> {
     app.db
         .with(|c| {
-            let mut st = c.prepare("SELECT uuid, name, MAX(joined_at) FROM player_sessions WHERE instance_id=?1 AND left_at IS NULL GROUP BY uuid")?;
+            let mut st =
+                c.prepare("SELECT uuid, name, MAX(joined_at) FROM player_sessions WHERE instance_id=?1 AND left_at IS NULL GROUP BY uuid")?;
             let rows = st
                 .query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -195,7 +198,9 @@ pub async fn offline_detail(State(app): State<Arc<App>>, actor: Actor, Path((id,
     let world = world_dir(&inst);
     let dir = inst.cfg.read().dir.clone();
     let u2 = u.clone();
-    let (c, names) = tokio::task::spawn_blocking(move || (playerdata::read_player(&world, &u2), playerdata::usercache(&dir))).await.map_err(super::internal)?;
+    let (c, names) = tokio::task::spawn_blocking(move || (playerdata::read_player(&world, &u2), playerdata::usercache(&dir)))
+        .await
+        .map_err(super::internal)?;
     let c = c.map_err(not_found)?;
     let mut v = playerdata::details_from_nbt(&c);
     v["uuid"] = json!(u);
@@ -243,7 +248,9 @@ pub async fn action(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
     let params = b.get("params").cloned().unwrap_or(json!({}));
     let act = Action::parse(name, &params).map_err(validation)?;
     let players: Vec<String> = match &b["players"] {
-        Value::Array(a) if !a.is_empty() && a.len() <= MAX_BULK => a.iter().map(|v| v.as_str().map(str::to_string)).collect::<Option<_>>().ok_or_else(|| bad("players must be names"))?,
+        Value::Array(a) if !a.is_empty() && a.len() <= MAX_BULK => {
+            a.iter().map(|v| v.as_str().map(str::to_string)).collect::<Option<_>>().ok_or_else(|| bad("players must be names"))?
+        }
         Value::String(s) => vec![s.clone()],
         _ => return Err(bad(format!("players must be a list of 1-{MAX_BULK} player names"))),
     };
@@ -288,7 +295,8 @@ pub async fn action(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
                         Some((u, n)) if !u.is_empty() => json!({"id": u, "name": n}),
                         _ => crate::players::player_ref(&inst.cfg.read().dir.clone(), &canonical),
                     };
-                    let (method, pname, param) = act.management_call(&player, &source).ok_or_else(|| super::internal("no management call"))?;
+                    let (method, pname, param) =
+                        act.management_call(&player, &source).ok_or_else(|| super::internal("no management call"))?;
                     match c.call1(method, pname, param).await {
                         Ok(_) => result(&canonical, true, "confirmed", "done"),
                         Err(e) => api_err_result(&canonical, e.into()),
@@ -313,7 +321,9 @@ pub async fn action(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
                                 last = match java_console::run(&inst, cmd, &actor.user.username).await {
                                     Ok(Outcome::Confirmed(m)) => result(&canonical, true, "confirmed", m),
                                     Ok(Outcome::Failed(m)) => result(&canonical, false, "failed", m),
-                                    Ok(Outcome::NoReply) => result(&canonical, true, "no_reply", "command sent; the server printed no confirmation"),
+                                    Ok(Outcome::NoReply) => {
+                                        result(&canonical, true, "no_reply", "command sent; the server printed no confirmation")
+                                    }
                                     Err(e) => result(&canonical, false, "failed", e),
                                 };
                                 if last["ok"] == false {

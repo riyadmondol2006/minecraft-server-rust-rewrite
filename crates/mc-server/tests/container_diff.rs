@@ -16,11 +16,20 @@ use std::time::Duration;
 use a2_common::{Server, Watcher};
 
 fn start(vanilla: bool, port: u16) -> Option<(Server, Watcher)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../run/gameplay-leftovers").join(if vanilla { "containers-vanilla" } else { "containers-mcrs" });
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../run/gameplay-leftovers").join(if vanilla {
+        "containers-vanilla"
+    } else {
+        "containers-mcrs"
+    });
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = if vanilla { Server::vanilla(&dir, port)? } else { Server::mcrs(&dir, port)? };
-    s.script(&["gamerule spawn_mobs false", "gamerule advance_time false", "gamerule advance_weather false", "gamerule random_tick_speed 0"]);
+    s.script(&[
+        "gamerule spawn_mobs false",
+        "gamerule advance_time false",
+        "gamerule advance_weather false",
+        "gamerule random_tick_speed 0",
+    ]);
     let w = Watcher::join(port);
     std::thread::sleep(Duration::from_secs(3));
     s.script(&["tick freeze"]);
@@ -35,7 +44,10 @@ fn setup() -> Vec<String> {
     let mut v = Vec::new();
     let mut c = |s: String| v.push(s);
     // 1. chest → hopper (down) → hopper (east) → chest
-    c(format!("setblock 0 {} 4 minecraft:chest{{Items:[{{Slot:0b,id:\"minecraft:cobblestone\",count:20}},{{Slot:5b,id:\"minecraft:dirt\",count:3}}]}}", y + 2));
+    c(format!(
+        "setblock 0 {} 4 minecraft:chest{{Items:[{{Slot:0b,id:\"minecraft:cobblestone\",count:20}},{{Slot:5b,id:\"minecraft:dirt\",count:3}}]}}",
+        y + 2
+    ));
     c(format!("setblock 0 {} 4 minecraft:hopper[facing=down]", y + 1));
     c(format!("setblock 0 {y} 4 minecraft:hopper[facing=east]"));
     c(format!("setblock 1 {y} 4 minecraft:chest"));
@@ -48,7 +60,10 @@ fn setup() -> Vec<String> {
     // 3. brewing stand: reagent from above, fuel from the side, bottles from the other side
     c(format!("setblock 8 {} 4 minecraft:hopper[facing=down]{{Items:[{{Slot:0b,id:\"minecraft:nether_wart\",count:2}}]}}", y + 2));
     c(format!("setblock 8 {} 4 minecraft:brewing_stand", y + 1));
-    c(format!("setblock 9 {} 4 minecraft:hopper[facing=west]{{Items:[{{Slot:0b,id:\"minecraft:blaze_powder\",count:1}},{{Slot:1b,id:\"minecraft:dirt\",count:1}}]}}", y + 1));
+    c(format!(
+        "setblock 9 {} 4 minecraft:hopper[facing=west]{{Items:[{{Slot:0b,id:\"minecraft:blaze_powder\",count:1}},{{Slot:1b,id:\"minecraft:dirt\",count:1}}]}}",
+        y + 1
+    ));
     c(format!("setblock 7 {} 4 minecraft:hopper[facing=east]{{Items:[{{Slot:0b,id:\"minecraft:glass_bottle\",count:2}}]}}", y + 1));
     // 4. dropper into a hopper (triggered later), dispenser with a water bucket
     c(format!("setblock 12 {y} 4 minecraft:dropper[facing=east]{{Items:[{{Slot:4b,id:\"minecraft:gold_ingot\",count:5}}]}}"));
@@ -62,10 +77,27 @@ fn setup() -> Vec<String> {
     // 6. crafters facing east into chests: 2x2 planks → crafting table; cake (milk buckets
     //    leave empty buckets behind)
     let planks = |s: u8| format!("{{Slot:{s}b,id:\"minecraft:oak_planks\",count:2}}");
-    c(format!("setblock 16 {y} 4 minecraft:crafter[orientation=east_up]{{Items:[{},{},{},{}]}}", planks(0), planks(1), planks(3), planks(4)));
+    c(format!(
+        "setblock 16 {y} 4 minecraft:crafter[orientation=east_up]{{Items:[{},{},{},{}]}}",
+        planks(0),
+        planks(1),
+        planks(3),
+        planks(4)
+    ));
     c(format!("setblock 17 {y} 4 minecraft:chest"));
     let it = |s: u8, id: &str| format!("{{Slot:{s}b,id:\"minecraft:{id}\",count:1}}");
-    let cake = [it(0, "milk_bucket"), it(1, "milk_bucket"), it(2, "milk_bucket"), it(3, "sugar"), it(4, "egg"), it(5, "sugar"), it(6, "wheat"), it(7, "wheat"), it(8, "wheat")].join(",");
+    let cake = [
+        it(0, "milk_bucket"),
+        it(1, "milk_bucket"),
+        it(2, "milk_bucket"),
+        it(3, "sugar"),
+        it(4, "egg"),
+        it(5, "sugar"),
+        it(6, "wheat"),
+        it(7, "wheat"),
+        it(8, "wheat"),
+    ]
+    .join(",");
     c(format!("setblock 16 {y} 6 minecraft:crafter[orientation=east_up]{{Items:[{cake}]}}"));
     c(format!("setblock 17 {y} 6 minecraft:chest"));
     v

@@ -9,15 +9,15 @@ use serde_json::Value;
 use super::blocks::{self, blk};
 use super::provider::Provider;
 use super::rule_test::RuleTest;
-use super::survive::{can_survive, class_of, Cls};
+use super::survive::{Cls, can_survive, class_of};
 use super::{FeatureLoader, PlacedFeature};
-use crate::density::parse::{int_value, PResult};
 use crate::density::DfError;
+use crate::density::parse::{PResult, int_value};
 use crate::mth;
 use crate::proto::Hm;
 use crate::random::Rng;
-use crate::region::{WorldGenRegion, UPDATE_CLIENTS};
-use crate::valueprov::{get, get_f32, opt_bool, type_name, Weighted};
+use crate::region::{UPDATE_CLIENTS, WorldGenRegion};
+use crate::valueprov::{Weighted, get, get_f32, opt_bool, type_name};
 
 fn err<T>(m: impl Into<String>) -> PResult<T> {
     Err(DfError(m.into()))
@@ -39,13 +39,19 @@ pub struct OreConfig {
 
 pub enum FeatureKind {
     NoOp,
-    RandomSelector { features: Vec<(Arc<PlacedFeature>, f32)>, default: Arc<PlacedFeature> },
+    RandomSelector {
+        features: Vec<(Arc<PlacedFeature>, f32)>,
+        default: Arc<PlacedFeature>,
+    },
     SimpleRandomSelector(Vec<Arc<PlacedFeature>>),
     RandomBooleanSelector(Arc<PlacedFeature>, Arc<PlacedFeature>),
     WeightedRandomSelector(Weighted<Arc<PlacedFeature>>),
     Sequence(Vec<Arc<PlacedFeature>>),
     Overlay(Vec<Arc<PlacedFeature>>),
-    SimpleBlock { to_place: Arc<Provider>, schedule_tick: bool },
+    SimpleBlock {
+        to_place: Arc<Provider>,
+        schedule_tick: bool,
+    },
     Ore(OreConfig),
     ScatteredOre(OreConfig),
     Other(Box<dyn super::FeatureImpl>),
@@ -99,13 +105,14 @@ impl FeatureKind {
             "minecraft:random_boolean_selector" => {
                 FeatureKind::RandomBooleanSelector(l.placed_feature(get(v, "feature_true")?)?, l.placed_feature(get(v, "feature_false")?)?)
             }
-            "minecraft:weighted_random_selector" => FeatureKind::WeightedRandomSelector(Weighted::parse(get(v, "features")?, |x| l.placed_feature(x))?),
+            "minecraft:weighted_random_selector" => {
+                FeatureKind::WeightedRandomSelector(Weighted::parse(get(v, "features")?, |x| l.placed_feature(x))?)
+            }
             "minecraft:sequence" => FeatureKind::Sequence(placed_list(l, v, "features")?),
             "minecraft:overlay" => FeatureKind::Overlay(placed_list(l, v, "features")?),
-            "minecraft:simple_block" => FeatureKind::SimpleBlock {
-                to_place: l.provider(get(v, "to_place")?)?,
-                schedule_tick: opt_bool(v, "schedule_tick", false)?,
-            },
+            "minecraft:simple_block" => {
+                FeatureKind::SimpleBlock { to_place: l.provider(get(v, "to_place")?)?, schedule_tick: opt_bool(v, "schedule_tick", false)? }
+            }
             "minecraft:ore" => FeatureKind::Ore(ore_config(l, v)?),
             "minecraft:scattered_ore" => FeatureKind::ScatteredOre(ore_config(l, v)?),
             other => match super::other_kinds::parse(l, other, v)? {
@@ -181,11 +188,7 @@ pub fn place_double_plant(r: &mut WorldGenRegion, s: BlockState, x: i32, y: i32,
 
 /// vanilla `DoublePlantBlock.copyWaterloggedFrom`.
 pub fn copy_waterlogged_from(r: &WorldGenRegion, x: i32, y: i32, z: i32, s: BlockState) -> BlockState {
-    if s.get("waterlogged").is_some() {
-        blocks::set_bool(s, "waterlogged", r.block(x, y, z).block() == blk().water)
-    } else {
-        s
-    }
+    if s.get("waterlogged").is_some() { blocks::set_bool(s, "waterlogged", r.block(x, y, z).block() == blk().water) } else { s }
 }
 
 /// vanilla `SimpleBlockFeature.place`.
@@ -225,7 +228,16 @@ fn should_skip_air_check(rnd: &mut dyn Rng, discard: f32) -> bool {
 
 /// `AbstractOreFeature.canPlaceOre`.
 #[allow(clippy::too_many_arguments)]
-fn can_place_ore(get: &dyn Fn(i32, i32, i32) -> BlockState, s: BlockState, rnd: &mut dyn Rng, t: &Replacement, x: i32, y: i32, z: i32, discard: f32) -> bool {
+fn can_place_ore(
+    get: &dyn Fn(i32, i32, i32) -> BlockState,
+    s: BlockState,
+    rnd: &mut dyn Rng,
+    t: &Replacement,
+    x: i32,
+    y: i32,
+    z: i32,
+    discard: f32,
+) -> bool {
     if t.target.test(s, y, rnd) {
         if should_skip_air_check(rnd, discard) {
             return true;
@@ -273,7 +285,15 @@ fn place_ore(r: &mut WorldGenRegion, rnd: &mut dyn Rng, o: (i32, i32, i32), c: &
 }
 
 #[allow(clippy::too_many_arguments)]
-fn do_place_ore(r: &mut WorldGenRegion, rnd: &mut dyn Rng, c: &OreConfig, p: (f64, f64, f64, f64, f64, f64), start: (i32, i32, i32), size_xz: i32, size_y: i32) -> bool {
+fn do_place_ore(
+    r: &mut WorldGenRegion,
+    rnd: &mut dyn Rng,
+    c: &OreConfig,
+    p: (f64, f64, f64, f64, f64, f64),
+    start: (i32, i32, i32),
+    size_xz: i32,
+    size_y: i32,
+) -> bool {
     let (x0, x1, z0, z1, y0, y1) = p;
     let (x_start, y_start, z_start) = start;
     let size = c.size as usize;

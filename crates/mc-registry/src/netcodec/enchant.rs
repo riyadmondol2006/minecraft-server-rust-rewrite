@@ -12,9 +12,7 @@ fn sound_event() -> C {
 }
 
 const TARGETS: &[&str] = &["attacker", "damaging_entity", "victim"];
-const SLOTS: &[&str] = &[
-    "any", "mainhand", "offhand", "hand", "feet", "legs", "chest", "head", "armor", "body", "saddle",
-];
+const SLOTS: &[&str] = &["any", "mainhand", "offhand", "hand", "feet", "legs", "chest", "head", "armor", "body", "saddle"];
 
 /// `LevelBasedValue.CODEC`
 pub(super) fn level_based_value() -> C {
@@ -31,7 +29,9 @@ pub(super) fn level_based_value() -> C {
     }
     C::Custom(|v| match v {
         Value::Number(_) => Ok(Tag::Float(num(v)? as f32)),
-        Value::Object(o) if o.get("type").and_then(Value::as_str).map(normalize_id).transpose()?.as_deref() == Some("minecraft:constant") => {
+        Value::Object(o)
+            if o.get("type").and_then(Value::as_str).map(normalize_id).transpose()?.as_deref() == Some("minecraft:constant") =>
+        {
             Ok(Tag::Float(num(o.get("value").ok_or_else(|| Error("missing value".into()))?)? as f32))
         }
         _ => encode(&C::Dispatch("type", variant), v),
@@ -169,10 +169,7 @@ fn position_source() -> C {
     ])
 }
 fn velocity_source() -> C {
-    C::Rec(vec![
-        def("movement_scale", C::Float, json!(0.0)),
-        def("base", C::Lazy(super::defs::float_provider_codec), json!(0.0)),
-    ])
+    C::Rec(vec![def("movement_scale", C::Float, json!(0.0)), def("base", C::Lazy(super::defs::float_provider_codec), json!(0.0))])
 }
 
 fn location_effect() -> C {
@@ -196,7 +193,12 @@ fn entity_effect_variant_fields(ty: &str) -> Option<C> {
 }
 
 fn attribute_effect_fields() -> Vec<F> {
-    vec![req("id", C::Id), req("attribute", C::Id), req("amount", lbv()), req("operation", C::Enum(&["add_value", "add_multiplied_base", "add_multiplied_total"]))]
+    vec![
+        req("id", C::Id),
+        req("attribute", C::Id),
+        req("amount", lbv()),
+        req("operation", C::Enum(&["add_value", "add_multiplied_base", "add_multiplied_total"])),
+    ]
 }
 
 // ---- predicates ----
@@ -218,9 +220,10 @@ fn bounds_value(v: &Value, double: bool) -> Result<Tag> {
             let max = o.get("max").filter(|x| !x.is_null());
             // asPoint(): equal bounds collapse to the bare number
             if let (Some(a), Some(b)) = (min, max)
-                && n(a)? == n(b)? {
-                    return n(a);
-                }
+                && n(a)? == n(b)?
+            {
+                return n(a);
+            }
             let mut c = Compound::new();
             if let Some(a) = min {
                 c.insert("min".into(), n(a)?);
@@ -236,11 +239,7 @@ fn bounds_value(v: &Value, double: bool) -> Result<Tag> {
 
 fn location_predicate() -> C {
     C::Rec(vec![
-        opt("position", C::Rec(vec![
-            def("x", doubles(), json!({})),
-            def("y", doubles(), json!({})),
-            def("z", doubles(), json!({})),
-        ])),
+        opt("position", C::Rec(vec![def("x", doubles(), json!({})), def("y", doubles(), json!({})), def("z", doubles(), json!({}))])),
         opt("biomes", C::HolderSet),
         opt("structures", C::HolderSet),
         opt("dimension", C::Id),
@@ -272,10 +271,20 @@ fn entity_predicate() -> C {
                 "minecraft:entity_type" => encode(&C::HolderSet, e)?,
                 "minecraft:flags" => encode(
                     &C::Rec(
-                        ["is_on_ground", "is_on_fire", "is_sneaking", "is_sprinting", "is_swimming", "is_flying", "is_baby", "is_in_water", "is_fall_flying"]
-                            .iter()
-                            .map(|n| opt(n, C::Bool))
-                            .collect(),
+                        [
+                            "is_on_ground",
+                            "is_on_fire",
+                            "is_sneaking",
+                            "is_sprinting",
+                            "is_swimming",
+                            "is_flying",
+                            "is_baby",
+                            "is_in_water",
+                            "is_fall_flying",
+                        ]
+                        .iter()
+                        .map(|n| opt(n, C::Bool))
+                        .collect(),
                     ),
                     e,
                 )?,
@@ -291,15 +300,9 @@ fn entity_predicate() -> C {
                     e,
                 )?,
                 "minecraft:periodic_tick" => encode(&C::IntRange(1, i32::MAX), e)?,
-                "minecraft:distance" => encode(
-                    &C::Rec(
-                        ["x", "y", "z", "horizontal", "absolute"]
-                            .iter()
-                            .map(|n| def(n, doubles(), json!({})))
-                            .collect(),
-                    ),
-                    e,
-                )?,
+                "minecraft:distance" => {
+                    encode(&C::Rec(["x", "y", "z", "horizontal", "absolute"].iter().map(|n| def(n, doubles(), json!({}))).collect()), e)?
+                }
                 "minecraft:type_specific/player" => {
                     if ["stats", "recipes", "advancements", "looking_at", "input"].iter().any(|k| e.get(k).is_some()) {
                         return err("unsupported: player predicate stats/recipes/advancements/looking_at/input");
@@ -413,9 +416,22 @@ fn effects() -> C {
         let cv = || list(conditional(value_effect()));
         let ce = || list(conditional(entity_effect()));
         Some(match name {
-            "damage_protection" | "damage" | "smash_damage_per_fallen_block" | "knockback" | "armor_effectiveness" | "item_damage"
-            | "ammo_use" | "projectile_piercing" | "projectile_spread" | "projectile_count" | "trident_return_acceleration"
-            | "fishing_time_reduction" | "fishing_luck_bonus" | "block_experience" | "mob_experience" | "repair_with_xp" => cv(),
+            "damage_protection"
+            | "damage"
+            | "smash_damage_per_fallen_block"
+            | "knockback"
+            | "armor_effectiveness"
+            | "item_damage"
+            | "ammo_use"
+            | "projectile_piercing"
+            | "projectile_spread"
+            | "projectile_count"
+            | "trident_return_acceleration"
+            | "fishing_time_reduction"
+            | "fishing_luck_bonus"
+            | "block_experience"
+            | "mob_experience"
+            | "repair_with_xp" => cv(),
             "damage_immunity" => list(conditional(C::Rec(vec![]))),
             "post_attack" => list(targeted(entity_effect())),
             "post_piercing_attack" | "hit_block" | "tick" | "projectile_spawned" => ce(),
@@ -427,7 +443,9 @@ fn effects() -> C {
             "location_changed" => list(conditional(location_effect())),
             "attributes" => list(C::Rec(attribute_effect_fields())),
             "crossbow_charge_time" | "trident_spin_attack_strength" => value_effect(),
-            "crossbow_charging_sounds" => list(C::Rec(vec![opt("start", sound_event()), opt("mid", sound_event()), opt("end", sound_event())])),
+            "crossbow_charging_sounds" => {
+                list(C::Rec(vec![opt("start", sound_event()), opt("mid", sound_event()), opt("end", sound_event())]))
+            }
             "trident_sound" => list(sound_event()),
             "prevent_equipment_drop" | "prevent_armor_change" => C::Rec(vec![]),
             _ => return None,

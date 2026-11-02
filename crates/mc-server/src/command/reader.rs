@@ -225,9 +225,7 @@ pub fn java_format_fixed(v: f64, prec: usize) -> String {
         }
     }
     // lay the digits out around the decimal point
-    let digit_at = |i: i32| -> char {
-        if i >= 0 && (i as usize) < digits.len() { (b'0' + digits[i as usize]) as char } else { '0' }
-    };
+    let digit_at = |i: i32| -> char { if i >= 0 && (i as usize) < digits.len() { (b'0' + digits[i as usize]) as char } else { '0' } };
     let mut out = String::from(sign);
     if dec_exp <= 0 {
         out.push('0');

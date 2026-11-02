@@ -28,7 +28,8 @@ fn mcrs_bin() -> PathBuf {
 }
 
 async fn act(c: &mut Client, players: &[&str], action: &str, params: Value) -> Value {
-    let (s, v) = c.post("/instances/m/players/action", json!({"action": action, "players": players, "params": params, "confirm": true})).await;
+    let (s, v) =
+        c.post("/instances/m/players/action", json!({"action": action, "players": players, "params": params, "confirm": true})).await;
     assert_eq!(s, 200, "{action}: {v}");
     println!("{action} {players:?} -> {}", v["results"]);
     v
@@ -52,8 +53,11 @@ async fn mcrs_players_and_skins() {
     let p = start_panel().await;
     let mut c = owner(&p).await;
     let (s, v) = c
-        .post("/instances", json!({"name": "E2E mcrs", "id": "m", "kind": "rust", "binary": bin, "accept_eula": true,
-            "server_port": GAME, "rpc_port": MGMT, "online_mode": false}))
+        .post(
+            "/instances",
+            json!({"name": "E2E mcrs", "id": "m", "kind": "rust", "binary": bin, "accept_eula": true,
+            "server_port": GAME, "rpc_port": MGMT, "online_mode": false}),
+        )
         .await;
     assert_eq!(s, 200, "{v}");
     let (s, v) = c.req("PATCH", "/instances/m", Some(json!({"engine_args": ["--vanilla", jar, "--threads", "2"]}))).await;
@@ -119,7 +123,12 @@ async fn mcrs_players_and_skins() {
     // input validation never reaches the server
     let (s, v) = c.post("/instances/m/players/action", json!({"action": "heal", "players": ["PanelBotA\nstop"]})).await;
     assert_eq!(s, 422, "{v}");
-    let (s, v) = c.post("/instances/m/players/action", json!({"action": "teleport", "players": ["PanelBotA"], "params": {"x": "NaN", "y": 0, "z": 0}})).await;
+    let (s, v) = c
+        .post(
+            "/instances/m/players/action",
+            json!({"action": "teleport", "players": ["PanelBotA"], "params": {"x": "NaN", "y": 0, "z": 0}}),
+        )
+        .await;
     assert_eq!(s, 422, "{v}");
     let (s, v) = c.post("/instances/m/players/action", json!({"action": "kill", "players": ["PanelBotA"]})).await;
     assert_eq!(s, 400, "kill needs confirm: {v}");
@@ -173,7 +182,10 @@ async fn mcrs_players_and_skins() {
     assert!(d["inventory"].as_array().unwrap().iter().any(|i| i["id"] == "minecraft:diamond" && i["count"] == 3));
     let v = act(&mut c, &["PanelBotA"], "op", json!({"level": 2})).await;
     assert!(ok(&v));
-    let v = wait_for(&mut c, "/instances/m/players/live", 10, |v| v["players"].as_array().unwrap().iter().any(|p| p["name"] == "PanelBotA" && p["op_level"] == 2)).await;
+    let v = wait_for(&mut c, "/instances/m/players/live", 10, |v| {
+        v["players"].as_array().unwrap().iter().any(|p| p["name"] == "PanelBotA" && p["op_level"] == 2)
+    })
+    .await;
     assert!(v["players"].is_array());
     let v = act(&mut c, &["PanelBotA"], "deop", json!({})).await;
     assert!(ok(&v));
@@ -189,7 +201,13 @@ async fn mcrs_players_and_skins() {
     assert!(d["health"].as_f64().unwrap() <= 0.0, "{}", d["health"]);
 
     // skins: per-player actions
-    let (s, v) = c.raw("POST", "/instances/m/skins/players/PanelBotB/upload?variant=classic", Some((b"not a png".to_vec(), "application/octet-stream"))).await;
+    let (s, v) = c
+        .raw(
+            "POST",
+            "/instances/m/skins/players/PanelBotB/upload?variant=classic",
+            Some((b"not a png".to_vec(), "application/octet-stream")),
+        )
+        .await;
     assert_eq!(s, 422, "{v}");
     let (s, v) = c.post("/instances/m/skins/players/PanelBotB/set", json!({"source": "url", "value": "file:///etc/passwd"})).await;
     assert_eq!(s, 422, "{v}");

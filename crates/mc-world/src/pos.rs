@@ -15,11 +15,7 @@ impl BlockPos {
     }
     #[inline]
     pub const fn offset(self, dx: i32, dy: i32, dz: i32) -> Self {
-        BlockPos {
-            x: self.x + dx,
-            y: self.y + dy,
-            z: self.z + dz,
-        }
+        BlockPos { x: self.x + dx, y: self.y + dy, z: self.z + dz }
     }
     #[inline]
     pub const fn above(self) -> Self {
@@ -31,33 +27,20 @@ impl BlockPos {
     }
     #[inline]
     pub const fn chunk(self) -> ChunkPos {
-        ChunkPos {
-            x: self.x >> 4,
-            z: self.z >> 4,
-        }
+        ChunkPos { x: self.x >> 4, z: self.z >> 4 }
     }
     #[inline]
     pub const fn section(self) -> SectionPos {
-        SectionPos {
-            x: self.x >> 4,
-            y: self.y >> 4,
-            z: self.z >> 4,
-        }
+        SectionPos { x: self.x >> 4, y: self.y >> 4, z: self.z >> 4 }
     }
     /// Vanilla `BlockPos.asLong` packing (26 bits X, 26 bits Z, 12 bits Y).
     #[inline]
     pub const fn as_long(self) -> i64 {
-        ((self.x as i64 & 0x3FF_FFFF) << 38)
-            | ((self.z as i64 & 0x3FF_FFFF) << 12)
-            | (self.y as i64 & 0xFFF)
+        ((self.x as i64 & 0x3FF_FFFF) << 38) | ((self.z as i64 & 0x3FF_FFFF) << 12) | (self.y as i64 & 0xFFF)
     }
     #[inline]
     pub const fn from_long(v: i64) -> Self {
-        BlockPos {
-            x: (v >> 38) as i32,
-            y: ((v << 52) >> 52) as i32,
-            z: ((v << 26) >> 38) as i32,
-        }
+        BlockPos { x: (v >> 38) as i32, y: ((v << 52) >> 52) as i32, z: ((v << 26) >> 38) as i32 }
     }
     pub fn dist_sqr(self, o: BlockPos) -> i64 {
         let dx = (self.x - o.x) as i64;
@@ -91,10 +74,7 @@ impl ChunkPos {
     }
     #[inline]
     pub const fn from_long(v: i64) -> Self {
-        ChunkPos {
-            x: v as i32,
-            z: (v >> 32) as i32,
-        }
+        ChunkPos { x: v as i32, z: (v >> 32) as i32 }
     }
     #[inline]
     pub const fn min_block_x(self) -> i32 {
@@ -132,16 +112,11 @@ impl SectionPos {
     /// Vanilla `SectionPos.asLong` (22 bits X, 22 bits Z, 20 bits Y).
     #[inline]
     pub const fn as_long(self) -> i64 {
-        ((self.x as i64 & 0x3F_FFFF) << 42)
-            | ((self.z as i64 & 0x3F_FFFF) << 20)
-            | (self.y as i64 & 0xF_FFFF)
+        ((self.x as i64 & 0x3F_FFFF) << 42) | ((self.z as i64 & 0x3F_FFFF) << 20) | (self.y as i64 & 0xF_FFFF)
     }
     #[inline]
     pub const fn chunk(self) -> ChunkPos {
-        ChunkPos {
-            x: self.x,
-            z: self.z,
-        }
+        ChunkPos { x: self.x, z: self.z }
     }
 }
 
@@ -150,11 +125,7 @@ mod tests {
     use super::*;
     #[test]
     fn packing() {
-        for p in [
-            BlockPos::new(-30_000_000, -64, 29_999_999),
-            BlockPos::new(1, 2047, -1),
-            BlockPos::new(0, -2048, 0),
-        ] {
+        for p in [BlockPos::new(-30_000_000, -64, 29_999_999), BlockPos::new(1, 2047, -1), BlockPos::new(0, -2048, 0)] {
             assert_eq!(BlockPos::from_long(p.as_long()), p);
         }
         let c = ChunkPos::new(-5, 7);

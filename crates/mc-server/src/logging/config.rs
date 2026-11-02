@@ -192,21 +192,21 @@ impl LoggingConfig {
             let bad_word = base.split(',').map(str::trim).find(|p| !p.is_empty() && !p.contains('=') && LevelFilter::from_str(p).is_err());
             if let Some(b) = bad_word {
                 w.push(format!("logging.{name} \"{base}\" is invalid (unknown level {b}); using \"{default}\""));
-                return Targets::from_str(&format!("{default}{extra}{valid_modules}")).unwrap_or_else(|_| Targets::new().with_default(LevelFilter::INFO));
+                return Targets::from_str(&format!("{default}{extra}{valid_modules}"))
+                    .unwrap_or_else(|_| Targets::new().with_default(LevelFilter::INFO));
             }
             match Targets::from_str(&format!("{base}{extra}{valid_modules}")) {
                 Ok(t) => t,
                 Err(e) => {
                     w.push(format!("logging.{name} \"{base}\" is invalid ({e}); using \"{default}\""));
-                    Targets::from_str(&format!("{default}{extra}{valid_modules}")).unwrap_or_else(|_| Targets::new().with_default(LevelFilter::INFO))
+                    Targets::from_str(&format!("{default}{extra}{valid_modules}"))
+                        .unwrap_or_else(|_| Targets::new().with_default(LevelFilter::INFO))
                 }
             }
         };
         let console = build("console-level", self.console_level.trim(), "", "info", warnings);
         let file = build("file-level", self.file_level.trim(), "", "info", warnings);
-        let debug = self
-            .debug_file
-            .then(|| build("debug-level", self.debug_level.trim(), &format!(",{QUIET_DEPS}"), "debug", warnings));
+        let debug = self.debug_file.then(|| build("debug-level", self.debug_level.trim(), &format!(",{QUIET_DEPS}"), "debug", warnings));
         Filters { console, file, debug }
     }
 }

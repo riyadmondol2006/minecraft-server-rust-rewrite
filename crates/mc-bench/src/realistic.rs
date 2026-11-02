@@ -126,7 +126,10 @@ async fn one_run(ctx: &mut Ctx, r: &Realistic, imp: Impl, view: u32, count: usiz
     let w1 = Instant::now();
     // mcrs reports its loaded full chunks; vanilla exposes no such count
     let server_chunks: Option<f64> = if imp == Impl::Rust {
-        s.rpc("mcrs:metrics", None).await.ok().and_then(|m| m["loaded_chunks"].as_object().map(|o| o.values().filter_map(|v| v.as_f64()).sum()))
+        s.rpc("mcrs:metrics", None)
+            .await
+            .ok()
+            .and_then(|m| m["loaded_chunks"].as_object().map(|o| o.values().filter_map(|v| v.as_f64()).sum()))
     } else {
         None
     };
@@ -139,7 +142,8 @@ async fn one_run(ctx: &mut Ctx, r: &Realistic, imp: Impl, view: u32, count: usiz
         let dt = t1.duration_since(t0).as_secs_f64();
         (dt > 0.0).then(|| (g1 - g0) as f64 / dt)
     };
-    let mean = |f: &dyn Fn(&(f64, f64, f64)) -> f64| (!windows.is_empty()).then(|| windows.iter().map(f).sum::<f64>() / windows.len() as f64);
+    let mean =
+        |f: &dyn Fn(&(f64, f64, f64)) -> f64| (!windows.is_empty()).then(|| windows.iter().map(f).sum::<f64>() / windows.len() as f64);
     let out = RunOut {
         tps,
         mspt_avg: mean(&|w| w.0),
@@ -164,7 +168,10 @@ async fn one_run(ctx: &mut Ctx, r: &Realistic, imp: Impl, view: u32, count: usiz
     let corrections: u64 = after.iter().zip(&before).map(|(a, b)| a.corrections - b.corrections).sum();
     // save + stop
     let t_save = Instant::now();
-    let save = s.command("save-all flush", &regex::Regex::new("Saved the game").expect("static"), Duration::from_secs(600)).await.map(|_| t_save.elapsed().as_secs_f64());
+    let save = s
+        .command("save-all flush", &regex::Regex::new("Saved the game").expect("static"), Duration::from_secs(600))
+        .await
+        .map(|_| t_save.elapsed().as_secs_f64());
     let stats = fleet.stop().await;
     ctx.save_raw(&format!("{name}-bots"), &stats);
     let stt = sampler.started;
@@ -182,7 +189,11 @@ async fn one_run(ctx: &mut Ctx, r: &Realistic, imp: Impl, view: u32, count: usiz
         ctx.rec.add(&n("rss_peak_mb"), imp, u.rss_max_mb);
         ctx.rec.add(&n("rss_per_player_mb"), imp, u.rss_avg_mb / count as f64);
         // growth over the window: least-squares slope of RSS (MiB per minute)
-        let pts: Vec<(f64, f64)> = samples.iter().filter(|x| x.t >= rel(w0) && x.t <= rel(w1) && x.proc.rss_kb > 0).map(|x| (x.t / 60.0, x.proc.rss_kb as f64 / 1024.0)).collect();
+        let pts: Vec<(f64, f64)> = samples
+            .iter()
+            .filter(|x| x.t >= rel(w0) && x.t <= rel(w1) && x.proc.rss_kb > 0)
+            .map(|x| (x.t / 60.0, x.proc.rss_kb as f64 / 1024.0))
+            .collect();
         if pts.len() >= 10 {
             let m = pts.len() as f64;
             let (mx, my) = (pts.iter().map(|p| p.0).sum::<f64>() / m, pts.iter().map(|p| p.1).sum::<f64>() / m);
@@ -197,7 +208,11 @@ async fn one_run(ctx: &mut Ctx, r: &Realistic, imp: Impl, view: u32, count: usiz
                 ctx.rec.add(&n("rss_per_loaded_chunk_kb"), imp, u.rss_avg_mb * 1024.0 / c);
             }
             _ if imp == Impl::Java => {
-                ctx.rec.na(&n("server_loaded_chunks"), imp, "vanilla exposes no loaded-chunk count (no command, metric or management method)");
+                ctx.rec.na(
+                    &n("server_loaded_chunks"),
+                    imp,
+                    "vanilla exposes no loaded-chunk count (no command, metric or management method)",
+                );
                 ctx.rec.na(&n("rss_per_loaded_chunk_kb"), imp, "vanilla exposes no loaded-chunk count; compare RSS per player-view chunk");
             }
             _ => {}
@@ -220,14 +235,23 @@ async fn one_run(ctx: &mut Ctx, r: &Realistic, imp: Impl, view: u32, count: usiz
     }
     let rss_series: Vec<[f64; 2]> = samples.iter().step_by(4).map(|x| [x.t, x.proc.rss_kb as f64 / 1024.0]).collect();
     let cpu_series: Vec<[f64; 2]> = samples.iter().step_by(4).map(|x| [x.t, x.proc_cores]).collect();
-    ctx.save_raw(&format!("{name}-series"), &json!({"rss_mb": rss_series, "cpu_cores": cpu_series, "window": [rel(w0), rel(w1)], "join_at": rel(t_join)}));
+    ctx.save_raw(
+        &format!("{name}-series"),
+        &json!({"rss_mb": rss_series, "cpu_cores": cpu_series, "window": [rel(w0), rel(w1)], "join_at": rel(t_join)}),
+    );
     if rep == 0 {
         // first repetition of every configuration: time series for the "over time" charts
         // (x = seconds since the server process started)
         for (metric, unit, data) in [("rss_over_time", "MiB", &rss_series), ("cpu_over_time", "cores", &cpu_series)] {
             let sname = format!("{metric}_v{view}_p{count}");
             let i = ctx.series.iter().position(|x| x.name == sname).unwrap_or_else(|| {
-                ctx.series.push(Series { name: sname.clone(), unit: Some(unit.into()), x_unit: Some("s".into()), java: vec![], rust: vec![] });
+                ctx.series.push(Series {
+                    name: sname.clone(),
+                    unit: Some(unit.into()),
+                    x_unit: Some("s".into()),
+                    java: vec![],
+                    rust: vec![],
+                });
                 ctx.series.len() - 1
             });
             match imp {
@@ -262,7 +286,13 @@ async fn one_run(ctx: &mut Ctx, r: &Realistic, imp: Impl, view: u32, count: usiz
     ctx.rec.add(&format!("real_v{view}_world_mb"), imp, world_mb);
     ctx.log(&format!(
         "{name}: tps {:?} mspt {:?}/{:?}/{:?} failures {} {:.1} KiB/s/player, {} view chunks",
-        out.tps, out.mspt_avg, out.mspt_p95, out.mspt_p99, out.failures, wire / count as f64 / secs / 1024.0, union.len()
+        out.tps,
+        out.mspt_avg,
+        out.mspt_p95,
+        out.mspt_p99,
+        out.failures,
+        wire / count as f64 / secs / 1024.0,
+        union.len()
     ));
     let _ = g;
     Ok(out)
@@ -272,30 +302,101 @@ fn define(ctx: &mut Ctx, view: u32, count: usize) {
     let g = format!("realistic-v{view}");
     let n = |s: &str| format!("real_v{view}_p{count}_{s}");
     let p = format!("{count} players");
-    let d = |ctx: &mut Ctx, k: &str, label: &str, unit: &str, hib: bool, note: Option<&str>| ctx.rec.def(&n(k), &format!("{p}: {label}"), unit, hib, &g, note);
+    let d = |ctx: &mut Ctx, k: &str, label: &str, unit: &str, hib: bool, note: Option<&str>| {
+        ctx.rec.def(&n(k), &format!("{p}: {label}"), unit, hib, &g, note)
+    };
     d(ctx, "tps", "TPS", "ticks/s", true, Some("Δ`time query gametime` / Δwall time over the measurement window"));
-    d(ctx, "mspt_avg", "MSPT avg", "ms", false, Some("vanilla `tick query` every 5 s on both servers (mcrs implements it identically: last 100 ticks); mean of the windows"));
+    d(
+        ctx,
+        "mspt_avg",
+        "MSPT avg",
+        "ms",
+        false,
+        Some("vanilla `tick query` every 5 s on both servers (mcrs implements it identically: last 100 ticks); mean of the windows"),
+    );
     d(ctx, "mspt_p95", "MSPT P95", "ms", false, None);
     d(ctx, "mspt_p99", "MSPT P99", "ms", false, None);
-    d(ctx, "mspt_worst_p99", "MSPT worst 100-tick P99 (≈ max)", "ms", false, Some("largest P99 of the 100-tick windows sampled during the measurement window (neither server exposes a per-tick maximum)"));
+    d(
+        ctx,
+        "mspt_worst_p99",
+        "MSPT worst 100-tick P99 (≈ max)",
+        "ms",
+        false,
+        Some("largest P99 of the 100-tick windows sampled during the measurement window (neither server exposes a per-tick maximum)"),
+    );
     d(ctx, "cpu_cores", "CPU avg cores", "cores", false, None);
-    d(ctx, "cpu_cores_peak", "CPU peak cores (5 s)", "cores", false, Some("largest 5-second average inside the measurement window, from /proc samples every 0.5 s"));
+    d(
+        ctx,
+        "cpu_cores_peak",
+        "CPU peak cores (5 s)",
+        "cores",
+        false,
+        Some("largest 5-second average inside the measurement window, from /proc samples every 0.5 s"),
+    );
     d(ctx, "cpu_core_s_per_min", "CPU time", "core-s/min", false, None);
     d(ctx, "rss_avg_mb", "RSS avg", "MiB", false, None);
     d(ctx, "rss_peak_mb", "RSS peak", "MiB", false, None);
     d(ctx, "rss_per_player_mb", "RSS per player", "MiB", false, None);
-    d(ctx, "rss_per_view_chunk_kb", "RSS per player-view chunk", "KiB", false, Some("RSS avg / size of the union of all bots' tracked views (vanilla ChunkTrackingView geometry) at the end of the window; the server keeps more chunks loaded than that union"));
-    d(ctx, "rss_growth_mb_per_min", "RSS growth during the window", "MiB/min", false, Some("least-squares slope of RSS over the measurement window (/proc every 0.5 s); the JVM grows its heap in steps and rarely returns it"));
-    d(ctx, "server_loaded_chunks", "chunks loaded by the server", "chunks", false, Some("mcrs:metrics loaded_chunks at the end of the window (all dimensions)"));
+    d(
+        ctx,
+        "rss_per_view_chunk_kb",
+        "RSS per player-view chunk",
+        "KiB",
+        false,
+        Some(
+            "RSS avg / size of the union of all bots' tracked views (vanilla ChunkTrackingView geometry) at the end of the window; the server keeps more chunks loaded than that union",
+        ),
+    );
+    d(
+        ctx,
+        "rss_growth_mb_per_min",
+        "RSS growth during the window",
+        "MiB/min",
+        false,
+        Some(
+            "least-squares slope of RSS over the measurement window (/proc every 0.5 s); the JVM grows its heap in steps and rarely returns it",
+        ),
+    );
+    d(
+        ctx,
+        "server_loaded_chunks",
+        "chunks loaded by the server",
+        "chunks",
+        false,
+        Some("mcrs:metrics loaded_chunks at the end of the window (all dimensions)"),
+    );
     d(ctx, "rss_per_loaded_chunk_kb", "RSS per server-loaded chunk", "KiB", false, None);
-    d(ctx, "chunk_latency_p50_ms", "chunk delivery latency P50", "ms", false, Some("per chunk: time from entering a bot's tracked view (set_chunk_cache_center/radius) to its level_chunk_with_light, during the window"));
+    d(
+        ctx,
+        "chunk_latency_p50_ms",
+        "chunk delivery latency P50",
+        "ms",
+        false,
+        Some(
+            "per chunk: time from entering a bot's tracked view (set_chunk_cache_center/radius) to its level_chunk_with_light, during the window",
+        ),
+    );
     d(ctx, "chunk_latency_p95_ms", "chunk delivery latency P95", "ms", false, None);
     d(ctx, "kib_s_per_player", "downstream per player", "KiB/s", false, Some("wire bytes (compressed) received per bot during the window"));
     d(ctx, "login_p50_ms", "login latency P50", "ms", false, Some("TCP connect → configuration finished, first session of each bot"));
     d(ctx, "login_p95_ms", "login latency P95", "ms", false, None);
-    d(ctx, "corrections_per_player_min", "server corrections (rubber-band)", "/player/min", false, Some("server teleports the bots did not ask for (moved wrongly / too quickly / into a block)"));
+    d(
+        ctx,
+        "corrections_per_player_min",
+        "server corrections (rubber-band)",
+        "/player/min",
+        false,
+        Some("server teleports the bots did not ask for (moved wrongly / too quickly / into a block)"),
+    );
     d(ctx, "failures", "bots kicked/lost", "bots", false, None);
-    d(ctx, "view_chunks", "player-view chunks (union)", "chunks", true, Some("same bots and paths on both sides; differences mean the bots ended up elsewhere (e.g. deaths)"));
+    d(
+        ctx,
+        "view_chunks",
+        "player-view chunks (union)",
+        "chunks",
+        true,
+        Some("same bots and paths on both sides; differences mean the bots ended up elsewhere (e.g. deaths)"),
+    );
 }
 
 pub async fn run(ctx: &mut Ctx, r: &Realistic) -> Result<()> {
@@ -306,7 +407,14 @@ pub async fn run(ctx: &mut Ctx, r: &Realistic) -> Result<()> {
     let mut mspt_pts: BTreeMap<(u32, Impl), Vec<(f64, f64)>> = BTreeMap::new();
     for &view in &r.view_distances {
         let lg = "realistic-lifecycle";
-        ctx.rec.def(&format!("real_v{view}_startup_s"), &format!("View {view}: startup, fresh world (spawn → management `started`)"), "s", false, lg, None);
+        ctx.rec.def(
+            &format!("real_v{view}_startup_s"),
+            &format!("View {view}: startup, fresh world (spawn → management `started`)"),
+            "s",
+            false,
+            lg,
+            None,
+        );
         ctx.rec.def(&format!("real_v{view}_save_s"), &format!("View {view}: `save-all flush` after the window"), "s", false, lg, None);
         ctx.rec.def(&format!("real_v{view}_stop_s"), &format!("View {view}: `stop` → exit after the window"), "s", false, lg, None);
         ctx.rec.def(&format!("real_v{view}_world_mb"), &format!("View {view}: world size on disk after the run"), "MiB", false, lg, None);
@@ -320,7 +428,14 @@ pub async fn run(ctx: &mut Ctx, r: &Realistic) -> Result<()> {
                     if let Some(Some(at)) = degraded.get(&imp) {
                         if rep == 0 {
                             for m in ["tps", "mspt_avg", "cpu_cores", "rss_avg_mb"] {
-                                ctx.rec.na(&format!("real_v{view}_p{count}_{m}"), imp, &format!("not run: this side already degraded at {at} players (mean TPS < {} or > half of the bots lost)", r.degrade_tps));
+                                ctx.rec.na(
+                                    &format!("real_v{view}_p{count}_{m}"),
+                                    imp,
+                                    &format!(
+                                        "not run: this side already degraded at {at} players (mean TPS < {} or > half of the bots lost)",
+                                        r.degrade_tps
+                                    ),
+                                );
                             }
                         }
                         continue;
@@ -374,7 +489,14 @@ pub async fn run(ctx: &mut Ctx, r: &Realistic) -> Result<()> {
     for x in &r.extra_runs {
         let (view, count) = (x.view_distance, x.count);
         let lg = "realistic-lifecycle";
-        ctx.rec.def(&format!("real_v{view}_startup_s"), &format!("View {view}: startup, fresh world (spawn → management `started`)"), "s", false, lg, None);
+        ctx.rec.def(
+            &format!("real_v{view}_startup_s"),
+            &format!("View {view}: startup, fresh world (spawn → management `started`)"),
+            "s",
+            false,
+            lg,
+            None,
+        );
         ctx.rec.def(&format!("real_v{view}_save_s"), &format!("View {view}: `save-all flush` after the window"), "s", false, lg, None);
         ctx.rec.def(&format!("real_v{view}_stop_s"), &format!("View {view}: `stop` → exit after the window"), "s", false, lg, None);
         ctx.rec.def(&format!("real_v{view}_world_mb"), &format!("View {view}: world size on disk after the run"), "MiB", false, lg, None);
@@ -399,7 +521,13 @@ pub async fn run(ctx: &mut Ctx, r: &Realistic) -> Result<()> {
     for ((view, imp), pts) in mspt_pts {
         let name = format!("mspt_vs_players_v{view}");
         let i = ctx.series.iter().position(|s| s.name == name).unwrap_or_else(|| {
-            ctx.series.push(Series { name: name.clone(), unit: Some("ms".into()), x_unit: Some("players".into()), java: vec![], rust: vec![] });
+            ctx.series.push(Series {
+                name: name.clone(),
+                unit: Some("ms".into()),
+                x_unit: Some("players".into()),
+                java: vec![],
+                rust: vec![],
+            });
             ctx.series.len() - 1
         });
         let v: Vec<[f64; 2]> = pts.iter().map(|p| [p.0, p.1]).collect();
@@ -441,12 +569,24 @@ pub fn derive(raw_dir: &std::path::Path, suite_file: &std::path::Path) -> Result
     let mut f: ResultFile = serde_json::from_str(&std::fs::read_to_string(suite_file)?)?;
     let side_of = |v: &[f64]| -> Option<Side> {
         let s = crate::stats::summarize(v)?;
-        Some(Side { value: Some(s.mean), samples: v.to_vec(), stddev: s.stddev, min: Some(s.min), max: Some(s.max), n: Some(v.len()), na: None })
+        Some(Side {
+            value: Some(s.mean),
+            samples: v.to_vec(),
+            stddev: s.stddev,
+            min: Some(s.min),
+            max: Some(s.max),
+            n: Some(v.len()),
+            na: None,
+        })
     };
     let mut added = 0;
     let keys: std::collections::BTreeSet<(u32, usize)> = acc.keys().map(|k| (k.0, k.1)).collect();
     for (view, count) in keys {
-        let get = |side: &str, i: usize| acc.get(&(view, count, if side == "java" { "java" } else { "rust" })).map(|x| if i == 0 { x.0.clone() } else { x.1.clone() }).unwrap_or_default();
+        let get = |side: &str, i: usize| {
+            acc.get(&(view, count, if side == "java" { "java" } else { "rust" }))
+                .map(|x| if i == 0 { x.0.clone() } else { x.1.clone() })
+                .unwrap_or_default()
+        };
         for (i, key, label, unit, better) in [
             (0usize, "kib_per_chunk", "bytes per delivered chunk (whole session)", "KiB/chunk", "lower"),
             (1, "chunks_per_player_min", "chunks delivered per player-minute (whole session)", "chunks/min", "higher"),

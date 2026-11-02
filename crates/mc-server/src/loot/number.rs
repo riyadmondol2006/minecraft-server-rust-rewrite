@@ -75,7 +75,9 @@ impl ScoreTarget {
         let o = obj(v)?;
         match o.get("type").and_then(|t| t.as_str()).map(mc_registry::qualified).as_deref() {
             Some("minecraft:fixed") => Ok(ScoreTarget::Fixed(o.get("name").and_then(|n| n.as_str()).ok_or("fixed needs name")?.to_owned())),
-            Some("minecraft:context") => Ok(ScoreTarget::Context(super::EntityTarget::parse(o.get("target").ok_or("context needs target")?)?)),
+            Some("minecraft:context") => {
+                Ok(ScoreTarget::Context(super::EntityTarget::parse(o.get("target").ok_or("context needs target")?)?))
+            }
             _ => Err("invalid score target".into()),
         }
     }
@@ -187,11 +189,17 @@ impl IntProvider {
             }
         };
         Ok(match ty.as_str() {
-            "minecraft:constant" => IntProvider::Constant(field(o, "value")?.as_number().map(crate::predicate::num_i32).ok_or("value must be a number")?),
+            "minecraft:constant" => {
+                IntProvider::Constant(field(o, "value")?.as_number().map(crate::predicate::num_i32).ok_or("value must be a number")?)
+            }
             "minecraft:abs" => IntProvider::Abs(h("input")?),
             "minecraft:avg" => IntProvider::Avg(inputs()?),
             "minecraft:binomial" => IntProvider::Binomial { n: h("n")?, p: fh("p")? },
-            "minecraft:conditional" => IntProvider::Conditional { condition: cond(field(o, "condition")?, tags)?, on_true: h("on_true")?, on_false: opt("on_false")? },
+            "minecraft:conditional" => IntProvider::Conditional {
+                condition: cond(field(o, "condition")?, tags)?,
+                on_true: h("on_true")?,
+                on_false: opt("on_false")?,
+            },
             "minecraft:sub" => IntProvider::Sub(h("left")?, h("right")?),
             "minecraft:from_float" => IntProvider::FromFloat(fh("input")?),
             "minecraft:max" => IntProvider::Max(inputs()?),
@@ -218,12 +226,15 @@ impl IntProvider {
             },
             "minecraft:storage" => IntProvider::Storage {
                 storage: mc_registry::qualified(field(o, "storage")?.as_str().ok_or("storage must be an id")?),
-                path: crate::command::nbt_path::NbtPath::parse(field(o, "path")?.as_str().ok_or("path must be a string")?).map_err(|e| e.to_string())?,
+                path: crate::command::nbt_path::NbtPath::parse(field(o, "path")?.as_str().ok_or("path must be a string")?)
+                    .map_err(|e| e.to_string())?,
                 fallback: opt("fallback")?,
             },
             "minecraft:add" => IntProvider::Add(inputs()?),
             "minecraft:uniform" => IntProvider::Uniform(h("min")?, h("max")?),
-            "minecraft:weighted_list" => IntProvider::WeightedList(Weighted::parse(field(o, "distribution")?, |x| IntProvider::parse_holder(x, tags))?),
+            "minecraft:weighted_list" => {
+                IntProvider::WeightedList(Weighted::parse(field(o, "distribution")?, |x| IntProvider::parse_holder(x, tags))?)
+            }
             "minecraft:environment_attribute" => IntProvider::Unimplemented(ty),
             other => return Err(format!("unknown int provider type {other}")),
         })
@@ -402,8 +413,16 @@ fn stored_number(ctx: &LootContext, storage: &str, path: &crate::command::nbt_pa
         return None;
     }
     let t = tags.into_iter().next()?;
-    matches!(t, mc_nbt::Tag::Byte(_) | mc_nbt::Tag::Short(_) | mc_nbt::Tag::Int(_) | mc_nbt::Tag::Long(_) | mc_nbt::Tag::Float(_) | mc_nbt::Tag::Double(_))
-        .then_some(t)
+    matches!(
+        t,
+        mc_nbt::Tag::Byte(_)
+            | mc_nbt::Tag::Short(_)
+            | mc_nbt::Tag::Int(_)
+            | mc_nbt::Tag::Long(_)
+            | mc_nbt::Tag::Float(_)
+            | mc_nbt::Tag::Double(_)
+    )
+    .then_some(t)
 }
 
 /// vanilla `ContextIntProvider.longToIntSafe`
@@ -417,7 +436,13 @@ fn float_to_int(v: f32) -> R<i32> {
         return Err(Arith);
     }
     // Java (long) cast saturates
-    let l = if v >= i64::MAX as f32 { i64::MAX } else if v <= i64::MIN as f32 { i64::MIN } else { v as i64 };
+    let l = if v >= i64::MAX as f32 {
+        i64::MAX
+    } else if v <= i64::MIN as f32 {
+        i64::MIN
+    } else {
+        v as i64
+    };
     long_to_int(l)
 }
 
@@ -470,7 +495,11 @@ impl FloatProvider {
             "minecraft:abs" => FloatProvider::Abs(h("input")?),
             "minecraft:avg" => FloatProvider::Avg(inputs()?),
             "minecraft:ceil" => FloatProvider::Ceil(h("input")?),
-            "minecraft:conditional" => FloatProvider::Conditional { condition: cond(field(o, "condition")?, tags)?, on_true: h("on_true")?, on_false: opt("on_false")? },
+            "minecraft:conditional" => FloatProvider::Conditional {
+                condition: cond(field(o, "condition")?, tags)?,
+                on_true: h("on_true")?,
+                on_false: opt("on_false")?,
+            },
             "minecraft:cos" => FloatProvider::Cos(h("input")?),
             "minecraft:sub" => FloatProvider::Sub(h("left")?, h("right")?),
             "minecraft:enchantment_level" => FloatProvider::EnchantmentLevel(LevelBasedValue::parse(field(o, "amount")?)?),
@@ -497,13 +526,16 @@ impl FloatProvider {
             "minecraft:sqrt" => FloatProvider::Sqrt(h("input")?),
             "minecraft:storage" => FloatProvider::Storage {
                 storage: mc_registry::qualified(field(o, "storage")?.as_str().ok_or("storage must be an id")?),
-                path: crate::command::nbt_path::NbtPath::parse(field(o, "path")?.as_str().ok_or("path must be a string")?).map_err(|e| e.to_string())?,
+                path: crate::command::nbt_path::NbtPath::parse(field(o, "path")?.as_str().ok_or("path must be a string")?)
+                    .map_err(|e| e.to_string())?,
                 fallback: opt("fallback")?,
             },
             "minecraft:add" => FloatProvider::Add(inputs()?),
             "minecraft:truncate" => FloatProvider::Truncate(h("input")?),
             "minecraft:uniform" => FloatProvider::Uniform(h("min")?, h("max")?),
-            "minecraft:weighted_list" => FloatProvider::WeightedList(Weighted::parse(field(o, "distribution")?, |x| FloatProvider::parse_holder(x, tags))?),
+            "minecraft:weighted_list" => {
+                FloatProvider::WeightedList(Weighted::parse(field(o, "distribution")?, |x| FloatProvider::parse_holder(x, tags))?)
+            }
             "minecraft:environment_attribute" => FloatProvider::Unimplemented(ty),
             other => return Err(format!("unknown float provider type {other}")),
         })

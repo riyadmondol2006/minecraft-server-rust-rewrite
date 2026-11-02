@@ -73,9 +73,9 @@ packet! {
     }
 }
 
-crate::packet_enum!(Serverbound, "login", sb::NAMES {
-    LoginStart, Key, CustomQueryAnswer, LoginAcknowledged, LoginCookieResponse
-});
-crate::packet_enum!(Clientbound, "login", cb::NAMES {
-    LoginDisconnect, Hello, LoginFinished, LoginCompression, CustomQuery, LoginCookieRequest
-});
+crate::packet_enum!(Serverbound, "login", sb::NAMES { LoginStart, Key, CustomQueryAnswer, LoginAcknowledged, LoginCookieResponse });
+crate::packet_enum!(
+    Clientbound,
+    "login",
+    cb::NAMES { LoginDisconnect, Hello, LoginFinished, LoginCompression, CustomQuery, LoginCookieRequest }
+);

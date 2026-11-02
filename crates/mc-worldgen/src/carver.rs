@@ -7,11 +7,13 @@ use mc_data::{Block, BlockState};
 use mc_world::ChunkPos;
 use serde_json::Value;
 
-use crate::density::parse::{Loader, PResult};
 use crate::density::DfError;
+use crate::density::parse::{Loader, PResult};
 use crate::mth;
 use crate::random::{LegacyRandom, Rng, WorldgenRandom};
-use crate::valueprov::{get, get_f32, get_i32, opt_bool, random_between, type_name, FloatProvider, GenContext, HeightProvider, IntProvider};
+use crate::valueprov::{
+    FloatProvider, GenContext, HeightProvider, IntProvider, get, get_f32, get_i32, opt_bool, random_between, type_name,
+};
 
 fn err<T>(m: impl Into<String>) -> PResult<T> {
     Err(DfError(m.into()))
@@ -400,10 +402,38 @@ fn create_tunnel(
         if current == split_point && thickness > 1.0f32 {
             let s1 = r.next_long();
             let t1 = r.next_float() * 0.5f32 + 0.5f32;
-            create_tunnel(chunk, s1, (x, y, z), hrm, vrm, t1, horizontal_rotation - 1.5707964f32, vertical_rotation / 3.0f32, current, dist, 1.0, mask, skip);
+            create_tunnel(
+                chunk,
+                s1,
+                (x, y, z),
+                hrm,
+                vrm,
+                t1,
+                horizontal_rotation - 1.5707964f32,
+                vertical_rotation / 3.0f32,
+                current,
+                dist,
+                1.0,
+                mask,
+                skip,
+            );
             let s2 = r.next_long();
             let t2 = r.next_float() * 0.5f32 + 0.5f32;
-            create_tunnel(chunk, s2, (x, y, z), hrm, vrm, t2, horizontal_rotation + 1.5707964f32, vertical_rotation / 3.0f32, current, dist, 1.0, mask, skip);
+            create_tunnel(
+                chunk,
+                s2,
+                (x, y, z),
+                hrm,
+                vrm,
+                t2,
+                horizontal_rotation + 1.5707964f32,
+                vertical_rotation / 3.0f32,
+                current,
+                dist,
+                1.0,
+                mask,
+                skip,
+            );
             return;
         }
         if Rng::next_int_bound(&mut r, 4) != 0 {
@@ -558,11 +588,7 @@ impl CarverData {
             }
             by_biome.push(list);
         }
-        Ok(CarverData {
-            by_biome,
-            uncarvable: crate::tags::BlockSet::load(loader, "minecraft:uncarvable")?,
-            blocks: CarveBlocks::get(),
-        })
+        Ok(CarverData { by_biome, uncarvable: crate::tags::BlockSet::load(loader, "minecraft:uncarvable")?, blocks: CarveBlocks::get() })
     }
 }
 
@@ -604,7 +630,12 @@ pub fn generate_carvers(
 }
 
 /// vanilla: `NoiseBasedChunkGenerator.applyCarvingMask` (empty blender: no carving filter).
-fn apply_carving_mask(core: &crate::generator::GeneratorCore, chunk: &mut crate::proto::ProtoChunk, nc: &mut crate::terrain::NoiseChunk, mask: &CarvingMask) {
+fn apply_carving_mask(
+    core: &crate::generator::GeneratorCore,
+    chunk: &mut crate::proto::ProtoChunk,
+    nc: &mut crate::terrain::NoiseChunk,
+    mask: &CarvingMask,
+) {
     let data = &core.carvers;
     let prog = &*core.state.program;
     let preds = &core.terrain.motion;

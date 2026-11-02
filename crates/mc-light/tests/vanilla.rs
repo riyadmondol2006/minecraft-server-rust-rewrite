@@ -7,8 +7,8 @@ mod support;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use mc_light::props::{opposite, table, use_shape_for_light_occlusion};
 use mc_light::LightLayer;
+use mc_light::props::{opposite, table, use_shape_for_light_occlusion};
 use mc_world::ChunkPos;
 use support::*;
 
@@ -25,11 +25,7 @@ fn have_vanilla() -> bool {
 
 fn reference(rel: &str) -> PathBuf {
     let p = repo_root().join("run/light").join(rel);
-    assert!(
-        p.exists(),
-        "reference data missing: {} — run crates/mc-light/tools/make_reference.sh",
-        p.display()
-    );
+    assert!(p.exists(), "reference data missing: {} — run crates/mc-light/tools/make_reference.sh", p.display());
     p
 }
 
@@ -176,12 +172,8 @@ fn parallel_relight_matches_vanilla() {
     let mut keys: Vec<ChunkPos> = chunks.keys().copied().collect();
     keys.sort_by_key(|p| (p.x, p.z));
     let mut e = mc_light::LevelLight::new(OVERWORLD.min_y, OVERWORLD.height, true);
-    let init: Vec<_> = keys
-        .iter()
-        .map(|p| &chunks[p])
-        .filter(|c| c.status >= mc_world::ChunkStatus::InitializeLight)
-        .map(|c| (&c.chunk, false))
-        .collect();
+    let init: Vec<_> =
+        keys.iter().map(|p| &chunks[p]).filter(|c| c.status >= mc_world::ChunkStatus::InitializeLight).map(|c| (&c.chunk, false)).collect();
     e.initialize_light(&init, &getter);
     let lit: Vec<_> = keys.iter().filter(|p| is_lit(&chunks[p])).map(|p| (*p, false)).collect();
     let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();

@@ -73,7 +73,8 @@ fn bad_inputs_are_errors_not_panics() {
     let loader = mc_worldgen::density::parse::Loader::new(&src);
     assert!(loader.density_function("minecraft:does/not/exist").is_err());
     assert!(loader.density_function("../../etc/passwd").is_err());
-    let bad: serde_json::Value = serde_json::json!({"type": "minecraft:interval_select", "input": 0.0, "thresholds": [1.0, 0.0], "functions": [0.0, 1.0, 2.0]});
+    let bad: serde_json::Value =
+        serde_json::json!({"type": "minecraft:interval_select", "input": 0.0, "thresholds": [1.0, 0.0], "functions": [0.0, 1.0, 2.0]});
     assert!(loader.parse_df(&bad, 0).is_err());
     let bad: serde_json::Value = serde_json::json!({"type": "minecraft:gradient", "axis": "y", "from_coordinate": 3, "to_coordinate": 3, "from_value": 0.0, "to_value": 1.0});
     assert!(loader.parse_df(&bad, 0).is_err());

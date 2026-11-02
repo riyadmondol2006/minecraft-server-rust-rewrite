@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use mc_data::{Block, BlockState};
 
 use super::block_classes::BLOCK_CLASSES;
-use super::blocks::{self, blk, Dir, FluidKind, Support, T};
+use super::blocks::{self, Dir, FluidKind, Support, T, blk};
 use super::survive::{can_attach_to, can_survive, vine_updated_state};
 use crate::region::WorldGenRegion;
 
@@ -99,17 +99,73 @@ enum U {
 
 /// Every class with an `updateShape` override in 26.3 (`net.minecraft.world.level.block`).
 const OVERRIDING: &[&str] = &[
-    "BasePressurePlateBlock", "AbstractBedBlock", "AttachedStemBlock", "BellBlock", "BannerBlock", "BarrierBlock",
-    "BrushableBlock", "BaseRailBlock", "CandleCakeBlock", "BubbleColumnBlock", "ChorusFlowerBlock", "CandleBlock",
-    "CeilingHangingSignBlock", "CampfireBlock", "ChestBlock", "CopperGolemStatueBlock", "ConduitBlock", "CakeBlock",
-    "CopperChestBlock", "ChainBlock", "DecoratedPotBlock", "EnderChestBlock", "ConcretePowderBlock", "ChorusPlantBlock",
-    "ComparatorBlock", "DriedGhastBlock", "FenceGateBlock", "FireBlock", "FaceAttachedHorizontalDirectionalBlock",
-    "LadderBlock", "DoorBlock", "FrogspawnBlock", "LanternBlock", "FarmlandBlock", "FlowerPotBlock", "FenceBlock",
-    "PathBlock", "PotentSulfurBlock", "PitcherCropBlock", "NoteBlock", "LightningRodBlock", "RedstoneWireBlock",
-    "IronBarsBlock", "NetherPortalBlock", "SpeleothemBlock", "RepeaterBlock", "ObserverBlock", "SculkSensorBlock",
-    "SculkShriekerBlock", "SignBlock", "WallHangingSignBlock", "HeavyCoreBlock", "StairBlock", "LightBlock",
-    "WallSignBlock", "SoulFireBlock", "TripWireHookBlock", "StandingSignBlock", "RedstoneWallTorchBlock", "SlabBlock",
-    "ShelfBlock", "ScaffoldingBlock", "TripWireBlock", "TrapDoorBlock", "WallBannerBlock", "WallTorchBlock", "WallBlock",
+    "BasePressurePlateBlock",
+    "AbstractBedBlock",
+    "AttachedStemBlock",
+    "BellBlock",
+    "BannerBlock",
+    "BarrierBlock",
+    "BrushableBlock",
+    "BaseRailBlock",
+    "CandleCakeBlock",
+    "BubbleColumnBlock",
+    "ChorusFlowerBlock",
+    "CandleBlock",
+    "CeilingHangingSignBlock",
+    "CampfireBlock",
+    "ChestBlock",
+    "CopperGolemStatueBlock",
+    "ConduitBlock",
+    "CakeBlock",
+    "CopperChestBlock",
+    "ChainBlock",
+    "DecoratedPotBlock",
+    "EnderChestBlock",
+    "ConcretePowderBlock",
+    "ChorusPlantBlock",
+    "ComparatorBlock",
+    "DriedGhastBlock",
+    "FenceGateBlock",
+    "FireBlock",
+    "FaceAttachedHorizontalDirectionalBlock",
+    "LadderBlock",
+    "DoorBlock",
+    "FrogspawnBlock",
+    "LanternBlock",
+    "FarmlandBlock",
+    "FlowerPotBlock",
+    "FenceBlock",
+    "PathBlock",
+    "PotentSulfurBlock",
+    "PitcherCropBlock",
+    "NoteBlock",
+    "LightningRodBlock",
+    "RedstoneWireBlock",
+    "IronBarsBlock",
+    "NetherPortalBlock",
+    "SpeleothemBlock",
+    "RepeaterBlock",
+    "ObserverBlock",
+    "SculkSensorBlock",
+    "SculkShriekerBlock",
+    "SignBlock",
+    "WallHangingSignBlock",
+    "HeavyCoreBlock",
+    "StairBlock",
+    "LightBlock",
+    "WallSignBlock",
+    "SoulFireBlock",
+    "TripWireHookBlock",
+    "StandingSignBlock",
+    "RedstoneWallTorchBlock",
+    "SlabBlock",
+    "ShelfBlock",
+    "ScaffoldingBlock",
+    "TripWireBlock",
+    "TrapDoorBlock",
+    "WallBannerBlock",
+    "WallTorchBlock",
+    "WallBlock",
 ];
 
 fn class_u(word: &'static str) -> Option<U> {
@@ -154,11 +210,24 @@ fn class_u(word: &'static str) -> Option<U> {
         "AmethystClusterBlock" => U::AmethystCluster,
         "BaseTorchBlock" => U::BaseTorch,
         "BeehiveBlock" => U::Beehive,
-        "BarrierBlock" | "BaseRailBlock" | "CandleBlock" | "CopperGolemStatueBlock" | "ConduitBlock" | "ChainBlock"
-        | "DecoratedPotBlock" | "EnderChestBlock" | "DriedGhastBlock" | "LightningRodBlock" | "SculkSensorBlock"
-        | "SculkShriekerBlock" | "SignBlock" | "HeavyCoreBlock" | "LightBlock" | "SlabBlock" | "ShelfBlock" | "TrapDoorBlock" => {
-            U::WaterTick
-        }
+        "BarrierBlock"
+        | "BaseRailBlock"
+        | "CandleBlock"
+        | "CopperGolemStatueBlock"
+        | "ConduitBlock"
+        | "ChainBlock"
+        | "DecoratedPotBlock"
+        | "EnderChestBlock"
+        | "DriedGhastBlock"
+        | "LightningRodBlock"
+        | "SculkSensorBlock"
+        | "SculkShriekerBlock"
+        | "SignBlock"
+        | "HeavyCoreBlock"
+        | "LightBlock"
+        | "SlabBlock"
+        | "ShelfBlock"
+        | "TrapDoorBlock" => U::WaterTick,
         // canSurvive is the default (true), so the override never removes the sign
         "WallHangingSignBlock" => U::Super,
         "BrushableBlock" => U::Brushable,
@@ -253,7 +322,14 @@ pub fn optional_leaf_distance(r: &WorldGenRegion, s: BlockState) -> Option<i32> 
 
 /// vanilla `BlockStateBase.updateShape(level, ticks, pos, direction, neighbourPos, neighbourState, level.getRandom())`
 /// with a `WorldGenRegion` as level and tick access.
-pub fn update_shape(r: &mut WorldGenRegion, s: BlockState, pos: (i32, i32, i32), d: Dir, npos: (i32, i32, i32), ns: BlockState) -> BlockState {
+pub fn update_shape(
+    r: &mut WorldGenRegion,
+    s: BlockState,
+    pos: (i32, i32, i32),
+    d: Dir,
+    npos: (i32, i32, i32),
+    ns: BlockState,
+) -> BlockState {
     // StairBlock, FenceBlock, IronBarsBlock, WallBlock, ChestBlock live in `structure::shape`
     // (written against the structure level trait); every caller goes through here.
     {
@@ -323,11 +399,7 @@ fn upd(r: &mut WorldGenRegion, chain: &[U], s: BlockState, pos: (i32, i32, i32),
             let lower = half == Some("lower");
             let vertical = matches!(d, Dir::Up | Dir::Down);
             if !vertical || lower != (d == Dir::Up) || (ns.block() == s.block() && ns.get("half") != half) {
-                if lower && d == Dir::Down && !can_survive(r, s, x, y, z) {
-                    air
-                } else {
-                    sup!()
-                }
+                if lower && d == Dir::Down && !can_survive(r, s, x, y, z) { air } else { sup!() }
             } else {
                 air
             }
@@ -372,11 +444,7 @@ fn upd(r: &mut WorldGenRegion, chain: &[U], s: BlockState, pos: (i32, i32, i32),
         }
         U::MangrovePropagule => {
             water_tick!();
-            if d == Dir::Up && !can_survive(r, s, x, y, z) {
-                air
-            } else {
-                sup!()
-            }
+            if d == Dir::Up && !can_survive(r, s, x, y, z) { air } else { sup!() }
         }
         U::Liquid => {
             if blocks::fluid_is_source(s) || blocks::fluid_is_source(ns) {
@@ -516,7 +584,8 @@ fn upd(r: &mut WorldGenRegion, chain: &[U], s: BlockState, pos: (i32, i32, i32),
             if matches!(d, Dir::Down | Dir::Up) {
                 let below = r.block(x, y - 1, z).block();
                 let above = r.block(x, y + 1, z).block();
-                let survives = (below == s.block() || r.tags().block_is(below, T::SupportsBigDripleaf)) && (above == s.block() || above == b.big_dripleaf);
+                let survives = (below == s.block() || r.tags().block_is(below, T::SupportsBigDripleaf))
+                    && (above == s.block() || above == b.big_dripleaf);
                 if !survives {
                     r.schedule_block_tick(x, y, z, s.block());
                 }
@@ -552,11 +621,7 @@ fn upd(r: &mut WorldGenRegion, chain: &[U], s: BlockState, pos: (i32, i32, i32),
         }
         U::BaseCoralPlantType => {
             water_tick!();
-            if d == Dir::Down && !blocks::is_face_sturdy(r.block(x, y - 1, z), Dir::Up, Support::Full) {
-                air
-            } else {
-                sup!()
-            }
+            if d == Dir::Down && !blocks::is_face_sturdy(r.block(x, y - 1, z), Dir::Up, Support::Full) { air } else { sup!() }
         }
         U::LiveCoralPlant => {
             if d == Dir::Down && !blocks::is_face_sturdy(r.block(x, y - 1, z), Dir::Up, Support::Full) {
@@ -569,11 +634,7 @@ fn upd(r: &mut WorldGenRegion, chain: &[U], s: BlockState, pos: (i32, i32, i32),
         }
         U::BaseCoralWallFan => {
             water_tick!();
-            if d.opposite() == facing(s) && !can_survive(r, s, x, y, z) {
-                air
-            } else {
-                s
-            }
+            if d.opposite() == facing(s) && !can_survive(r, s, x, y, z) { air } else { s }
         }
         U::LiveCoralWallFan => {
             if d.opposite() == facing(s) && !can_survive(r, s, x, y, z) {
@@ -595,11 +656,7 @@ fn upd(r: &mut WorldGenRegion, chain: &[U], s: BlockState, pos: (i32, i32, i32),
             water_tick!();
             let f = facing(s);
             let (dx, dy, dz) = f.opposite().step();
-            if d == f.opposite() && !blocks::is_face_sturdy(r.block(x + dx, y + dy, z + dz), f, Support::Full) {
-                air
-            } else {
-                sup!()
-            }
+            if d == f.opposite() && !blocks::is_face_sturdy(r.block(x + dx, y + dy, z + dz), f, Support::Full) { air } else { sup!() }
         }
         U::BaseTorch => {
             if d == Dir::Down && !can_survive(r, s, x, y, z) {
@@ -620,10 +677,12 @@ fn upd(r: &mut WorldGenRegion, chain: &[U], s: BlockState, pos: (i32, i32, i32),
         U::BubbleColumn => {
             r.schedule_fluid_tick(x, y, z, "minecraft:water");
             let below = r.block(x, y - 1, z);
-            let survives =
-                below.block() == s.block() || r.tags().is(below, T::EnablesBubbleColumnPushUp) || r.tags().is(below, T::EnablesBubbleColumnDragDown);
+            let survives = below.block() == s.block()
+                || r.tags().is(below, T::EnablesBubbleColumnPushUp)
+                || r.tags().is(below, T::EnablesBubbleColumnDragDown);
             // canOccupy: water source (bubble_column_can_occupy fluid tag = water), full, not this block
-            let occupy = |n: BlockState| blocks::fluid_kind(n) == FluidKind::Water && blocks::fluid_is_source(n) && blocks::fluid_is_full(n);
+            let occupy =
+                |n: BlockState| blocks::fluid_kind(n) == FluidKind::Water && blocks::fluid_is_source(n) && blocks::fluid_is_full(n);
             if !survives || d == Dir::Down || (d == Dir::Up && ns.block() != s.block() && occupy(ns)) {
                 r.schedule_block_tick(x, y, z, s.block());
             }
@@ -678,7 +737,11 @@ fn upd(r: &mut WorldGenRegion, chain: &[U], s: BlockState, pos: (i32, i32, i32),
                 air
             } else if d.axis() == f.axis() && attachment == "double_wall" && !blocks::is_face_sturdy(ns, d, Support::Full) {
                 blocks::set(blocks::set(s, "attachment", "single_wall"), "facing", d.opposite().name())
-            } else if d.axis() == f.axis() && attachment == "single_wall" && connected.opposite() == d && blocks::is_face_sturdy(ns, f, Support::Full) {
+            } else if d.axis() == f.axis()
+                && attachment == "single_wall"
+                && connected.opposite() == d
+                && blocks::is_face_sturdy(ns, f, Support::Full)
+            {
                 blocks::set(s, "attachment", "double_wall")
             } else {
                 sup!()
@@ -699,7 +762,11 @@ fn upd(r: &mut WorldGenRegion, chain: &[U], s: BlockState, pos: (i32, i32, i32),
         }
         U::AttachedStem => {
             let name = s.block().name();
-            let (fruit, stem) = if name == "minecraft:attached_melon_stem" { ("minecraft:melon", "minecraft:melon_stem") } else { ("minecraft:pumpkin", "minecraft:pumpkin_stem") };
+            let (fruit, stem) = if name == "minecraft:attached_melon_stem" {
+                ("minecraft:melon", "minecraft:melon_stem")
+            } else {
+                ("minecraft:pumpkin", "minecraft:pumpkin_stem")
+            };
             if ns.block().name() != fruit && d == facing(s) {
                 match Block::from_name(stem) {
                     Some(b) => blocks::set(b.default_state(), "age", "7"),
@@ -711,11 +778,7 @@ fn upd(r: &mut WorldGenRegion, chain: &[U], s: BlockState, pos: (i32, i32, i32),
         }
         U::Campfire => {
             water_tick!();
-            if d == Dir::Down {
-                blocks::set_bool(s, "signal_fire", ns.block().name() == "minecraft:hay_block")
-            } else {
-                sup!()
-            }
+            if d == Dir::Down { blocks::set_bool(s, "signal_fire", ns.block().name() == "minecraft:hay_block") } else { sup!() }
         }
         U::FenceGate => {
             if facing(s).clockwise().axis() == d.axis() {
@@ -747,11 +810,7 @@ fn upd(r: &mut WorldGenRegion, chain: &[U], s: BlockState, pos: (i32, i32, i32),
                 Some("floor") => Dir::Up,
                 _ => facing(s),
             };
-            if connected.opposite() == d && !survives(r, u, s, x, y, z) {
-                air
-            } else {
-                sup!()
-            }
+            if connected.opposite() == d && !survives(r, u, s, x, y, z) { air } else { sup!() }
         }
         U::Door => {
             let half = s.get("half");
@@ -778,11 +837,7 @@ fn upd(r: &mut WorldGenRegion, chain: &[U], s: BlockState, pos: (i32, i32, i32),
         U::Lantern => {
             water_tick!();
             let connected = if blocks::get_bool(s, "hanging") { Dir::Down } else { Dir::Up };
-            if connected.opposite() == d && !survives(r, u, s, x, y, z) {
-                air
-            } else {
-                sup!()
-            }
+            if connected.opposite() == d && !survives(r, u, s, x, y, z) { air } else { sup!() }
         }
         U::Farmland | U::Path => {
             if d == Dir::Up && !survives(r, u, s, x, y, z) {
@@ -811,7 +866,8 @@ fn upd(r: &mut WorldGenRegion, chain: &[U], s: BlockState, pos: (i32, i32, i32),
         }
         U::TripWire => {
             if d.is_horizontal() {
-                let connects = if ns.block().name() == "minecraft:tripwire_hook" { facing(ns) == d.opposite() } else { ns.block() == s.block() };
+                let connects =
+                    if ns.block().name() == "minecraft:tripwire_hook" { facing(ns) == d.opposite() } else { ns.block() == s.block() };
                 blocks::set_bool(s, d.name(), connects)
             } else {
                 sup!()
@@ -898,7 +954,8 @@ fn survives(r: &WorldGenRegion, u: U, s: BlockState, x: i32, y: i32, z: i32) -> 
         U::PistonHead => {
             let f = facing(s);
             let base = at(f.opposite());
-            let fitting = base.block().name() == if s.get("type") == Some("sticky") { "minecraft:sticky_piston" } else { "minecraft:piston" }
+            let fitting = base.block().name()
+                == if s.get("type") == Some("sticky") { "minecraft:sticky_piston" } else { "minecraft:piston" }
                 && base.get("extended") == Some("true")
                 && base.get("facing") == s.get("facing");
             fitting || (base.block().name() == "minecraft:moving_piston" && base.get("facing") == s.get("facing"))
@@ -1005,9 +1062,21 @@ const WIRE_SIDES: [Dir; 4] = Dir::HORIZONTAL;
 /// vanilla `BlockBehaviour.isSignalSource` (classes returning true).
 fn is_signal_source(b: Block) -> bool {
     [
-        "BasePressurePlateBlock", "DaylightDetectorBlock", "DetectorRailBlock", "ButtonBlock", "DiodeBlock", "LightningRodBlock",
-        "LecternBlock", "LeverBlock", "TargetBlock", "RedstoneTorchBlock", "TripWireHookBlock", "PoweredBlock", "ObserverBlock",
-        "SculkSensorBlock", "TrappedChestBlock",
+        "BasePressurePlateBlock",
+        "DaylightDetectorBlock",
+        "DetectorRailBlock",
+        "ButtonBlock",
+        "DiodeBlock",
+        "LightningRodBlock",
+        "LecternBlock",
+        "LeverBlock",
+        "TargetBlock",
+        "RedstoneTorchBlock",
+        "TripWireHookBlock",
+        "PoweredBlock",
+        "ObserverBlock",
+        "SculkSensorBlock",
+        "TrappedChestBlock",
     ]
     .iter()
     .any(|c| BLOCK_CLASS_WORDS.with_class(b, c))
@@ -1047,11 +1116,7 @@ fn wire_side(r: &WorldGenRegion, x: i32, y: i32, z: i32, d: Dir, can_up: bool) -
             return if blocks::is_face_sturdy(rel, d.opposite(), Support::Full) { "up" } else { "side" };
         }
     }
-    if wire_connects_to(rel, Some(d)) || (!conductor(rel) && wire_connects_to(r.block(rx, y - 1, rz), None)) {
-        "side"
-    } else {
-        "none"
-    }
+    if wire_connects_to(rel, Some(d)) || (!conductor(rel) && wire_connects_to(r.block(rx, y - 1, rz), None)) { "side" } else { "none" }
 }
 
 fn wire_connected(s: BlockState, d: Dir) -> bool {
@@ -1073,7 +1138,8 @@ fn wire_connection_state(r: &WorldGenRegion, s: BlockState, x: i32, y: i32, z: i
     if was_dot && dot(st) {
         return st;
     }
-    let (n, so, e, w) = (wire_connected(st, Dir::North), wire_connected(st, Dir::South), wire_connected(st, Dir::East), wire_connected(st, Dir::West));
+    let (n, so, e, w) =
+        (wire_connected(st, Dir::North), wire_connected(st, Dir::South), wire_connected(st, Dir::East), wire_connected(st, Dir::West));
     let ns_empty = !n && !so;
     let ew_empty = !e && !w;
     if !w && ns_empty {
@@ -1212,11 +1278,7 @@ pub fn mossy_updated_state(r: &WorldGenRegion, mut s: BlockState, x: i32, y: i32
         let (dx, _, dz) = d.step();
         // canSupportAtFace: MultifaceBlock.canAttachTo(level, pos, direction) (never UP here).
         let support = can_attach_to(r.block(x + dx, y, z + dz), d);
-        let mut side: &str = if support {
-            if create_sides { "low" } else { s.get(prop).unwrap_or("none") }
-        } else {
-            "none"
-        };
+        let mut side: &str = if support { if create_sides { "low" } else { s.get(prop).unwrap_or("none") } } else { "none" };
         if side == "low" {
             let a = *above.get_or_insert_with(|| r.block(x, y + 1, z));
             if a.block() == pale && a.get(prop) != Some("none") && a.get("bottom") != Some("true") {

@@ -285,12 +285,22 @@ fn hurt_entities(ctx: &mut Ctx, ex: &Ex, dmg: &DamageSource) -> Vec<(usize, Vec3
         let (pos, eye, bb, kb_res, is_tnt) = match &v {
             Victim::Player(i) => {
                 let p = &ctx.players[*i];
-                (p.pos, p.eye_pos(), p.bounding_box(), p.combat.living.attributes.value(crate::entity::attributes::attr::EXPLOSION_KNOCKBACK_RESISTANCE), false)
+                (
+                    p.pos,
+                    p.eye_pos(),
+                    p.bounding_box(),
+                    p.combat.living.attributes.value(crate::entity::attributes::attr::EXPLOSION_KNOCKBACK_RESISTANCE),
+                    false,
+                )
             }
             Victim::Entity(h) => {
                 let Some(e) = ctx.level.entities.get(*h) else { continue };
                 let b = &e.base;
-                let kr = b.living.as_deref().map(|l| l.attributes.value(crate::entity::attributes::attr::EXPLOSION_KNOCKBACK_RESISTANCE)).unwrap_or(0.0);
+                let kr = b
+                    .living
+                    .as_deref()
+                    .map(|l| l.attributes.value(crate::entity::attributes::attr::EXPLOSION_KNOCKBACK_RESISTANCE))
+                    .unwrap_or(0.0);
                 (b.pos, b.eye_pos(), b.bb(), kr, b.kind == kind("minecraft:tnt"))
             }
         };
@@ -301,7 +311,11 @@ fn hurt_entities(ctx: &mut Ctx, ex: &Ex, dmg: &DamageSource) -> Vec<(usize, Vec3
         }
         let origin = if is_tnt { pos } else { eye };
         let direction = vec::normalize(Vec3::new(origin.x - center.x, origin.y - center.y, origin.z - center.z));
-        let cctx = crate::physics::collide::CollisionContext { entity_bottom: Some(pos.y), descending: false, is_player: matches!(v, Victim::Player(_)) };
+        let cctx = crate::physics::collide::CollisionContext {
+            entity_bottom: Some(pos.y),
+            descending: false,
+            is_player: matches!(v, Victim::Player(_)),
+        };
         let exposure = seen_percent(ctx, center, &bb, &cctx);
         let amount = entity_damage(radius, center, pos, exposure);
         let target = match v {
@@ -381,7 +395,10 @@ pub fn explode(ctx: &mut Ctx, src: Option<Source>, center: Vec3, radius: f32, fi
     }
     if fire {
         for &p in &to_blow {
-            if ctx.level.random.next_int_bound(3) == 0 && ctx.block_state(p).is_air() && ctx.block_state(BlockPos::new(p.x, p.y - 1, p.z)).physical().solid_render {
+            if ctx.level.random.next_int_bound(3) == 0
+                && ctx.block_state(p).is_air()
+                && ctx.block_state(BlockPos::new(p.x, p.y - 1, p.z)).physical().solid_render
+            {
                 let state = crate::block::behaviours::fire::base_fire_state(ctx, p);
                 ctx.set_block(p, state, 3);
             }
@@ -419,7 +436,10 @@ fn interact_with_blocks(ctx: &mut Ctx, to_blow: &mut [BlockPos], radius: f32, bi
         // vanilla Block.dropFromExplosion (false only for TNT)
         if state.block() != tnt {
             let r = if bi == BlockInteraction::DestroyWithDecay { Some(radius) } else { None };
-            let breaker = src.and_then(|s| s.indirect.as_ref()).filter(|a| a.is_player).and_then(|a| ctx.players.iter().position(|p| p.entity_id == a.id));
+            let breaker = src
+                .and_then(|s| s.indirect.as_ref())
+                .filter(|a| a.is_player)
+                .and_then(|a| ctx.players.iter().position(|p| p.entity_id == a.id));
             for d in crate::loot::world::block_drops(ctx, pos, state, &ItemStack::EMPTY, breaker, r) {
                 add_or_append(&mut stacks, d, pos);
             }
@@ -436,7 +456,10 @@ fn interact_with_blocks(ctx: &mut Ctx, to_blow: &mut [BlockPos], radius: f32, bi
             let rot = ctx.level.random.next_double() * 6.2831854820251465;
             e.base.delta = Vec3::new(-rot.sin() * 0.02, 0.20000000298023224, -rot.cos() * 0.02);
             e.base.old_pos = p;
-            let fuse = crate::entity::types::primed_tnt::PrimedTnt::random_short_fuse(crate::entity::types::primed_tnt::DEFAULT_FUSE, &mut ctx.level.random);
+            let fuse = crate::entity::types::primed_tnt::PrimedTnt::random_short_fuse(
+                crate::entity::types::primed_tnt::DEFAULT_FUSE,
+                &mut ctx.level.random,
+            );
             crate::entity::types::primed_tnt::PrimedTnt::set_fuse(&mut e.base, fuse);
             ctx.add_fresh_entity(e);
         }
@@ -500,7 +523,14 @@ fn explode_packet(center: Vec3, radius: f32, count: i32, kb: Option<Vec3>, small
 /// The `Source` of an exploding living entity (creepers: the indirect source is itself).
 pub fn living_source(e: &EntityBase) -> Source {
     let actor = super::actor_of_entity(e);
-    Source { id: e.id, kind: e.kind, indirect: Some(actor.clone()), actor, silent: e.data.bool(crate::entity::data::base::SILENT), in_water: e.in_water() }
+    Source {
+        id: e.id,
+        kind: e.kind,
+        indirect: Some(actor.clone()),
+        actor,
+        silent: e.data.bool(crate::entity::data::base::SILENT),
+        in_water: e.in_water(),
+    }
 }
 
 #[cfg(test)]

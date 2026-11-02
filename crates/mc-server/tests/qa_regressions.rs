@@ -51,13 +51,8 @@ impl Server {
             c.arg("--vanilla").arg(jar).arg("--threads").arg("2");
             c
         };
-        let mut child = cmd
-            .current_dir(dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .expect("spawn mcrs");
+        let mut child =
+            cmd.current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().expect("spawn mcrs");
         let stdin = child.stdin.take().unwrap();
         let out = child.stdout.take().unwrap();
         let (tx, rx) = mpsc::channel();
@@ -369,9 +364,14 @@ fn vanilla_probe_delayed_destroy() {
     for (java, port) in [(true, 25734), (false, 25735)] {
         let tag = if java { "java" } else { "mcrs" };
         let dir = tempdir(&format!("probe-{tag}"));
-        std::fs::write(dir.join("server.properties"), format!(
-            "online-mode=false\nserver-port={port}\nwhite-list=false\nview-distance=4\nsimulation-distance=4\nlevel-seed=42\n\
-             level-type=minecraft\\:flat\nspawn-protection=0\nmanagement-server-enabled=false\nenforce-secure-profile=false\n")).unwrap();
+        std::fs::write(
+            dir.join("server.properties"),
+            format!(
+                "online-mode=false\nserver-port={port}\nwhite-list=false\nview-distance=4\nsimulation-distance=4\nlevel-seed=42\n\
+             level-type=minecraft\\:flat\nspawn-protection=0\nmanagement-server-enabled=false\nenforce-secure-profile=false\n"
+            ),
+        )
+        .unwrap();
         std::fs::write(dir.join("mcrs.toml"), "[skins]\nenabled = false\n").unwrap();
         let mut s = Server::start_impl(&dir, port, &jar, java);
         let mut la = SessionLog { keep_packets: true, ..Default::default() };

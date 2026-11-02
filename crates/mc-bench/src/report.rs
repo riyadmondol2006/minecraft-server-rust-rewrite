@@ -136,16 +136,33 @@ pub fn generate(dir: &Path, prefix: &str) -> Result<PathBuf> {
     // generation kernel
     let (c, j, r) = bars_for(&metrics, &rx(r"^kernel_(\d+)_t(\d+)_chunks_per_s$"), |k| format!("{} chunks · {} thread(s)", &k[1], &k[2]));
     if !c.is_empty() {
-        chart("generation-kernel", "Generation kernel throughput (stage-equivalent)", svg::grouped_bars("Generation throughput — stage-equivalent kernel", "chunks/s (higher is better)", &c, &j, &r, &sub))?;
+        chart(
+            "generation-kernel",
+            "Generation kernel throughput (stage-equivalent)",
+            svg::grouped_bars("Generation throughput — stage-equivalent kernel", "chunks/s (higher is better)", &c, &j, &r, &sub),
+        )?;
     }
     // generation through the server
-    let (mut c, mut j, mut r) = bars_for(&metrics, &rx(r"^explore_(\d+)_chunks_per_s$"), |k| format!("explore ≈{} · Java full / mcrs terrain", &k[1]));
-    let (c2, j2, r2) = bars_for(&metrics, &rx(r"^pregen_(\d+)_t(\d+)_chunks_per_s$"), |k| format!("mcrs pregen {} · {} thread(s)", &k[1], &k[2]));
+    let (mut c, mut j, mut r) =
+        bars_for(&metrics, &rx(r"^explore_(\d+)_chunks_per_s$"), |k| format!("explore ≈{} · Java full / mcrs terrain", &k[1]));
+    let (c2, j2, r2) =
+        bars_for(&metrics, &rx(r"^pregen_(\d+)_t(\d+)_chunks_per_s$"), |k| format!("mcrs pregen {} · {} thread(s)", &k[1], &k[2]));
     c.extend(c2);
     j.extend(j2);
     r.extend(r2);
     if !c.is_empty() {
-        chart("generation-server", "Generation through the server (not stage-equivalent)", svg::grouped_bars("Chunk generation through the server", "chunks/s (higher is better)", &c, &j, &r, "NOT like-for-like: Java runs its full pipeline, mcrs terrain only"))?;
+        chart(
+            "generation-server",
+            "Generation through the server (not stage-equivalent)",
+            svg::grouped_bars(
+                "Chunk generation through the server",
+                "chunks/s (higher is better)",
+                &c,
+                &j,
+                &r,
+                "NOT like-for-like: Java runs its full pipeline, mcrs terrain only",
+            ),
+        )?;
     }
     // CPU
     let (mut c, mut j, mut r) = bars_for(&metrics, &rx(r"^idle_cpu_cores$"), |_| "idle".into());
@@ -158,10 +175,7 @@ pub fn generate(dir: &Path, prefix: &str) -> Result<PathBuf> {
     }
     // RAM
     let (mut c, mut j, mut r) = bars_for(&metrics, &rx(r"^idle_rss_mb$"), |_| "idle (avg)".into());
-    for (re_s, f) in [
-        (r"^players_(\d+)_rss_mb$", "{} players (avg)"),
-        (r"^explore_(\d+)_peak_rss_mb$", "explore ≈{} (peak)"),
-    ] {
+    for (re_s, f) in [(r"^players_(\d+)_rss_mb$", "{} players (avg)"), (r"^explore_(\d+)_peak_rss_mb$", "explore ≈{} (peak)")] {
         let (c2, j2, r2) = bars_for(&metrics, &rx(re_s), |k| f.replace("{}", &k[1]));
         c.extend(c2);
         j.extend(j2);
@@ -186,7 +200,18 @@ pub fn generate(dir: &Path, prefix: &str) -> Result<PathBuf> {
     j.extend(j2);
     r.extend(r2);
     if !c.is_empty() {
-        chart("mspt", "Milliseconds per tick (average)", svg::grouped_bars("Milliseconds per tick (average)", "ms (lower is better)", &c, &j, &r, "Java simulates mobs/redstone/light; mcrs does not — not like-for-like"))?;
+        chart(
+            "mspt",
+            "Milliseconds per tick (average)",
+            svg::grouped_bars(
+                "Milliseconds per tick (average)",
+                "ms (lower is better)",
+                &c,
+                &j,
+                &r,
+                "Java simulates mobs/redstone/light; mcrs does not — not like-for-like",
+            ),
+        )?;
     }
     // player scaling lines
     let mut series: Vec<svg::LineSeries<'_>> = Vec::new();
@@ -204,7 +229,11 @@ pub fn generate(dir: &Path, prefix: &str) -> Result<PathBuf> {
         series.push((format!("mcrs {stat}"), RUST, dashed, rp));
     }
     if series.iter().any(|s| !s.3.is_empty()) {
-        chart("players-scaling", "Player scaling", svg::lines("MSPT vs. number of walking players", "players", "ms per tick (lower is better)", &sub, &series))?;
+        chart(
+            "players-scaling",
+            "Player scaling",
+            svg::lines("MSPT vs. number of walking players", "players", "ms per tick (lower is better)", &sub, &series),
+        )?;
     }
     // view distance lines
     let mut series: Vec<svg::LineSeries<'_>> = Vec::new();
@@ -222,20 +251,32 @@ pub fn generate(dir: &Path, prefix: &str) -> Result<PathBuf> {
         series.push((format!("mcrs {nm}"), RUST, dashed, rp));
     }
     if series.iter().any(|s| !s.3.is_empty()) {
-        chart("view-distance", "View-distance scaling", svg::lines("Time to receive the full view after connecting", "requested view distance (Java clamps to 32)", "seconds (lower is better)", &sub, &series))?;
+        chart(
+            "view-distance",
+            "View-distance scaling",
+            svg::lines(
+                "Time to receive the full view after connecting",
+                "requested view distance (Java clamps to 32)",
+                "seconds (lower is better)",
+                &sub,
+                &series,
+            ),
+        )?;
     }
     // network
     let (c, j, r) = bars_for(&metrics, &rx(r"^players_(\d+)_kib_s_per_player$"), |k| format!("{} players", &k[1]));
     if !c.is_empty() {
-        chart("network", "Network bandwidth per player", svg::grouped_bars("Downstream bandwidth per walking player", "KiB/s per player", &c, &j, &r, &sub))?;
+        chart(
+            "network",
+            "Network bandwidth per player",
+            svg::grouped_bars("Downstream bandwidth per walking player", "KiB/s per player", &c, &j, &r, &sub),
+        )?;
     }
 
     // ------------------------------------------------------------- markdown
     // realistic personas: X vs players per view distance, and resource use over time
-    let views: std::collections::BTreeSet<u32> = metrics
-        .iter()
-        .filter_map(|m| rx(r"^real_v(\d+)_p\d+_").captures(&m.name).and_then(|k| k[1].parse().ok()))
-        .collect();
+    let views: std::collections::BTreeSet<u32> =
+        metrics.iter().filter_map(|m| rx(r"^real_v(\d+)_p\d+_").captures(&m.name).and_then(|k| k[1].parse().ok())).collect();
     for v in &views {
         for (stat, title, unit, file) in [
             ("mspt_avg", "MSPT vs players", "ms per tick (lower is better)", "mspt-vs-players"),
@@ -258,11 +299,18 @@ pub fn generate(dir: &Path, prefix: &str) -> Result<PathBuf> {
                 continue;
             }
             let series: Vec<svg::LineSeries<'_>> = vec![("Java".into(), JAVA, false, jp), ("mcrs".into(), RUST, false, rp)];
-            chart(&format!("{file}-v{v}"), &format!("{title} (view {v})"), svg::lines(&format!("{title} — realistic personas, view/simulation {v}"), "players", unit, &sub, &series))?;
+            chart(
+                &format!("{file}-v{v}"),
+                &format!("{title} (view {v})"),
+                svg::lines(&format!("{title} — realistic personas, view/simulation {v}"), "players", unit, &sub, &series),
+            )?;
         }
         // over time: the largest player count for which both sides have a first-repetition series
         let all_series: Vec<&crate::results::Series> = files.iter().flat_map(|f| f.series.iter()).collect();
-        for (metric, title, unit, file) in [("rss_over_time", "RAM over time", "RSS MiB", "ram-over-time"), ("cpu_over_time", "CPU over time", "cores (0.5 s samples, 2 s steps)", "cpu-over-time")] {
+        for (metric, title, unit, file) in [
+            ("rss_over_time", "RAM over time", "RSS MiB", "ram-over-time"),
+            ("cpu_over_time", "CPU over time", "cores (0.5 s samples, 2 s steps)", "cpu-over-time"),
+        ] {
             let re = rx(&format!(r"^{metric}_v{v}_p(\d+)$"));
             let best = all_series
                 .iter()
@@ -273,8 +321,14 @@ pub fn generate(dir: &Path, prefix: &str) -> Result<PathBuf> {
                 let pj: Vec<(f64, f64, f64, f64)> = s.java.iter().map(|p| (p[0], p[1], p[1], p[1])).collect();
                 let pr: Vec<(f64, f64, f64, f64)> = s.rust.iter().map(|p| (p[0], p[1], p[1], p[1])).collect();
                 let series: Vec<svg::LineSeries<'_>> = vec![("Java".into(), JAVA, false, pj), ("mcrs".into(), RUST, false, pr)];
-                let subt = format!("{label} · first repetition, {n} players, view {v}; x = seconds since the server process started (startup, joins, warm-up, window, save)");
-                chart(&format!("{file}-v{v}"), &format!("{title} ({n} players, view {v})"), svg::lines(&format!("{title} — {n} players, view {v}"), "seconds since server start", unit, &subt, &series))?;
+                let subt = format!(
+                    "{label} · first repetition, {n} players, view {v}; x = seconds since the server process started (startup, joins, warm-up, window, save)"
+                );
+                chart(
+                    &format!("{file}-v{v}"),
+                    &format!("{title} ({n} players, view {v})"),
+                    svg::lines(&format!("{title} — {n} players, view {v}"), "seconds since server start", unit, &subt, &series),
+                )?;
             }
         }
     }
@@ -297,11 +351,24 @@ pub fn generate(dir: &Path, prefix: &str) -> Result<PathBuf> {
         cond["scenario"].as_str().unwrap_or("?"),
     );
     let _ = writeln!(md, "## How to read this\n");
-    let _ = writeln!(md, "- Every number below comes from a run recorded under `bench-results/raw/{}/` (console logs, /proc samples, bot reports). Nothing is extrapolated.", cond["run_id"].as_str().unwrap_or("?"));
-    let _ = writeln!(md, "- **Improvement**: higher-is-better metrics `(rust − java) / java`; lower-is-better metrics `(java − rust) / java`. Positive = mcrs better, **negative = regression**.");
-    let _ = writeln!(md, "- Cells: **mean** unit ± sample standard deviation [min–max, n = repetitions]. Java and mcrs runs alternate (J,R / R,J …) and never overlap.");
+    let _ = writeln!(
+        md,
+        "- Every number below comes from a run recorded under `bench-results/raw/{}/` (console logs, /proc samples, bot reports). Nothing is extrapolated.",
+        cond["run_id"].as_str().unwrap_or("?")
+    );
+    let _ = writeln!(
+        md,
+        "- **Improvement**: higher-is-better metrics `(rust − java) / java`; lower-is-better metrics `(java − rust) / java`. Positive = mcrs better, **negative = regression**."
+    );
+    let _ = writeln!(
+        md,
+        "- Cells: **mean** unit ± sample standard deviation [min–max, n = repetitions]. Java and mcrs runs alternate (J,R / R,J …) and never overlap."
+    );
     let _ = writeln!(md, "- **N/A¹**: that side cannot perform the workload (reason given) or every attempt failed.");
-    let _ = writeln!(md, "- mcrs may not implement the whole game at the measured source (see *mcrs source* below, the Caveats section and docs/STATUS.md for that commit). Only the *stage-equivalent kernel* rows compare identical work (the correctness rows compare against vanilla's full `terrain` status). Server-level generation, tick, memory and network numbers compare a complete vanilla server against a partial one and must not be read as like-for-like speedups.\n");
+    let _ = writeln!(
+        md,
+        "- mcrs may not implement the whole game at the measured source (see *mcrs source* below, the Caveats section and docs/STATUS.md for that commit). Only the *stage-equivalent kernel* rows compare identical work (the correctness rows compare against vanilla's full `terrain` status). Server-level generation, tick, memory and network numbers compare a complete vanilla server against a partial one and must not be read as like-for-like speedups.\n"
+    );
     if let Some(noisy) = cond["noisy_workloads"].as_array().filter(|a| !a.is_empty()) {
         let _ = writeln!(
             md,
@@ -316,19 +383,52 @@ pub fn generate(dir: &Path, prefix: &str) -> Result<PathBuf> {
     let row = |md: &mut String, k: &str, v: String| {
         let _ = writeln!(md, "| {k} | {} |", v.replace('|', "/").replace('\n', "<br>"));
     };
-    row(&mut md, "CPU", format!("{} ({} logical CPUs, {} threads/core, max {} MHz)", hw["cpu"].as_str().unwrap_or("?"), hw["cpus_online"], hw["threads_per_core"].as_str().unwrap_or("?"), hw["cpu_max_mhz"].as_str().unwrap_or("?")));
+    row(
+        &mut md,
+        "CPU",
+        format!(
+            "{} ({} logical CPUs, {} threads/core, max {} MHz)",
+            hw["cpu"].as_str().unwrap_or("?"),
+            hw["cpus_online"],
+            hw["threads_per_core"].as_str().unwrap_or("?"),
+            hw["cpu_max_mhz"].as_str().unwrap_or("?")
+        ),
+    );
     row(&mut md, "RAM", format!("{} GiB", hw["ram_gib"]));
     row(&mut md, "OS / kernel", format!("{} / {}", hw["os"].as_str().unwrap_or("?"), hw["kernel"].as_str().unwrap_or("?")));
     row(&mut md, "Disk", hw["disk_df"].as_str().unwrap_or("?").to_owned());
-    row(&mut md, "Java", format!("{} · args `{}`", hw["java_version"].as_str().unwrap_or("?"), cond["java_args"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")).unwrap_or_default()));
+    row(
+        &mut md,
+        "Java",
+        format!(
+            "{} · args `{}`",
+            hw["java_version"].as_str().unwrap_or("?"),
+            cond["java_args"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")).unwrap_or_default()
+        ),
+    );
     row(&mut md, "Official server", cond["server_jar"].as_str().unwrap_or("?").to_owned());
     row(&mut md, "mcrs source", cond["mcrs_source"].as_str().unwrap_or("?").to_owned());
     row(&mut md, "mcrs binary", format!("{} · {}", cond["mcrs_binary"].as_str().unwrap_or("?"), hw["rustc"].as_str().unwrap_or("?")));
     row(&mut md, "mcrs.toml", format!("`{}`", cond["mcrs_toml"].as_str().unwrap_or("?").replace('\n', " ")));
     row(&mut md, "Bots", cond["bot_behaviour"].as_str().unwrap_or("?").to_owned());
-    row(&mut md, "CPU pinning", format!("servers + generation kernels: `taskset -c {}`; bench/bots: {}", cond["server_cpus"].as_str().unwrap_or("none"), cond["bench_cpus"].as_str().unwrap_or("not pinned")));
+    row(
+        &mut md,
+        "CPU pinning",
+        format!(
+            "servers + generation kernels: `taskset -c {}`; bench/bots: {}",
+            cond["server_cpus"].as_str().unwrap_or("none"),
+            cond["bench_cpus"].as_str().unwrap_or("not pinned")
+        ),
+    );
     row(&mut md, "Memory limit", cond["memory_limit"].as_str().unwrap_or("?").to_owned());
-    row(&mut md, "World", format!("seed {}, `minecraft:normal`, fresh world per run unless stated; identical server.properties (see raw)", cond["seed"].as_str().unwrap_or("?")));
+    row(
+        &mut md,
+        "World",
+        format!(
+            "seed {}, `minecraft:normal`, fresh world per run unless stated; identical server.properties (see raw)",
+            cond["seed"].as_str().unwrap_or("?")
+        ),
+    );
     row(&mut md, "Repetitions", format!("{}", cond["repeats"]));
     row(&mut md, "Machine load", cond["load_summary"].as_str().unwrap_or("?").to_owned());
     let _ = writeln!(md);
@@ -413,7 +513,8 @@ pub fn generate(dir: &Path, prefix: &str) -> Result<PathBuf> {
         let _ = writeln!(md, "## Exact command lines (first of each kind; all in raw/commands.txt)\n\n```");
         let mut seen = std::collections::BTreeSet::new();
         for c in cmds.iter().filter_map(Value::as_str) {
-            let key: String = c.split("] ").nth(1).unwrap_or(c).chars().take(60).collect::<String>() + c.split('[').nth(1).unwrap_or("").split('-').nth(1).unwrap_or("");
+            let key: String = c.split("] ").nth(1).unwrap_or(c).chars().take(60).collect::<String>()
+                + c.split('[').nth(1).unwrap_or("").split('-').nth(1).unwrap_or("");
             if seen.insert(key) {
                 let _ = writeln!(md, "{c}");
             }

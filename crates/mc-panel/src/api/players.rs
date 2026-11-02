@@ -40,7 +40,12 @@ pub struct SessQuery {
     player: Option<String>,
 }
 
-pub async fn sessions(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<SessQuery>) -> ApiResult<Json<Value>> {
+pub async fn sessions(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Query(q): Query<SessQuery>,
+) -> ApiResult<Json<Value>> {
     access(&app, &actor, &id, Perm::View)?;
     let rows: Vec<Value> = app.db.with(|c| {
         let mut st = c.prepare(
@@ -73,7 +78,12 @@ pub async fn list(State(app): State<Arc<App>>, actor: Actor, Path((id, list)): P
     Ok(Json(json!({"source": "file", "file": k.file(), "entries": players::list(&dir, k)})))
 }
 
-pub async fn add(State(app): State<Arc<App>>, actor: Actor, Path((id, list)): Path<(String, String)>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+pub async fn add(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path((id, list)): Path<(String, String)>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Players)?;
     let k = kind(&list)?;
     let reason = b["reason"].as_str().map(|s| s.chars().take(256).collect::<String>());
@@ -107,7 +117,9 @@ pub async fn add(State(app): State<Arc<App>>, actor: Actor, Path((id, list)): Pa
                 let player = players::player_ref(&inst.cfg.read().dir.clone(), name);
                 match k {
                     ListKind::Allowlist => player,
-                    ListKind::Operators => json!({"player": player, "permissionLevel": b["level"].as_i64().unwrap_or(4).clamp(0, 4), "bypassesPlayerLimit": b["bypass_player_limit"].as_bool().unwrap_or(false)}),
+                    ListKind::Operators => {
+                        json!({"player": player, "permissionLevel": b["level"].as_i64().unwrap_or(4).clamp(0, 4), "bypassesPlayerLimit": b["bypass_player_limit"].as_bool().unwrap_or(false)})
+                    }
                     _ => {
                         let mut e = json!({"player": player, "source": format!("panel:{}", actor.user.username)});
                         if let Some(r) = &reason {
@@ -129,8 +141,14 @@ pub async fn add(State(app): State<Arc<App>>, actor: Actor, Path((id, list)): Pa
         return Err(conflict("the server is starting or stopping; try again shortly"));
     }
     let dir = inst.cfg.read().dir.clone();
-    let opts = AddOptions { reason, expires, level: b["level"].as_i64(), bypass: b["bypass_player_limit"].as_bool(), source: format!("panel:{}", actor.user.username) };
-    
+    let opts = AddOptions {
+        reason,
+        expires,
+        level: b["level"].as_i64(),
+        bypass: b["bypass_player_limit"].as_bool(),
+        source: format!("panel:{}", actor.user.username),
+    };
+
     let target = match k {
         ListKind::IpBans => {
             let ip = str_field(&b, "ip")?;
@@ -148,7 +166,12 @@ pub async fn add(State(app): State<Arc<App>>, actor: Actor, Path((id, list)): Pa
     Ok(Json(json!({"source": "file", "entries": players::list(&dir, k)})))
 }
 
-pub async fn remove(State(app): State<Arc<App>>, actor: Actor, Path((id, list)): Path<(String, String)>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+pub async fn remove(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path((id, list)): Path<(String, String)>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Players)?;
     let k = kind(&list)?;
     let key = b["ip"].as_str().or(b["name"].as_str()).or(b["id"].as_str()).ok_or_else(|| bad("name, id or ip is required"))?.to_string();

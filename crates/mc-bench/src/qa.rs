@@ -90,8 +90,27 @@ impl Fleet {
         Fleet { ctrl: tx, bots: Vec::new(), host: host.into(), port, seed, view }
     }
 
-    pub fn spawn(&mut self, name: &str, kind: Kind, index: u32, peers: Vec<String>, others: Vec<(Kind, u32)>, leave_after: Option<Duration>) {
-        let cfg = PCfg { host: self.host.clone(), port: self.port, name: name.into(), kind, seed: self.seed, view: self.view, index, leave_after, peers, others };
+    pub fn spawn(
+        &mut self,
+        name: &str,
+        kind: Kind,
+        index: u32,
+        peers: Vec<String>,
+        others: Vec<(Kind, u32)>,
+        leave_after: Option<Duration>,
+    ) {
+        let cfg = PCfg {
+            host: self.host.clone(),
+            port: self.port,
+            name: name.into(),
+            kind,
+            seed: self.seed,
+            view: self.view,
+            index,
+            leave_after,
+            peers,
+            others,
+        };
         let stats = Arc::new(Mutex::new(PStats::default()));
         let rx = self.ctrl.subscribe();
         let s2 = stats.clone();
@@ -248,7 +267,8 @@ pub fn scan_log(path: &Path, scan: &mut LogScan) {
 /// Least-squares slope of RSS (MiB per hour) over samples with t ≥ `skip_s` (seconds since the
 /// sampler started). None with fewer than 10 samples.
 pub fn rss_slope_mib_per_h(samples: &[Sample], skip_s: f64) -> Option<f64> {
-    let pts: Vec<(f64, f64)> = samples.iter().filter(|s| s.t >= skip_s && s.proc.rss_kb > 0).map(|s| (s.t / 3600.0, s.proc.rss_kb as f64 / 1024.0)).collect();
+    let pts: Vec<(f64, f64)> =
+        samples.iter().filter(|s| s.t >= skip_s && s.proc.rss_kb > 0).map(|s| (s.t / 3600.0, s.proc.rss_kb as f64 / 1024.0)).collect();
     if pts.len() < 10 {
         return None;
     }
@@ -401,7 +421,9 @@ pub struct SoakOpts {
 }
 
 fn seed_u64(s: &str) -> u64 {
-    s.parse::<i64>().map(|v| v as u64).unwrap_or_else(|_| s.bytes().fold(1469598103934665603u64, |h, b| (h ^ b as u64).wrapping_mul(1099511628211)))
+    s.parse::<i64>()
+        .map(|v| v as u64)
+        .unwrap_or_else(|_| s.bytes().fold(1469598103934665603u64, |h, b| (h ^ b as u64).wrapping_mul(1099511628211)))
 }
 
 pub async fn soak(o: SoakOpts) -> Result<PathBuf> {
@@ -592,7 +614,10 @@ pub async fn soak(o: SoakOpts) -> Result<PathBuf> {
     logp("soak window over; stopping bots");
     let stats = fleet.stop().await;
     let t_save = Instant::now();
-    let save = srv.command("save-all flush", &Regex::new("Saved the game").expect("static"), Duration::from_secs(600)).await.map(|_| t_save.elapsed().as_secs_f64());
+    let save = srv
+        .command("save-all flush", &Regex::new("Saved the game").expect("static"), Duration::from_secs(600))
+        .await
+        .map(|_| t_save.elapsed().as_secs_f64());
     let stop_s = srv.stop(Duration::from_secs(180)).await.ok();
     let samples = sampler.stop();
     all_samples.push((sampler_offset, samples));
@@ -676,7 +701,11 @@ pub fn compare(java: &Path, rust: &Path) -> Result<String> {
     let mut s = String::new();
     use std::fmt::Write;
     let _ = writeln!(s, "# Real-user QA soak: official 26.3 server vs mcrs\n");
-    let _ = writeln!(s, "Java run `{}` · mcrs run `{}` · {} min each · view {} / simulation {} · seed {}\n", j["run_id"], r["run_id"], j["minutes"], j["view_distance"], j["simulation_distance"], j["seed"]);
+    let _ = writeln!(
+        s,
+        "Java run `{}` · mcrs run `{}` · {} min each · view {} / simulation {} · seed {}\n",
+        j["run_id"], r["run_id"], j["minutes"], j["view_distance"], j["simulation_distance"], j["seed"]
+    );
     let _ = writeln!(s, "Persona mix: `{}`; login storm every {} s × {} bots.\n", j["mix"], j["storm"]["every_s"], j["storm"]["size"]);
     let row = |s: &mut String, label: &str, a: &Value, b: &Value| {
         let f = |v: &Value| match v {
@@ -692,13 +721,57 @@ pub fn compare(java: &Path, rust: &Path) -> Result<String> {
     };
     let _ = writeln!(s, "## Outcomes (all bots)\n\n| Outcome | Java | mcrs |\n|---|---|---|");
     let keys = [
-        "sessions", "play_hours", "kicks", "connection_lost", "connect_failures", "expected_disconnects", "corrections", "corrections_per_play_hour", "login_corrections",
-        "commands_sent", "command_errors", "command_no_reply", "chat_sent", "chat_echoed", "digs_started", "digs_confirmed", "digs_rejected", "places",
-        "places_confirmed", "places_rejected", "items_picked", "inventory_resyncs", "attacks", "hits_landed", "damage_taken", "deaths", "respawns",
-        "container_opens", "container_open_failures", "crafts_ok", "crafts_failed", "smelts_ok", "smelts_failed", "toggles", "toggles_confirmed",
-        "toggles_failed", "mobs_summoned", "chunks", "chunk_latency_ms_p50", "chunk_latency_ms_p95", "login_ms_p50", "login_ms_p95", "login_ms_max",
-        "persistence_checks", "persistence_blocks_checked", "persistence_block_mismatches", "persistence_inventory_mismatches",
-        "persistence_position_mismatches", "item_decode_errors", "bot_errors", "stuck_events",
+        "sessions",
+        "play_hours",
+        "kicks",
+        "connection_lost",
+        "connect_failures",
+        "expected_disconnects",
+        "corrections",
+        "corrections_per_play_hour",
+        "login_corrections",
+        "commands_sent",
+        "command_errors",
+        "command_no_reply",
+        "chat_sent",
+        "chat_echoed",
+        "digs_started",
+        "digs_confirmed",
+        "digs_rejected",
+        "places",
+        "places_confirmed",
+        "places_rejected",
+        "items_picked",
+        "inventory_resyncs",
+        "attacks",
+        "hits_landed",
+        "damage_taken",
+        "deaths",
+        "respawns",
+        "container_opens",
+        "container_open_failures",
+        "crafts_ok",
+        "crafts_failed",
+        "smelts_ok",
+        "smelts_failed",
+        "toggles",
+        "toggles_confirmed",
+        "toggles_failed",
+        "mobs_summoned",
+        "chunks",
+        "chunk_latency_ms_p50",
+        "chunk_latency_ms_p95",
+        "login_ms_p50",
+        "login_ms_p95",
+        "login_ms_max",
+        "persistence_checks",
+        "persistence_blocks_checked",
+        "persistence_block_mismatches",
+        "persistence_inventory_mismatches",
+        "persistence_position_mismatches",
+        "item_decode_errors",
+        "bot_errors",
+        "stuck_events",
     ];
     for k in keys {
         row(&mut s, k, &j["bots"]["_all"][k], &r["bots"]["_all"][k]);
@@ -712,18 +785,30 @@ pub fn compare(java: &Path, rust: &Path) -> Result<String> {
         let mean = xs.iter().sum::<f64>() / xs.len() as f64;
         (json!(mean), json!(xs.iter().copied().fold(f64::INFINITY, f64::min)), json!(xs.iter().copied().fold(f64::NEG_INFINITY, f64::max)))
     };
-    for (k, l) in [("tps", "TPS"), ("mspt_avg", "MSPT avg (tick query)"), ("p95", "MSPT P95 (100-tick windows)"), ("p99", "MSPT P99 (100-tick windows)")] {
+    for (k, l) in [
+        ("tps", "TPS"),
+        ("mspt_avg", "MSPT avg (tick query)"),
+        ("p95", "MSPT P95 (100-tick windows)"),
+        ("p99", "MSPT P99 (100-tick windows)"),
+    ] {
         let (a, amin, amax) = tick_stats(&j, k);
         let (b, bmin, bmax) = tick_stats(&r, k);
         row(&mut s, &format!("{l} mean"), &a, &b);
         row(&mut s, &format!("{l} min"), &amin, &bmin);
         row(&mut s, &format!("{l} max"), &amax, &bmax);
     }
-    for (i, (pj, pr)) in j["per_instance"].as_array().into_iter().flatten().zip(r["per_instance"].as_array().into_iter().flatten()).enumerate() {
+    for (i, (pj, pr)) in
+        j["per_instance"].as_array().into_iter().flatten().zip(r["per_instance"].as_array().into_iter().flatten()).enumerate()
+    {
         row(&mut s, &format!("instance {i}: CPU avg cores"), &pj["usage"]["cpu_cores_avg"], &pr["usage"]["cpu_cores_avg"]);
         row(&mut s, &format!("instance {i}: RSS avg MiB"), &pj["usage"]["rss_avg_mb"], &pr["usage"]["rss_avg_mb"]);
         row(&mut s, &format!("instance {i}: RSS max MiB"), &pj["usage"]["rss_max_mb"], &pr["usage"]["rss_max_mb"]);
-        row(&mut s, &format!("instance {i}: RSS slope after 10 min (MiB/h)"), &pj["rss_slope_mib_per_h_after_10min"], &pr["rss_slope_mib_per_h_after_10min"]);
+        row(
+            &mut s,
+            &format!("instance {i}: RSS slope after 10 min (MiB/h)"),
+            &pj["rss_slope_mib_per_h_after_10min"],
+            &pr["rss_slope_mib_per_h_after_10min"],
+        );
     }
     for (ij, ir) in j["instances"].as_array().into_iter().flatten().zip(r["instances"].as_array().into_iter().flatten()) {
         row(&mut s, &format!("{}: ready (s)", ij["start"].as_str().unwrap_or("?")), &ij["ready_s"], &ir["ready_s"]);
@@ -746,27 +831,76 @@ pub fn compare(java: &Path, rust: &Path) -> Result<String> {
     let _ = writeln!(s, "\n## Examples\n");
     for (side, v) in [("Java", &j), ("mcrs", &r)] {
         let _ = writeln!(s, "### {side}\n");
-        for k in ["kicks", "connection_lost", "connect_failures", "command_errors", "digs_rejected", "places_rejected", "crafts_failed", "smelts_failed", "toggles_failed", "container_open_failures", "persistence_block_mismatches", "persistence_inventory_mismatches", "persistence_position_mismatches", "item_decode_errors", "bot_errors", "death_messages"] {
+        for k in [
+            "kicks",
+            "connection_lost",
+            "connect_failures",
+            "command_errors",
+            "digs_rejected",
+            "places_rejected",
+            "crafts_failed",
+            "smelts_failed",
+            "toggles_failed",
+            "container_open_failures",
+            "persistence_block_mismatches",
+            "persistence_inventory_mismatches",
+            "persistence_position_mismatches",
+            "item_decode_errors",
+            "bot_errors",
+            "death_messages",
+        ] {
             let ex = &v["bots"]["_all"][k]["examples"];
             if ex.as_array().is_some_and(|a| !a.is_empty()) {
-                let _ = writeln!(s, "- **{k}**: {}", ex.as_array().into_iter().flatten().map(|e| format!("`{}`", e.as_str().unwrap_or("").replace('`', "'"))).collect::<Vec<_>>().join("; "));
+                let _ = writeln!(
+                    s,
+                    "- **{k}**: {}",
+                    ex.as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|e| format!("`{}`", e.as_str().unwrap_or("").replace('`', "'")))
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                );
             }
         }
         for c in &cats {
             let ex = &v["log_scan"]["categories"][c]["examples"];
             if ex.as_array().is_some_and(|a| !a.is_empty()) && c != "disconnect" {
-                let _ = writeln!(s, "- log **{c}**: {}", ex.as_array().into_iter().flatten().take(6).map(|e| format!("`{}`", e.as_str().unwrap_or("").replace('`', "'"))).collect::<Vec<_>>().join("; "));
+                let _ = writeln!(
+                    s,
+                    "- log **{c}**: {}",
+                    ex.as_array()
+                        .into_iter()
+                        .flatten()
+                        .take(6)
+                        .map(|e| format!("`{}`", e.as_str().unwrap_or("").replace('`', "'")))
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                );
             }
         }
         let corr = &v["bots"]["_all"]["correction_examples"];
         if corr.as_array().is_some_and(|a| !a.is_empty()) {
-            let _ = writeln!(s, "- corrections: {}", corr.as_array().into_iter().flatten().take(8).map(|e| format!("`{}`", e.as_str().unwrap_or(""))).collect::<Vec<_>>().join("; "));
+            let _ = writeln!(
+                s,
+                "- corrections: {}",
+                corr.as_array()
+                    .into_iter()
+                    .flatten()
+                    .take(8)
+                    .map(|e| format!("`{}`", e.as_str().unwrap_or("")))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            );
         }
         let _ = writeln!(s);
     }
     let _ = writeln!(s, "## Per persona (Java / mcrs)\n");
     let kinds: Vec<String> = j["bots"].as_object().map(|o| o.keys().filter(|k| *k != "_all").cloned().collect()).unwrap_or_default();
-    let _ = writeln!(s, "| Persona | kicks | lost | corrections | cmd errors | digs ok/rej | places ok/rej | deaths | progress |\n|---|---|---|---|---|---|---|---|---|");
+    let _ = writeln!(
+        s,
+        "| Persona | kicks | lost | corrections | cmd errors | digs ok/rej | places ok/rej | deaths | progress |\n|---|---|---|---|---|---|---|---|---|"
+    );
     for k in kinds {
         let g = |v: &Value, key: &str| -> String {
             let x = &v["bots"][&k][key];
@@ -775,10 +909,26 @@ pub fn compare(java: &Path, rust: &Path) -> Result<String> {
         let _ = writeln!(
             s,
             "| {k} | {} / {} | {} / {} | {} / {} | {} / {} | {}/{} / {}/{} | {}/{} / {}/{} | {} / {} | `{}` / `{}` |",
-            g(&j, "kicks"), g(&r, "kicks"), g(&j, "connection_lost"), g(&r, "connection_lost"), g(&j, "corrections"), g(&r, "corrections"),
-            g(&j, "command_errors"), g(&r, "command_errors"), g(&j, "digs_confirmed"), g(&j, "digs_rejected"), g(&r, "digs_confirmed"), g(&r, "digs_rejected"),
-            g(&j, "places_confirmed"), g(&j, "places_rejected"), g(&r, "places_confirmed"), g(&r, "places_rejected"), g(&j, "deaths"), g(&r, "deaths"),
-            j["bots"][&k]["progress"], r["bots"][&k]["progress"]
+            g(&j, "kicks"),
+            g(&r, "kicks"),
+            g(&j, "connection_lost"),
+            g(&r, "connection_lost"),
+            g(&j, "corrections"),
+            g(&r, "corrections"),
+            g(&j, "command_errors"),
+            g(&r, "command_errors"),
+            g(&j, "digs_confirmed"),
+            g(&j, "digs_rejected"),
+            g(&r, "digs_confirmed"),
+            g(&r, "digs_rejected"),
+            g(&j, "places_confirmed"),
+            g(&j, "places_rejected"),
+            g(&r, "places_confirmed"),
+            g(&r, "places_rejected"),
+            g(&j, "deaths"),
+            g(&r, "deaths"),
+            j["bots"][&k]["progress"],
+            r["bots"][&k]["progress"]
         );
     }
     Ok(s)

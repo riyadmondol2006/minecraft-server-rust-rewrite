@@ -39,7 +39,16 @@ impl Game {
                     s
                 }
             };
-            out.push(Ticket { owner: Owner::Player(p.entity_id), seq, band: 0, level: level::PLAYER, x0: c.x - v, z0: c.z - v, x1: c.x + v, z1: c.z + v });
+            out.push(Ticket {
+                owner: Owner::Player(p.entity_id),
+                seq,
+                band: 0,
+                level: level::PLAYER,
+                x0: c.x - v,
+                z0: c.z - v,
+                x1: c.x + v,
+                z1: c.z + v,
+            });
         }
         self.player_tickets.retain(|id, (l, _, _)| *l != li || live.contains(id));
         out.extend(self.pregen.tickets(li));
@@ -173,7 +182,11 @@ pub fn post_process_generation(ctx: &mut Ctx, cp: ChunkPos) {
     let min_y = ctx.level.dim.min_y;
     for (si, list) in sections.into_iter().enumerate() {
         for p in list {
-            let pos = BlockPos::new(cp.x * 16 + (p & 15) as i32, min_y + si as i32 * 16 + ((p >> 4) & 15) as i32, cp.z * 16 + ((p >> 8) & 15) as i32);
+            let pos = BlockPos::new(
+                cp.x * 16 + (p & 15) as i32,
+                min_y + si as i32 * 16 + ((p >> 4) & 15) as i32,
+                cp.z * 16 + ((p >> 8) & 15) as i32,
+            );
             let state = ctx.block_state(pos);
             let fluid = state.fluid();
             if !fluid.kind.is_empty()

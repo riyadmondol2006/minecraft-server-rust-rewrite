@@ -158,7 +158,9 @@ pub fn with_scaled_duration(mut e: EffectInstance, scale: f32) -> EffectInstance
 pub fn registry_effects(potion: &str) -> Vec<EffectInstance> {
     crate::item::use_item::potion_effects(potion)
         .iter()
-        .filter_map(|(name, dur, amp)| effects::id_of(&format!("minecraft:{name}")).map(|id| EffectInstance::new(id, *dur, *amp, false, true, true)))
+        .filter_map(|(name, dur, amp)| {
+            effects::id_of(&format!("minecraft:{name}")).map(|id| EffectInstance::new(id, *dur, *amp, false, true, true))
+        })
         .collect()
 }
 

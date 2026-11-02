@@ -135,7 +135,20 @@ pub struct Node {
 
 impl Node {
     pub fn new(x: i32, y: i32, z: i32) -> Node {
-        Node { x, y, z, g: 0.0, h: 0.0, f: 0.0, came_from: None, closed: false, walked_distance: 0.0, cost_malus: 0.0, heap_idx: -1, ty: PathType::Blocked }
+        Node {
+            x,
+            y,
+            z,
+            g: 0.0,
+            h: 0.0,
+            f: 0.0,
+            came_from: None,
+            closed: false,
+            walked_distance: 0.0,
+            cost_malus: 0.0,
+            heap_idx: -1,
+            ty: PathType::Blocked,
+        }
     }
     /// vanilla Node.createHash
     pub fn hash(x: i32, y: i32, z: i32) -> i32 {
@@ -331,7 +344,9 @@ impl Path {
     }
     /// vanilla sameAs (node positions equal)
     pub fn same_as(&self, o: Option<&Path>) -> bool {
-        o.is_some_and(|o| o.nodes.len() == self.nodes.len() && o.nodes.iter().zip(&self.nodes).all(|(a, b)| a.x == b.x && a.y == b.y && a.z == b.z))
+        o.is_some_and(|o| {
+            o.nodes.len() == self.nodes.len() && o.nodes.iter().zip(&self.nodes).all(|(a, b)| a.x == b.x && a.y == b.y && a.z == b.z)
+        })
     }
     pub fn can_reach(&self) -> bool {
         self.reached

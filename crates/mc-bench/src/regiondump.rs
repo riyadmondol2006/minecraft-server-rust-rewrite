@@ -104,7 +104,8 @@ pub fn filter_heightmaps(dir: &Path, keep: &[String]) -> Result<usize> {
             continue;
         }
         let bytes = std::fs::read(&p)?;
-        let (name, tag, _) = mc_nbt::read_named(&bytes, mc_nbt::ReadLimits { max_depth: 512, max_bytes: 64 << 20 }).map_err(|e| anyhow!("{}: {e}", p.display()))?;
+        let (name, tag, _) = mc_nbt::read_named(&bytes, mc_nbt::ReadLimits { max_depth: 512, max_bytes: 64 << 20 })
+            .map_err(|e| anyhow!("{}: {e}", p.display()))?;
         let Tag::Compound(mut root) = tag else { bail!("{}: root is not a compound", p.display()) };
         if let Some(Tag::Compound(maps)) = root.get("heightmaps").cloned() {
             let mut kept = Compound::new();
@@ -126,7 +127,8 @@ pub fn filter_heightmaps(dir: &Path, keep: &[String]) -> Result<usize> {
 /// Heightmap keys present in one dump file.
 pub fn heightmap_keys(file: &Path) -> Result<Vec<String>> {
     let bytes = std::fs::read(file)?;
-    let (_, tag, _) = mc_nbt::read_named(&bytes, mc_nbt::ReadLimits { max_depth: 512, max_bytes: 64 << 20 }).map_err(|e| anyhow!("{}: {e}", file.display()))?;
+    let (_, tag, _) = mc_nbt::read_named(&bytes, mc_nbt::ReadLimits { max_depth: 512, max_bytes: 64 << 20 })
+        .map_err(|e| anyhow!("{}: {e}", file.display()))?;
     let Tag::Compound(root) = tag else { bail!("root is not a compound") };
     Ok(match root.get("heightmaps") {
         Some(Tag::Compound(m)) => m.iter().map(|(k, _)| k.clone()).collect(),

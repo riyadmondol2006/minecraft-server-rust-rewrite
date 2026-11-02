@@ -79,7 +79,13 @@ fn parse_bool(v: Option<&Value>, default: &str) -> bool {
 pub fn fix_game_rules(mut r: Value) -> Value {
     let fire = parse_bool(r.get("doFireTick"), "true");
     let away = parse_bool(r.get("allowFireTicksAwayFromPlayer"), "false");
-    let radius = if !fire { 0 } else if !away { 128 } else { -1 };
+    let radius = if !fire {
+        0
+    } else if !away {
+        128
+    } else {
+        -1
+    };
     if radius != 128 {
         r.set("minecraft:fire_spread_radius_around_player", Value::Int(radius));
     }

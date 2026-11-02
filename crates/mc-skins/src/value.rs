@@ -99,13 +99,7 @@ impl SkinValue {
 
     /// `SkinValue.fromProviderContextWithValue`.
     pub fn from_context(ctx: &SkinContext, value: Option<Property>) -> Self {
-        Self {
-            provider: ctx.provider.clone(),
-            argument: ctx.argument.clone(),
-            variant: ctx.variant,
-            value,
-            original_value: None,
-        }
+        Self { provider: ctx.provider.clone(), argument: ctx.argument.clone(), variant: ctx.variant, value, original_value: None }
     }
 
     /// `SkinValue.toProviderContext`.

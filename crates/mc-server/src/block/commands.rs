@@ -221,7 +221,8 @@ impl BlockInput {
     }
     /// vanilla `BlockInput.place(level, pos, updateFlags)`
     pub fn place(&self, ctx: &mut Ctx, pos: BlockPos, update: i32) -> bool {
-        let mut state = if update & flags::UPDATE_KNOWN_SHAPE != 0 { self.state } else { update_from_neighbour_shapes(ctx, self.state, pos) };
+        let mut state =
+            if update & flags::UPDATE_KNOWN_SHAPE != 0 { self.state } else { update_from_neighbour_shapes(ctx, self.state, pos) };
         if state.is_air() {
             state = self.state;
         }
@@ -279,7 +280,8 @@ pub fn setblock(g: &mut Game, src: Source, args: &[&str]) -> R {
         };
         let old = ctx.block_state(pos);
         if place_needed {
-            let fl = flags::UPDATE_CLIENTS | if strict { flags::UPDATE_SKIP_ALL_SIDEEFFECTS } else { flags::UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS };
+            let fl = flags::UPDATE_CLIENTS
+                | if strict { flags::UPDATE_SKIP_ALL_SIDEEFFECTS } else { flags::UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS };
             if !input.place(&mut ctx, pos, fl) {
                 return Err(tr("commands.setblock.failed", vec![]));
             }
@@ -332,7 +334,8 @@ pub fn fill(g: &mut Game, src: Source, args: &[&str]) -> R {
             return Err(tr("commands.fill.toobig", vec![t(limit.to_string()), t(area.to_string())]));
         }
         let strict = mode == "strict";
-        let fl = flags::UPDATE_CLIENTS | if strict { flags::UPDATE_SKIP_ALL_SIDEEFFECTS } else { flags::UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS };
+        let fl =
+            flags::UPDATE_CLIENTS | if strict { flags::UPDATE_SKIP_ALL_SIDEEFFECTS } else { flags::UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS };
         let hollow_core = BlockInput { state: BlockState::AIR, defined: Vec::new(), nbt: None };
         let mut updated: Vec<(BlockPos, BlockState)> = Vec::new();
         let mut count = 0;
@@ -442,7 +445,12 @@ pub fn tick(g: &mut Game, src: Source, args: &[&str]) -> R {
             if !samples.is_empty() {
                 let n = samples.len();
                 let (p50, p95, p99) = (samples[n / 2], samples[(n as f64 * 0.95) as usize], samples[(n as f64 * 0.99) as usize]);
-                feedback(g, src, tr("commands.tick.query.percentiles", vec![t(ms1(p50)), t(ms1(p95)), t(ms1(p99)), t(n.to_string())]), false);
+                feedback(
+                    g,
+                    src,
+                    tr("commands.tick.query.percentiles", vec![t(ms1(p50)), t(ms1(p95)), t(ms1(p99)), t(n.to_string())]),
+                    false,
+                );
             }
             Ok(())
         }

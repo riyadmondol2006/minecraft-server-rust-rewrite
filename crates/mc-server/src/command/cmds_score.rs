@@ -46,7 +46,10 @@ fn criteria_read_only(c: &str) -> bool {
 
 /// vanilla `ObjectiveCriteria.byName` (built-ins, team kills and stat criteria)
 pub fn valid_criteria(c: &str) -> bool {
-    if matches!(c, "dummy" | "trigger" | "deathCount" | "playerKillCount" | "totalKillCount" | "health" | "xp" | "level" | "food" | "air" | "armor") {
+    if matches!(
+        c,
+        "dummy" | "trigger" | "deathCount" | "playerKillCount" | "totalKillCount" | "health" | "xp" | "level" | "food" | "air" | "armor"
+    ) {
         return true;
     }
     if let Some(color) = c.strip_prefix("teamkill.").or_else(|| c.strip_prefix("killedByTeam.")) {
@@ -80,7 +83,12 @@ pub fn scoreboard(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource)
             if n == 0 {
                 success(g, s, Component::translatable("commands.scoreboard.objectives.list.empty", vec![]), false);
             } else {
-                success(g, s, Component::translatable("commands.scoreboard.objectives.list.success", vec![t(n.to_string()), list(names)]), false);
+                success(
+                    g,
+                    s,
+                    Component::translatable("commands.scoreboard.objectives.list.success", vec![t(n.to_string()), list(names)]),
+                    false,
+                );
             }
             Ok(n as i32)
         }
@@ -198,7 +206,15 @@ pub fn scoreboard(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource)
             if names.is_empty() {
                 success(g, s, Component::translatable("commands.scoreboard.players.list.empty", vec![]), false);
             } else {
-                success(g, s, Component::translatable("commands.scoreboard.players.list.success", vec![t(names.len().to_string()), t(names.join(", "))]), false);
+                success(
+                    g,
+                    s,
+                    Component::translatable(
+                        "commands.scoreboard.players.list.success",
+                        vec![t(names.len().to_string()), t(names.join(", "))],
+                    ),
+                    false,
+                );
             }
             Ok(names.len() as i32)
         }
@@ -211,9 +227,22 @@ pub fn scoreboard(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource)
             if entries.is_empty() {
                 success(g, s, Component::translatable("commands.scoreboard.players.list.entity.empty", vec![t(holder)]), false);
             } else {
-                success(g, s, Component::translatable("commands.scoreboard.players.list.entity.success", vec![t(holder), t(entries.len().to_string())]), false);
+                success(
+                    g,
+                    s,
+                    Component::translatable(
+                        "commands.scoreboard.players.list.entity.success",
+                        vec![t(holder), t(entries.len().to_string())],
+                    ),
+                    false,
+                );
                 for (f, v) in &entries {
-                    success(g, s, Component::translatable("commands.scoreboard.players.list.entity.entry", vec![f.clone(), t(v.to_string())]), false);
+                    success(
+                        g,
+                        s,
+                        Component::translatable("commands.scoreboard.players.list.entity.entry", vec![f.clone(), t(v.to_string())]),
+                        false,
+                    );
                 }
             }
             Ok(entries.len() as i32)
@@ -246,14 +275,26 @@ pub fn scoreboard(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource)
             }
             let msg = if holders.len() == 1 {
                 if *op == "set" {
-                    Component::translatable("commands.scoreboard.players.set.success.single", vec![f, t(holders[0].clone()), t(amount.to_string())])
+                    Component::translatable(
+                        "commands.scoreboard.players.set.success.single",
+                        vec![f, t(holders[0].clone()), t(amount.to_string())],
+                    )
                 } else {
-                    Component::translatable(format!("commands.scoreboard.players.{op}.success.single"), vec![t(amount.to_string()), f, t(holders[0].clone()), t(last.to_string())])
+                    Component::translatable(
+                        format!("commands.scoreboard.players.{op}.success.single"),
+                        vec![t(amount.to_string()), f, t(holders[0].clone()), t(last.to_string())],
+                    )
                 }
             } else if *op == "set" {
-                Component::translatable("commands.scoreboard.players.set.success.multiple", vec![f, t(holders.len().to_string()), t(amount.to_string())])
+                Component::translatable(
+                    "commands.scoreboard.players.set.success.multiple",
+                    vec![f, t(holders.len().to_string()), t(amount.to_string())],
+                )
             } else {
-                Component::translatable(format!("commands.scoreboard.players.{op}.success.multiple"), vec![t(amount.to_string()), f, t(holders.len().to_string())])
+                Component::translatable(
+                    format!("commands.scoreboard.players.{op}.success.multiple"),
+                    vec![t(amount.to_string()), f, t(holders.len().to_string())],
+                )
             };
             success(g, s, msg, true);
             Ok(if holders.len() == 1 { last } else { amount.wrapping_mul(holders.len() as i32) })
@@ -315,7 +356,12 @@ pub fn scoreboard(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource)
                 }
                 let mut n = 0;
                 for h in &holders {
-                    let sc = sb.scores.entry(h.clone()).or_default().entry(name.clone()).or_insert_with(|| Score { locked: true, ..Default::default() });
+                    let sc = sb
+                        .scores
+                        .entry(h.clone())
+                        .or_default()
+                        .entry(name.clone())
+                        .or_insert_with(|| Score { locked: true, ..Default::default() });
                     if sc.locked {
                         sc.locked = false;
                         n += 1;
@@ -391,7 +437,10 @@ pub fn scoreboard(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource)
             });
             let (f, total, last) = r?;
             let msg = if targets.len() == 1 {
-                Component::translatable("commands.scoreboard.players.operation.success.single", vec![f, t(targets[0].clone()), t(last.to_string())])
+                Component::translatable(
+                    "commands.scoreboard.players.operation.success.single",
+                    vec![f, t(targets[0].clone()), t(last.to_string())],
+                )
             } else {
                 Component::translatable("commands.scoreboard.players.operation.success.multiple", vec![f, t(targets.len().to_string())])
             };
@@ -472,7 +521,11 @@ pub fn team(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> Re
         }
         ["join", ..] => {
             let name = team_name()?;
-            let members = if c.has("members") { super::exec::score_holders(g, c, s, "members")? } else { vec![super::exec::score_name(g, super::exec::source_entity(s)?)] };
+            let members = if c.has("members") {
+                super::exec::score_holders(g, c, s, "members")?
+            } else {
+                vec![super::exec::score_name(g, super::exec::source_entity(s)?)]
+            };
             let f = super::scoreboard::with(|sb| {
                 need_team(sb, &name)?;
                 for m in &members {
@@ -522,7 +575,12 @@ pub fn team(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> Re
             if teams.is_empty() {
                 success(g, s, Component::translatable("commands.team.list.teams.empty", vec![]), false);
             } else {
-                success(g, s, Component::translatable("commands.team.list.teams.success", vec![t(teams.len().to_string()), list(teams.clone())]), false);
+                success(
+                    g,
+                    s,
+                    Component::translatable("commands.team.list.teams.success", vec![t(teams.len().to_string()), list(teams.clone())]),
+                    false,
+                );
             }
             Ok(teams.len() as i32)
         }
@@ -536,7 +594,15 @@ pub fn team(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> Re
             if players.is_empty() {
                 success(g, s, Component::translatable("commands.team.list.members.empty", vec![f]), false);
             } else {
-                success(g, s, Component::translatable("commands.team.list.members.success", vec![f, t(players.len().to_string()), t(players.join(", "))]), false);
+                success(
+                    g,
+                    s,
+                    Component::translatable(
+                        "commands.team.list.members.success",
+                        vec![f, t(players.len().to_string()), t(players.join(", "))],
+                    ),
+                    false,
+                );
             }
             Ok(players.len() as i32)
         }
@@ -559,13 +625,25 @@ pub fn team(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> Re
                         let v = matches!(arg(c, "allowed")?, Arg::Bool(true));
                         let ch = tm.friendly_fire != v;
                         tm.friendly_fire = v;
-                        (if v { "commands.team.option.friendlyfire.enabled" } else { "commands.team.option.friendlyfire.disabled" }, ch, vec![])
+                        (
+                            if v { "commands.team.option.friendlyfire.enabled" } else { "commands.team.option.friendlyfire.disabled" },
+                            ch,
+                            vec![],
+                        )
                     }
                     "seeFriendlyInvisibles" => {
                         let v = matches!(arg(c, "allowed")?, Arg::Bool(true));
                         let ch = tm.see_friendly_invisibles != v;
                         tm.see_friendly_invisibles = v;
-                        (if v { "commands.team.option.seeFriendlyInvisibles.enabled" } else { "commands.team.option.seeFriendlyInvisibles.disabled" }, ch, vec![])
+                        (
+                            if v {
+                                "commands.team.option.seeFriendlyInvisibles.enabled"
+                            } else {
+                                "commands.team.option.seeFriendlyInvisibles.disabled"
+                            },
+                            ch,
+                            vec![],
+                        )
                     }
                     "nametagVisibility" | "deathMessageVisibility" | "collisionRule" => {
                         let v = path_all.last().map(|s| s.to_string()).unwrap_or_default();
@@ -581,7 +659,14 @@ pub fn team(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> Re
                             "deathMessageVisibility" => "commands.team.option.deathMessageVisibility.success",
                             _ => "commands.team.option.collisionRule.success",
                         };
-                        (key, ch, vec![Component::translatable(format!("team.{}.{v}", if option == "collisionRule" { "collision" } else { "visibility" }), vec![])])
+                        (
+                            key,
+                            ch,
+                            vec![Component::translatable(
+                                format!("team.{}.{v}", if option == "collisionRule" { "collision" } else { "visibility" }),
+                                vec![],
+                            )],
+                        )
                     }
                     "displayName" | "prefix" | "suffix" => {
                         let tag = match c.arg("displayName").or_else(|| c.arg("prefix")).or_else(|| c.arg("suffix")) {

@@ -62,11 +62,7 @@ impl ResourceSource for SubSource {
 const BUILTIN_PACKS: [&str; 3] = ["minecart_improvements", "redstone_experiments", "trade_rebalance"];
 
 fn builtin_known(name: &str) -> Option<KnownPack> {
-    BUILTIN_PACKS.iter().find(|n| **n == name).map(|n| KnownPack {
-        namespace: "minecraft",
-        id: n,
-        version: crate::CORE_PACK.version,
-    })
+    BUILTIN_PACKS.iter().find(|n| **n == name).map(|n| KnownPack { namespace: "minecraft", id: n, version: crate::CORE_PACK.version })
 }
 
 pub struct PackRepository {
@@ -114,9 +110,10 @@ impl PackRepository {
         for p in self.vanilla.list("data/minecraft/datapacks/") {
             if let Some(rest) = p.strip_prefix("data/minecraft/datapacks/")
                 && let Some((name, tail)) = rest.split_once('/')
-                    && tail == "pack.mcmeta" {
-                        names.insert(name.to_string());
-                    }
+                && tail == "pack.mcmeta"
+            {
+                names.insert(name.to_string());
+            }
         }
         for name in names {
             let src: Arc<dyn ResourceSource> =
@@ -141,47 +138,48 @@ impl PackRepository {
         }
         // world packs (FolderRepositorySource): directories and .zip files with a pack.mcmeta
         if let Some(dir) = &self.world_dir
-            && let Ok(rd) = std::fs::read_dir(dir) {
-                for e in rd.flatten() {
-                    let name = e.file_name().to_string_lossy().into_owned();
-                    if name.starts_with('.') || name.contains('/') || name.contains('\\') {
-                        continue;
-                    }
-                    let path = e.path();
-                    let Ok(ft) = e.file_type() else { continue };
-                    let src: Arc<dyn ResourceSource> = if ft.is_dir() && !ft.is_symlink() {
-                        Arc::new(DirSource::new(&path))
-                    } else if ft.is_file() && name.ends_with(".zip") {
-                        match JarSource::new(&path) {
-                            Ok(j) => Arc::new(j),
-                            Err(err) => {
-                                self.skipped.push((format!("file/{name}"), err.to_string()));
-                                continue;
-                            }
+            && let Ok(rd) = std::fs::read_dir(dir)
+        {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with('.') || name.contains('/') || name.contains('\\') {
+                    continue;
+                }
+                let path = e.path();
+                let Ok(ft) = e.file_type() else { continue };
+                let src: Arc<dyn ResourceSource> = if ft.is_dir() && !ft.is_symlink() {
+                    Arc::new(DirSource::new(&path))
+                } else if ft.is_file() && name.ends_with(".zip") {
+                    match JarSource::new(&path) {
+                        Ok(j) => Arc::new(j),
+                        Err(err) => {
+                            self.skipped.push((format!("file/{name}"), err.to_string()));
+                            continue;
                         }
-                    } else {
-                        continue;
-                    };
-                    let id = format!("file/{name}");
-                    match parse_meta(src.as_ref()) {
-                        Ok(meta) => {
-                            found.insert(
-                                id.clone(),
-                                AvailablePack {
-                                    id,
-                                    kind: PackKind::World,
-                                    requested_features: meta.features,
-                                    compatible: meta.compatible,
-                                    compatibility: meta.compatibility,
-                                    known: None,
-                                    source: src,
-                                },
-                            );
-                        }
-                        Err(err) => self.skipped.push((id, err.0)),
                     }
+                } else {
+                    continue;
+                };
+                let id = format!("file/{name}");
+                match parse_meta(src.as_ref()) {
+                    Ok(meta) => {
+                        found.insert(
+                            id.clone(),
+                            AvailablePack {
+                                id,
+                                kind: PackKind::World,
+                                requested_features: meta.features,
+                                compatible: meta.compatible,
+                                compatibility: meta.compatibility,
+                                known: None,
+                                source: src,
+                            },
+                        );
+                    }
+                    Err(err) => self.skipped.push((id, err.0)),
                 }
             }
+        }
         self.available = found;
         let sel = std::mem::take(&mut self.selected);
         self.set_selected(&sel);
@@ -218,10 +216,7 @@ impl PackRepository {
 
     /// `PackRepository.getRequestedFeatureFlags`
     pub fn requested_features(&self) -> FeatureSet {
-        self.selected
-            .iter()
-            .filter_map(|id| self.available.get(id))
-            .fold(FeatureSet::EMPTY, |acc, p| acc.join(p.requested_features))
+        self.selected.iter().filter_map(|id| self.available.get(id)).fold(FeatureSet::EMPTY, |acc, p| acc.join(p.requested_features))
     }
 
     /// `MinecraftServer.configurePackRepository`: apply the stored world data configuration to
@@ -236,10 +231,9 @@ impl PackRepository {
         }
         let mut selected: Vec<String> = Vec::new();
         for id in &initial.enabled {
-            if self.is_available(id)
-                && !selected.contains(id) {
-                    selected.push(id.clone());
-                } // else: "Missing data pack"
+            if self.is_available(id) && !selected.contains(id) {
+                selected.push(id.clone());
+            } // else: "Missing data pack"
         }
         let ids: Vec<String> = self.available.keys().cloned().collect();
         for id in ids {
@@ -265,11 +259,7 @@ impl PackRepository {
         self.set_selected(selected);
         self.enable_forced_feature_packs(forced);
         let enabled = self.selected.clone();
-        let disabled = if disable_inactive {
-            self.available.keys().filter(|id| !enabled.contains(id)).cloned().collect()
-        } else {
-            vec![]
-        };
+        let disabled = if disable_inactive { self.available.keys().filter(|id| !enabled.contains(id)).cloned().collect() } else { vec![] };
         WorldDataConfig { enabled, disabled, features: self.requested_features().join(forced) }
     }
 
@@ -280,12 +270,8 @@ impl PackRepository {
             return;
         }
         let mut ids = self.selected.clone();
-        let candidates: Vec<(String, FeatureSet)> = self
-            .available
-            .values()
-            .filter(|p| p.kind == PackKind::Feature)
-            .map(|p| (p.id.clone(), p.requested_features))
-            .collect();
+        let candidates: Vec<(String, FeatureSet)> =
+            self.available.values().filter(|p| p.kind == PackKind::Feature).map(|p| (p.id.clone(), p.requested_features)).collect();
         for (id, feats) in candidates {
             if missing.is_empty() {
                 break;

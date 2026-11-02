@@ -6,18 +6,18 @@ use std::sync::Arc;
 use mc_data::BlockState;
 use serde_json::Value;
 
-use super::blocks::{self, blk, Dir, FluidKind, T};
+use super::blocks::{self, Dir, FluidKind, T, blk};
 use super::predicate::{BlockList, BlockPredicate};
 use super::provider::Provider;
 use super::survive::can_survive;
 use super::{FeatureImpl, FeatureLoader};
-use crate::density::parse::{int_value, PResult};
 use crate::density::DfError;
+use crate::density::parse::{PResult, int_value};
 use crate::noise::Noise;
 use crate::proto::Hm;
 use crate::random::{LegacyRandom, RandomSource, Rng};
-use crate::region::{WorldGenRegion, UPDATE_CLIENTS};
-use crate::valueprov::{get, opt_bool, opt_i32, IntProvider};
+use crate::region::{UPDATE_CLIENTS, WorldGenRegion};
+use crate::valueprov::{IntProvider, get, opt_bool, opt_i32};
 
 fn err<T>(m: impl Into<String>) -> PResult<T> {
     Err(DfError(m.into()))
@@ -111,7 +111,12 @@ impl FeatureImpl for Lake {
         let g = |x: i32, z: i32, y: i32| grid[((x * 16 + z) * 8 + y) as usize];
         let edge = |x: i32, z: i32, y: i32| -> bool {
             !g(x, z, y)
-                && ((x < 15 && g(x + 1, z, y)) || (x > 0 && g(x - 1, z, y)) || (z < 15 && g(x, z + 1, y)) || (z > 0 && g(x, z - 1, y)) || (y < 7 && g(x, z, y + 1)) || (y > 0 && g(x, z, y - 1)))
+                && ((x < 15 && g(x + 1, z, y))
+                    || (x > 0 && g(x - 1, z, y))
+                    || (z < 15 && g(x, z + 1, y))
+                    || (z > 0 && g(x, z - 1, y))
+                    || (y < 7 && g(x, z, y + 1))
+                    || (y > 0 && g(x, z, y - 1)))
         };
         let fluid = self.fluid.get_state(r, rnd, o.0, o.1, o.2);
         for xx in 0..16 {
@@ -199,7 +204,8 @@ pub struct Spring {
 impl Spring {
     pub fn parse(l: &FeatureLoader, v: &Value) -> PResult<Self> {
         let st = get(v, "state")?;
-        let id = st.get("id").or_else(|| st.get("Name")).and_then(|x| x.as_str()).ok_or_else(|| DfError("fluid state needs an id".into()))?;
+        let id =
+            st.get("id").or_else(|| st.get("Name")).and_then(|x| x.as_str()).ok_or_else(|| DfError("fluid state needs an id".into()))?;
         let (block, fluid) = match crate::density::parse::normalize_id(id).as_str() {
             // A source fluid's legacy block is level 0 regardless of `falling`.
             "minecraft:water" => (blk().water.default_state(), "minecraft:water"),
@@ -334,7 +340,16 @@ pub fn set_loot_table(r: &mut WorldGenRegion, rnd: &mut dyn Rng, x: i32, y: i32,
 fn is_randomizable_container(id: Option<&str>) -> bool {
     matches!(
         id,
-        Some("minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" | "minecraft:dispenser" | "minecraft:dropper" | "minecraft:hopper" | "minecraft:shulker_box" | "minecraft:decorated_pot")
+        Some(
+            "minecraft:chest"
+                | "minecraft:trapped_chest"
+                | "minecraft:barrel"
+                | "minecraft:dispenser"
+                | "minecraft:dropper"
+                | "minecraft:hopper"
+                | "minecraft:shulker_box"
+                | "minecraft:decorated_pot"
+        )
     )
 }
 
@@ -354,7 +369,11 @@ impl FeatureImpl for MonsterRoom {
                     if (dy == -1 || dy == 4) && !solid {
                         return false;
                     }
-                    if (dx == min_x || dx == max_x || dz == min_z || dz == max_z) && dy == 0 && r.is_empty_block(x, y, z) && r.is_empty_block(x, y + 1, z) {
+                    if (dx == min_x || dx == max_x || dz == min_z || dz == max_z)
+                        && dy == 0
+                        && r.is_empty_block(x, y, z)
+                        && r.is_empty_block(x, y + 1, z)
+                    {
                         holes += 1;
                     }
                 }
@@ -604,11 +623,17 @@ impl FeatureImpl for Geode {
                             }
                         } else if shell >= innermost {
                             let alt = (rnd.next_float() as f64) < self.use_alternate_layer0_chance;
-                            let s = if alt { self.alternate_inner.get_state(r, rnd, px, py, pz) } else { self.inner.get_state(r, rnd, px, py, pz) };
+                            let s = if alt {
+                                self.alternate_inner.get_state(r, rnd, px, py, pz)
+                            } else {
+                                self.inner.get_state(r, rnd, px, py, pz)
+                            };
                             if can_replace(r) {
                                 r.set_block(px, py, pz, s, UPDATE_CLIENTS);
                             }
-                            if (!self.placements_require_layer0_alternate || alt) && (rnd.next_float() as f64) < self.use_potential_placements_chance {
+                            if (!self.placements_require_layer0_alternate || alt)
+                                && (rnd.next_float() as f64) < self.use_potential_placements_chance
+                            {
                                 potential.push(p);
                             }
                         } else if shell >= inner_crust {

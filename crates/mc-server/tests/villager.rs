@@ -28,7 +28,9 @@ fn job_site_scenario(s: &mut Server) -> Vec<(String, String)> {
     // ~25 s of game time
     std::thread::sleep(Duration::from_secs(25));
     let mut out = Vec::new();
-    for path in ["VillagerData.profession", "Brain.memories.\"minecraft:job_site\".value.pos", "Brain.memories.\"minecraft:home\".value.pos"] {
+    for path in
+        ["VillagerData.profession", "Brain.memories.\"minecraft:job_site\".value.pos", "Brain.memories.\"minecraft:home\".value.pos"]
+    {
         let r = s.query(&format!("data get entity @e[tag=v,limit=1] {path}"));
         out.push((path.to_owned(), r));
     }

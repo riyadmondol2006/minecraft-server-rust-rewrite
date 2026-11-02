@@ -67,7 +67,11 @@ impl Level {
         }
         marks[8] = t.elapsed();
         if marks[8] > std::time::Duration::from_millis(25) {
-            let d: Vec<String> = (0..9).map(|i| format!("{:.1}", (marks[i] - if i == 0 { std::time::Duration::ZERO } else { marks[i - 1] }).as_secs_f64() * 1000.0)).collect();
+            let d: Vec<String> = (0..9)
+                .map(|i| {
+                    format!("{:.1}", (marks[i] - if i == 0 { std::time::Duration::ZERO } else { marks[i - 1] }).as_secs_f64() * 1000.0)
+                })
+                .collect();
             tracing::debug!(
                 "pipeline tick {tick} {}: {:.1} ms [results, needs, loads, generation, conversions, light, promote, evict, prune] = {:?}; {} entries",
                 self.name,
@@ -171,7 +175,10 @@ impl Level {
                             self.pipeline.to_init_light.insert(pos);
                         }
                         Err(err) => {
-                            tracing::error!("chunk {pos} in {}: its entity chunk is unreadable ({err}); the chunk is not promoted and nothing is written", self.name);
+                            tracing::error!(
+                                "chunk {pos} in {}: its entity chunk is unreadable ({err}); the chunk is not promoted and nothing is written",
+                                self.name
+                            );
                             e.status = Status::Failed;
                             self.pipeline.failed.insert(pos);
                         }
@@ -186,7 +193,10 @@ impl Level {
         self.pipeline.starts_pending.remove(&pos);
         self.pipeline.stats.loaded_records += 1;
         let upgraded = match &l {
-            Loaded::Missing { upgraded } | Loaded::Proto { upgraded, .. } | Loaded::Lit { upgraded, .. } | Loaded::Full { upgraded, .. } => *upgraded,
+            Loaded::Missing { upgraded }
+            | Loaded::Proto { upgraded, .. }
+            | Loaded::Lit { upgraded, .. }
+            | Loaded::Full { upgraded, .. } => *upgraded,
             Loaded::Failed(_) => false,
         };
         if upgraded {
@@ -421,7 +431,12 @@ impl Level {
         planned.sort_unstable();
         let direct = self.wg.noise.is_none();
         let mut cpu = self.cpu_budget();
-        let mut protos = self.pipeline.entries.values().filter(|e| e.proto.is_some() || matches!(e.busy, Busy::Terrain | Busy::Decorate | Busy::Held)).count();
+        let mut protos = self
+            .pipeline
+            .entries
+            .values()
+            .filter(|e| e.proto.is_some() || matches!(e.busy, Busy::Terrain | Busy::Decorate | Busy::Held))
+            .count();
         let mut forced = PROTO_FORCED;
         let mut blockers = PosSet::default();
         let mut want_starts: Vec<ChunkPos> = Vec::new();
@@ -456,7 +471,8 @@ impl Level {
                 continue;
             }
             if direct {
-                if st == Status::Missing && self.pipeline.entries.get(&x).is_some_and(|e| e.busy == Busy::No) && terrain_requested.insert(x) {
+                if st == Status::Missing && self.pipeline.entries.get(&x).is_some_and(|e| e.busy == Busy::No) && terrain_requested.insert(x)
+                {
                     terrain.push(x);
                 }
                 continue;
@@ -646,7 +662,11 @@ impl Level {
             let ok = ring(pos, 1).all(|n| {
                 n == pos
                     || self.chunks.contains_key(&n)
-                    || self.pipeline.entries.get(&n).is_some_and(|e| matches!(e.status, Status::Features | Status::InitLight | Status::Light))
+                    || self
+                        .pipeline
+                        .entries
+                        .get(&n)
+                        .is_some_and(|e| matches!(e.status, Status::Features | Status::InitLight | Status::Light))
             });
             if !ok {
                 continue;
@@ -835,11 +855,8 @@ impl Level {
             super::proto_io::keep_final_heightmaps(&mut data.chunk);
             // vanilla postLoadProtoChunk: the proto `entities` join the level (a full chunk has
             // no `entities` key), then the entity chunk's records
-            let mut entities: Vec<Compound> = data
-                .raw_extra
-                .shift_remove("entities")
-                .and_then(|t| t.as_list().map(|l| l.as_compounds().to_vec()))
-                .unwrap_or_default();
+            let mut entities: Vec<Compound> =
+                data.raw_extra.shift_remove("entities").and_then(|t| t.as_list().map(|l| l.as_compounds().to_vec())).unwrap_or_default();
             entities.extend(e.entities);
             if e.entities_upgraded {
                 self.replace_entities.lock().insert(pos);
@@ -901,7 +918,9 @@ impl Level {
             if e.status >= Status::InitLight && e.status != Status::Failed {
                 unload.push(p);
             }
-            if e.dirty && let Some(s) = self.entry_into_save(p, e, game_time) {
+            if e.dirty
+                && let Some(s) = self.entry_into_save(p, e, game_time)
+            {
                 saves.push((p, s));
                 self.pipeline.stats.saved_proto += 1;
             }

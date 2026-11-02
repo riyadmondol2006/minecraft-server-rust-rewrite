@@ -543,7 +543,8 @@ impl AttributeMap {
             let mut c = Compound::new();
             c.insert("id".into(), Tag::String(DEFS[i.attr as usize].name.into()));
             c.insert("base".into(), Tag::Double(i.base));
-            let mods: Vec<Compound> = i.permanent.iter().filter_map(|id| i.modifiers.iter().find(|m| &m.id == id)).map(Modifier::to_nbt).collect();
+            let mods: Vec<Compound> =
+                i.permanent.iter().filter_map(|id| i.modifiers.iter().find(|m| &m.id == id)).map(Modifier::to_nbt).collect();
             if !mods.is_empty() {
                 c.insert("modifiers".into(), Tag::List(List::Compound(mods)));
             }

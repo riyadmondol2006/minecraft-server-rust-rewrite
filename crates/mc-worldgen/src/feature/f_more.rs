@@ -6,20 +6,20 @@ use std::sync::Arc;
 use mc_data::{Block, BlockState};
 use serde_json::Value;
 
-use super::blocks::{self, blk, random_direction, random_horizontal, Dir, FluidKind, T};
+use super::blocks::{self, Dir, FluidKind, T, blk, random_direction, random_horizontal};
 use super::f_patch::shuffle;
 use super::other_kinds::FeatureImpl;
 use super::predicate::{BlockList, BlockPredicate};
 use super::provider::Provider;
 use super::{FeatureLoader, PlacedFeature};
 use crate::carver::{cos as mth_cos, sin as mth_sin};
-use crate::density::parse::PResult;
 use crate::density::DfError;
+use crate::density::parse::PResult;
 use crate::mth;
 use crate::proto::Hm;
 use crate::random::Rng;
 use crate::region::WorldGenRegion;
-use crate::valueprov::{get, get_f32, get_i32, normal, opt_i32, random_between, FloatProvider, IntProvider};
+use crate::valueprov::{FloatProvider, IntProvider, get, get_f32, get_i32, normal, opt_i32, random_between};
 
 type P = (i32, i32, i32);
 
@@ -81,11 +81,7 @@ impl HugeMushroom {
 
     fn radius_for_height(&self, tree_height: i32, leaf_radius: i32, yo: i32) -> i32 {
         if self.red {
-            if (yo < tree_height && yo >= tree_height - 3) || yo == tree_height {
-                leaf_radius
-            } else {
-                0
-            }
+            if (yo < tree_height && yo >= tree_height - 3) || yo == tree_height { leaf_radius } else { 0 }
         } else if yo <= 3 {
             0
         } else {
@@ -366,7 +362,16 @@ impl Iceberg {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn set_iceberg_block(&self, r: &mut WorldGenRegion, rnd: &mut dyn Rng, p: P, h_diff: i32, height: i32, ellipse: bool, snow_on_top: bool) {
+    fn set_iceberg_block(
+        &self,
+        r: &mut WorldGenRegion,
+        rnd: &mut dyn Rng,
+        p: P,
+        h_diff: i32,
+        height: i32,
+        ellipse: bool,
+        snow_on_top: bool,
+    ) {
         let b = blk();
         let state = st(r, p);
         let s = state.block();
@@ -408,7 +413,17 @@ impl Iceberg {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn carve(r: &mut WorldGenRegion, radius: i32, y_off: i32, origin: P, under_water: bool, angle: f64, local: (i32, i32), ellipse_a: i32, ellipse_c: i32) {
+    fn carve(
+        r: &mut WorldGenRegion,
+        radius: i32,
+        y_off: i32,
+        origin: P,
+        under_water: bool,
+        angle: f64,
+        local: (i32, i32),
+        ellipse_a: i32,
+        ellipse_c: i32,
+    ) {
         let b = blk();
         let a = radius + 1 + ellipse_a / 3;
         let c = (radius - 3).min(3) + ellipse_c / 2 - 1;
@@ -433,7 +448,17 @@ impl Iceberg {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn cut_out(r: &mut WorldGenRegion, rnd: &mut dyn Rng, width: i32, height: i32, origin: P, ellipse: bool, ellipse_a: i32, angle: f64, ellipse_c: i32) {
+    fn cut_out(
+        r: &mut WorldGenRegion,
+        rnd: &mut dyn Rng,
+        width: i32,
+        height: i32,
+        origin: P,
+        ellipse: bool,
+        ellipse_a: i32,
+        angle: f64,
+        ellipse_c: i32,
+    ) {
         let sx = if rnd.next_bool() { -1 } else { 1 };
         let sz = if rnd.next_bool() { -1 } else { 1 };
         let mut x_off = rnd.next_int_bound((width / 2 - 2).max(1));
@@ -493,11 +518,8 @@ impl FeatureImpl for Iceberg {
             for zo in -a..a {
                 let mut y = -1;
                 while y > -under {
-                    let new_a = if ellipse {
-                        mth::ceil_f(a as f32 * (1.0f32 - (y as f64 * y as f64) as f32 / (under as f32 * 8.0f32)))
-                    } else {
-                        a
-                    };
+                    let new_a =
+                        if ellipse { mth::ceil_f(a as f32 * (1.0f32 - (y as f64 * y as f64) as f32 / (under as f32 * 8.0f32))) } else { a };
                     let radius = radius_steep(rnd, -y, under, width);
                     if xo < radius {
                         self.generate_block(r, rnd, origin, under, xo, y, zo, radius, new_a, ellipse, ellipse_c, shape_angle, snow_on_top);
@@ -626,7 +648,13 @@ impl Column {
     }
 
     /// vanilla `Column.scan(level, pos, searchRange, insideColumn, validEdge)`.
-    fn scan(r: &WorldGenRegion, p: P, range: i32, inside: impl Fn(BlockState) -> bool, edge: impl Fn(BlockState) -> bool) -> Option<Column> {
+    fn scan(
+        r: &WorldGenRegion,
+        p: P,
+        range: i32,
+        inside: impl Fn(BlockState) -> bool,
+        edge: impl Fn(BlockState) -> bool,
+    ) -> Option<Column> {
         if !inside(st(r, p)) {
             return None;
         }
@@ -697,7 +725,16 @@ fn pointed(block: Block, dir: Dir, thickness: &str) -> BlockState {
 
 /// `SpeleothemUtils.growSpeleothem`.
 #[allow(clippy::too_many_arguments)]
-fn grow_speleothem(r: &mut WorldGenRegion, start: P, tip: Dir, height: i32, merged: bool, base: Block, pointed_block: Block, replaceable: &BlockList) {
+fn grow_speleothem(
+    r: &mut WorldGenRegion,
+    start: P,
+    tip: Dir,
+    height: i32,
+    merged: bool,
+    base: Block,
+    pointed_block: Block,
+    replaceable: &BlockList,
+) {
     if !is_base(st(r, add(start, tip.opposite())), base, replaceable) {
         return;
     }
@@ -864,7 +901,8 @@ impl SpeleothemCluster {
         if blocks::fluid_kind(st(r, (p.0, p.1 + 1, p.2))) == FluidKind::Water {
             return false;
         }
-        Dir::HORIZONTAL.iter().all(|d| Self::can_be_adjacent_to_water(r, add(p, *d))) && Self::can_be_adjacent_to_water(r, (p.0, p.1 - 1, p.2))
+        Dir::HORIZONTAL.iter().all(|d| Self::can_be_adjacent_to_water(r, add(p, *d)))
+            && Self::can_be_adjacent_to_water(r, (p.0, p.1 - 1, p.2))
     }
 
     fn replace_with_base(&self, r: &mut WorldGenRegion, first: P, max: i32, d: Dir) {
@@ -878,7 +916,18 @@ impl SpeleothemCluster {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn place_column(&self, r: &mut WorldGenRegion, rnd: &mut dyn Rng, p: P, dx: i32, dz: i32, wet: f32, chance: f64, cluster_height: i32, density: f32) {
+    fn place_column(
+        &self,
+        r: &mut WorldGenRegion,
+        rnd: &mut dyn Rng,
+        p: P,
+        dx: i32,
+        dz: i32,
+        wet: f32,
+        chance: f64,
+        cluster_height: i32,
+        density: f32,
+    ) {
         let Some(base_col) = Column::scan(r, p, self.search_range, is_empty_or_water, is_neither_empty_nor_water) else { return };
         let ceiling = base_col.ceiling;
         let base_floor = base_col.floor;
@@ -988,7 +1037,11 @@ impl LargeDripstone {
     pub fn parse(l: &FeatureLoader, v: &Value) -> PResult<Self> {
         Ok(LargeDripstone {
             replaceable: l.block_list(get(v, "replaceable_blocks")?)?,
-            search_range: if v.get("floor_to_ceiling_search_range").is_some() { int_in(v, "floor_to_ceiling_search_range", 1, 512)? } else { 30 },
+            search_range: if v.get("floor_to_ceiling_search_range").is_some() {
+                int_in(v, "floor_to_ceiling_search_range", 1, 512)?
+            } else {
+                30
+            },
             column_radius: IntProvider::parse_range(get(v, "column_radius")?, 1, 16)?,
             height_scale: FloatProvider::parse_range(get(v, "height_scale")?, 0.0, 20.0)?,
             max_ratio: float_in(v, "max_column_radius_to_cave_height_ratio", 0.1, 1.0)?,
@@ -1096,7 +1149,9 @@ impl FeatureImpl for LargeDripstone {
         }
         let dripstone = blk().dripstone_block;
         let lava = blk().lava;
-        let Some(col) = Column::scan(r, o, self.search_range, is_empty_or_water, |s| is_base(s, dripstone, &self.replaceable) || s.block() == lava) else {
+        let Some(col) =
+            Column::scan(r, o, self.search_range, is_empty_or_water, |s| is_base(s, dripstone, &self.replaceable) || s.block() == lava)
+        else {
             return false;
         };
         let (Some(floor), Some(ceiling)) = (col.floor, col.ceiling) else { return false };

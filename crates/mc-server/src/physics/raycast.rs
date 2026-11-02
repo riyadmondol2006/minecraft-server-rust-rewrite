@@ -50,7 +50,14 @@ impl Dir {
     /// vanilla Direction.getApproximateNearest(dx, dy, dz): the first direction (data order)
     /// with the largest dot product strictly above Float.MIN_VALUE.
     pub fn approximate_nearest(dx: f64, dy: f64, dz: f64) -> Dir {
-        let all = [(Dir::Down, [0.0, -1.0, 0.0]), (Dir::Up, [0.0, 1.0, 0.0]), (Dir::North, [0.0, 0.0, -1.0]), (Dir::South, [0.0, 0.0, 1.0]), (Dir::West, [-1.0, 0.0, 0.0]), (Dir::East, [1.0, 0.0, 0.0])];
+        let all = [
+            (Dir::Down, [0.0, -1.0, 0.0]),
+            (Dir::Up, [0.0, 1.0, 0.0]),
+            (Dir::North, [0.0, 0.0, -1.0]),
+            (Dir::South, [0.0, 0.0, 1.0]),
+            (Dir::West, [-1.0, 0.0, 0.0]),
+            (Dir::East, [1.0, 0.0, 0.0]),
+        ];
         let mut best = Dir::North;
         let mut highest = f32::MIN_POSITIVE;
         for (d, n) in all {
@@ -154,7 +161,22 @@ pub fn traverse_blocks<T>(from: Vec3, to: Vec3, mut visit: impl FnMut(BlockPos) 
 
 /// vanilla AABB.clipPoint
 #[allow(clippy::too_many_arguments)]
-fn clip_point(scale: &mut f64, dir: Option<Dir>, da: f64, db: f64, dc: f64, point: f64, min_b: f64, max_b: f64, min_c: f64, max_c: f64, new_dir: Dir, from_a: f64, from_b: f64, from_c: f64) -> Option<Dir> {
+fn clip_point(
+    scale: &mut f64,
+    dir: Option<Dir>,
+    da: f64,
+    db: f64,
+    dc: f64,
+    point: f64,
+    min_b: f64,
+    max_b: f64,
+    min_c: f64,
+    max_c: f64,
+    new_dir: Dir,
+    from_a: f64,
+    from_b: f64,
+    from_c: f64,
+) -> Option<Dir> {
     let s = (point - from_a) / da;
     let pb = from_b + s * db;
     let pc = from_c + s * dc;
@@ -167,7 +189,16 @@ fn clip_point(scale: &mut f64, dir: Option<Dir>, da: f64, db: f64, dc: f64, poin
 
 /// vanilla AABB.getDirection
 #[allow(clippy::too_many_arguments)]
-fn get_direction(min: [f64; 3], max: [f64; 3], from: Vec3, scale: &mut f64, mut dir: Option<Dir>, dx: f64, dy: f64, dz: f64) -> Option<Dir> {
+fn get_direction(
+    min: [f64; 3],
+    max: [f64; 3],
+    from: Vec3,
+    scale: &mut f64,
+    mut dir: Option<Dir>,
+    dx: f64,
+    dy: f64,
+    dz: f64,
+) -> Option<Dir> {
     let [min_x, min_y, min_z] = min;
     let [max_x, max_y, max_z] = max;
     if dx > 1.0E-7 {
@@ -207,7 +238,13 @@ pub fn clip_shape(shape: &Placed, from: Vec3, to: Vec3, pos: BlockPos) -> Option
     }
     let test = Vec3::new(from.x + dx * 0.001, from.y + dy * 0.001, from.z + dz * 0.001);
     if shape.is_full_at(test.x, test.y, test.z) {
-        return Some(BlockHit { location: test, direction: Dir::approximate_nearest(dx, dy, dz).opposite(), pos, inside: true, miss: false });
+        return Some(BlockHit {
+            location: test,
+            direction: Dir::approximate_nearest(dx, dy, dz).opposite(),
+            pos,
+            inside: true,
+            miss: false,
+        });
     }
     let mut scale = 1.0;
     let mut dir = None;
@@ -215,7 +252,13 @@ pub fn clip_shape(shape: &Placed, from: Vec3, to: Vec3, pos: BlockPos) -> Option
         dir = get_direction(cell.min, cell.max, from, &mut scale, dir, dx, dy, dz);
     }
     let d = dir?;
-    Some(BlockHit { location: Vec3::new(from.x + scale * dx, from.y + scale * dy, from.z + scale * dz), direction: d, pos, inside: false, miss: false })
+    Some(BlockHit {
+        location: Vec3::new(from.x + scale * dx, from.y + scale * dy, from.z + scale * dz),
+        direction: d,
+        pos,
+        inside: false,
+        miss: false,
+    })
 }
 
 /// vanilla Level.clip(new ClipContext(from, to, block, Fluid.NONE, entity)).
@@ -230,7 +273,13 @@ pub fn clip(view: &dyn BlockView, from: Vec3, to: Vec3, block: ClipBlock, cctx: 
     });
     hit.unwrap_or_else(|| {
         let d = Vec3::new(from.x - to.x, from.y - to.y, from.z - to.z);
-        BlockHit { location: to, direction: Dir::approximate_nearest(d.x, d.y, d.z), pos: BlockPos::new(floor(to.x), floor(to.y), floor(to.z)), inside: false, miss: true }
+        BlockHit {
+            location: to,
+            direction: Dir::approximate_nearest(d.x, d.y, d.z),
+            pos: BlockPos::new(floor(to.x), floor(to.y), floor(to.z)),
+            inside: false,
+            miss: true,
+        }
     })
 }
 
@@ -254,7 +303,12 @@ fn fluid_shape(view: &dyn BlockView, state: BlockState, pos: BlockPos) -> Option
     let above = crate::fluid::fluid_state(view.block(BlockPos::new(pos.x, pos.y + 1, pos.z)));
     let h = if fs.kind.is_same(above.kind) { 1.0f32 } else { fs.own_height() };
     let grid = super::shape::Grid::from_boxes([super::Aabb::new(0.0, 0.0, 0.0, 1.0, h as f64, 1.0)]);
-    Some(Placed { grid: super::shape::GridRef::Owned(std::sync::Arc::new(grid)), model_offset: [0.0; 3], pos: [pos.x as f64, pos.y as f64, pos.z as f64], is_full_block: false })
+    Some(Placed {
+        grid: super::shape::GridRef::Owned(std::sync::Arc::new(grid)),
+        model_offset: [0.0; 3],
+        pos: [pos.x as f64, pos.y as f64, pos.z as f64],
+        is_full_block: false,
+    })
 }
 
 /// vanilla `BlockGetter.clip(new ClipContext(from, to, block, fluid, entity))`: per traversed
@@ -286,7 +340,13 @@ pub fn clip_fluid(view: &dyn BlockView, from: Vec3, to: Vec3, block: ClipBlock, 
     });
     hit.unwrap_or_else(|| {
         let d = Vec3::new(from.x - to.x, from.y - to.y, from.z - to.z);
-        BlockHit { location: to, direction: Dir::approximate_nearest(d.x, d.y, d.z), pos: BlockPos::new(floor(to.x), floor(to.y), floor(to.z)), inside: false, miss: true }
+        BlockHit {
+            location: to,
+            direction: Dir::approximate_nearest(d.x, d.y, d.z),
+            pos: BlockPos::new(floor(to.x), floor(to.y), floor(to.z)),
+            inside: false,
+            miss: true,
+        }
     })
 }
 

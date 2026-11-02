@@ -124,7 +124,14 @@ pub fn tick_level(ctx: &mut Ctx) {
     marks[8] = t.elapsed();
     // changes made by entities/block entities go out with the next broadcast (vanilla: same)
     if marks[8] > std::time::Duration::from_millis(25) {
-        let d: Vec<String> = (0..9).map(|i| format!("{:.1}", (marks[i].saturating_sub(if i == 0 { std::time::Duration::ZERO } else { marks[i - 1] })).as_secs_f64() * 1000.0)).collect();
+        let d: Vec<String> = (0..9)
+            .map(|i| {
+                format!(
+                    "{:.1}",
+                    (marks[i].saturating_sub(if i == 0 { std::time::Duration::ZERO } else { marks[i - 1] })).as_secs_f64() * 1000.0
+                )
+            })
+            .collect();
         tracing::debug!(
             "level tick {}: {:.1} ms [block ticks, fluid ticks, chunks (spawn + random), broadcast, track entities, track players, block events, entities, block entities] = {:?}; {} entities",
             ctx.level.name,
@@ -450,7 +457,14 @@ pub fn player_do_tick(ctx: &mut Ctx, i: usize) {
 fn detect_equipment_updates(ctx: &mut Ctx, i: usize) {
     use super::player::OFFHAND_SLOT;
     let p = &ctx.players[i];
-    let cur = [p.held_item().clone(), p.inventory[OFFHAND_SLOT].clone(), p.inventory[8].clone(), p.inventory[7].clone(), p.inventory[6].clone(), p.inventory[5].clone()];
+    let cur = [
+        p.held_item().clone(),
+        p.inventory[OFFHAND_SLOT].clone(),
+        p.inventory[8].clone(),
+        p.inventory[7].clone(),
+        p.inventory[6].clone(),
+        p.inventory[5].clone(),
+    ];
     let mut changed = Vec::new();
     let p = &mut ctx.players[i];
     if p.last_equipment.len() != cur.len() {
@@ -519,7 +533,11 @@ mod bench {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("server.properties"), "level-type=minecraft\\:flat\nlevel-seed=1\nview-distance=4\nsimulation-distance=4\n").unwrap();
+        std::fs::write(
+            dir.path().join("server.properties"),
+            "level-type=minecraft\\:flat\nlevel-seed=1\nview-distance=4\nsimulation-distance=4\n",
+        )
+        .unwrap();
         let props = crate::config::properties::ServerProperties::load(&dir.path().join("server.properties")).unwrap();
         let lists = crate::config::lists::UserLists::load(dir.path()).unwrap();
         let engine = crate::config::engine::EngineConfig::load(dir.path()).unwrap();
@@ -527,7 +545,8 @@ mod bench {
         let keypair = mc_protocol::crypto::ServerKeyPair::generate().unwrap();
         let (tx, rx) = crossbeam_channel::unbounded();
         let metrics = Arc::new(crate::metrics::Metrics::new());
-        let shared = Arc::new(crate::shared::Shared::new(dir.path().to_path_buf(), props, lists, data, keypair, None, None, tx, metrics, engine));
+        let shared =
+            Arc::new(crate::shared::Shared::new(dir.path().to_path_buf(), props, lists, data, keypair, None, None, tx, metrics, engine));
         let mut g = Game::new(shared, rx, 4, Arc::from(source)).unwrap();
         // load the area (a forced full ticket through the chunk pipeline)
         let area: Vec<ChunkPos> = (-4..=4).flat_map(|x| (-4..=4).map(move |z| ChunkPos::new(x, z))).collect();
@@ -569,7 +588,9 @@ mod bench {
         let p50 = sorted[sorted.len() / 2];
         let p99 = sorted[sorted.len() * 99 / 100];
         let first: f64 = times[..20].iter().map(ms).sum::<f64>() / 20.0;
-        println!("MSPT (2000 item entities, 81 entity-ticking chunks, level tick only): first 20 ticks mean {first:.3} ms; settled mean {mean:.3} ms, p50 {p50:.3} ms, p99 {p99:.3} ms");
+        println!(
+            "MSPT (2000 item entities, 81 entity-ticking chunks, level tick only): first 20 ticks mean {first:.3} ms; settled mean {mean:.3} ms, p50 {p50:.3} ms, p99 {p99:.3} ms"
+        );
         assert!(p50 < 50.0, "a level tick with 2000 items should fit in a 50 ms tick");
     }
 }

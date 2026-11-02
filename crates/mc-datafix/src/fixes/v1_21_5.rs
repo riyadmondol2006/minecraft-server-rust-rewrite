@@ -3,10 +3,10 @@
 use super::util::*;
 use crate::engine::{Fix, decodes};
 use crate::ident::ensure_namespaced;
-use crate::text::{json_to_value, parse_lenient, to_stable_string, value_to_json, Json};
+use crate::map;
+use crate::text::{Json, json_to_value, parse_lenient, to_stable_string, value_to_json};
 use crate::types::{T, TypeRef as R};
 use crate::value::{Map, Value};
-use crate::map;
 
 /// Hidden key holding typed fields of an entity as of its last decode. DFU keeps a stale
 /// remainder copy of every typed field; fixes that drop a typed field by a type cast
@@ -85,109 +85,140 @@ pub fn aec_custom_particle_untyped(v: &mut Value) {
 }
 
 pub fn fixes(out: &mut Vec<Fix>) {
-    out.push(fix_t(k(4290, 0), "UnflattenTextComponentFix", vec![on(R::TextComponent, |v, cx| {
-        if let Some(s) = v.as_str() {
-            match parse_lenient(s) {
-                Ok(Json::Null) | Err(_) => {}
-                Ok(j) => {
-                    if let Some(n) = json_to_value(&j) {
-                        *v = n;
+    out.push(fix_t(
+        k(4290, 0),
+        "UnflattenTextComponentFix",
+        vec![on(R::TextComponent, |v, cx| {
+            if let Some(s) = v.as_str() {
+                match parse_lenient(s) {
+                    Ok(Json::Null) | Err(_) => {}
+                    Ok(j) => {
+                        if let Some(n) = json_to_value(&j) {
+                            *v = n;
+                        }
                     }
                 }
             }
-        }
-        cx.reread(v, R::TextComponent);
-        Ok(())
-    })]));
-    out.push(fix(k(4291, 0), "LegacyHoverEventFix", vec![on(R::TextComponent, |v, cx| {
-        let Value::Compound(_) = v else { return Ok(()) };
-        let Some(hover) = v.get("hoverEvent").cloned() else { return Ok(()) };
-        if hover.get("value").is_none() {
-            return Ok(());
-        }
-        let hover_t = hover_event_type_4290(cx.input);
-        let action = if decodes(&hover, &hover_t, cx.input) { hover.get_str("action").unwrap_or("").to_owned() } else { String::new() };
-        let mut new = if action == "show_text" {
-            let mut h = hover.clone();
-            h.rename_field("value", "contents");
-            h
-        } else {
-            let json = to_stable_string(&value_to_json(&hover));
-            map! { "action" => "show_text", "contents" => map! { "text" => format!("Legacy hoverEvent: {json}") } }
-        };
-        cx.read_input_as(&mut new, &hover_t);
-        v.set("hoverEvent", new);
-        Ok(())
-    })]));
-    out.push(fix(k(4291, 0), "TextComponentStringyFlagsFix", vec![on(R::TextComponent, |v, _| {
-        if !v.is_map() {
-            return Ok(());
-        }
-        for f in ["bold", "italic", "underlined", "strikethrough", "obfuscated"] {
-            v.update(f, |x| {
-                if let Some(s) = x.as_str() {
-                    *x = Value::bool(s.eq_ignore_ascii_case("true"));
-                }
-            });
-        }
-        Ok(())
-    })]));
-    out.push(fix_t(k(4292, 0), "TextComponentHoverAndClickEventFix", vec![on(R::TextComponent, |v, cx| {
-        if !v.is_map() {
-            return Ok(());
-        }
-        let hover_t = hover_event_type_4290(cx.input);
-        let has_hover = v.get("hoverEvent").is_some_and(|h| decodes(h, &hover_t, cx.input));
-        let has_click = v.get("clickEvent").is_some();
-        if !has_hover && !has_click {
-            return Ok(());
-        }
-        if let Some(h) = v.remove("hoverEvent") {
-            v.set("hover_event", fix_hover_event(h));
-        }
-        if let Some(c) = v.remove("clickEvent")
-            && let Some(c) = fix_click_event(c)
-        {
-            v.set("click_event", c);
-        }
-        cx.reread(v, R::TextComponent);
-        Ok(())
-    })]));
-    out.push(fix(k(4293, 0), "DropChancesFormatFix", vec![on(R::Entity, |v, _| {
-        let parse = |x: Option<&Value>| -> Vec<f32> {
-            x.and_then(Value::stream).unwrap_or_default().iter().map(|d| d.as_float().unwrap_or(0.085)).collect()
-        };
-        let armor = parse(v.get("ArmorDropChances"));
-        let hand = parse(v.get("HandDropChances"));
-        let body = v.get("body_armor_drop_chance").and_then(Value::as_float).unwrap_or(0.085);
-        v.remove("ArmorDropChances");
-        v.remove("HandDropChances");
-        v.remove("body_armor_drop_chance");
-        let mut chances = Map::new();
-        for (names, list) in [(&["feet", "legs", "chest", "head"][..], &armor), (&["mainhand", "offhand"][..], &hand)] {
-            for (i, n) in names.iter().enumerate() {
-                if let Some(c) = list.get(i)
-                    && *c != 0.085
-                {
-                    chances.insert((*n).to_owned(), Value::Float(*c));
+            cx.reread(v, R::TextComponent);
+            Ok(())
+        })],
+    ));
+    out.push(fix(
+        k(4291, 0),
+        "LegacyHoverEventFix",
+        vec![on(R::TextComponent, |v, cx| {
+            let Value::Compound(_) = v else { return Ok(()) };
+            let Some(hover) = v.get("hoverEvent").cloned() else { return Ok(()) };
+            if hover.get("value").is_none() {
+                return Ok(());
+            }
+            let hover_t = hover_event_type_4290(cx.input);
+            let action = if decodes(&hover, &hover_t, cx.input) { hover.get_str("action").unwrap_or("").to_owned() } else { String::new() };
+            let mut new = if action == "show_text" {
+                let mut h = hover.clone();
+                h.rename_field("value", "contents");
+                h
+            } else {
+                let json = to_stable_string(&value_to_json(&hover));
+                map! { "action" => "show_text", "contents" => map! { "text" => format!("Legacy hoverEvent: {json}") } }
+            };
+            cx.read_input_as(&mut new, &hover_t);
+            v.set("hoverEvent", new);
+            Ok(())
+        })],
+    ));
+    out.push(fix(
+        k(4291, 0),
+        "TextComponentStringyFlagsFix",
+        vec![on(R::TextComponent, |v, _| {
+            if !v.is_map() {
+                return Ok(());
+            }
+            for f in ["bold", "italic", "underlined", "strikethrough", "obfuscated"] {
+                v.update(f, |x| {
+                    if let Some(s) = x.as_str() {
+                        *x = Value::bool(s.eq_ignore_ascii_case("true"));
+                    }
+                });
+            }
+            Ok(())
+        })],
+    ));
+    out.push(fix_t(
+        k(4292, 0),
+        "TextComponentHoverAndClickEventFix",
+        vec![on(R::TextComponent, |v, cx| {
+            if !v.is_map() {
+                return Ok(());
+            }
+            let hover_t = hover_event_type_4290(cx.input);
+            let has_hover = v.get("hoverEvent").is_some_and(|h| decodes(h, &hover_t, cx.input));
+            let has_click = v.get("clickEvent").is_some();
+            if !has_hover && !has_click {
+                return Ok(());
+            }
+            if let Some(h) = v.remove("hoverEvent") {
+                v.set("hover_event", fix_hover_event(h));
+            }
+            if let Some(c) = v.remove("clickEvent")
+                && let Some(c) = fix_click_event(c)
+            {
+                v.set("click_event", c);
+            }
+            cx.reread(v, R::TextComponent);
+            Ok(())
+        })],
+    ));
+    out.push(fix(
+        k(4293, 0),
+        "DropChancesFormatFix",
+        vec![on(R::Entity, |v, _| {
+            let parse = |x: Option<&Value>| -> Vec<f32> {
+                x.and_then(Value::stream).unwrap_or_default().iter().map(|d| d.as_float().unwrap_or(0.085)).collect()
+            };
+            let armor = parse(v.get("ArmorDropChances"));
+            let hand = parse(v.get("HandDropChances"));
+            let body = v.get("body_armor_drop_chance").and_then(Value::as_float).unwrap_or(0.085);
+            v.remove("ArmorDropChances");
+            v.remove("HandDropChances");
+            v.remove("body_armor_drop_chance");
+            let mut chances = Map::new();
+            for (names, list) in [(&["feet", "legs", "chest", "head"][..], &armor), (&["mainhand", "offhand"][..], &hand)] {
+                for (i, n) in names.iter().enumerate() {
+                    if let Some(c) = list.get(i)
+                        && *c != 0.085
+                    {
+                        chances.insert((*n).to_owned(), Value::Float(*c));
+                    }
                 }
             }
-        }
-        if body != 0.085 {
-            chances.insert("body".into(), Value::Float(body));
-        }
-        if !chances.is_empty() {
-            v.set("drop_chances", Value::Compound(chances));
-        }
-        Ok(())
-    })]));
-    out.push(legacy_block_property(k(4294, 0), "CreakingHeartBlockStateFix", "minecraft:creaking_heart", "active", "creaking_heart_state", |s| {
-        if s == "true" { "awake".into() } else { "uprooted".into() }
-    }));
-    out.push(fix(k(4296, 0), "AreaEffectCloudDurationScaleFix", vec![on_named(R::Entity, "minecraft:area_effect_cloud", |v, _| {
-        v.set("potion_duration_scale", Value::Float(0.25));
-        Ok(())
-    })]));
+            if body != 0.085 {
+                chances.insert("body".into(), Value::Float(body));
+            }
+            if !chances.is_empty() {
+                v.set("drop_chances", Value::Compound(chances));
+            }
+            Ok(())
+        })],
+    ));
+    out.push(legacy_block_property(
+        k(4294, 0),
+        "CreakingHeartBlockStateFix",
+        "minecraft:creaking_heart",
+        "active",
+        "creaking_heart_state",
+        |s| {
+            if s == "true" { "awake".into() } else { "uprooted".into() }
+        },
+    ));
+    out.push(fix(
+        k(4296, 0),
+        "AreaEffectCloudDurationScaleFix",
+        vec![on_named(R::Entity, "minecraft:area_effect_cloud", |v, _| {
+            v.set("potion_duration_scale", Value::Float(0.25));
+            Ok(())
+        })],
+    ));
     out.push(fix(k(4297, 0), "ForcedChunkToTicketFix", vec![on(R::SavedDataTickets, |v, _| {
         v.update("data", |d| {
             if let Some(forced) = d.remove("Forced") {
@@ -202,116 +233,167 @@ pub fn fixes(out: &mut Vec<Fix>) {
         Ok(())
     })]));
     out.push(super::variants::entity_spawner_item_variant_component_fix(k(4299, 0)));
-    out.push(fix_t(k(4300, 0), "SaddleEquipmentSlotFix", vec![on(R::Entity, |v, cx| {
-        const WITH_ITEM: [&str; 8] = ["minecraft:horse", "minecraft:skeleton_horse", "minecraft:zombie_horse", "minecraft:donkey", "minecraft:mule", "minecraft:camel", "minecraft:llama", "minecraft:trader_llama"];
-        let id = crate::engine::choice_key(v).unwrap_or_default();
-        if WITH_ITEM.contains(&id.as_str()) {
-            if v.get("SaddleItem").is_some() {
-                v.rename_field("SaddleItem", "saddle");
-                saddle_drop_chance(v);
+    out.push(fix_t(
+        k(4300, 0),
+        "SaddleEquipmentSlotFix",
+        vec![on(R::Entity, |v, cx| {
+            const WITH_ITEM: [&str; 8] = [
+                "minecraft:horse",
+                "minecraft:skeleton_horse",
+                "minecraft:zombie_horse",
+                "minecraft:donkey",
+                "minecraft:mule",
+                "minecraft:camel",
+                "minecraft:llama",
+                "minecraft:trader_llama",
+            ];
+            let id = crate::engine::choice_key(v).unwrap_or_default();
+            if WITH_ITEM.contains(&id.as_str()) {
+                if v.get("SaddleItem").is_some() {
+                    v.rename_field("SaddleItem", "saddle");
+                    saddle_drop_chance(v);
+                }
+            } else if id == "minecraft:pig" || id == "minecraft:strider" {
+                let has = as_bool_or(v.get("Saddle"), false);
+                v.remove("Saddle");
+                if has {
+                    v.set("saddle", map! { "id" => "minecraft:saddle", "count" => Value::Int(1) });
+                    saddle_drop_chance(v);
+                }
+            } else {
+                return Ok(());
             }
-        } else if id == "minecraft:pig" || id == "minecraft:strider" {
-            let has = as_bool_or(v.get("Saddle"), false);
-            v.remove("Saddle");
-            if has {
-                v.set("saddle", map! { "id" => "minecraft:saddle", "count" => Value::Int(1) });
-                saddle_drop_chance(v);
-            }
-        } else {
-            return Ok(());
-        }
-        cx.reread(v, R::Entity);
-        Ok(())
-    })]));
-    out.push(fix_t(k(4301, 0), "EquipmentFormatFix", vec![on(R::EntityEquipment, |v, cx| {
-        equipment_format(v, cx);
-        Ok(())
-    })]));
+            cx.reread(v, R::Entity);
+            Ok(())
+        })],
+    ));
+    out.push(fix_t(
+        k(4301, 0),
+        "EquipmentFormatFix",
+        vec![on(R::EntityEquipment, |v, cx| {
+            equipment_format(v, cx);
+            Ok(())
+        })],
+    ));
     out.push(add_choices(k(4302, 0), "Added Test and Test Instance Block Entities", R::BlockEntity));
-    out.push(fix(k(4303, 0), "EntityFallDistanceFloatToDoubleFixForentity", vec![on(R::Entity, |v, _| {
-        fall_distance(v);
-        Ok(())
-    })]));
-    out.push(fix(k(4303, 0), "EntityFallDistanceFloatToDoubleFixForplayer", vec![on(R::Player, |v, _| {
-        fall_distance(v);
-        Ok(())
-    })]));
-    out.push(legacy_block_property(k(4305, 0), "rename test block mode", "minecraft:test_block", "test_block_mode", "mode", |s| s.to_owned()));
-    out.push(fix_t(k(4306, 0), "ThrownPotionSplitFix", vec![on_named(R::Entity, "minecraft:potion", |v, cx| {
-        let item_t = T::Ref(R::ItemStack);
-        let item_id = v
-            .get("Item")
-            .filter(|i| decodes(i, &item_t, cx.input))
-            .and_then(|i| i.get_str("id"))
-            .map(ensure_namespaced)
-            .unwrap_or_default();
-        let new = if item_id == "minecraft:lingering_potion" { "minecraft:lingering_potion" } else { "minecraft:splash_potion" };
-        v.set("id", Value::str(new));
-        Ok(())
-    })]));
-    out.push(fix_t(k(4307, 0), "TooltipDisplayComponentFix", vec![on(R::DataComponents, |v, cx| {
-        tooltip_display(v, cx);
-        Ok(())
-    })]));
-    out.push(fix(k(4309, 0), "RaidRenamesDataFix", vec![on(R::SavedDataRaids, |v, _| {
-        v.update("data", |d| {
-            if let Some(raids) = d.remove("Raids") {
-                let l: Vec<Value> = raids.stream().unwrap_or_default().into_iter().map(fix_raid).collect();
-                d.set("raids", Value::List(l));
-            }
-            d.rename_field("Tick", "tick");
-            d.rename_field("NextAvailableID", "next_id");
-        });
-        Ok(())
-    })]));
-    out.push(fix(k(4309, 0), "ChunkTicketUnpackPosFix", vec![on(R::SavedDataTickets, |v, _| {
-        v.update("data", |d| {
-            d.update("tickets", |t| {
-                let mut l = t.stream().unwrap_or_default();
-                for ticket in &mut l {
-                    ticket.update("chunk_pos", |p| {
-                        let key = p.as_long().unwrap_or(0);
-                        let x = (key as u64 & 0xffff_ffff) as u32 as i32;
-                        let z = ((key as u64 >> 32) & 0xffff_ffff) as u32 as i32;
-                        *p = Value::IntArray(vec![x, z]);
-                    });
+    out.push(fix(
+        k(4303, 0),
+        "EntityFallDistanceFloatToDoubleFixForentity",
+        vec![on(R::Entity, |v, _| {
+            fall_distance(v);
+            Ok(())
+        })],
+    ));
+    out.push(fix(
+        k(4303, 0),
+        "EntityFallDistanceFloatToDoubleFixForplayer",
+        vec![on(R::Player, |v, _| {
+            fall_distance(v);
+            Ok(())
+        })],
+    ));
+    out.push(legacy_block_property(k(4305, 0), "rename test block mode", "minecraft:test_block", "test_block_mode", "mode", |s| {
+        s.to_owned()
+    }));
+    out.push(fix_t(
+        k(4306, 0),
+        "ThrownPotionSplitFix",
+        vec![on_named(R::Entity, "minecraft:potion", |v, cx| {
+            let item_t = T::Ref(R::ItemStack);
+            let item_id = v
+                .get("Item")
+                .filter(|i| decodes(i, &item_t, cx.input))
+                .and_then(|i| i.get_str("id"))
+                .map(ensure_namespaced)
+                .unwrap_or_default();
+            let new = if item_id == "minecraft:lingering_potion" { "minecraft:lingering_potion" } else { "minecraft:splash_potion" };
+            v.set("id", Value::str(new));
+            Ok(())
+        })],
+    ));
+    out.push(fix_t(
+        k(4307, 0),
+        "TooltipDisplayComponentFix",
+        vec![on(R::DataComponents, |v, cx| {
+            tooltip_display(v, cx);
+            Ok(())
+        })],
+    ));
+    out.push(fix(
+        k(4309, 0),
+        "RaidRenamesDataFix",
+        vec![on(R::SavedDataRaids, |v, _| {
+            v.update("data", |d| {
+                if let Some(raids) = d.remove("Raids") {
+                    let l: Vec<Value> = raids.stream().unwrap_or_default().into_iter().map(fix_raid).collect();
+                    d.set("raids", Value::List(l));
                 }
-                *t = Value::List(l);
-            })
-        });
-        Ok(())
-    })]));
-    out.push(advancements_rename(k(4311, 0), "Use lodestone category change", renamer1("minecraft:nether/use_lodestone", "minecraft:adventure/use_lodestone")));
-    out.push(fix_t(k(4312, 0), "Player Equipment Fix", vec![on(R::Player, |v, cx| {
-        let mut equipment = Map::new();
-        v.update("Inventory", |inv| {
-            let l = inv.stream().unwrap_or_default();
-            let mut keep = Vec::new();
-            for item in l {
-                let slot = item.get("Slot").and_then(Value::as_int).unwrap_or(-1);
-                let name = match slot {
-                    100 => Some("feet"),
-                    101 => Some("legs"),
-                    102 => Some("chest"),
-                    103 => Some("head"),
-                    -106 => Some("offhand"),
-                    _ => None,
-                };
-                match name {
-                    Some(n) => {
-                        let mut it = item.clone();
-                        it.remove("Slot");
-                        equipment.insert(n.to_owned(), it);
+                d.rename_field("Tick", "tick");
+                d.rename_field("NextAvailableID", "next_id");
+            });
+            Ok(())
+        })],
+    ));
+    out.push(fix(
+        k(4309, 0),
+        "ChunkTicketUnpackPosFix",
+        vec![on(R::SavedDataTickets, |v, _| {
+            v.update("data", |d| {
+                d.update("tickets", |t| {
+                    let mut l = t.stream().unwrap_or_default();
+                    for ticket in &mut l {
+                        ticket.update("chunk_pos", |p| {
+                            let key = p.as_long().unwrap_or(0);
+                            let x = (key as u64 & 0xffff_ffff) as u32 as i32;
+                            let z = ((key as u64 >> 32) & 0xffff_ffff) as u32 as i32;
+                            *p = Value::IntArray(vec![x, z]);
+                        });
                     }
-                    None => keep.push(item),
+                    *t = Value::List(l);
+                })
+            });
+            Ok(())
+        })],
+    ));
+    out.push(advancements_rename(
+        k(4311, 0),
+        "Use lodestone category change",
+        renamer1("minecraft:nether/use_lodestone", "minecraft:adventure/use_lodestone"),
+    ));
+    out.push(fix_t(
+        k(4312, 0),
+        "Player Equipment Fix",
+        vec![on(R::Player, |v, cx| {
+            let mut equipment = Map::new();
+            v.update("Inventory", |inv| {
+                let l = inv.stream().unwrap_or_default();
+                let mut keep = Vec::new();
+                for item in l {
+                    let slot = item.get("Slot").and_then(Value::as_int).unwrap_or(-1);
+                    let name = match slot {
+                        100 => Some("feet"),
+                        101 => Some("legs"),
+                        102 => Some("chest"),
+                        103 => Some("head"),
+                        -106 => Some("offhand"),
+                        _ => None,
+                    };
+                    match name {
+                        Some(n) => {
+                            let mut it = item.clone();
+                            it.remove("Slot");
+                            equipment.insert(n.to_owned(), it);
+                        }
+                        None => keep.push(item),
+                    }
                 }
-            }
-            *inv = Value::List(keep);
-        });
-        v.set("equipment", Value::Compound(equipment));
-        cx.reread(v, R::Player);
-        Ok(())
-    })]));
+                *inv = Value::List(keep);
+            });
+            v.set("equipment", Value::Compound(equipment));
+            cx.reread(v, R::Player);
+            Ok(())
+        })],
+    ));
     out.push(super::blockpos_inline::inline_block_pos_format_fix(k(4314, 0)));
 }
 
@@ -459,26 +541,41 @@ fn valid_uri(s: &str) -> bool {
 }
 
 /// vanilla: LegacyBlockPropertyRenameAndFix (via LegacyAbstractBlockPropertyFix)
-fn legacy_block_property(key: u32, name: &'static str, block: &'static str, old: &'static str, new: &'static str, f: fn(&str) -> String) -> Fix {
-    fix(key, name, vec![on(R::BlockState, move |v, _| {
-        if v.get_str("Name").map(ensure_namespaced).as_deref() == Some(block) {
-            v.update("Properties", |p| {
-                if let Some(x) = p.remove(old) {
-                    let s = f(x.as_str().unwrap_or(""));
-                    p.set(new, Value::String(s));
-                }
-            });
-        }
-        Ok(())
-    })])
+fn legacy_block_property(
+    key: u32,
+    name: &'static str,
+    block: &'static str,
+    old: &'static str,
+    new: &'static str,
+    f: fn(&str) -> String,
+) -> Fix {
+    fix(
+        key,
+        name,
+        vec![on(R::BlockState, move |v, _| {
+            if v.get_str("Name").map(ensure_namespaced).as_deref() == Some(block) {
+                v.update("Properties", |p| {
+                    if let Some(x) = p.remove(old) {
+                        let s = f(x.as_str().unwrap_or(""));
+                        p.set(new, Value::String(s));
+                    }
+                });
+            }
+            Ok(())
+        })],
+    )
 }
 
 /// vanilla: AdvancementsRenameFix
 pub fn advancements_rename(key: u32, name: &'static str, r: Renamer) -> Fix {
-    fix(key, name, vec![on(R::Advancements, move |v, _| {
-        rename_keys(v, |k| r(k));
-        Ok(())
-    })])
+    fix(
+        key,
+        name,
+        vec![on(R::Advancements, move |v, _| {
+            rename_keys(v, |k| r(k));
+            Ok(())
+        })],
+    )
 }
 
 fn equipment_format(v: &mut Value, cx: &crate::engine::Cx) {
@@ -590,11 +687,23 @@ fn tooltip_display(v: &mut Value, cx: &crate::engine::Cx) {
     let hide_additional = v.remove("minecraft:hide_additional_tooltip").is_some();
     if hide_additional {
         for id in [
-            "minecraft:banner_patterns", "minecraft:bees", "minecraft:block_entity_data", "minecraft:block_state",
-            "minecraft:bundle_contents", "minecraft:charged_projectiles", "minecraft:container",
-            "minecraft:container_loot", "minecraft:firework_explosion", "minecraft:fireworks", "minecraft:instrument",
-            "minecraft:map_id", "minecraft:painting/variant", "minecraft:pot_decorations",
-            "minecraft:potion_contents", "minecraft:tropical_fish/pattern", "minecraft:written_book_content",
+            "minecraft:banner_patterns",
+            "minecraft:bees",
+            "minecraft:block_entity_data",
+            "minecraft:block_state",
+            "minecraft:bundle_contents",
+            "minecraft:charged_projectiles",
+            "minecraft:container",
+            "minecraft:container_loot",
+            "minecraft:firework_explosion",
+            "minecraft:fireworks",
+            "minecraft:instrument",
+            "minecraft:map_id",
+            "minecraft:painting/variant",
+            "minecraft:pot_decorations",
+            "minecraft:potion_contents",
+            "minecraft:tropical_fish/pattern",
+            "minecraft:written_book_content",
         ] {
             if v.get(id).is_some() {
                 add(&mut hidden, id);
@@ -634,10 +743,18 @@ pub fn java_hash_set_order(items: &[String]) -> Vec<String> {
 fn fix_raid(mut r: Value) -> Value {
     fix_inline_block_pos(&mut r, "CX", "CY", "CZ", "center");
     for (a, b) in [
-        ("Id", "id"), ("Started", "started"), ("Active", "active"), ("TicksActive", "ticks_active"),
-        ("BadOmenLevel", "raid_omen_level"), ("GroupsSpawned", "groups_spawned"), ("PreRaidTicks", "cooldown_ticks"),
-        ("PostRaidTicks", "post_raid_ticks"), ("TotalHealth", "total_health"), ("NumGroups", "group_count"),
-        ("Status", "status"), ("HeroesOfTheVillage", "heroes_of_the_village"),
+        ("Id", "id"),
+        ("Started", "started"),
+        ("Active", "active"),
+        ("TicksActive", "ticks_active"),
+        ("BadOmenLevel", "raid_omen_level"),
+        ("GroupsSpawned", "groups_spawned"),
+        ("PreRaidTicks", "cooldown_ticks"),
+        ("PostRaidTicks", "post_raid_ticks"),
+        ("TotalHealth", "total_health"),
+        ("NumGroups", "group_count"),
+        ("Status", "status"),
+        ("HeroesOfTheVillage", "heroes_of_the_village"),
     ] {
         r.rename_field(a, b);
     }

@@ -147,8 +147,12 @@ impl Schedule {
     pub fn activity_at(self, clock: i64) -> Activity {
         let t = clock.rem_euclid(24000);
         let keys: &[(i64, Activity)] = match self {
-            Schedule::Villager => &[(10, Activity::Idle), (2000, Activity::Work), (9000, Activity::Meet), (11000, Activity::Idle), (12000, Activity::Rest)],
-            Schedule::BabyVillager => &[(10, Activity::Idle), (3000, Activity::Play), (6000, Activity::Idle), (10000, Activity::Play), (12000, Activity::Rest)],
+            Schedule::Villager => {
+                &[(10, Activity::Idle), (2000, Activity::Work), (9000, Activity::Meet), (11000, Activity::Idle), (12000, Activity::Rest)]
+            }
+            Schedule::BabyVillager => {
+                &[(10, Activity::Idle), (3000, Activity::Play), (6000, Activity::Idle), (10000, Activity::Play), (12000, Activity::Rest)]
+            }
         };
         // segments (last-24000 → first), (k_i → k_i+1)…, (last → first+24000); the value is the
         // segment's start value for from <= t < to (constant lerp)
@@ -380,7 +384,13 @@ impl<T: BrainMob> Brain<T> {
     /// sensors' and behaviours' memories in `state`, draws the sensor start delays from the
     /// entity random, orders behaviours like vanilla. Returns the brain and the activity
     /// registrations (requirements / erase-on-exit) for the state.
-    pub fn build(state: &mut Memories, random: &mut mc_worldgen::random::LegacyRandom, sensor_list: Vec<Box<dyn sensors::Sensor<T>>>, extra_memories: &[Mem], activities: Vec<ActivitySpec<T>>) -> (Brain<T>, Vec<ActivityReg>) {
+    pub fn build(
+        state: &mut Memories,
+        random: &mut mc_worldgen::random::LegacyRandom,
+        sensor_list: Vec<Box<dyn sensors::Sensor<T>>>,
+        extra_memories: &[Mem],
+        activities: Vec<ActivitySpec<T>>,
+    ) -> (Brain<T>, Vec<ActivityReg>) {
         for m in extra_memories {
             state.register(*m);
         }
@@ -398,7 +408,11 @@ impl<T: BrainMob> Brain<T> {
         let mut keyed: Vec<(SlotKey, Slot<T>)> = Vec::new();
         let mut n = 0usize;
         for (ai, spec) in activities.into_iter().enumerate() {
-            regs.push(ActivityReg { activity: spec.activity, requirements: spec.requirements.clone(), erase_on_exit: spec.erase_on_exit.clone() });
+            regs.push(ActivityReg {
+                activity: spec.activity,
+                requirements: spec.requirements.clone(),
+                erase_on_exit: spec.erase_on_exit.clone(),
+            });
             for (p, b) in spec.behaviors {
                 let mut req = Vec::new();
                 b.required(&mut req);

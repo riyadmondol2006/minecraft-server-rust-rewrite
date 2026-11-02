@@ -460,7 +460,8 @@ mod tests {
 
     #[test]
     fn level_based_values() {
-        let v = LevelBasedValue::parse(&serde_json::json!({"type": "minecraft:linear", "base": 0.1, "per_level_above_first": 0.05})).unwrap();
+        let v =
+            LevelBasedValue::parse(&serde_json::json!({"type": "minecraft:linear", "base": 0.1, "per_level_above_first": 0.05})).unwrap();
         assert!((v.calculate(3) - 0.2).abs() < 1e-6);
         assert_eq!(LevelBasedValue::parse(&serde_json::json!(2.5)).unwrap().calculate(7), 2.5);
         let sq = LevelBasedValue::LevelsSquared { added: 1.0 };

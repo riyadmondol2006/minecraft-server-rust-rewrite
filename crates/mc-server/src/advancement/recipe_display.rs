@@ -213,7 +213,11 @@ fn displays_of(r: &Recipe) -> Vec<Display> {
             result: stack(&s.result),
             station: crafting_table(),
         }],
-        RecipeKind::Shapeless { ingredients, result } => vec![Display::Shapeless { ingredients: ingredients.iter().map(ing).collect(), result: stack(result), station: crafting_table() }],
+        RecipeKind::Shapeless { ingredients, result } => vec![Display::Shapeless {
+            ingredients: ingredients.iter().map(ing).collect(),
+            result: stack(result),
+            station: crafting_table(),
+        }],
         RecipeKind::Transmute { input, material, material_count, result_item, result, add_material_count } => {
             // TransmuteRecipe.display: one shapeless display per material count
             let min = material_count.min.unwrap_or(1);
@@ -227,14 +231,22 @@ fn displays_of(r: &Recipe) -> Vec<Display> {
                     Some(item) => Slot::Stack(resolve(result, *item, count)),
                     None => Slot::Composite(input.iter().map(|i| Slot::Stack(resolve(result, i as i32, count))).collect()),
                 };
-                out.push(Display::Shapeless { ingredients: slots.iter().map(clone_slot).collect(), result: res, station: crafting_table() });
+                out.push(Display::Shapeless {
+                    ingredients: slots.iter().map(clone_slot).collect(),
+                    result: res,
+                    station: crafting_table(),
+                });
             }
             out
         }
         RecipeKind::Dye { target, dye, .. } => {
             let dye_comp = crate::item::component_type_id("minecraft:dye").unwrap_or(0);
             let dyes = || Slot::OnlyWithComponent(Box::new(ing(dye)), dye_comp);
-            vec![Display::Shapeless { ingredients: vec![ing(target), dyes()], result: Slot::Dyed(Box::new(dyes()), Box::new(ing(target))), station: crafting_table() }]
+            vec![Display::Shapeless {
+                ingredients: vec![ing(target), dyes()],
+                result: Slot::Dyed(Box::new(dyes()), Box::new(ing(target))),
+                station: crafting_table(),
+            }]
         }
         RecipeKind::Imbue { source, material, result } => {
             let m = || ing(material);
@@ -263,7 +275,11 @@ fn displays_of(r: &Recipe) -> Vec<Display> {
                 experience: *experience,
             }]
         }
-        RecipeKind::Stonecutting { ingredient, result } => vec![Display::Stonecutter { input: ing(ingredient), result: stack(result), station: Slot::Item(item_id("minecraft:stonecutter")) }],
+        RecipeKind::Stonecutting { ingredient, result } => vec![Display::Stonecutter {
+            input: ing(ingredient),
+            result: stack(result),
+            station: Slot::Item(item_id("minecraft:stonecutter")),
+        }],
         RecipeKind::SmithingTransform { template, base, addition, result } => vec![Display::Smithing {
             template: template.as_ref().map(ing).unwrap_or(Slot::Empty),
             base: ing(base),
@@ -355,7 +371,9 @@ fn placement_ingredients(r: &Recipe) -> Vec<IdSet> {
             v
         }
         RecipeKind::Cooking { ingredient, .. } | RecipeKind::Stonecutting { ingredient, .. } => vec![ingredient.clone()],
-        RecipeKind::SmithingTransform { template, base, addition, .. } => template.iter().cloned().chain(std::iter::once(base.clone())).chain(addition.iter().cloned()).collect(),
+        RecipeKind::SmithingTransform { template, base, addition, .. } => {
+            template.iter().cloned().chain(std::iter::once(base.clone())).chain(addition.iter().cloned()).collect()
+        }
         RecipeKind::SmithingTrim { template, base, addition, .. } => vec![template.clone(), base.clone(), addition.clone()],
         _ => Vec::new(),
     }

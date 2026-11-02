@@ -5,9 +5,9 @@
 use std::path::Path;
 
 use mc_registry::DirSource;
-use mc_worldgen::density::parse::Loader;
 use mc_worldgen::density::SamplerContext;
-use mc_worldgen::settings::{load_dimension, NoiseGeneratorSettings};
+use mc_worldgen::density::parse::Loader;
+use mc_worldgen::settings::{NoiseGeneratorSettings, load_dimension};
 use mc_worldgen::state::NoiseState;
 use mc_worldgen::volume::DensityVolume;
 
@@ -72,7 +72,8 @@ fn check(dim: &str, seed: i64) {
             ("aquifer.surface_level", a.surface_level),
         ]);
     }
-    let pts = [[0, 0, 0], [5, 64, -9], [-100, -50, 300], [1234, 120, -5678], [-3, 200, 7], [17, -63, 33], [100000, 30, -250000], [-1, 70, -1]];
+    let pts =
+        [[0, 0, 0], [5, 64, -9], [-100, -50, 300], [1234, 120, -5678], [-3, 200, 7], [17, -63, 33], [100000, 30, -250000], [-1, 70, -1]];
     let (min_y, h) = (settings.noise.min_y, settings.noise.height);
     let vols = [
         DensityVolume::unit(16, h, 16, 32, min_y, -48),

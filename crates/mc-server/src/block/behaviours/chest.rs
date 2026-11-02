@@ -46,7 +46,14 @@ pub fn is_chest_blocked_at(ctx: &Ctx, pos: BlockPos) -> bool {
         return true;
     }
     // vanilla isCatSittingOnChest: cats are not modelled; saved cats keep their NBT (`Sitting`)
-    let bb = crate::physics::Aabb::new(pos.x as f64, pos.y as f64 + 1.0, pos.z as f64, pos.x as f64 + 1.0, pos.y as f64 + 2.0, pos.z as f64 + 1.0);
+    let bb = crate::physics::Aabb::new(
+        pos.x as f64,
+        pos.y as f64 + 1.0,
+        pos.z as f64,
+        pos.x as f64 + 1.0,
+        pos.y as f64 + 2.0,
+        pos.z as f64 + 1.0,
+    );
     let cat = crate::entity::types::kind("minecraft:cat");
     let mut sitting = false;
     ctx.level.entities.query(&bb, |_, e| {
@@ -91,7 +98,8 @@ pub fn combine(ctx: &Ctx, state: BlockState, pos: BlockPos, ignore_blocked: bool
 /// vanilla `ChestBlock.useWithoutItem` → `getMenuProvider` → `ServerPlayer.openMenu`.
 pub fn open(ctx: &mut Ctx, player: usize, state: BlockState, pos: BlockPos) {
     let Some((first, second)) = combine(ctx, state, pos, false) else { return };
-    let locked = [Some(first), second].into_iter().flatten().any(|p| ctx.level.block_entity(p).is_some_and(|be| be.raw.contains_key("lock")));
+    let locked =
+        [Some(first), second].into_iter().flatten().any(|p| ctx.level.block_entity(p).is_some_and(|be| be.raw.contains_key("lock")));
     let title = match second {
         None => crate::menu::chest::container_title(ctx, first, "container.chest"),
         Some(s) => crate::menu::chest::custom_name(ctx, first)
@@ -147,13 +155,22 @@ impl BlockBehaviour for Chest {
                 ty = "right";
             }
         }
-        Some(b.default_state().with_prop("facing", facing.name()).with_prop("type", ty).with_bool("waterlogged", placement_waterlogged(ctx, pos)))
+        Some(
+            b.default_state()
+                .with_prop("facing", facing.name())
+                .with_prop("type", ty)
+                .with_bool("waterlogged", placement_waterlogged(ctx, pos)),
+        )
     }
     fn update_shape(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, dir: Direction, _np: BlockPos, n: BlockState) -> BlockState {
         tick_water_if_waterlogged(ctx, state, pos);
         if n.block() == state.block() && dir.is_horizontal() {
             let nt = n.get("type").unwrap_or("single");
-            if state.get("type") == Some("single") && nt != "single" && state.get("facing") == n.get("facing") && connected_direction(n) == dir.opposite() {
+            if state.get("type") == Some("single")
+                && nt != "single"
+                && state.get("facing") == n.get("facing")
+                && connected_direction(n) == dir.opposite()
+            {
                 return state.with_prop("type", opposite_type(nt));
             }
         } else if connected_direction(state) == dir {

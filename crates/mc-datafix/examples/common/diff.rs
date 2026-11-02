@@ -5,7 +5,11 @@ use std::collections::BTreeMap;
 
 pub fn short(v: &Value) -> String {
     let s = mc_nbt::to_snbt(&v.to_tag());
-    if s.len() > 160 { format!("{}…", &s[..s.char_indices().take_while(|(i, _)| *i < 160).last().map(|(i, _)| i).unwrap_or(0)]) } else { s }
+    if s.len() > 160 {
+        format!("{}…", &s[..s.char_indices().take_while(|(i, _)| *i < 160).last().map(|(i, _)| i).unwrap_or(0)])
+    } else {
+        s
+    }
 }
 
 /// Appends `(pattern, detail)` for every difference between `a` (ours) and `b` (vanilla).
@@ -29,7 +33,10 @@ pub fn diff(a: &Value, b: &Value, path: &str, out: &mut Vec<(String, String)>) {
         }
         (Value::List(x), Value::List(y)) => {
             if x.len() != y.len() {
-                out.push((format!("{path}[]"), format!("list length ours {} vanilla {}: ours {} vanilla {}", x.len(), y.len(), short(a), short(b))));
+                out.push((
+                    format!("{path}[]"),
+                    format!("list length ours {} vanilla {}: ours {} vanilla {}", x.len(), y.len(), short(a), short(b)),
+                ));
                 return;
             }
             for (i, (va, vb)) in x.iter().zip(y).enumerate() {

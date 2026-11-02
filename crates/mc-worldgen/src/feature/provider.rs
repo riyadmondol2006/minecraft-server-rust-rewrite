@@ -5,15 +5,15 @@ use std::sync::Arc;
 use mc_data::BlockState;
 use serde_json::Value;
 
+use super::FeatureLoader;
 use super::blocks::{self, Dir};
 use super::predicate::{BlockList, BlockPredicate};
-use super::FeatureLoader;
-use crate::density::parse::{float_value, PResult};
 use crate::density::DfError;
+use crate::density::parse::{PResult, float_value};
 use crate::noise::{Noise, NormalNoiseDef};
 use crate::random::{LegacyRandom, RandomSource, Rng};
 use crate::region::WorldGenRegion;
-use crate::valueprov::{get, get_f32, type_name, IntProvider, Weighted};
+use crate::valueprov::{IntProvider, Weighted, get, get_f32, type_name};
 
 fn err<T>(m: impl Into<String>) -> PResult<T> {
     Err(DfError(m.into()))
@@ -56,13 +56,39 @@ pub enum Provider {
     Simple(BlockState),
     Weighted(Weighted<BlockState>),
     RandomBlock(BlockList),
-    RandomizedInt { source: Arc<Provider>, property: String, values: IntProvider },
-    Rotated { state: Arc<Provider>, direction: Option<Dir> },
-    RuleBased { fallback: Option<Arc<Provider>>, rules: Vec<(BlockPredicate, Arc<Provider>)> },
+    RandomizedInt {
+        source: Arc<Provider>,
+        property: String,
+        values: IntProvider,
+    },
+    Rotated {
+        state: Arc<Provider>,
+        direction: Option<Dir>,
+    },
+    RuleBased {
+        fallback: Option<Arc<Provider>>,
+        rules: Vec<(BlockPredicate, Arc<Provider>)>,
+    },
     CopyProperties(Arc<Provider>),
-    Noise { base: NoiseBase, states: Vec<BlockState> },
-    DualNoise { base: NoiseBase, states: Vec<BlockState>, variety: (i32, i32), slow: Noise, slow_scale: f32 },
-    NoiseThreshold { base: NoiseBase, threshold: f32, high_chance: f32, default_state: BlockState, low: Vec<BlockState>, high: Vec<BlockState> },
+    Noise {
+        base: NoiseBase,
+        states: Vec<BlockState>,
+    },
+    DualNoise {
+        base: NoiseBase,
+        states: Vec<BlockState>,
+        variety: (i32, i32),
+        slow: Noise,
+        slow_scale: f32,
+    },
+    NoiseThreshold {
+        base: NoiseBase,
+        threshold: f32,
+        high_chance: f32,
+        default_state: BlockState,
+        low: Vec<BlockState>,
+        high: Vec<BlockState>,
+    },
 }
 
 impl Provider {
@@ -126,13 +152,21 @@ impl Provider {
                 let var = get(v, "variety")?;
                 let variety = match var {
                     Value::Array(a) if a.len() == 2 => (crate::density::parse::int_value(&a[0])?, crate::density::parse::int_value(&a[1])?),
-                    Value::Object(_) => (crate::valueprov::get_i32(var, "min_inclusive")?, crate::valueprov::get_i32(var, "max_inclusive")?),
+                    Value::Object(_) => {
+                        (crate::valueprov::get_i32(var, "min_inclusive")?, crate::valueprov::get_i32(var, "max_inclusive")?)
+                    }
                     _ => return err("bad variety"),
                 };
                 let slow_def = crate::density::parse::parse_noise(get(v, "slow_noise")?)?;
                 let seed = get(v, "seed")?.as_i64().ok_or_else(|| DfError("seed must be a long".into()))?;
                 let slow = slow_def.create(&mut RandomSource::Legacy(LegacyRandom::new(seed))).map_err(DfError)?;
-                Provider::DualNoise { base: NoiseBase::parse(v)?, states: s, variety, slow, slow_scale: float_value(get(v, "slow_scale")?)? }
+                Provider::DualNoise {
+                    base: NoiseBase::parse(v)?,
+                    states: s,
+                    variety,
+                    slow,
+                    slow_scale: float_value(get(v, "slow_scale")?)?,
+                }
             }
             "minecraft:noise_threshold" => {
                 let low = states("low_states")?;
@@ -156,7 +190,9 @@ impl Provider {
     /// vanilla `getState(level, random, pos)`.
     pub fn get_state(&self, r: &WorldGenRegion, rnd: &mut dyn Rng, x: i32, y: i32, z: i32) -> BlockState {
         match self {
-            Provider::RandomBlock(_) | Provider::RuleBased { .. } => self.get_optional_state(r, rnd, x, y, z).unwrap_or_else(|| r.block(x, y, z)),
+            Provider::RandomBlock(_) | Provider::RuleBased { .. } => {
+                self.get_optional_state(r, rnd, x, y, z).unwrap_or_else(|| r.block(x, y, z))
+            }
             _ => self.get_optional_state(r, rnd, x, y, z).unwrap_or(BlockState::AIR),
         }
     }
@@ -176,7 +212,11 @@ impl Provider {
             Provider::RandomizedInt { source, property, values } => {
                 let s = source.get_state(r, rnd, x, y, z);
                 match s.get(property) {
-                    Some(_) if s.block().properties().any(|p| p.name == property.as_str() && p.values.iter().all(|v| v.parse::<i32>().is_ok())) => {
+                    Some(_)
+                        if s.block()
+                            .properties()
+                            .any(|p| p.name == property.as_str() && p.values.iter().all(|v| v.parse::<i32>().is_ok())) =>
+                    {
                         let v = values.sample(rnd);
                         blocks::set_int(s, property, v)
                     }
@@ -216,7 +256,10 @@ impl Provider {
                 let local = crate::mth::clamped_map_d(variety_noise, -1.0, 1.0, variety.0 as f64, (variety.1 + 1) as f64) as i32;
                 let mut possible = Vec::with_capacity(local.max(0) as usize);
                 for i in 0..local {
-                    possible.push(pick_by_noise(states, slow_value(x.wrapping_add(i.wrapping_mul(54545)), y, z.wrapping_add(i.wrapping_mul(34234)))));
+                    possible.push(pick_by_noise(
+                        states,
+                        slow_value(x.wrapping_add(i.wrapping_mul(54545)), y, z.wrapping_add(i.wrapping_mul(34234))),
+                    ));
                 }
                 if possible.is_empty() {
                     return Some(BlockState::AIR);

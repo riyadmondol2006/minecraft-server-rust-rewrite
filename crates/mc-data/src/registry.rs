@@ -45,12 +45,7 @@ fn index_for(reg: &StaticRegistry) -> &'static HashMap<&'static str, u32> {
         crate::registries::ALL
             .iter()
             .map(|r| {
-                let m = r
-                    .entries
-                    .iter()
-                    .enumerate()
-                    .map(|(i, e)| (*e, i as u32))
-                    .collect();
+                let m = r.entries.iter().enumerate().map(|(i, e)| (*e, i as u32)).collect();
                 (r.name, m)
             })
             .collect()
@@ -60,10 +55,7 @@ fn index_for(reg: &StaticRegistry) -> &'static HashMap<&'static str, u32> {
 
 /// Find a static registry by its name, e.g. `minecraft:item`.
 pub fn by_name(name: &str) -> Option<&'static StaticRegistry> {
-    crate::registries::ALL
-        .iter()
-        .copied()
-        .find(|r| r.name == name)
+    crate::registries::ALL.iter().copied().find(|r| r.name == name)
 }
 
 #[cfg(test)]

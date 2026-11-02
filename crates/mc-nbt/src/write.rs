@@ -64,16 +64,11 @@ fn write_list(out: &mut Vec<u8>, l: &List) {
     match l {
         List::Empty => {}
         List::Byte(v) => out.extend(v.iter().map(|&b| b as u8)),
-        List::Short(v) => each!(v, |o: &mut Vec<u8>, x: &i16| o
-            .extend_from_slice(&x.to_be_bytes())),
-        List::Int(v) => each!(v, |o: &mut Vec<u8>, x: &i32| o
-            .extend_from_slice(&x.to_be_bytes())),
-        List::Long(v) => each!(v, |o: &mut Vec<u8>, x: &i64| o
-            .extend_from_slice(&x.to_be_bytes())),
-        List::Float(v) => each!(v, |o: &mut Vec<u8>, x: &f32| o
-            .extend_from_slice(&x.to_be_bytes())),
-        List::Double(v) => each!(v, |o: &mut Vec<u8>, x: &f64| o
-            .extend_from_slice(&x.to_be_bytes())),
+        List::Short(v) => each!(v, |o: &mut Vec<u8>, x: &i16| o.extend_from_slice(&x.to_be_bytes())),
+        List::Int(v) => each!(v, |o: &mut Vec<u8>, x: &i32| o.extend_from_slice(&x.to_be_bytes())),
+        List::Long(v) => each!(v, |o: &mut Vec<u8>, x: &i64| o.extend_from_slice(&x.to_be_bytes())),
+        List::Float(v) => each!(v, |o: &mut Vec<u8>, x: &f32| o.extend_from_slice(&x.to_be_bytes())),
+        List::Double(v) => each!(v, |o: &mut Vec<u8>, x: &f64| o.extend_from_slice(&x.to_be_bytes())),
         List::ByteArray(v) => {
             for a in v {
                 out.extend_from_slice(&(a.len() as i32).to_be_bytes());

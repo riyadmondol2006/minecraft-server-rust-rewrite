@@ -235,14 +235,16 @@ fn transform_block(ctx: &mut Ctx, player: usize, main_hand: bool, hit: &BlockHit
     let pos = hit.pos;
     for t in transforms {
         let face = hit.face;
-        let disallowed = t.get("disallowed_faces").and_then(|v| v.as_array()).is_some_and(|a| a.iter().any(|f| f.as_str() == Some(dir_name(face))));
+        let disallowed =
+            t.get("disallowed_faces").and_then(|v| v.as_array()).is_some_and(|a| a.iter().any(|f| f.as_str() == Some(dir_name(face))));
         if disallowed {
             continue;
         }
         let Some(provider) = t.get("block_state_provider") else { continue };
         let Some(new_state) = provider_optional_state(ctx, provider, pos) else { continue };
         let update_from_neighbors = t.get("update_from_neighbors").and_then(|v| v.as_bool()).unwrap_or(true);
-        let updated = if update_from_neighbors { crate::block::commands::update_from_neighbour_shapes(ctx, new_state, pos) } else { new_state };
+        let updated =
+            if update_from_neighbors { crate::block::commands::update_from_neighbour_shapes(ctx, new_state, pos) } else { new_state };
         let item_in_hand = held(ctx, player, main_hand);
         crate::advancement::triggers::item_used_on_block(ctx, player, pos, &item_in_hand);
         let old = ctx.block_state(pos);
@@ -572,7 +574,11 @@ fn firework_rocket(ctx: &mut Ctx, player: usize, main_hand: bool, hit: &BlockHit
         return InteractionResult::Pass;
     }
     let (dx, dy, dz) = hit.face.offset();
-    let at = mc_protocol::types::Vec3::new(hit.location.x + dx as f64 * 0.15, hit.location.y + dy as f64 * 0.15, hit.location.z + dz as f64 * 0.15);
+    let at = mc_protocol::types::Vec3::new(
+        hit.location.x + dx as f64 * 0.15,
+        hit.location.y + dy as f64 * 0.15,
+        hit.location.z + dz as f64 * 0.15,
+    );
     let owner = (ctx.players[player].profile.id, ctx.players[player].entity_id);
     let rocket = crate::entity::types::firework::new_rocket(ctx, at, stack, Some(owner), false);
     ctx.add_fresh_entity(rocket);
@@ -684,10 +690,9 @@ fn shears(ctx: &mut Ctx, player: usize, main_hand: bool, hit: &BlockHit) -> Inte
 fn potion(ctx: &mut Ctx, player: usize, main_hand: bool, hit: &BlockHit, stack: &ItemStack) -> InteractionResult {
     let pos = hit.pos;
     let state = ctx.block_state(pos);
-    let is_water = stack
-        .component("minecraft:potion_contents")
-        .map(|t| crate::item::json_nbt::nbt_to_json(&t))
-        .is_some_and(|j| j.as_str().or_else(|| j.get("potion").and_then(|p| p.as_str())).map(mc_registry::qualified).as_deref() == Some("minecraft:water"));
+    let is_water = stack.component("minecraft:potion_contents").map(|t| crate::item::json_nbt::nbt_to_json(&t)).is_some_and(|j| {
+        j.as_str().or_else(|| j.get("potion").and_then(|p| p.as_str())).map(mc_registry::qualified).as_deref() == Some("minecraft:water")
+    });
     if hit.face == Direction::Down || !ctx.block_in_tag("minecraft:convertible_to_mud", state.block()) || !is_water {
         return InteractionResult::Pass;
     }
@@ -791,9 +796,13 @@ mod tests {
         let log = BlockState::parse("minecraft:oak_log[axis=x]").unwrap();
         let stripped = with_properties_of(Block::from_name("minecraft:stripped_oak_log").unwrap().default_state(), log);
         assert_eq!(stripped, BlockState::parse("minecraft:stripped_oak_log[axis=x]").unwrap());
-        let stairs = BlockState::parse("minecraft:exposed_cut_copper_stairs[facing=east,half=top,shape=outer_left,waterlogged=true]").unwrap();
+        let stairs =
+            BlockState::parse("minecraft:exposed_cut_copper_stairs[facing=east,half=top,shape=outer_left,waterlogged=true]").unwrap();
         let waxed = get_waxed(stairs).unwrap();
-        assert_eq!(waxed, BlockState::parse("minecraft:waxed_exposed_cut_copper_stairs[facing=east,half=top,shape=outer_left,waterlogged=true]").unwrap());
+        assert_eq!(
+            waxed,
+            BlockState::parse("minecraft:waxed_exposed_cut_copper_stairs[facing=east,half=top,shape=outer_left,waterlogged=true]").unwrap()
+        );
         assert!(get_waxed(BlockState::parse("minecraft:stone").unwrap()).is_none());
     }
 
@@ -846,7 +855,11 @@ mod tests {
         w.set(4, y + 1, 6, "minecraft:waxed_copper_block");
         assert_eq!(w.use_item_on(p, TestWorld::pos(4, y + 1, 6), D::Up), InteractionResult::Success);
         assert_state(&w, 4, y + 1, 6, "copper_block");
-        assert_eq!(w.use_item_on(p, TestWorld::pos(4, y + 1, 6), D::Up), InteractionResult::Pass, "unaffected copper has nothing to remove");
+        assert_eq!(
+            w.use_item_on(p, TestWorld::pos(4, y + 1, 6), D::Up),
+            InteractionResult::Pass,
+            "unaffected copper has nothing to remove"
+        );
         assert_eq!(w.main_hand(p).damage_value(), 3);
         // honeycomb waxes and is consumed
         w.give_main_hand(p, stack("minecraft:honeycomb", 3));
@@ -869,7 +882,10 @@ mod tests {
         // water bottle: dirt → mud, empty bottle back
         w.set(8, y, 8, "minecraft:dirt");
         let mut water = stack("minecraft:potion", 1);
-        water.set_component("minecraft:potion_contents", mc_nbt::Tag::Compound(mc_nbt::Compound::from_iter([("potion".to_owned(), mc_nbt::Tag::String("minecraft:water".into()))])));
+        water.set_component(
+            "minecraft:potion_contents",
+            mc_nbt::Tag::Compound(mc_nbt::Compound::from_iter([("potion".to_owned(), mc_nbt::Tag::String("minecraft:water".into()))])),
+        );
         w.give_main_hand(p, water);
         assert_eq!(w.use_item_on(p, TestWorld::pos(8, y, 8), D::Up), InteractionResult::Success);
         assert_state(&w, 8, y, 8, "mud");

@@ -74,7 +74,17 @@ fn anvil_cases(res: &crate::item::resources::Resources) -> Vec<Value> {
         v.push(json!({"kind": "anvil", "creative": true, "input": it_c("minecraft:diamond_pickaxe", json!({"minecraft:enchantments": ench(&[("minecraft:silk_touch", 1)])})), "addition": book(&[(&e.id, e.max_level)])}));
     }
     let named = it_c("minecraft:diamond_sword", json!({"minecraft:custom_name": "Old"}));
-    for name in [Value::Null, json!(""), json!("Test"), json!("Diamond Sword"), json!("Old"), json!("  "), json!("a§bc"), json!("x".repeat(50)), json!("x".repeat(51))] {
+    for name in [
+        Value::Null,
+        json!(""),
+        json!("Test"),
+        json!("Diamond Sword"),
+        json!("Old"),
+        json!("  "),
+        json!("a§bc"),
+        json!("x".repeat(50)),
+        json!("x".repeat(51)),
+    ] {
         v.push(json!({"kind": "anvil", "input": it("minecraft:diamond_sword"), "addition": null, "name": name.clone()}));
         v.push(json!({"kind": "anvil", "input": named.clone(), "addition": null, "name": name.clone()}));
         v.push(json!({"kind": "anvil", "input": it_c("minecraft:iron_pickaxe", json!({"minecraft:repair_cost": 39})), "addition": null, "name": name.clone()}));
@@ -124,7 +134,8 @@ fn enchant_cases() -> Vec<Value> {
 }
 
 fn grindstone_cases() -> Vec<Value> {
-    let sword = |e: &[(&str, i32)], d: i32| it_c("minecraft:diamond_sword", json!({"minecraft:enchantments": ench(e), "minecraft:damage": d}));
+    let sword =
+        |e: &[(&str, i32)], d: i32| it_c("minecraft:diamond_sword", json!({"minecraft:enchantments": ench(e), "minecraft:damage": d}));
     vec![
         json!({"kind": "grindstone", "input": sword(&[("minecraft:sharpness", 5), ("minecraft:vanishing_curse", 1)], 10), "addition": null}),
         json!({"kind": "grindstone", "input": null, "addition": sword(&[("minecraft:looting", 3)], 0)}),
@@ -153,7 +164,10 @@ fn menu_write_spec() {
 fn snbt_eq(got: &ItemStack, want: &Value) -> bool {
     match (got.to_nbt(), want.as_str()) {
         (None, None) => true,
-        (Some(g), Some(w)) => mc_nbt::parse_snbt(w).ok().and_then(|t| t.as_compound().cloned()).is_some_and(|w| crate::item::json_nbt::nbt_eq(&mc_nbt::Tag::Compound(g), &mc_nbt::Tag::Compound(w))),
+        (Some(g), Some(w)) => mc_nbt::parse_snbt(w)
+            .ok()
+            .and_then(|t| t.as_compound().cloned())
+            .is_some_and(|w| crate::item::json_nbt::nbt_eq(&mc_nbt::Tag::Compound(g), &mc_nbt::Tag::Compound(w))),
         _ => false,
     }
 }
@@ -186,7 +200,12 @@ fn menu_differential() {
                 let name = c.get("name").and_then(|n| n.as_str());
                 // vanilla setItemName refuses names over 50 characters (keeps the old one: null)
                 let name = name.filter(|n| super::combiner::filter_text(n).encode_utf16().count() <= 50);
-                let out = super::combiner::anvil_compute(&slot(&c["input"]), &slot(&c["addition"]), name.map(super::combiner::filter_text).as_deref(), creative);
+                let out = super::combiner::anvil_compute(
+                    &slot(&c["input"]),
+                    &slot(&c["addition"]),
+                    name.map(super::combiner::filter_text).as_deref(),
+                    creative,
+                );
                 out.cost as i64 == e["cost"].as_i64().unwrap() && snbt_eq(&out.result, &e["result"])
             }
             "enchant" => {
@@ -206,7 +225,10 @@ fn menu_differential() {
                     ok &= levels[i] as i64 == e["levels"][i].as_i64().unwrap();
                     let list: Vec<String> = if costs[i] > 0 {
                         let mut rng = mc_worldgen::random::LegacyRandom::new(0);
-                        super::enchanting::enchantment_list(&mut rng, seed, &item, i as i32, costs[i]).into_iter().map(|(k, l)| format!("{k}={l}")).collect()
+                        super::enchanting::enchantment_list(&mut rng, seed, &item, i as i32, costs[i])
+                            .into_iter()
+                            .map(|(k, l)| format!("{k}={l}"))
+                            .collect()
                     } else {
                         Vec::new()
                     };

@@ -131,7 +131,8 @@ pub fn on_take(m: &Menu, ctx: &mut Ctx, player: usize, carried: &ItemStack) {
         villager::with_villager(ctx, villager, |v, e, ctx| v.notify_trade(e, ctx, i));
         // AbstractVillager.notifyTrade: CriteriaTriggers.TRADE after the XP reward
         let result = offer.result.clone();
-        let snapshot = ctx.level.entities.handle_of_id(villager).and_then(|h| ctx.level.entities.get(h)).map(crate::loot::world::entity_snapshot);
+        let snapshot =
+            ctx.level.entities.handle_of_id(villager).and_then(|h| ctx.level.entities.get(h)).map(crate::loot::world::entity_snapshot);
         if let Some(snap) = snapshot {
             crate::advancement::triggers::villager_trade(ctx, player, std::sync::Arc::new(snap), &result);
         }
@@ -277,7 +278,12 @@ mod tests {
         );
         let id = {
             let l = &w.g.levels[0];
-            let h = l.entities.handles().into_iter().find(|h| l.entities.get(*h).is_some_and(|e| e.base.kind == crate::entity::types::kind("minecraft:villager"))).unwrap();
+            let h = l
+                .entities
+                .handles()
+                .into_iter()
+                .find(|h| l.entities.get(*h).is_some_and(|e| e.base.kind == crate::entity::types::kind("minecraft:villager")))
+                .unwrap();
             l.entities.get(h).unwrap().base.id
         };
         // 5 emeralds in the main inventory, an empty hand
@@ -286,7 +292,11 @@ mod tests {
         let m = w.g.players[p].container_menu.as_ref().expect("merchant menu open");
         assert!(matches!(m.kind, crate::menu::MenuKind::Merchant { .. }));
         // SelectTrade(0): the emeralds move into payment slot 0, the result appears
-        crate::menu::packets::handle(&mut w.g, p, mc_protocol::packets::play::Serverbound::SelectTrade(mc_protocol::packets::play::SelectTrade { item: 0 }));
+        crate::menu::packets::handle(
+            &mut w.g,
+            p,
+            mc_protocol::packets::play::Serverbound::SelectTrade(mc_protocol::packets::play::SelectTrade { item: 0 }),
+        );
         let m = w.g.players[p].container_menu.as_ref().unwrap();
         assert_eq!(m.local_item(0).count, 5);
         assert_eq!(m.local_item(2).item_name(), "minecraft:bread");

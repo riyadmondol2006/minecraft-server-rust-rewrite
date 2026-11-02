@@ -115,11 +115,14 @@ pub async fn resolve(dir: &Path, http: &reqwest::Client, name: &str) -> Result<(
     }
     for e in read_json(dir, "usercache.json") {
         if e["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name))
-            && let Some(u) = e["uuid"].as_str() {
-                return Ok((u.to_string(), e["name"].as_str().unwrap_or(name).to_string()));
-            }
+            && let Some(u) = e["uuid"].as_str()
+        {
+            return Ok((u.to_string(), e["name"].as_str().unwrap_or(name).to_string()));
+        }
     }
-    let props = std::fs::read(dir.join("server.properties")).map(|b| crate::properties::PropertiesFile::parse(&crate::instance::decode_properties(&b))).unwrap_or_default();
+    let props = std::fs::read(dir.join("server.properties"))
+        .map(|b| crate::properties::PropertiesFile::parse(&crate::instance::decode_properties(&b)))
+        .unwrap_or_default();
     if props.get("online-mode").is_some_and(|v| v.eq_ignore_ascii_case("false")) {
         return Ok((offline_uuid(name).to_string(), name.to_string()));
     }
@@ -153,7 +156,9 @@ pub fn add_player(dir: &Path, kind: ListKind, uuid: &str, name: &str, o: &AddOpt
     v.retain(|e| !(e["uuid"].as_str().is_some_and(|u| u.eq_ignore_ascii_case(uuid))));
     let e = match kind {
         ListKind::Allowlist => json!({"uuid": uuid, "name": name}),
-        ListKind::Operators => json!({"uuid": uuid, "name": name, "level": o.level.unwrap_or(4).clamp(0, 4), "bypassesPlayerLimit": o.bypass.unwrap_or(false)}),
+        ListKind::Operators => {
+            json!({"uuid": uuid, "name": name, "level": o.level.unwrap_or(4).clamp(0, 4), "bypassesPlayerLimit": o.bypass.unwrap_or(false)})
+        }
         ListKind::Bans => json!({
             "uuid": uuid, "name": name, "created": vanilla_date(), "source": o.source,
             "expires": o.expires.clone().unwrap_or_else(|| "forever".into()),

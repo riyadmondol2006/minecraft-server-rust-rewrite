@@ -68,8 +68,7 @@ const BLOCK_EXCEPTIONS: &[(&str, Option<&str>)] = &[
     ("minecraft:zombie_wall_head", Some("minecraft:blocks/zombie_head")),
 ];
 
-const ENTITY_EXCEPTIONS: &[(&str, Option<&str>)] = &[
-];
+const ENTITY_EXCEPTIONS: &[(&str, Option<&str>)] = &[];
 
 fn lookup(table: &[(&str, Option<&str>)], name: &str, prefix: &str) -> Option<String> {
     match table.binary_search_by(|(n, _)| (*n).cmp(name)) {

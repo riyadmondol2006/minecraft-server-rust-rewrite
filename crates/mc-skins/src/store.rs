@@ -280,8 +280,7 @@ impl SkinIo {
 
     pub fn save(&self, uuid: Uuid, skin: &SkinValue) -> Result<(), SkinError> {
         let path = self.path_for(uuid);
-        write_atomic(&path, &serialize_skin_value(skin))
-            .map_err(|e| SkinError::Storage(format!("failed to write {}: {e}", path.display())))
+        write_atomic(&path, &serialize_skin_value(skin)).map_err(|e| SkinError::Storage(format!("failed to write {}: {e}", path.display())))
     }
 
     pub fn delete(&self, uuid: Uuid) -> Result<(), SkinError> {
@@ -452,10 +451,7 @@ mod tests {
     use serde_json::json;
 
     fn textures(url: &str, sig: &str) -> Property {
-        Property::textures(
-            encode_textures_json(&json!({"timestamp": 1, "textures": {"SKIN": {"url": url}}})),
-            Some(sig.into()),
-        )
+        Property::textures(encode_textures_json(&json!({"timestamp": 1, "textures": {"SKIN": {"url": url}}})), Some(sig.into()))
     }
 
     /// What the Java mod writes for `new SkinValue("mojang","Notch",null,value,original)`.

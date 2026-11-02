@@ -110,16 +110,37 @@ pub enum Codec {
 const RARITY: &[&str] = &["common", "uncommon", "rare", "epic"];
 /// vanilla: DyeColor ids
 pub const DYE_COLORS: &[&str] = &[
-    "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue",
-    "brown", "green", "red", "black",
+    "white",
+    "orange",
+    "magenta",
+    "light_blue",
+    "yellow",
+    "lime",
+    "pink",
+    "gray",
+    "light_gray",
+    "cyan",
+    "purple",
+    "blue",
+    "brown",
+    "green",
+    "red",
+    "black",
 ];
 
 /// Codec of a component type (by registry name); `None` = not implemented (opaque).
 pub fn codec_of(name: &str) -> Option<Codec> {
     use Codec::*;
     Some(match name.strip_prefix("minecraft:")? {
-        "custom_data" | "intangible_projectile" | "map_decorations" | "debug_stick_state" | "recipes" | "container_loot"
-        | "bucket_entity_data" | "custom_name" | "item_name" => Nbt,
+        "custom_data"
+        | "intangible_projectile"
+        | "map_decorations"
+        | "debug_stick_state"
+        | "recipes"
+        | "container_loot"
+        | "bucket_entity_data"
+        | "custom_name"
+        | "item_name" => Nbt,
         "max_stack_size" | "max_damage" | "damage" | "repair_cost" | "map_id" | "ominous_bottle_amplifier" => VarInt,
         "dyed_color" => Int,
         "unbreakable" | "glider" | "waxed" => Unit,
@@ -128,8 +149,15 @@ pub fn codec_of(name: &str) -> Option<Codec> {
         "item_model" | "tooltip_style" | "note_block_sound" => Str,
         "lore" => Lore,
         "rarity" => Enum(RARITY),
-        "dye" | "base_color" | "wolf/collar" | "cat/collar" | "sheep/color" | "shulker/color" | "tropical_fish/base_color"
-        | "tropical_fish/pattern_color" | "cushion/color" => Enum(DYE_COLORS),
+        "dye"
+        | "base_color"
+        | "wolf/collar"
+        | "cat/collar"
+        | "sheep/color"
+        | "shulker/color"
+        | "tropical_fish/base_color"
+        | "tropical_fish/pattern_color"
+        | "cushion/color" => Enum(DYE_COLORS),
         "enchantments" | "stored_enchantments" => Enchantments,
         "block_state" => StringMap,
         "entity_data" => TypedData("minecraft:entity_type"),
@@ -250,7 +278,9 @@ fn encode(codec: Codec, v: &Tag, reg: &dyn Registries, w: &mut Vec<u8>) -> Resul
             w.put_varint(entries.len() as i32);
             for e in entries {
                 let id = e.get("id").and_then(|t| t.as_str()).ok_or_else(|| invalid("missing id"))?;
-                let eid = mc_data::registries::MOB_EFFECT.id_of(&mc_registry::qualified(id)).ok_or_else(|| invalid(format!("unknown mob effect {id}")))?;
+                let eid = mc_data::registries::MOB_EFFECT
+                    .id_of(&mc_registry::qualified(id))
+                    .ok_or_else(|| invalid(format!("unknown mob effect {id}")))?;
                 w.put_varint(eid as i32);
                 w.put_varint(e.get("duration").map(as_int).transpose()?.unwrap_or(160));
             }
@@ -259,7 +289,9 @@ fn encode(codec: Codec, v: &Tag, reg: &dyn Registries, w: &mut Vec<u8>) -> Resul
             let c = v.as_compound().ok_or_else(|| invalid("expected a compound"))?;
             w.put_varint(c.len() as i32);
             for (k, lvl) in c {
-                let id = reg.id("minecraft:enchantment", &mc_registry::qualified(k)).ok_or_else(|| invalid(format!("unknown enchantment {k}")))?;
+                let id = reg
+                    .id("minecraft:enchantment", &mc_registry::qualified(k))
+                    .ok_or_else(|| invalid(format!("unknown enchantment {k}")))?;
                 w.put_varint(id);
                 w.put_varint(as_int(lvl)?);
             }
@@ -364,7 +396,9 @@ fn encode(codec: Codec, v: &Tag, reg: &dyn Registries, w: &mut Vec<u8>) -> Resul
             match potion {
                 Some(p) => {
                     w.put_bool(true);
-                    w.put_varint(reg.id("minecraft:potion", &mc_registry::qualified(p)).ok_or_else(|| invalid(format!("unknown potion {p}")))?);
+                    w.put_varint(
+                        reg.id("minecraft:potion", &mc_registry::qualified(p)).ok_or_else(|| invalid(format!("unknown potion {p}")))?,
+                    );
                 }
                 None => w.put_bool(false),
             }
@@ -379,7 +413,9 @@ fn encode(codec: Codec, v: &Tag, reg: &dyn Registries, w: &mut Vec<u8>) -> Resul
             for e in &effects {
                 let c = e.as_compound().ok_or_else(|| invalid("expected an effect"))?;
                 let id = c.get("id").and_then(|t| t.as_str()).ok_or_else(|| invalid("effect id"))?;
-                w.put_varint(reg.id("minecraft:mob_effect", &mc_registry::qualified(id)).ok_or_else(|| invalid(format!("unknown effect {id}")))?);
+                w.put_varint(
+                    reg.id("minecraft:mob_effect", &mc_registry::qualified(id)).ok_or_else(|| invalid(format!("unknown effect {id}")))?,
+                );
                 encode_effect_details(c, w)?;
             }
             match name {
@@ -450,9 +486,7 @@ fn decode_effect_details(r: &mut Reader<'_>, depth: usize) -> Result<Compound, C
 /// persistent template (`{id, count?, components?}` or a bare item id).
 fn encode_template(t: &Tag, reg: &dyn Registries, w: &mut Vec<u8>) -> Result<(), CodecError> {
     let stack = match t {
-        Tag::String(id) => {
-            super::ItemStack::of(&mc_registry::qualified(id), 1).ok_or_else(|| invalid(format!("unknown item {id}")))?
-        }
+        Tag::String(id) => super::ItemStack::of(&mc_registry::qualified(id), 1).ok_or_else(|| invalid(format!("unknown item {id}")))?,
         Tag::Compound(c) => super::ItemStack::from_nbt(c).ok_or_else(|| invalid("invalid item template"))?,
         _ => return Err(invalid("expected an item template")),
     };
@@ -534,7 +568,10 @@ fn decode(codec: Codec, r: &mut Reader<'_>, reg: &dyn Registries) -> Result<Tag,
             let mut l = Vec::new();
             for _ in 0..n {
                 let id = r.varint().map_err(pe)?;
-                let name = u32::try_from(id).ok().and_then(|i| mc_data::registries::MOB_EFFECT.name_of(i)).ok_or_else(|| invalid(format!("unknown mob effect id {id}")))?;
+                let name = u32::try_from(id)
+                    .ok()
+                    .and_then(|i| mc_data::registries::MOB_EFFECT.name_of(i))
+                    .ok_or_else(|| invalid(format!("unknown mob effect id {id}")))?;
                 let duration = r.varint().map_err(pe)?;
                 let mut c = Compound::new();
                 c.insert("id".into(), Tag::String(name.to_owned()));

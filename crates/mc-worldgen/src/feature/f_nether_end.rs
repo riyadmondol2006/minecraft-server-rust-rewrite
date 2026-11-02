@@ -5,18 +5,18 @@
 use mc_data::{Block, BlockState};
 use serde_json::Value;
 
-use super::blocks::{self, blk, random_horizontal, Dir, Support, T};
+use super::FeatureLoader;
+use super::blocks::{self, Dir, Support, T, blk, random_horizontal};
 use super::f_simple::manhattan_ordered;
 use super::other_kinds::FeatureImpl;
 use super::predicate::{BlockList, BlockPredicate};
 use super::provider::Provider;
-use super::FeatureLoader;
-use crate::density::parse::PResult;
 use crate::density::DfError;
+use crate::density::parse::PResult;
 use crate::proto::GenEntity;
 use crate::random::{LegacyRandom, Rng};
 use crate::region::WorldGenRegion;
-use crate::valueprov::{get, get_i32, mth_next_int, opt_bool, IntProvider};
+use crate::valueprov::{IntProvider, get, get_i32, mth_next_int, opt_bool};
 use std::sync::Arc;
 
 type P = (i32, i32, i32);
@@ -224,7 +224,15 @@ impl Delta {
         }
         let b = blk();
         let k = s.block();
-        let cannot = [b.bedrock, Block::from_name("minecraft:nether_bricks").unwrap_or(b.bedrock), Block::from_name("minecraft:nether_brick_fence").unwrap_or(b.bedrock), Block::from_name("minecraft:nether_brick_stairs").unwrap_or(b.bedrock), Block::from_name("minecraft:nether_wart").unwrap_or(b.bedrock), b.chest, b.spawner];
+        let cannot = [
+            b.bedrock,
+            Block::from_name("minecraft:nether_bricks").unwrap_or(b.bedrock),
+            Block::from_name("minecraft:nether_brick_fence").unwrap_or(b.bedrock),
+            Block::from_name("minecraft:nether_brick_stairs").unwrap_or(b.bedrock),
+            Block::from_name("minecraft:nether_wart").unwrap_or(b.bedrock),
+            b.chest,
+            b.spawner,
+        ];
         if cannot.contains(&k) {
             return false;
         }
@@ -338,7 +346,11 @@ impl SteppedColumnCluster {
             for x in o.0 - reach..=o.0 + reach {
                 let p = (x, o.1, z);
                 let step_limit = (x - o.0).abs() + (z - o.2).abs();
-                let col = if self.can_replace.test(r, p.0, p.1, p.2) { self.find_surface(r, p, step_limit) } else { self.find_air(r, p, step_limit) };
+                let col = if self.can_replace.test(r, p.0, p.1, p.2) {
+                    self.find_surface(r, p, step_limit)
+                } else {
+                    self.find_air(r, p, step_limit)
+                };
                 let Some(mut c) = col else { continue };
                 let mut blocks_y = column_height - step_limit / 2;
                 while blocks_y >= 0 {
@@ -411,7 +423,13 @@ fn spikes_for_seed(seed: i64) -> Vec<Spike> {
         .map(|i| {
             let a = 2.0 * (-std::f64::consts::PI + (std::f64::consts::PI / 10.0) * i as f64);
             let size = sizes[i as usize];
-            Spike { x: (42.0 * a.cos()).floor() as i32, z: (42.0 * a.sin()).floor() as i32, radius: 2 + size / 3, height: 76 + size * 3, guarded: size == 1 || size == 2 }
+            Spike {
+                x: (42.0 * a.cos()).floor() as i32,
+                z: (42.0 * a.sin()).floor() as i32,
+                radius: 2 + size / 3,
+                height: 76 + size * 3,
+                guarded: size == 1 || size == 2,
+            }
         })
         .collect()
 }
@@ -429,7 +447,13 @@ impl EndSpike {
         let mut spikes = Vec::new();
         for s in a {
             let gi = |k: &str| -> PResult<i32> { if s.get(k).is_some() { get_i32(s, k) } else { Ok(0) } };
-            spikes.push(Spike { x: gi("centerX")?, z: gi("centerZ")?, radius: gi("radius")?, height: gi("height")?, guarded: opt_bool(s, "guarded", false)? });
+            spikes.push(Spike {
+                x: gi("centerX")?,
+                z: gi("centerZ")?,
+                radius: gi("radius")?,
+                height: gi("height")?,
+                guarded: opt_bool(s, "guarded", false)?,
+            });
         }
         Ok(EndSpike {
             spikes,

@@ -181,7 +181,8 @@ async fn bots(mut a: Args) -> Result<()> {
         } else {
             bot::Plan::Idle
         };
-        let cfg = bot::BotConfig { host: host.clone(), port, name: format!("Bot{i}"), view_distance: view, plan, desired_chunks_per_tick: 64.0 };
+        let cfg =
+            bot::BotConfig { host: host.clone(), port, name: format!("Bot{i}"), view_distance: view, plan, desired_chunks_per_tick: 64.0 };
         let live = Arc::new(bot::BotLive::default());
         lives.push(live.clone());
         hs.push(tokio::spawn(bot::run_bot(cfg, live, rx.clone(), false)));
@@ -205,9 +206,9 @@ async fn soak(mut a: Args) -> Result<()> {
     };
     let self_exe = std::env::current_exe()?;
     let bin_dir = self_exe.parent().ok_or_else(|| anyhow!("no exe dir"))?.to_path_buf();
-    let mix = qa::parse_mix(&a.opt("--mix").unwrap_or_else(|| {
-        "explorer=4,miner=4,builder=4,fighter=4,redstoner=2,chatter=3,afk=2,churn=3".into()
-    }))?;
+    let mix = qa::parse_mix(
+        &a.opt("--mix").unwrap_or_else(|| "explorer=4,miner=4,builder=4,fighter=4,redstoner=2,chatter=3,afk=2,churn=3".into()),
+    )?;
     let opts = qa::SoakOpts {
         imp,
         minutes: a.num("--minutes", 60.0)?,
@@ -272,7 +273,17 @@ async fn run(mut a: Args) -> Result<()> {
     let worldgen_diff = bin_dir.join("mc-worldgen-diff");
     let run_id = format!("{}-{}", sc.name, chrono::Local::now().format("%Y%m%d-%H%M%S"));
     let started = chrono::Local::now();
-    let mut ctx = workloads::Ctx::new(sc.clone(), root.clone(), out_dir.clone(), run_id.clone(), server_jar.clone(), mcrs_bin.clone(), java.clone(), self_exe, worldgen_diff)?;
+    let mut ctx = workloads::Ctx::new(
+        sc.clone(),
+        root.clone(),
+        out_dir.clone(),
+        run_id.clone(),
+        server_jar.clone(),
+        mcrs_bin.clone(),
+        java.clone(),
+        self_exe,
+        worldgen_diff,
+    )?;
     ctx.log(&format!("run {run_id}: scenario {}, scope memory limits: {}", scenario_path.display(), ctx.use_scope));
     if sc.implementations.contains(&Impl::Java) {
         server::prepare_java_cache(&java, &server_jar, &ctx.java_cache)?;
@@ -305,10 +316,13 @@ async fn run(mut a: Args) -> Result<()> {
         sc.noisy_background_cores,
         if ctx.noisy_workloads.is_empty() { "none".to_owned() } else { ctx.noisy_workloads.join(", ") }
     );
-    let mut props = server::base_properties(&sc.seed, sc.view_distance, sc.simulation_distance, sc.port, sc.mgmt_port, "<random 40-char secret>");
+    let mut props =
+        server::base_properties(&sc.seed, sc.view_distance, sc.simulation_distance, sc.port, sc.mgmt_port, "<random 40-char secret>");
     props.insert("view-distance".into(), "<per workload>".into());
     let memory_limit = match (&sc.memory_max, ctx.use_scope) {
-        (Some(m), true) => format!("systemd user scope MemoryMax={m}, MemorySwapMax=0 (both servers); Java heap {}", sc.java_args.join(" ")),
+        (Some(m), true) => {
+            format!("systemd user scope MemoryMax={m}, MemorySwapMax=0 (both servers); Java heap {}", sc.java_args.join(" "))
+        }
         (Some(m), false) => format!("requested MemoryMax={m} but systemd-run --user --scope is unavailable: NO cgroup limit applied"),
         (None, _) => "none".into(),
     };
@@ -338,10 +352,10 @@ async fn run(mut a: Args) -> Result<()> {
         "mcrs_source": mcrs_source,
         "mcrs_toml": workloads::MCRS_TOML,
         "bot_behaviour": "offline-mode login, ClientInformation with the workload's view distance, answers keep-alive/ping/teleport, \
-chunk_batch_received with desired_chunks_per_tick = 64; client_tick_end every tick; walking bots start after their initial view arrived and send move_player_pos every \
-move_interval_ticks ticks (default 10 = 2 Hz, 5 blocks per packet = 10 blocks/s) at y = fly_y in creative flight; the \
-walking bots are first teleported (console `tp`) to (0.5, fly_y, 0.5) so both servers see identical paths; the explorer is \
-teleported with console `tp` through waypoints around chunk explore.origin; chunk packets are not decoded beyond their coordinates",
+    chunk_batch_received with desired_chunks_per_tick = 64; client_tick_end every tick; walking bots start after their initial view arrived and send move_player_pos every \
+    move_interval_ticks ticks (default 10 = 2 Hz, 5 blocks per packet = 10 blocks/s) at y = fly_y in creative flight; the \
+    walking bots are first teleported (console `tp`) to (0.5, fly_y, 0.5) so both servers see identical paths; the explorer is \
+    teleported with console `tp` through waypoints around chunk explore.origin; chunk packets are not decoded beyond their coordinates",
         "load_summary": load_summary,
         "noisy_workloads": ctx.noisy_workloads,
         "noisy_threshold_cores": sc.noisy_background_cores,
@@ -359,7 +373,11 @@ mcrs:metrics 1200-tick window). The machine was shared with other agents' builds
         ("tick", "TPS / MSPT idle and with players", &["tick-idle", "players"]),
         ("network", "Network bandwidth", &["network"]),
         ("lifecycle", "Startup, save and stop", &["lifecycle"]),
-        ("realistic", "Realistic persona workloads", &["realistic-v10", "realistic-v32", "realistic-v8", "realistic-v12", "realistic-v16", "realistic-lifecycle"]),
+        (
+            "realistic",
+            "Realistic persona workloads",
+            &["realistic-v10", "realistic-v32", "realistic-v8", "realistic-v12", "realistic-v16", "realistic-lifecycle"],
+        ),
     ];
     let all = ctx.rec.metrics();
     std::fs::create_dir_all(&out_dir)?;

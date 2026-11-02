@@ -74,9 +74,7 @@ pub fn feedback(g: &Game, src: Source, c: Component, broadcast: bool) {
             Source::Console => "Server".to_owned(),
             Source::Player(i) => g.players[i].profile.name.clone(),
         };
-        let admin = Component::translatable("chat.type.admin", vec![Component::text(name.clone()), c.clone()])
-            .color("gray")
-            .italic(true);
+        let admin = Component::translatable("chat.type.admin", vec![Component::text(name.clone()), c.clone()]).color("gray").italic(true);
         for (j, p) in g.players.iter().enumerate() {
             if Source::Player(j) != src && p.op_level >= GAMEMASTERS {
                 p.system_message(admin.clone());
@@ -572,13 +570,7 @@ fn cmd_list(ctx: &mut Ctx<'_>, args: &[&str]) -> R {
         .iter()
         .map(|p| if args.first() == Some(&"uuids") { format!("{} ({})", p.profile.name, p.profile.id) } else { p.profile.name.clone() })
         .collect();
-    ctx.ok(
-        tr(
-            "commands.list.players",
-            vec![t(names.len().to_string()), t(max.to_string()), t(names.join(", "))],
-        ),
-        false,
-    );
+    ctx.ok(tr("commands.list.players", vec![t(names.len().to_string()), t(max.to_string()), t(names.join(", "))]), false);
     Ok(())
 }
 
@@ -634,9 +626,7 @@ fn reason_after(rest: &str, first: &str) -> Option<String> {
 
 fn cmd_kick(ctx: &mut Ctx<'_>, args: &[&str], rest: &str) -> R {
     let Some(a) = args.first() else { return Err(usage("/kick <targets> [reason]")) };
-    let reason = reason_after(rest, a)
-        .map(Component::text)
-        .unwrap_or_else(|| tr("multiplayer.disconnect.kicked", vec![]));
+    let reason = reason_after(rest, a).map(Component::text).unwrap_or_else(|| tr("multiplayer.disconnect.kicked", vec![]));
     let mut who = targets(ctx, a)?;
     who.sort_unstable();
     for i in who.into_iter().rev() {
@@ -663,10 +653,7 @@ fn cmd_ban(ctx: &mut Ctx<'_>, args: &[&str], rest: &str) -> R {
             reason: reason.clone(),
         });
         let _ = ctx.g.shared.lists.lock().banned_players.save();
-        ctx.g.shared.notify(
-            "minecraft:notification/bans/added",
-            serde_json::json!({ "player": { "id": id.to_string(), "name": name } }),
-        );
+        ctx.g.shared.notify("minecraft:notification/bans/added", serde_json::json!({ "player": { "id": id.to_string(), "name": name } }));
         ctx.ok(tr("commands.ban.success", vec![t(name.clone()), t(reason.clone())]), true);
         if let Some(i) = ctx.g.players.iter().position(|p| p.profile.id == id) {
             ctx.g.players[i].out.disconnect(tr("multiplayer.disconnect.banned", vec![]));
@@ -693,8 +680,7 @@ fn cmd_ban_ip(ctx: &mut Ctx<'_>, args: &[&str], rest: &str) -> R {
         reason: reason.clone(),
     });
     let _ = ctx.g.shared.lists.lock().banned_ips.save();
-    let mut victims: Vec<usize> =
-        ctx.g.players.iter().enumerate().filter(|(_, p)| p.addr.ip().to_string() == ip).map(|(i, _)| i).collect();
+    let mut victims: Vec<usize> = ctx.g.players.iter().enumerate().filter(|(_, p)| p.addr.ip().to_string() == ip).map(|(i, _)| i).collect();
     ctx.ok(tr("commands.banip.success", vec![t(ip.clone()), t(reason)]), true);
     victims.sort_unstable();
     for i in victims.into_iter().rev() {
@@ -892,8 +878,11 @@ fn cmd_clear(ctx: &mut Ctx<'_>, args: &[&str]) -> R {
             tr("clear.failed.multiple", vec![t(who.len().to_string())])
         });
     }
-    let (single, multiple) =
-        if max == 0 { ("commands.clear.test.single", "commands.clear.test.multiple") } else { ("commands.clear.success.single", "commands.clear.success.multiple") };
+    let (single, multiple) = if max == 0 {
+        ("commands.clear.test.single", "commands.clear.test.multiple")
+    } else {
+        ("commands.clear.success.single", "commands.clear.success.multiple")
+    };
     let msg = if hit.len() == 1 {
         tr(single, vec![t(total.to_string()), t(ctx.g.players[hit[0]].profile.name.clone())])
     } else {
@@ -1086,8 +1075,16 @@ mod tests {
     fn parser_names_exist() {
         let reg = &mc_data::registries::COMMAND_ARGUMENT_TYPE;
         for n in [
-            "brigadier:string", "brigadier:integer", "brigadier:bool", "minecraft:entity", "minecraft:game_profile",
-            "minecraft:vec3", "minecraft:message", "minecraft:gamemode", "minecraft:time", "minecraft:item_stack",
+            "brigadier:string",
+            "brigadier:integer",
+            "brigadier:bool",
+            "minecraft:entity",
+            "minecraft:game_profile",
+            "minecraft:vec3",
+            "minecraft:message",
+            "minecraft:gamemode",
+            "minecraft:time",
+            "minecraft:item_stack",
             "minecraft:item_predicate",
         ] {
             assert!(reg.id_of(n).is_some(), "{n} missing from command_argument_type");
@@ -1164,7 +1161,10 @@ mod tests {
                         "minecraft:time" => {
                             r.i32().unwrap();
                         }
-                        "minecraft:resource_or_tag" | "minecraft:resource_or_tag_key" | "minecraft:resource" | "minecraft:resource_key"
+                        "minecraft:resource_or_tag"
+                        | "minecraft:resource_or_tag_key"
+                        | "minecraft:resource"
+                        | "minecraft:resource_key"
                         | "minecraft:resource_selector" => {
                             r.string(32767).unwrap();
                         }

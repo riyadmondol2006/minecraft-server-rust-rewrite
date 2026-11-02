@@ -120,8 +120,19 @@ pub fn open_text_edit(ctx: &mut Ctx, player: usize, pos: BlockPos, front: bool) 
 }
 
 /// Text component style keys (vanilla `Style` codec fields).
-const STYLE_KEYS: [&str; 11] =
-    ["color", "shadow_color", "bold", "italic", "underlined", "strikethrough", "obfuscated", "click_event", "hover_event", "insertion", "font"];
+const STYLE_KEYS: [&str; 11] = [
+    "color",
+    "shadow_color",
+    "bold",
+    "italic",
+    "underlined",
+    "strikethrough",
+    "obfuscated",
+    "click_event",
+    "hover_event",
+    "insertion",
+    "font",
+];
 
 /// vanilla `SignText.hasEditableText`: every line empty or plain literal text.
 fn has_editable_text(text: Option<&mc_nbt::Compound>) -> bool {
@@ -132,9 +143,23 @@ fn has_editable_text(text: Option<&mc_nbt::Compound>) -> bool {
             let inner = if c.len() == 1 { c.get("") } else { None };
             match inner {
                 Some(Tag::String(_)) => true,
-                Some(Tag::Compound(ic)) => !ic.contains_key("translate") && !ic.contains_key("score") && !ic.contains_key("selector") && !ic.contains_key("keybind") && !ic.contains_key("nbt") && !ic.contains_key("object"),
+                Some(Tag::Compound(ic)) => {
+                    !ic.contains_key("translate")
+                        && !ic.contains_key("score")
+                        && !ic.contains_key("selector")
+                        && !ic.contains_key("keybind")
+                        && !ic.contains_key("nbt")
+                        && !ic.contains_key("object")
+                }
                 Some(_) => false,
-                None => !c.contains_key("translate") && !c.contains_key("score") && !c.contains_key("selector") && !c.contains_key("keybind") && !c.contains_key("nbt") && !c.contains_key("object"),
+                None => {
+                    !c.contains_key("translate")
+                        && !c.contains_key("score")
+                        && !c.contains_key("selector")
+                        && !c.contains_key("keybind")
+                        && !c.contains_key("nbt")
+                        && !c.contains_key("object")
+                }
             }
         }
         _ => false,
@@ -179,7 +204,9 @@ pub fn update_sign_text(ctx: &mut Ctx, player: usize, pos: BlockPos, front: bool
         let line = strip_formatting(line);
         // vanilla: Component.literal(line).setStyle(old line's style)
         let style: Vec<(String, Tag)> = match old.get(i) {
-            Some(Tag::Compound(c)) => c.iter().filter(|(k, _)| STYLE_KEYS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect(),
+            Some(Tag::Compound(c)) => {
+                c.iter().filter(|(k, _)| STYLE_KEYS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect()
+            }
             _ => Vec::new(),
         };
         if style.is_empty() {
@@ -217,7 +244,11 @@ impl BlockBehaviour for Sign {
         let pos = place.clicked_pos();
         let water = placement_waterlogged(ctx, pos);
         match self.0 {
-            Kind::Standing => Some(b.default_state().with_prop("rotation", &rotation_segment(place.rotation() + 180.0).to_string()).with_bool("waterlogged", water)),
+            Kind::Standing => Some(
+                b.default_state()
+                    .with_prop("rotation", &rotation_segment(place.rotation() + 180.0).to_string())
+                    .with_bool("waterlogged", water),
+            ),
             Kind::Wall => {
                 let mut s = b.default_state();
                 for d in place.nearest_looking_directions() {
@@ -253,7 +284,16 @@ impl BlockBehaviour for Sign {
         if dies { BlockState::AIR } else { state }
     }
     /// vanilla SignBlock.useItemOn: applicators (dye, ink, honeycomb) are agent C's.
-    fn use_item_on(&self, item: &crate::item::ItemStack, _s: BlockState, _ctx: &mut Ctx, _p: BlockPos, _pl: usize, _m: bool, _h: &BlockHit) -> InteractionResult {
+    fn use_item_on(
+        &self,
+        item: &crate::item::ItemStack,
+        _s: BlockState,
+        _ctx: &mut Ctx,
+        _p: BlockPos,
+        _pl: usize,
+        _m: bool,
+        _h: &BlockHit,
+    ) -> InteractionResult {
         if !item.is_empty() && registry::item_is_instance(item.item, "SignApplicator") {
             tracing::warn!("unimplemented: sign applicators (dye/glow ink/honeycomb)");
         }
@@ -261,7 +301,9 @@ impl BlockBehaviour for Sign {
     }
     fn use_without_item(&self, _state: BlockState, ctx: &mut Ctx, pos: BlockPos, player: usize, _hit: &BlockHit) -> InteractionResult {
         let uuid = ctx.players[player].profile.id;
-        let Some(sign) = ctx.level.block_entity(pos).and_then(|be| be.logic_as::<SignBlockEntity>()) else { return InteractionResult::Pass };
+        let Some(sign) = ctx.level.block_entity(pos).and_then(|be| be.logic_as::<SignBlockEntity>()) else {
+            return InteractionResult::Pass;
+        };
         let (waxed, editor) = (sign.is_waxed, sign.player_who_may_edit);
         let front = player_faces_front(ctx, pos, player);
         let editable = has_editable_text(if front { sign.front_text.as_ref() } else { sign.back_text.as_ref() });

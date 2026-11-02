@@ -135,7 +135,8 @@ impl MoveControl {
                 let shape = crate::block::collision_shape(bs, pos, &Default::default());
                 let shape_top = shape.bounds().map(|b| b.max[1]);
                 let w = e.dims()[0];
-                let doors_or_fences = crate::block::tags::state_has(bs, "minecraft:doors") || crate::block::tags::state_has(bs, "minecraft:fences");
+                let doors_or_fences =
+                    crate::block::tags::state_has(bs, "minecraft:doors") || crate::block::tags::state_has(bs, "minecraft:fences");
                 let jump = (yd > step as f64 && xd * xd + zd * zd < (1.0f32.max(w)) as f64)
                     || (!shape.is_empty() && shape_top.is_some_and(|top| e.pos.y < top) && !doors_or_fences);
                 if jump {
@@ -172,12 +173,20 @@ impl LookControl {
         let yd = self.wanted.y - e.eye_y();
         let zd = self.wanted.z - e.pos.z;
         let sd = (xd * xd + zd * zd).sqrt();
-        if yd.abs() > 9.999999747378752E-6 || sd.abs() > 9.999999747378752E-6 { Some((-(mth_atan2(yd, sd) * 57.2957763671875)) as f32) } else { None }
+        if yd.abs() > 9.999999747378752E-6 || sd.abs() > 9.999999747378752E-6 {
+            Some((-(mth_atan2(yd, sd) * 57.2957763671875)) as f32)
+        } else {
+            None
+        }
     }
     fn y_rot_d(&self, e: &EntityBase) -> Option<f32> {
         let xd = self.wanted.x - e.pos.x;
         let zd = self.wanted.z - e.pos.z;
-        if zd.abs() > 9.999999747378752E-6 || xd.abs() > 9.999999747378752E-6 { Some((mth_atan2(zd, xd) * 57.2957763671875) as f32 - 90.0) } else { None }
+        if zd.abs() > 9.999999747378752E-6 || xd.abs() > 9.999999747378752E-6 {
+            Some((mth_atan2(zd, xd) * 57.2957763671875) as f32 - 90.0)
+        } else {
+            None
+        }
     }
     /// vanilla LookControl.tick (`nav_done` for clampHeadRotationToBody, `max_head_y_rot`)
     pub fn tick(&mut self, e: &mut EntityBase, nav_done: bool, max_head_y_rot: f32, reset_x_rot: bool) {
@@ -262,5 +271,6 @@ pub fn mob_look_at(e: &mut EntityBase, target: Vec3, target_eye_y: f64, y_max: f
 /// vanilla MoveControl.isWalkable helper: the walk evaluator's path type at (x+dx, blockY, z+dz).
 pub fn is_walkable(e: &EntityBase, ctx: &Ctx, dx: f32, dz: f32) -> bool {
     let p = BlockPos::new(floor(e.pos.x + dx as f64), floor(e.pos.y), floor(e.pos.z + dz as f64));
-    crate::entity::ai::nav::walk::path_type_static(&*ctx.level, ctx.level.dim.min_y, p.x, p.y, p.z) == crate::entity::ai::nav::PathType::Walkable
+    crate::entity::ai::nav::walk::path_type_static(&*ctx.level, ctx.level.dim.min_y, p.x, p.y, p.z)
+        == crate::entity::ai::nav::PathType::Walkable
 }

@@ -680,10 +680,7 @@ mod tests {
             assert_eq!(varint_len(v), bytes.len());
             assert_eq!(Reader::new(bytes).varint().unwrap(), v);
         }
-        assert!(matches!(
-            Reader::new(&[0x80, 0x80, 0x80, 0x80, 0x80, 0x01]).varint(),
-            Err(ProtoError::VarIntTooBig)
-        ));
+        assert!(matches!(Reader::new(&[0x80, 0x80, 0x80, 0x80, 0x80, 0x01]).varint(), Err(ProtoError::VarIntTooBig)));
         assert!(matches!(Reader::new(&[0x80]).varint(), Err(ProtoError::Eof { .. })));
     }
 

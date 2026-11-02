@@ -22,13 +22,19 @@ use crate::predicate::entity::DamageSourceSnapshot;
 fn table_arg(c: &ParsedContext, name: &str) -> CResult2<(Arc<LootTable>, Option<String>)> {
     let res = crate::item::resources::get();
     match arg(c, name)? {
-        Arg::Id(id) => res.loot.tables.get(id).cloned().map(|t| (t, Some(id.clone()))).ok_or_else(|| {
-            tr("argument.resource_or_id.no_such_element", vec![t(id.clone()), t("minecraft:loot_table")])
-        }),
+        Arg::Id(id) => res
+            .loot
+            .tables
+            .get(id)
+            .cloned()
+            .map(|t| (t, Some(id.clone())))
+            .ok_or_else(|| tr("argument.resource_or_id.no_such_element", vec![t(id.clone()), t("minecraft:loot_table")])),
         Arg::Inline(tag) => {
             let tags = crate::predicate::Tags::from_resources(&res);
             let json = crate::item::json_nbt::nbt_to_json(tag);
-            crate::loot::parse_table(&json, &tags).map(|t| (Arc::new(t), None)).map_err(|m| tr("argument.resource_or_id.failed_to_parse", vec![t(m)]))
+            crate::loot::parse_table(&json, &tags)
+                .map(|t| (Arc::new(t), None))
+                .map_err(|m| tr("argument.resource_or_id.failed_to_parse", vec![t(m)]))
         }
         _ => Err(not_implemented("loot table argument")),
     }
@@ -144,11 +150,7 @@ pub fn loot(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> Re
                 attacking_entity: killer.clone(),
                 direct_attacking_entity: killer.clone(),
                 last_damage_player: killer_player,
-                damage_source: Some(DamageSourceSnapshot {
-                    damage_type: "minecraft:magic".into(),
-                    direct: None,
-                    causing: None,
-                }),
+                damage_source: Some(DamageSourceSnapshot { damage_type: "minecraft:magic".into(), direct: None, causing: None }),
                 ..Default::default()
             };
             let mut ctx = g.ctx(s.level);
@@ -189,7 +191,10 @@ pub fn loot(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> Re
     };
     // vanilla CommandResponseTracker.sendFeedback (with the table id for mine/kill)
     let msg = match (used.len(), &table_id) {
-        (1, None) => Component::translatable("commands.drop.success.single", vec![t(used[0].get_count().to_string()), super::cmds::item_display(&used[0])]),
+        (1, None) => Component::translatable(
+            "commands.drop.success.single",
+            vec![t(used[0].get_count().to_string()), super::cmds::item_display(&used[0])],
+        ),
         (n, None) => Component::translatable("commands.drop.success.multiple", vec![t(n.to_string())]),
         (1, Some(id)) => Component::translatable(
             "commands.drop.success.single_with_table",

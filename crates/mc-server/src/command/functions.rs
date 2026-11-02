@@ -80,7 +80,10 @@ pub fn parse_lines(id: &str, text: &str) -> Result<Function, String> {
             lines.push(Line::Macro(parse_macro(m).map_err(|e| format!("line {}: {e}", first + 1))?));
         } else {
             if line.starts_with('/') {
-                return Err(format!("Unknown or invalid command '{line}' on line {} (if you intended to make a comment, use '#' not '/')", first + 1));
+                return Err(format!(
+                    "Unknown or invalid command '{line}' on line {} (if you intended to make a comment, use '#' not '/')",
+                    first + 1
+                ));
             }
             lines.push(Line::Plain(line));
         }
@@ -157,7 +160,13 @@ impl Functions {
                 }
             }
         }
-        fn resolve(name: &str, raw: &HashMap<String, Vec<(String, bool)>>, fs: &HashMap<String, Arc<Function>>, depth: usize, out: &mut Vec<String>) -> Result<(), String> {
+        fn resolve(
+            name: &str,
+            raw: &HashMap<String, Vec<(String, bool)>>,
+            fs: &HashMap<String, Arc<Function>>,
+            depth: usize,
+            out: &mut Vec<String>,
+        ) -> Result<(), String> {
             if depth > 64 {
                 return Err(format!("function tag {name} is recursive"));
             }
@@ -225,7 +234,10 @@ fn instantiate(f: &Function, args: Option<&Compound>) -> CResult<Vec<String>> {
                         Part::Text(t) => s.push_str(t),
                         Part::Var(v) => {
                             let Some(val) = args.and_then(|a| a.get(v)) else {
-                                return Err(tr("commands.function.error.missing_argument", vec![Component::text(f.id.clone()), Component::text(v.clone())]));
+                                return Err(tr(
+                                    "commands.function.error.missing_argument",
+                                    vec![Component::text(f.id.clone()), Component::text(v.clone())],
+                                ));
                             };
                             s.push_str(&stringify(val));
                         }

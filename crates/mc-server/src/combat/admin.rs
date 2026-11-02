@@ -80,7 +80,8 @@ pub fn spawnpoint(g: &mut Game, i: usize, dimension: &str, x: i32, y: i32, z: i3
     if g.level_index(&d).is_none() {
         return Err(format!("unknown dimension {d}"));
     }
-    g.players[i].combat.respawn = Some(super::RespawnConfig { dimension: d, pos: mc_protocol::types::BlockPos::new(x, y, z), yaw: 0.0, pitch: 0.0, forced: true });
+    g.players[i].combat.respawn =
+        Some(super::RespawnConfig { dimension: d, pos: mc_protocol::types::BlockPos::new(x, y, z), yaw: 0.0, pitch: 0.0, forced: true });
     Ok(())
 }
 

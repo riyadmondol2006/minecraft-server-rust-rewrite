@@ -69,13 +69,14 @@ fn parse_time(s: &str) -> Option<i64> {
 fn load_file(id: &Uuid) -> PlayerAdvancements {
     let mut pa = PlayerAdvancements { first_packet: true, ..Default::default() };
     let Some(p) = file(id).filter(|p| p.exists()) else { return pa };
-    let v: serde_json::Value = match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string())) {
-        Ok(v) => v,
-        Err(e) => {
-            tracing::error!("Couldn't parse player advancements in {}: {e}", p.display());
-            return pa;
-        }
-    };
+    let v: serde_json::Value =
+        match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string())) {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::error!("Couldn't parse player advancements in {}: {e}", p.display());
+                return pa;
+            }
+        };
     let res = manager();
     let m = &res.advancements;
     if let Some(o) = v.as_object() {

@@ -19,11 +19,26 @@ fn mspt(s: &mut Server) -> f64 {
 }
 
 fn bench(s: &mut Server, name: &str) -> (f64, f64) {
-    s.script(&["gamerule spawn_mobs false", "gamerule spawn_wandering_traders false", "gamerule max_entity_cramming 0", "time set 2000", "weather clear"]);
+    s.script(&[
+        "gamerule spawn_mobs false",
+        "gamerule spawn_wandering_traders false",
+        "gamerule max_entity_cramming 0",
+        "time set 2000",
+        "weather clear",
+    ]);
     std::thread::sleep(Duration::from_secs(2));
     let idle = mspt(s);
     // a village: 40 job sites and 40 beds in rows, 200 villagers between them
-    let jobs = ["minecraft:lectern", "minecraft:barrel", "minecraft:smoker", "minecraft:blast_furnace", "minecraft:cartography_table", "minecraft:fletching_table", "minecraft:grindstone", "minecraft:loom"];
+    let jobs = [
+        "minecraft:lectern",
+        "minecraft:barrel",
+        "minecraft:smoker",
+        "minecraft:blast_furnace",
+        "minecraft:cartography_table",
+        "minecraft:fletching_table",
+        "minecraft:grindstone",
+        "minecraft:loom",
+    ];
     for k in 0..40 {
         let x = -20 + k;
         s.console(&format!("setblock {x} -60 -12 {}", jobs[k as usize % jobs.len()]));

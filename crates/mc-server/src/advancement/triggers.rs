@@ -12,7 +12,8 @@ use crate::item::ItemStack;
 pub fn inventory_changed(ctx: &mut Ctx, player: usize, changed: &ItemStack) {
     // vanilla Inventory: 36 main/hotbar + feet, legs, chest, head, offhand
     let p = &ctx.players[player];
-    let slots: Vec<&ItemStack> = (9..45).chain(5..9).chain(std::iter::once(crate::game::player::OFFHAND_SLOT)).map(|i| &p.inventory[i]).collect();
+    let slots: Vec<&ItemStack> =
+        (9..45).chain(5..9).chain(std::iter::once(crate::game::player::OFFHAND_SLOT)).map(|i| &p.inventory[i]).collect();
     let (mut full, mut empty, mut occupied) = (0, 0, 0);
     for s in &slots {
         if s.is_empty() {
@@ -105,14 +106,22 @@ pub fn used_totem(ctx: &mut Ctx, player: usize, item: &ItemStack) {
 
 /// vanilla `CriteriaTriggers.ENCHANTED_ITEM.trigger(player, item, levels)`
 pub fn enchanted_item(ctx: &mut Ctx, player: usize, item: &ItemStack, levels: i32) {
-    trigger(ctx, player, "minecraft:enchanted_item", |_, c| {
-        matches!(&c.spec, Spec::EnchantedItem { item: p, levels: l } if p.as_ref().is_none_or(|p| p.test(item)) && l.matches(levels))
-    });
+    trigger(
+        ctx,
+        player,
+        "minecraft:enchanted_item",
+        |_, c| matches!(&c.spec, Spec::EnchantedItem { item: p, levels: l } if p.as_ref().is_none_or(|p| p.test(item)) && l.matches(levels)),
+    );
 }
 
 /// vanilla `CriteriaTriggers.BREWED_POTION.trigger(player, potion)`
 pub fn brewed_potion(ctx: &mut Ctx, player: usize, potion: Option<&str>) {
-    trigger(ctx, player, "minecraft:brewed_potion", |_, c| matches!(&c.spec, Spec::BrewedPotion(p) if p.is_none() || p.as_deref() == potion));
+    trigger(
+        ctx,
+        player,
+        "minecraft:brewed_potion",
+        |_, c| matches!(&c.spec, Spec::BrewedPotion(p) if p.is_none() || p.as_deref() == potion),
+    );
 }
 
 /// vanilla `CriteriaTriggers.CONSTRUCT_BEACON.trigger(player, levels)`
@@ -122,15 +131,23 @@ pub fn construct_beacon(ctx: &mut Ctx, player: usize, levels: i32) {
 
 /// vanilla `CriteriaTriggers.CHANGED_DIMENSION.trigger(player, from, to)`
 pub fn changed_dimension(ctx: &mut Ctx, player: usize, from: &str, to: &str) {
-    trigger(ctx, player, "minecraft:changed_dimension", |_, c| {
-        matches!(&c.spec, Spec::ChangedDimension { from: f, to: t } if f.as_deref().is_none_or(|f| f == from) && t.as_deref().is_none_or(|t| t == to))
-    });
+    trigger(
+        ctx,
+        player,
+        "minecraft:changed_dimension",
+        |_, c| matches!(&c.spec, Spec::ChangedDimension { from: f, to: t } if f.as_deref().is_none_or(|f| f == from) && t.as_deref().is_none_or(|t| t == to)),
+    );
 }
 
 /// vanilla `KilledTrigger.trigger(player, entity, source)` for `player_killed_entity` (agent A
 /// calls this with the victim's loot snapshot; `killing_blow` damage predicates are not
 /// evaluated yet: criteria with one never match).
-pub fn player_killed_entity(ctx: &mut Ctx, player: usize, victim: std::sync::Arc<crate::predicate::entity::EntitySnapshot>, at: mc_protocol::types::Vec3) {
+pub fn player_killed_entity(
+    ctx: &mut Ctx,
+    player: usize,
+    victim: std::sync::Arc<crate::predicate::entity::EntitySnapshot>,
+    at: mc_protocol::types::Vec3,
+) {
     let res = crate::item::resources::get();
     trigger(ctx, player, "minecraft:player_killed_entity", |ctx, c| {
         let Spec::Killed { entity, killing_blow } = &c.spec else { return false };
@@ -149,7 +166,12 @@ pub fn player_killed_entity(ctx: &mut Ctx, player: usize, victim: std::sync::Arc
 
 /// vanilla `TradeTrigger.trigger(player, villager, result)` (`EntityPredicate.createContext`:
 /// the villager as `this`, the player's position as origin)
-pub fn villager_trade(ctx: &mut Ctx, player: usize, villager: std::sync::Arc<crate::predicate::entity::EntitySnapshot>, result: &ItemStack) {
+pub fn villager_trade(
+    ctx: &mut Ctx,
+    player: usize,
+    villager: std::sync::Arc<crate::predicate::entity::EntitySnapshot>,
+    result: &ItemStack,
+) {
     let res = crate::item::resources::get();
     let at = ctx.players[player].pos;
     trigger(ctx, player, "minecraft:villager_trade", |ctx, c| {

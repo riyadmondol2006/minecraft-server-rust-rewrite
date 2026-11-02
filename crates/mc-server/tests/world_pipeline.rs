@@ -246,7 +246,11 @@ fn pregen_10k_keeps_tps() {
     let srv = Server::start(dir.path(), port, mgmt, &jar, "level-seed=987654321\nview-distance=8\nsimulation-distance=6\n", threads);
     let mut p = join(port, "Watcher");
     play(&mut p, 2000);
-    let r = ws_call(mgmt, "mcrs:pregen/start", serde_json::json!([{ "dimension": "minecraft:overworld", "center_x": 300, "center_z": 300, "radius_chunks": radius }]));
+    let r = ws_call(
+        mgmt,
+        "mcrs:pregen/start",
+        serde_json::json!([{ "dimension": "minecraft:overworld", "center_x": 300, "center_z": 300, "radius_chunks": radius }]),
+    );
     let id = r["result"]["id"].as_u64().expect("task id");
     let started = Instant::now();
     let mut peak_rss = 0f64;

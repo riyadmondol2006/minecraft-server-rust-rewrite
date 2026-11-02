@@ -150,9 +150,12 @@ fn dispense_item(ctx: &mut Ctx, pos: BlockPos, state: BlockState, results: ItemS
         let at = Vec3::new(center.x + 0.7 * sx as f64, center.y + 0.7 * sy as f64, center.z + 0.7 * sz as f64);
         crate::block::dispenser::spawn_item(ctx, remaining, 6, dir, at);
         // AABB.ofSize(center, 17, 17, 17); getEntitiesOfClass skips spectators
-        let area = crate::physics::Aabb::new(center.x - 8.5, center.y - 8.5, center.z - 8.5, center.x + 8.5, center.y + 8.5, center.z + 8.5);
-        let items = ctx.level.block_entity(pos).and_then(|b| b.logic_as::<CrafterBlockEntity>()).map(|c| c.items.clone()).unwrap_or_default();
-        let near: Vec<usize> = ctx.level_players().filter(|&i| !ctx.players[i].is_spectator() && ctx.players[i].bounding_box().intersects(&area)).collect();
+        let area =
+            crate::physics::Aabb::new(center.x - 8.5, center.y - 8.5, center.z - 8.5, center.x + 8.5, center.y + 8.5, center.z + 8.5);
+        let items =
+            ctx.level.block_entity(pos).and_then(|b| b.logic_as::<CrafterBlockEntity>()).map(|c| c.items.clone()).unwrap_or_default();
+        let near: Vec<usize> =
+            ctx.level_players().filter(|&i| !ctx.players[i].is_spectator() && ctx.players[i].bounding_box().intersects(&area)).collect();
         for i in near {
             crate::advancement::triggers::crafter_recipe_crafted(ctx, i, recipe, &items);
         }
@@ -198,7 +201,12 @@ mod tests {
         let Some(mut w) = TestWorld::flat(1) else { return };
         let y = -60;
         let planks = |s: u8| format!("{{Slot:{s}b,id:\"minecraft:oak_planks\",count:2}}");
-        w.set(0, y, 0, &format!("minecraft:crafter[orientation=east_up]{{Items:[{},{},{},{}]}}", planks(0), planks(1), planks(3), planks(4)));
+        w.set(
+            0,
+            y,
+            0,
+            &format!("minecraft:crafter[orientation=east_up]{{Items:[{},{},{},{}]}}", planks(0), planks(1), planks(3), planks(4)),
+        );
         w.set(1, y, 0, "minecraft:chest");
         w.set(-1, y, 0, "minecraft:redstone_block");
         assert!(props::TRIGGERED.bool(w.block(0, y, 0)), "crafter triggered: {}", w.state_string(0, y, 0));

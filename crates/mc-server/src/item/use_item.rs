@@ -182,7 +182,11 @@ pub fn start_using(ctx: &mut Ctx, player: usize, main_hand: bool) {
     let p = &mut ctx.players[player];
     p.combat.using_item = Some((main_hand, 0));
     p.entity_data_dirty = true;
-    ctx.game_event("minecraft:item_interact_start", pos_of(ctx.players[player].pos), Some(crate::block::game_event::EventSource::Player(player)));
+    ctx.game_event(
+        "minecraft:item_interact_start",
+        pos_of(ctx.players[player].pos),
+        Some(crate::block::game_event::EventSource::Player(player)),
+    );
 }
 
 /// vanilla `LivingEntity.stopUsingItem`
@@ -341,7 +345,11 @@ pub(crate) fn after_use_side_effects(ctx: &mut Ctx, player: usize, used: ItemSta
     if let Some(rem) = before.component("minecraft:use_remainder").map(|t| crate::item::json_nbt::nbt_to_json(&t)) {
         let infinite = ctx.players[player].has_infinite_materials();
         if !infinite && result.get_count() < before.count {
-            let remainder = rem.get("convert_into").and_then(|v| crate::recipe::Template::parse(v).ok()).map(|t| t.create()).unwrap_or(ItemStack::EMPTY);
+            let remainder = rem
+                .get("convert_into")
+                .and_then(|v| crate::recipe::Template::parse(v).ok())
+                .map(|t| t.create())
+                .unwrap_or(ItemStack::EMPTY);
             if result.is_empty() {
                 result = remainder;
             } else if !remainder.is_empty() {
@@ -357,7 +365,8 @@ pub(crate) fn after_use_side_effects(ctx: &mut Ctx, player: usize, used: ItemSta
     if let Some(cd) = before.component("minecraft:use_cooldown").map(|t| crate::item::json_nbt::nbt_to_json(&t)) {
         let secs = cd.get("seconds").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         let ticks = crate::loot::java_d2i((secs * 20.0f32) as f64);
-        let group = cd.get("cooldown_group").and_then(|v| v.as_str()).map(mc_registry::qualified).unwrap_or_else(|| before.item_name().to_owned());
+        let group =
+            cd.get("cooldown_group").and_then(|v| v.as_str()).map(mc_registry::qualified).unwrap_or_else(|| before.item_name().to_owned());
         add_cooldown(ctx, player, &group, ticks);
     }
     result
@@ -417,7 +426,10 @@ fn on_consume(ctx: &mut Ctx, player: usize, _main_hand: bool, mut stack: ItemSta
         for e in stew.as_array().into_iter().flatten() {
             let Some(id) = e.get("id").and_then(|v| v.as_str()).and_then(crate::entity::effects::id_of) else { continue };
             let dur = e.get("duration").and_then(|v| v.as_i64()).unwrap_or(160) as i32;
-            crate::combat::player::add_effect(&mut ctx.players[player], crate::entity::effects::EffectInstance::new(id, dur, 0, false, true, true));
+            crate::combat::player::add_effect(
+                &mut ctx.players[player],
+                crate::entity::effects::EffectInstance::new(id, dur, 0, false, true, true),
+            );
         }
     }
     if stack.has_component("minecraft:ominous_bottle_amplifier") {
@@ -447,7 +459,11 @@ fn on_consume(ctx: &mut Ctx, player: usize, _main_hand: bool, mut stack: ItemSta
     }
     let drink = c.get("animation").and_then(|v| v.as_str()) == Some("drink");
     let pos = pos_of(ctx.players[player].pos);
-    ctx.game_event(if drink { "minecraft:drink" } else { "minecraft:eat" }, pos, Some(crate::block::game_event::EventSource::Player(player)));
+    ctx.game_event(
+        if drink { "minecraft:drink" } else { "minecraft:eat" },
+        pos,
+        Some(crate::block::game_event::EventSource::Player(player)),
+    );
     // vanilla stack.consume(1, user)
     if !ctx.players[player].has_infinite_materials() {
         stack.shrink(1);
@@ -600,17 +616,21 @@ pub fn use_item(ctx: &mut Ctx, player: usize, main_hand: bool) -> InteractionRes
     // (use_remainder, use_cooldown) on success
     let instantly = use_duration(&stack) <= 0;
     let (result, transformed) = item_use(ctx, player, main_hand, &stack);
-    let transformed = if instantly && matches!(result, InteractionResult::Success | InteractionResult::SuccessServer | InteractionResult::Consume) {
-        let base = transformed.unwrap_or_else(|| hand_item(ctx, player, main_hand));
-        Some(after_use_side_effects(ctx, player, base, &stack))
-    } else {
-        transformed
-    };
+    let transformed =
+        if instantly && matches!(result, InteractionResult::Success | InteractionResult::SuccessServer | InteractionResult::Consume) {
+            let base = transformed.unwrap_or_else(|| hand_item(ctx, player, main_hand));
+            Some(after_use_side_effects(ctx, player, base, &stack))
+        } else {
+            transformed
+        };
     let result_stack = match (result.consumes_action() && result != InteractionResult::Fail, transformed) {
         (true, Some(t)) => t,
         _ => hand_item(ctx, player, main_hand),
     };
-    let unchanged = result_stack == stack && result_stack.count == old_count && use_duration(&result_stack) <= 0 && result_stack.damage_value() == old_damage;
+    let unchanged = result_stack == stack
+        && result_stack.count == old_count
+        && use_duration(&result_stack) <= 0
+        && result_stack.damage_value() == old_damage;
     if unchanged {
         return result;
     }
@@ -620,7 +640,10 @@ pub fn use_item(ctx: &mut Ctx, player: usize, main_hand: bool) -> InteractionRes
     set_hand_item(ctx, player, main_hand, result_stack);
     if !is_using(ctx, player) {
         // vanilla inventoryMenu.sendAllDataToRemote
-        let mut m = std::mem::replace(&mut ctx.players[player].inventory_menu, crate::menu::Menu::new(0, crate::menu::MenuKind::Inventory, Vec::new()));
+        let mut m = std::mem::replace(
+            &mut ctx.players[player].inventory_menu,
+            crate::menu::Menu::new(0, crate::menu::MenuKind::Inventory, Vec::new()),
+        );
         m.send_all_data_to_remote(ctx, player);
         ctx.players[player].inventory_menu = m;
     } else {
@@ -652,8 +675,22 @@ fn item_use(ctx: &mut Ctx, player: usize, main_hand: bool, stack: &ItemStack) ->
             ("EggItem", ThrownKind::Egg, "minecraft:entity.egg.throw", sound_source::PLAYERS, 0.0, 1.5),
             ("EnderpearlItem", ThrownKind::EnderPearl, "minecraft:entity.ender_pearl.throw", sound_source::NEUTRAL, 0.0, 1.5),
             ("SplashPotionItem", ThrownKind::SplashPotion, "minecraft:entity.splash_potion.throw", sound_source::PLAYERS, -20.0, 0.5),
-            ("LingeringPotionItem", ThrownKind::LingeringPotion, "minecraft:entity.lingering_potion.throw", sound_source::NEUTRAL, -20.0, 0.5),
-            ("ExperienceBottleItem", ThrownKind::ExperienceBottle, "minecraft:entity.experience_bottle.throw", sound_source::NEUTRAL, -20.0, 0.7),
+            (
+                "LingeringPotionItem",
+                ThrownKind::LingeringPotion,
+                "minecraft:entity.lingering_potion.throw",
+                sound_source::NEUTRAL,
+                -20.0,
+                0.5,
+            ),
+            (
+                "ExperienceBottleItem",
+                ThrownKind::ExperienceBottle,
+                "minecraft:entity.experience_bottle.throw",
+                sound_source::NEUTRAL,
+                -20.0,
+                0.7,
+            ),
         ];
         for (c, kind, sound, source, y_offset, pow) in throwable {
             if class(stack, c) {
@@ -786,7 +823,13 @@ fn item_use(ctx: &mut Ctx, player: usize, main_hand: bool, stack: &ItemStack) ->
 }
 
 /// vanilla `Equippable.swapWithEquipmentSlot`
-fn swap_with_equipment_slot(ctx: &mut Ctx, player: usize, main_hand: bool, stack: &ItemStack, eq: &serde_json::Value) -> (InteractionResult, Option<ItemStack>) {
+fn swap_with_equipment_slot(
+    ctx: &mut Ctx,
+    player: usize,
+    main_hand: bool,
+    stack: &ItemStack,
+    eq: &serde_json::Value,
+) -> (InteractionResult, Option<ItemStack>) {
     let slot_name = eq.get("slot").and_then(|v| v.as_str()).unwrap_or("");
     let storage = match slot_name {
         "head" => 5,
@@ -799,7 +842,10 @@ fn swap_with_equipment_slot(ctx: &mut Ctx, player: usize, main_hand: bool, stack
     };
     // vanilla canUseSlot: players can use every humanoid slot; allowed_entities is not checked
     let current = ctx.players[player].inventory[storage].clone();
-    let binding = current.component("minecraft:enchantments").and_then(|t| t.as_compound().map(|c| c.contains_key("minecraft:binding_curse"))).unwrap_or(false);
+    let binding = current
+        .component("minecraft:enchantments")
+        .and_then(|t| t.as_compound().map(|c| c.contains_key("minecraft:binding_curse")))
+        .unwrap_or(false);
     if (binding && !ctx.players[player].is_creative()) || crate::item::same_item_same_components(stack, &current) {
         return (InteractionResult::Fail, None);
     }
@@ -813,7 +859,13 @@ fn swap_with_equipment_slot(ctx: &mut Ctx, player: usize, main_hand: bool, stack
     let infinite = ctx.players[player].is_creative();
     if stack.count <= 1 {
         // vanilla: swappedToHand = current (or the hand stack itself, cleared in survival)
-        let to_hand = if !current.is_empty() { current.clone() } else if infinite { stack.clone() } else { ItemStack::EMPTY };
+        let to_hand = if !current.is_empty() {
+            current.clone()
+        } else if infinite {
+            stack.clone()
+        } else {
+            ItemStack::EMPTY
+        };
         ctx.players[player].inventory[storage] = stack.clone();
         return (InteractionResult::Success, Some(to_hand));
     }

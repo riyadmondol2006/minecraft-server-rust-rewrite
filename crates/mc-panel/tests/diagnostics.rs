@@ -42,8 +42,13 @@ async fn bundle_download_tail_and_rbac() {
         format!("[10:00:00] [Server thread/INFO]: Starting minecraft server version 26.3\n[10:00:01] [Server thread/DEBUG]: dbg\n[10:05:00] [mcrs-net/WARN]: leaked {MGMT}\n[10:06:00] [Server thread/ERROR]: Encountered an unexpected exception\nmcrs panic: boom\n"),
     )
     .unwrap();
-    std::fs::write(dir.join("logs/debug.log"), format!("[2026-11-02 10:00:00.001] [Server thread/DEBUG] [mc_server::x]: {RCON}\n")).unwrap();
-    std::fs::write(dir.join("crash-reports/crash-2026-11-02_10.06.00-server.txt"), "---- Minecraft Crash Report ----\nDescription: Exception in server tick loop\n\nmcrs panic: boom\n").unwrap();
+    std::fs::write(dir.join("logs/debug.log"), format!("[2026-11-02 10:00:00.001] [Server thread/DEBUG] [mc_server::x]: {RCON}\n"))
+        .unwrap();
+    std::fs::write(
+        dir.join("crash-reports/crash-2026-11-02_10.06.00-server.txt"),
+        "---- Minecraft Crash Report ----\nDescription: Exception in server tick loop\n\nmcrs panic: boom\n",
+    )
+    .unwrap();
 
     // filters on the existing viewer endpoint
     let (s, v) = o.get("/instances/diag/logs/file?source=server&name=latest.log&level=warn").await;
@@ -99,7 +104,16 @@ async fn bundle_download_tail_and_rbac() {
         names.push(f.name().unwrap().to_string());
         f.read_to_string(&mut all).unwrap();
     }
-    for want in ["README.txt", "info.json", "config/server.properties", "config/mcrs.toml", "logs/latest.log", "logs/debug.log", "crash-reports/crash-2026-11-02_10.06.00-server.txt", "MANIFEST.txt"] {
+    for want in [
+        "README.txt",
+        "info.json",
+        "config/server.properties",
+        "config/mcrs.toml",
+        "logs/latest.log",
+        "logs/debug.log",
+        "crash-reports/crash-2026-11-02_10.06.00-server.txt",
+        "MANIFEST.txt",
+    ] {
         assert!(names.iter().any(|n| n == want), "missing {want}: {names:?}");
     }
     assert!(!all.contains("HTTPMARK"), "secret marker leaked into the bundle");

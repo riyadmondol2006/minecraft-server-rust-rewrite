@@ -3,9 +3,9 @@
 //! Regenerate with `tools/extract-data.sh path/to/server.jar`.
 
 pub mod block;
-pub mod registry;
 pub mod properties;
-pub use properties::{Aabb, FluidState, Item, EntityKind};
+pub mod registry;
+pub use properties::{Aabb, EntityKind, FluidState, Item};
 
 #[rustfmt::skip]
 pub mod generated {

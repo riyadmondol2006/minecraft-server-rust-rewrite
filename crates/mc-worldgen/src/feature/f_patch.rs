@@ -7,17 +7,17 @@ use std::sync::Arc;
 use mc_data::{Block, BlockState};
 use serde_json::Value;
 
-use super::blocks::{self, blk, Dir, Support, T};
+use super::blocks::{self, Dir, Support, T, blk};
 use super::jcoll::JavaPosSet;
 use super::predicate::{BlockList, BlockPredicate};
 use super::provider::Provider;
 use super::survive::can_attach_to;
 use super::{FeatureImpl, FeatureLoader, PlacedFeature};
-use crate::density::parse::{int_value, PResult};
 use crate::density::DfError;
+use crate::density::parse::{PResult, int_value};
 use crate::random::Rng;
-use crate::region::{WorldGenRegion, UPDATE_CLIENTS};
-use crate::valueprov::{get, get_f32, opt_bool, opt_i32, IntProvider};
+use crate::region::{UPDATE_CLIENTS, WorldGenRegion};
+use crate::valueprov::{IntProvider, get, get_f32, opt_bool, opt_i32};
 
 fn err<T>(m: impl Into<String>) -> PResult<T> {
     Err(DfError(m.into()))
@@ -131,7 +131,8 @@ impl VegetationPatch {
                 let by = py + iy;
                 let below = r.block(px, by, pz);
                 if r.is_empty_block(px, py, pz) && blocks::is_face_sturdy(below, outwards, Support::Full) {
-                    let depth = self.depth.sample(rnd) + if self.extra_bottom_block_chance > 0.0 && rnd.next_float() < self.extra_bottom_block_chance { 1 } else { 0 };
+                    let depth = self.depth.sample(rnd)
+                        + if self.extra_bottom_block_chance > 0.0 && rnd.next_float() < self.extra_bottom_block_chance { 1 } else { 0 };
                     if self.place_ground(r, rnd, (px, by, pz), depth) {
                         surface.insert((px, by, pz));
                     }
@@ -355,7 +356,15 @@ fn multiface_valid_for_placement(r: &WorldGenRegion, block: Block, old: BlockSta
 }
 
 /// vanilla `MultifaceBlock.getStateForPlacement(oldState, level, pos, direction)`.
-pub fn multiface_state_for_placement(r: &WorldGenRegion, block: Block, old: BlockState, x: i32, y: i32, z: i32, d: Dir) -> Option<BlockState> {
+pub fn multiface_state_for_placement(
+    r: &WorldGenRegion,
+    block: Block,
+    old: BlockState,
+    x: i32,
+    y: i32,
+    z: i32,
+    d: Dir,
+) -> Option<BlockState> {
     if !multiface_valid_for_placement(r, block, old, x, y, z, d) {
         return None;
     }
@@ -383,7 +392,15 @@ fn spreader_kind(block: Block) -> SpreaderKind {
 }
 
 /// `DefaultSpreaderConfig.stateCanBeReplaced` / sculk vein override.
-fn state_can_be_replaced(r: &WorldGenRegion, kind: SpreaderKind, block: Block, source: (i32, i32, i32), p: (i32, i32, i32), face: Dir, existing: BlockState) -> bool {
+fn state_can_be_replaced(
+    r: &WorldGenRegion,
+    kind: SpreaderKind,
+    block: Block,
+    source: (i32, i32, i32),
+    p: (i32, i32, i32),
+    face: Dir,
+    existing: BlockState,
+) -> bool {
     let b = blk();
     let default = |existing: BlockState| -> bool {
         existing.is_air() || existing.block() == block || (existing.block() == b.water && blocks::fluid_is_source(existing))
@@ -393,7 +410,10 @@ fn state_can_be_replaced(r: &WorldGenRegion, kind: SpreaderKind, block: Block, s
         SpreaderKind::SculkVein => {
             let (fx, fy, fz) = face.step();
             let against = r.block(p.0 + fx, p.1 + fy, p.2 + fz);
-            if against.block() == b.sculk || against.block() == b.sculk_catalyst || against.block() == Block::from_name("minecraft:moving_piston").unwrap_or(b.air) {
+            if against.block() == b.sculk
+                || against.block() == b.sculk_catalyst
+                || against.block() == Block::from_name("minecraft:moving_piston").unwrap_or(b.air)
+            {
                 return false;
             }
             let manhattan = (source.0 - p.0).abs() + (source.1 - p.1).abs() + (source.2 - p.2).abs();
@@ -469,7 +489,8 @@ pub fn spread_from_face_toward_direction(
     for t in types {
         let (p, f) = t.spread_pos(pos, spread, face);
         let existing = r.block(p.0, p.1, p.2);
-        if state_can_be_replaced(r, kind, block, pos, p, f, existing) && multiface_valid_for_placement(r, block, existing, p.0, p.1, p.2, f) {
+        if state_can_be_replaced(r, kind, block, pos, p, f, existing) && multiface_valid_for_placement(r, block, existing, p.0, p.1, p.2, f)
+        {
             found = Some((p, f));
             break;
         }
@@ -488,7 +509,14 @@ pub fn spread_from_face_toward_direction(
 }
 
 /// `MultifaceSpreader.spreadAll(state, level, pos, postProcess)`: number of successful spreads.
-pub fn spread_all(r: &mut WorldGenRegion, block: Block, types: &[SpreadType], state: BlockState, pos: (i32, i32, i32), post_process: bool) -> i64 {
+pub fn spread_all(
+    r: &mut WorldGenRegion,
+    block: Block,
+    types: &[SpreadType],
+    state: BlockState,
+    pos: (i32, i32, i32),
+    post_process: bool,
+) -> i64 {
     let mut n = 0;
     for face in Dir::ALL {
         if !can_spread_from(block, state, face) {
@@ -504,7 +532,15 @@ pub fn spread_all(r: &mut WorldGenRegion, block: Block, types: &[SpreadType], st
 }
 
 /// `MultifaceSpreader.spreadFromFaceTowardRandomDirection(state, level, pos, face, random, postProcess)`.
-pub fn spread_from_face_toward_random_direction(r: &mut WorldGenRegion, block: Block, state: BlockState, pos: (i32, i32, i32), face: Dir, rnd: &mut dyn Rng, post_process: bool) -> bool {
+pub fn spread_from_face_toward_random_direction(
+    r: &mut WorldGenRegion,
+    block: Block,
+    state: BlockState,
+    pos: (i32, i32, i32),
+    face: Dir,
+    rnd: &mut dyn Rng,
+    post_process: bool,
+) -> bool {
     let mut dirs = Dir::ALL;
     shuffle(&mut dirs, rnd);
     for spread in dirs {
@@ -561,7 +597,14 @@ impl MultifaceGrowth {
         v
     }
 
-    fn place_growth_if_possible(&self, r: &mut WorldGenRegion, p: (i32, i32, i32), old: BlockState, rnd: &mut dyn Rng, dirs: &[Dir]) -> bool {
+    fn place_growth_if_possible(
+        &self,
+        r: &mut WorldGenRegion,
+        p: (i32, i32, i32),
+        old: BlockState,
+        rnd: &mut dyn Rng,
+        dirs: &[Dir],
+    ) -> bool {
         for &d in dirs {
             let (dx, dy, dz) = d.step();
             let n = r.block(p.0 + dx, p.1 + dy, p.2 + dz);

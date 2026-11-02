@@ -280,7 +280,9 @@ impl LivingState {
     /// vanilla canBeAffected (entity type tags)
     pub fn can_be_affected(kind: mc_data::EntityKind, e: &EffectInstance) -> bool {
         // vanilla Spider.canBeAffected (cave spiders inherit it)
-        if e.effect == effects::id::POISON && (kind == crate::entity::types::kind("minecraft:spider") || kind == crate::entity::types::kind("minecraft:cave_spider")) {
+        if e.effect == effects::id::POISON
+            && (kind == crate::entity::types::kind("minecraft:spider") || kind == crate::entity::types::kind("minecraft:cave_spider"))
+        {
             return false;
         }
         // vanilla WitherSkeleton.canBeAffected
@@ -478,7 +480,9 @@ pub fn entity_has_tag(kind: mc_data::EntityKind, tag: &str) -> bool {
     static TAGS: OnceLock<HashMap<String, Vec<u32>>> = OnceLock::new();
     let tags = TAGS.get_or_init(|| {
         crate::data::installed()
-            .and_then(|d| d.registries.all_tags().get("minecraft:entity_type").map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()))
+            .and_then(|d| {
+                d.registries.all_tags().get("minecraft:entity_type").map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+            })
             .unwrap_or_default()
     });
     let t = mc_registry::qualified(tag.trim_start_matches('#'));

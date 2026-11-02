@@ -29,8 +29,12 @@ pub enum SkinCommand {
         /// Raw `targets` argument (selector, name or UUID), `None` = the sender.
         targets: Option<String>,
     },
-    Clear { targets: Option<String> },
-    Reset { targets: Option<String> },
+    Clear {
+        targets: Option<String>,
+    },
+    Reset {
+        targets: Option<String>,
+    },
     Refresh,
     ConfigReload,
 }
@@ -50,9 +54,7 @@ impl SkinCommand {
     /// Raw targets argument, if the command carries one.
     pub fn targets(&self) -> Option<&str> {
         match self {
-            SkinCommand::Set { targets, .. } | SkinCommand::Clear { targets } | SkinCommand::Reset { targets } => {
-                targets.as_deref()
-            }
+            SkinCommand::Set { targets, .. } | SkinCommand::Clear { targets } | SkinCommand::Reset { targets } => targets.as_deref(),
             _ => None,
         }
     }
@@ -262,9 +264,7 @@ fn only_targets(rest: Vec<String>) -> Result<Option<String>, ParseError> {
 fn parse_set(rest: Vec<String>, syntax: &CommandSyntax) -> Result<SkinCommand, ParseError> {
     let mut it = rest.into_iter().peekable();
     let provider_name = it.next().ok_or_else(|| ParseError::Usage(format!("/skin set <{}> ...", syntax.names())))?;
-    let provider = syntax
-        .find(&provider_name)
-        .ok_or_else(|| ParseError::UnknownProvider(provider_name.clone(), syntax.names()))?;
+    let provider = syntax.find(&provider_name).ok_or_else(|| ParseError::UnknownProvider(provider_name.clone(), syntax.names()))?;
     let mut variant = None;
     if provider.has_variant {
         // `set web slim <url>`: the variant literal may come first (the mod's grammar).

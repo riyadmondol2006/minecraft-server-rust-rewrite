@@ -144,7 +144,10 @@ impl EntityLogic for PrimedTnt {
     fn load(&mut self, e: &mut EntityBase, nbt: &Compound) {
         let fuse = nbt.get("fuse").and_then(|v| v.as_i32()).map(|v| v as i16 as i32).unwrap_or(DEFAULT_FUSE);
         Self::set_fuse(e, fuse);
-        let state: BlockState = nbt.get("block_state").and_then(crate::entity::persist::block_state_from_tag).unwrap_or_else(|| crate::block::ids::TNT.default_state());
+        let state: BlockState = nbt
+            .get("block_state")
+            .and_then(crate::entity::persist::block_state_from_tag)
+            .unwrap_or_else(|| crate::block::ids::TNT.default_state());
         e.data.set(data::BLOCK_STATE, DataValue::BlockState(state));
         self.explosion_power = match nbt.get("explosion_power") {
             Some(Tag::Float(f)) => f.clamp(0.0, 128.0),

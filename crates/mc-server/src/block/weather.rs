@@ -12,13 +12,13 @@ use std::sync::OnceLock;
 
 use mc_data::BlockState;
 use mc_protocol::types::BlockPos;
-use mc_worldgen::biome::{BiomeClimate, TemperatureNoises};
 use mc_world::{ChunkPos, HeightmapType};
+use mc_worldgen::biome::{BiomeClimate, TemperatureNoises};
 
 use super::ids as B;
 use super::props;
-use crate::fluid::{FluidKind, fluid_state};
 use crate::block::PosExt;
+use crate::fluid::{FluidKind, fluid_state};
 use crate::game::ctx::Ctx;
 
 /// vanilla `Biome.Precipitation`
@@ -189,7 +189,10 @@ impl Ctx<'_> {
 
     /// vanilla `Biome.shouldSnow(level, pos)`
     pub fn should_snow(&self, biome: u16, pos: BlockPos) -> bool {
-        if self.biome_precipitation_at(biome, pos) != Precipitation::Snow || !self.inside_build_height(pos.y) || self.block_brightness(pos) >= 10 {
+        if self.biome_precipitation_at(biome, pos) != Precipitation::Snow
+            || !self.inside_build_height(pos.y)
+            || self.block_brightness(pos) >= 10
+        {
             return false;
         }
         let state = self.block_state(pos);

@@ -41,7 +41,18 @@ pub struct Body {
 
 impl Body {
     pub fn new(pos: [f64; 3]) -> Self {
-        Body { pos, vel: [0.0; 3], yaw: 0.0, pitch: 0.0, on_ground: false, horizontal_collision: false, in_water: false, in_lava: false, no_jump_delay: 0, fall: 0.0 }
+        Body {
+            pos,
+            vel: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            on_ground: false,
+            horizontal_collision: false,
+            in_water: false,
+            in_lava: false,
+            no_jump_delay: 0,
+            fall: 0.0,
+        }
     }
 
     pub fn aabb_at(p: [f64; 3]) -> Aabb {
@@ -87,7 +98,13 @@ impl Body {
         }
         let (fw, st) = if inp.sneak { (forward * 0.3, strafe * 0.3) } else { (forward, strafe) };
         if self.in_water || self.in_lava {
-            let slow = if self.in_lava { 0.5 } else if sprint { 0.9 } else { 0.8 };
+            let slow = if self.in_lava {
+                0.5
+            } else if sprint {
+                0.9
+            } else {
+                0.8
+            };
             self.move_relative(0.02, st, fw);
             self.do_move(w, inp.sneak);
             self.vel[0] *= slow;
@@ -283,11 +300,7 @@ pub fn collide(w: &ClientWorld, bb: &Aabb, d: [f64; 3], on_ground: bool) -> [f64
         let mut cols = Vec::new();
         w.collisions(&sbb, &mut cols);
         // vanilla collectCandidateStepUpHeights: tops of colliders within the step height
-        let mut cands: Vec<f64> = cols
-            .iter()
-            .map(|b| b.max[1] - gbb.min[1])
-            .filter(|h| *h >= 0.0 && *h > m[1] && *h <= STEP)
-            .collect();
+        let mut cands: Vec<f64> = cols.iter().map(|b| b.max[1] - gbb.min[1]).filter(|h| *h >= 0.0 && *h > m[1] && *h <= STEP).collect();
         cands.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         cands.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
         for h in cands {
@@ -306,7 +319,8 @@ pub fn collide(w: &ClientWorld, bb: &Aabb, d: [f64; 3], on_ground: bool) -> [f64
 pub fn free_at(w: &ClientWorld, p: [f64; 3]) -> bool {
     let mut v = Vec::new();
     let bb = Body::aabb_at(p);
-    let shrunk = Aabb { min: [bb.min[0] + 1e-4, bb.min[1] + 1e-4, bb.min[2] + 1e-4], max: [bb.max[0] - 1e-4, bb.max[1] - 1e-4, bb.max[2] - 1e-4] };
+    let shrunk =
+        Aabb { min: [bb.min[0] + 1e-4, bb.min[1] + 1e-4, bb.min[2] + 1e-4], max: [bb.max[0] - 1e-4, bb.max[1] - 1e-4, bb.max[2] - 1e-4] };
     w.collisions(&shrunk, &mut v);
     v.is_empty()
 }

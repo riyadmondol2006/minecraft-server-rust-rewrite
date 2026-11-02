@@ -247,10 +247,8 @@ pub const LAYOUT_26_1: i32 = 4772;
 /// which mcrs does not implement. Starting on such a world would create a fresh one next to
 /// the old data, so nothing is touched and the server does not start.
 pub fn check_layout(world: &Path) -> anyhow::Result<()> {
-    let legacy: Vec<&str> = ["region", "DIM-1", "DIM1", "playerdata", "entities", "poi"]
-        .into_iter()
-        .filter(|d| world.join(d).is_dir())
-        .collect();
+    let legacy: Vec<&str> =
+        ["region", "DIM-1", "DIM1", "playerdata", "entities", "poi"].into_iter().filter(|d| world.join(d).is_dir()).collect();
     if legacy.is_empty() {
         return Ok(());
     }
@@ -334,9 +332,10 @@ impl WorldState {
         st.game_time = get_i64(&data, "Time").unwrap_or(0);
         if let Some(Tag::Compound(sp)) = data.get("spawn") {
             if let Some(Tag::IntArray(p)) = sp.get("pos")
-                && p.len() == 3 {
-                    st.spawn = (p[0], p[1], p[2]);
-                }
+                && p.len() == 3
+            {
+                st.spawn = (p[0], p[1], p[2]);
+            }
             st.spawn_yaw = sp.get("yaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
             st.spawn_pitch = sp.get("pitch").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
         }
@@ -359,19 +358,13 @@ impl WorldState {
             _ => false,
         };
         st.redstone_experiments = feature(data.get("enabled_features"), "redstone_experiments")
-            || data
-                .get("DataPacks")
-                .and_then(|d| d.as_compound())
-                .is_some_and(|d| feature(d.get("Enabled"), "redstone_experiments"));
+            || data.get("DataPacks").and_then(|d| d.as_compound()).is_some_and(|d| feature(d.get("Enabled"), "redstone_experiments"));
         st.raw_level = data;
         if let Some(c) = read_data(world, "weather")? {
             st.weather = Weather::from_nbt(&c);
         }
         if let Some(c) = read_data(world, "world_clocks")? {
-            st.clocks = c
-                .iter()
-                .map(|(k, v)| (k.clone(), v.as_compound().and_then(|c| get_i64(c, "total_ticks")).unwrap_or(0)))
-                .collect();
+            st.clocks = c.iter().map(|(k, v)| (k.clone(), v.as_compound().and_then(|c| get_i64(c, "total_ticks")).unwrap_or(0))).collect();
         }
         if let Some(c) = read_data(world, "world_gen_settings")? {
             if let Some(s) = get_i64(&c, "seed") {
@@ -445,11 +438,10 @@ impl WorldState {
         version.insert("Snapshot".into(), Tag::Byte(0));
         data.insert("Version".into(), Tag::Compound(version));
         let mut packs = Compound::new();
-        packs.insert("Disabled".into(), Tag::List(List::String(vec![
-            "minecart_improvements".into(),
-            "redstone_experiments".into(),
-            "trade_rebalance".into(),
-        ])));
+        packs.insert(
+            "Disabled".into(),
+            Tag::List(List::String(vec!["minecart_improvements".into(), "redstone_experiments".into(), "trade_rebalance".into()])),
+        );
         packs.insert("Enabled".into(), Tag::List(List::String(vec!["vanilla".into()])));
         data.entry("DataPacks".to_owned()).or_insert(Tag::Compound(packs));
         let mut diff = Compound::new();
@@ -527,10 +519,9 @@ impl WorldState {
         }
         ow.insert("generator".into(), Tag::Compound(generator));
         dims.insert("minecraft:overworld".into(), Tag::Compound(ow));
-        for (name, preset, settings) in [
-            ("minecraft:the_nether", Some("minecraft:nether"), "minecraft:nether"),
-            ("minecraft:the_end", None, "minecraft:end"),
-        ] {
+        for (name, preset, settings) in
+            [("minecraft:the_nether", Some("minecraft:nether"), "minecraft:nether"), ("minecraft:the_end", None, "minecraft:end")]
+        {
             let mut d = Compound::new();
             let mut g = Compound::new();
             let mut bs = Compound::new();
@@ -559,7 +550,6 @@ impl WorldState {
     }
 }
 
-
 fn write_data(world: &Path, name: &str, data: Compound, sync: bool) -> anyhow::Result<()> {
     mc_anvil::write_gzip_nbt(data_file(world, name), &wrap_data(data), sync, true).map_err(|e| anyhow::anyhow!("{e}"))
 }
@@ -586,25 +576,14 @@ fn generator_from_props(props: &crate::config::properties::ServerProperties) -> 
                 .and_then(|l| l.as_array())
                 .map(|a| {
                     a.iter()
-                        .filter_map(|l| {
-                            Some((l.get("block")?.as_str()?.to_owned(), l.get("height")?.as_i64()? as i32))
-                        })
+                        .filter_map(|l| Some((l.get("block")?.as_str()?.to_owned(), l.get("height")?.as_i64()? as i32)))
                         .collect::<Vec<_>>()
                 })
                 .filter(|v| !v.is_empty());
-            let biome = parsed
-                .as_ref()
-                .and_then(|v| v.get("biome"))
-                .and_then(|b| b.as_str())
-                .unwrap_or("minecraft:plains")
-                .to_owned();
+            let biome = parsed.as_ref().and_then(|v| v.get("biome")).and_then(|b| b.as_str()).unwrap_or("minecraft:plains").to_owned();
             GeneratorSettings::Flat {
                 layers: layers.unwrap_or_else(|| {
-                    vec![
-                        ("minecraft:bedrock".into(), 1),
-                        ("minecraft:dirt".into(), 2),
-                        ("minecraft:grass_block".into(), 1),
-                    ]
+                    vec![("minecraft:bedrock".into(), 1), ("minecraft:dirt".into(), 2), ("minecraft:grass_block".into(), 1)]
                 }),
                 biome,
             }
@@ -688,7 +667,9 @@ impl PlayerSaves {
         let (pending, lock, world) = (self.pending.clone(), self.write_lock.clone(), world.to_path_buf());
         self.pool.spawn(move || {
             let _g = lock.lock();
-            let latest = |p: &std::collections::HashMap<uuid::Uuid, std::sync::Arc<Compound>>| p.get(&id).is_some_and(|s| std::sync::Arc::ptr_eq(s, &snap));
+            let latest = |p: &std::collections::HashMap<uuid::Uuid, std::sync::Arc<Compound>>| {
+                p.get(&id).is_some_and(|s| std::sync::Arc::ptr_eq(s, &snap))
+            };
             if !latest(&pending.lock()) {
                 return; // a newer snapshot is queued
             }

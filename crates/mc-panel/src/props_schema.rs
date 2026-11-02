@@ -9,11 +9,22 @@ use serde::Serialize;
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Kind {
     Bool,
-    Int { min: i64, max: i64 },
-    Long { min: i64, max: i64 },
-    String { max_len: usize },
+    Int {
+        min: i64,
+        max: i64,
+    },
+    Long {
+        min: i64,
+        max: i64,
+    },
+    String {
+        max_len: usize,
+    },
     /// Free text where vanilla accepts both a numeric id and a name.
-    Enum { values: &'static [&'static str], numeric_ids: bool },
+    Enum {
+        values: &'static [&'static str],
+        numeric_ids: bool,
+    },
     /// JSON object (generator-settings).
     JsonObject,
     /// `management-server-secret`: `^[a-zA-Z0-9]{40}$`.
@@ -68,59 +79,211 @@ pub const LEVEL_TYPES: &[&str] = &[
 ];
 
 pub static PROPERTIES: &[PropDef] = &[
-    p!("accepts-transfers", "false", Kind::Bool, "network", "Accept players transferred from other servers (Transfer packet).", "minecraft:serversettings/accept_transfers/set", "accept"),
-    p!("allow-flight", "false", Kind::Bool, "gameplay", "Allow flight in survival via mods/clients; otherwise flying players are kicked.", "minecraft:serversettings/allow_flight/set", "allow"),
+    p!(
+        "accepts-transfers",
+        "false",
+        Kind::Bool,
+        "network",
+        "Accept players transferred from other servers (Transfer packet).",
+        "minecraft:serversettings/accept_transfers/set",
+        "accept"
+    ),
+    p!(
+        "allow-flight",
+        "false",
+        Kind::Bool,
+        "gameplay",
+        "Allow flight in survival via mods/clients; otherwise flying players are kicked.",
+        "minecraft:serversettings/allow_flight/set",
+        "allow"
+    ),
     p!("broadcast-console-to-ops", "true", Kind::Bool, "admin", "Send console command output to online operators."),
     p!("broadcast-rcon-to-ops", "true", Kind::Bool, "admin", "Send RCON command output to online operators."),
     p!("bug-report-link", "", s(2048), "admin", "URL shown in the client's disconnect/bug-report screen."),
     p!("chat-spam-threshold-seconds", "10", int(I32.0, I32.1), "network", "Chat spam kick threshold window, in seconds."),
     p!("command-spam-threshold-seconds", "10", int(I32.0, I32.1), "network", "Command spam kick threshold window, in seconds."),
-    p!("difficulty", "easy", Kind::Enum { values: DIFFICULTIES, numeric_ids: true }, "gameplay", "World difficulty (name or id 0-3).", "minecraft:serversettings/difficulty/set", "difficulty"),
+    p!(
+        "difficulty",
+        "easy",
+        Kind::Enum { values: DIFFICULTIES, numeric_ids: true },
+        "gameplay",
+        "World difficulty (name or id 0-3).",
+        "minecraft:serversettings/difficulty/set",
+        "difficulty"
+    ),
     p!("enable-code-of-conduct", "false", Kind::Bool, "admin", "Show the code of conduct from codeofconduct/ to joining players."),
     p!("enable-jmx-monitoring", "false", Kind::Bool, "admin", "Expose tick-time MBeans over JMX (Java only)."),
     p!("enable-query", "false", Kind::Bool, "network", "Enable the GameSpy4 UDP query protocol."),
     p!("enable-rcon", "false", Kind::Bool, "network", "Enable the RCON remote console."),
-    p!("enable-status", "true", Kind::Bool, "network", "Reply to server-list status pings.", "minecraft:serversettings/status_replies/set", "enable"),
+    p!(
+        "enable-status",
+        "true",
+        Kind::Bool,
+        "network",
+        "Reply to server-list status pings.",
+        "minecraft:serversettings/status_replies/set",
+        "enable"
+    ),
     p!("enforce-secure-profile", "true", Kind::Bool, "network", "Require Mojang-signed chat keys."),
-    p!("enforce-whitelist", "false", Kind::Bool, "players", "Kick players not on the allowlist when it is reloaded.", "minecraft:serversettings/enforce_allowlist/set", "enforce"),
-    p!("entity-broadcast-range-percentage", "100", int(10, 1000), "performance", "Entity tracking range in percent (vanilla clamps to 10-1000).", "minecraft:serversettings/entity_broadcast_range/set", "percentage_points"),
-    p!("force-gamemode", "false", Kind::Bool, "gameplay", "Force players into the default game mode on join.", "minecraft:serversettings/force_game_mode/set", "force"),
+    p!(
+        "enforce-whitelist",
+        "false",
+        Kind::Bool,
+        "players",
+        "Kick players not on the allowlist when it is reloaded.",
+        "minecraft:serversettings/enforce_allowlist/set",
+        "enforce"
+    ),
+    p!(
+        "entity-broadcast-range-percentage",
+        "100",
+        int(10, 1000),
+        "performance",
+        "Entity tracking range in percent (vanilla clamps to 10-1000).",
+        "minecraft:serversettings/entity_broadcast_range/set",
+        "percentage_points"
+    ),
+    p!(
+        "force-gamemode",
+        "false",
+        Kind::Bool,
+        "gameplay",
+        "Force players into the default game mode on join.",
+        "minecraft:serversettings/force_game_mode/set",
+        "force"
+    ),
     p!("function-permission-level", "2", int(0, 4), "admin", "Permission level of functions (0-4)."),
-    p!("gamemode", "survival", Kind::Enum { values: GAMEMODES, numeric_ids: true }, "gameplay", "Default game mode (name or id 0-3).", "minecraft:serversettings/game_mode/set", "mode"),
+    p!(
+        "gamemode",
+        "survival",
+        Kind::Enum { values: GAMEMODES, numeric_ids: true },
+        "gameplay",
+        "Default game mode (name or id 0-3).",
+        "minecraft:serversettings/game_mode/set",
+        "mode"
+    ),
     p!("generate-structures", "true", Kind::Bool, "world", "Generate structures in new chunks (only used when the world is created)."),
-    p!("generator-settings", "{}", Kind::JsonObject, "world", "JSON generator options for the level type, e.g. flat layers (only used at world creation)."),
+    p!(
+        "generator-settings",
+        "{}",
+        Kind::JsonObject,
+        "world",
+        "JSON generator options for the level type, e.g. flat layers (only used at world creation)."
+    ),
     p!("hardcore", "false", Kind::Bool, "gameplay", "Hardcore mode: hard difficulty, spectator on death."),
-    p!("hide-online-players", "false", Kind::Bool, "network", "Hide the player sample in status replies.", "minecraft:serversettings/hide_online_players/set", "hide"),
+    p!(
+        "hide-online-players",
+        "false",
+        Kind::Bool,
+        "network",
+        "Hide the player sample in status replies.",
+        "minecraft:serversettings/hide_online_players/set",
+        "hide"
+    ),
     p!("initial-disabled-packs", "", Kind::CsvList, "world", "Data packs disabled when a world is created."),
     p!("initial-enabled-packs", "vanilla", Kind::CsvList, "world", "Data packs enabled when a world is created."),
     p!("level-name", "world", s(255), "world", "World folder name (the active world)."),
     p!("level-seed", "", s(32767), "world", "World seed: a 64-bit number, or text (hashed with String.hashCode). Empty = random."),
     p!("level-type", "minecraft:normal", Kind::PresetId, "world", "World preset (only used at world creation)."),
     p!("log-ips", "true", Kind::Bool, "admin", "Log player IP addresses."),
-    p!("management-server-allowed-origins", "", Kind::CsvList, "management", "Origins allowed to authenticate via the Sec-WebSocket-Protocol header."),
-    p!("management-server-enabled", "false", Kind::Bool, "management", "Enable the JSON-RPC management server (the panel enables it on localhost)."),
+    p!(
+        "management-server-allowed-origins",
+        "",
+        Kind::CsvList,
+        "management",
+        "Origins allowed to authenticate via the Sec-WebSocket-Protocol header."
+    ),
+    p!(
+        "management-server-enabled",
+        "false",
+        Kind::Bool,
+        "management",
+        "Enable the JSON-RPC management server (the panel enables it on localhost)."
+    ),
     p!("management-server-host", "localhost", s(255), "management", "Bind address of the management server."),
     p!("management-server-port", "0", int(0, 65535), "management", "Port of the management server (0 = random)."),
-    p!("management-server-secret", "", Kind::Secret40, "management", "Bearer secret, exactly 40 letters/digits (vanilla generates one if missing)."),
+    p!(
+        "management-server-secret",
+        "",
+        Kind::Secret40,
+        "management",
+        "Bearer secret, exactly 40 letters/digits (vanilla generates one if missing)."
+    ),
     p!("management-server-tls-enabled", "true", Kind::Bool, "management", "Use TLS for the management server (requires a keystore)."),
     p!("management-server-tls-keystore", "", s(4096), "management", "PKCS12 keystore path for management TLS."),
     p!("management-server-tls-keystore-password", "", Kind::Password, "management", "Keystore password."),
-    p!("max-chained-neighbor-updates", "1000000", int(I32.0, I32.1), "performance", "Limit of consecutive neighbor updates before skipping (negative = no limit)."),
+    p!(
+        "max-chained-neighbor-updates",
+        "1000000",
+        int(I32.0, I32.1),
+        "performance",
+        "Limit of consecutive neighbor updates before skipping (negative = no limit)."
+    ),
     p!("max-players", "20", int(0, I32.1), "players", "Maximum number of players.", "minecraft:serversettings/max_players/set", "max"),
-    p!("max-tick-time", "60000", Kind::Long { min: i64::MIN, max: i64::MAX }, "performance", "Watchdog: ms a single tick may take before the server is killed (-1 disables)."),
+    p!(
+        "max-tick-time",
+        "60000",
+        Kind::Long { min: i64::MIN, max: i64::MAX },
+        "performance",
+        "Watchdog: ms a single tick may take before the server is killed (-1 disables)."
+    ),
     p!("max-world-size", "29999984", int(1, 29999984), "world", "World border maximum radius (vanilla clamps to 1-29999984)."),
-    p!("motd", "A Minecraft Server", s(59 * 4), "network", "Message shown in the server list.", "minecraft:serversettings/motd/set", "message"),
-    p!("network-compression-threshold", "256", int(-1, I32.1), "network", "Packet size (bytes) above which packets are compressed (-1 disables)."),
+    p!(
+        "motd",
+        "A Minecraft Server",
+        s(59 * 4),
+        "network",
+        "Message shown in the server list.",
+        "minecraft:serversettings/motd/set",
+        "message"
+    ),
+    p!(
+        "network-compression-threshold",
+        "256",
+        int(-1, I32.1),
+        "network",
+        "Packet size (bytes) above which packets are compressed (-1 disables)."
+    ),
     p!("online-mode", "true", Kind::Bool, "network", "Authenticate players with Mojang. Offline mode is insecure on public servers."),
-    p!("op-permission-level", "4", int(0, 4), "admin", "Default permission level for /op (0-4).", "minecraft:serversettings/operator_user_permission_level/set", "level"),
-    p!("pause-when-empty-seconds", "60", int(I32.0, I32.1), "performance", "Pause ticking after the server is empty for this long (<=0 disables).", "minecraft:serversettings/pause_when_empty_seconds/set", "seconds"),
-    p!("player-idle-timeout", "0", int(I32.0, I32.1), "players", "Kick idle players after N minutes (0 disables).", "minecraft:serversettings/player_idle_timeout/set", "seconds"),
+    p!(
+        "op-permission-level",
+        "4",
+        int(0, 4),
+        "admin",
+        "Default permission level for /op (0-4).",
+        "minecraft:serversettings/operator_user_permission_level/set",
+        "level"
+    ),
+    p!(
+        "pause-when-empty-seconds",
+        "60",
+        int(I32.0, I32.1),
+        "performance",
+        "Pause ticking after the server is empty for this long (<=0 disables).",
+        "minecraft:serversettings/pause_when_empty_seconds/set",
+        "seconds"
+    ),
+    p!(
+        "player-idle-timeout",
+        "0",
+        int(I32.0, I32.1),
+        "players",
+        "Kick idle players after N minutes (0 disables).",
+        "minecraft:serversettings/player_idle_timeout/set",
+        "seconds"
+    ),
     p!("prevent-proxy-connections", "false", Kind::Bool, "network", "Kick players whose auth IP differs from the connection IP."),
     p!("query.port", "25565", int(1, 65535), "network", "UDP port for the query protocol."),
     p!("rate-limit", "0", int(0, I32.1), "network", "Max packets per second before kicking (0 disables)."),
     p!("rcon.password", "", Kind::Password, "network", "RCON password."),
     p!("rcon.port", "25575", int(1, 65535), "network", "RCON TCP port."),
-    p!("region-file-compression", "deflate", Kind::Enum { values: &["deflate", "lz4", "none"], numeric_ids: false }, "performance", "Compression for newly written chunks."),
+    p!(
+        "region-file-compression",
+        "deflate",
+        Kind::Enum { values: &["deflate", "lz4", "none"], numeric_ids: false },
+        "performance",
+        "Compression for newly written chunks."
+    ),
     p!("require-resource-pack", "false", Kind::Bool, "resource-pack", "Kick players who decline the resource pack."),
     p!("resource-pack", "", s(4096), "resource-pack", "Resource pack download URL."),
     p!("resource-pack-id", "", s(36), "resource-pack", "Resource pack UUID (optional)."),
@@ -128,15 +291,55 @@ pub static PROPERTIES: &[PropDef] = &[
     p!("resource-pack-sha1", "", Kind::Sha1, "resource-pack", "SHA-1 of the resource pack (40 hex digits)."),
     p!("server-ip", "", s(255), "network", "Bind address for the game port (empty = all interfaces)."),
     p!("server-port", "25565", int(1, 65535), "network", "TCP port for players."),
-    p!("simulation-distance", "10", int(2, 32), "performance", "Chunk radius that is simulated (entities, random ticks). Vanilla 2-32; mcrs up to limits.view-distance-cap (max 64). Not limited by the client.", "minecraft:serversettings/simulation_distance/set", "distance"),
-    p!("spawn-protection", "16", int(0, I32.1), "gameplay", "Radius around spawn non-ops cannot edit (0 disables).", "minecraft:serversettings/spawn_protection_radius/set", "radius"),
-    p!("status-heartbeat-interval", "0", int(0, I32.1), "management", "Seconds between server/status notifications (0 disables).", "minecraft:serversettings/status_heartbeat_interval/set", "seconds"),
+    p!(
+        "simulation-distance",
+        "10",
+        int(2, 32),
+        "performance",
+        "Chunk radius that is simulated (entities, random ticks). Vanilla 2-32; mcrs up to limits.view-distance-cap (max 64). Not limited by the client.",
+        "minecraft:serversettings/simulation_distance/set",
+        "distance"
+    ),
+    p!(
+        "spawn-protection",
+        "16",
+        int(0, I32.1),
+        "gameplay",
+        "Radius around spawn non-ops cannot edit (0 disables).",
+        "minecraft:serversettings/spawn_protection_radius/set",
+        "radius"
+    ),
+    p!(
+        "status-heartbeat-interval",
+        "0",
+        int(0, I32.1),
+        "management",
+        "Seconds between server/status notifications (0 disables).",
+        "minecraft:serversettings/status_heartbeat_interval/set",
+        "seconds"
+    ),
     p!("sync-chunk-writes", "true", Kind::Bool, "performance", "Write region files synchronously (safer, slower)."),
     p!("text-filtering-config", "", s(32767), "admin", "Text filtering service configuration (JSON)."),
     p!("text-filtering-version", "0", int(0, I32.1), "admin", "Text filtering config version."),
     p!("use-native-transport", "true", Kind::Bool, "network", "Use epoll on Linux (Java only)."),
-    p!("view-distance", "10", int(2, 32), "performance", "Chunk radius sent to clients. Vanilla accepts 2-32; mcrs accepts up to limits.view-distance-cap in mcrs.toml (max 64). The official client's render-distance slider stops at 32, so values above 32 only matter for modified clients.", "minecraft:serversettings/view_distance/set", "distance"),
-    p!("white-list", "true", Kind::Bool, "players", "Only allowlisted players may join (26.3 default: true).", "minecraft:serversettings/use_allowlist/set", "use"),
+    p!(
+        "view-distance",
+        "10",
+        int(2, 32),
+        "performance",
+        "Chunk radius sent to clients. Vanilla accepts 2-32; mcrs accepts up to limits.view-distance-cap in mcrs.toml (max 64). The official client's render-distance slider stops at 32, so values above 32 only matter for modified clients.",
+        "minecraft:serversettings/view_distance/set",
+        "distance"
+    ),
+    p!(
+        "white-list",
+        "true",
+        Kind::Bool,
+        "players",
+        "Only allowlisted players may join (26.3 default: true).",
+        "minecraft:serversettings/use_allowlist/set",
+        "use"
+    ),
 ];
 
 /// When a changed value takes effect.
@@ -152,7 +355,15 @@ pub enum Effect {
 }
 
 /// vanilla reads these only while creating a world (WorldOptions / WorldDimensions / DataPackConfig).
-const NEW_WORLD_KEYS: &[&str] = &["generate-structures", "generator-settings", "level-seed", "level-type", "hardcore", "initial-enabled-packs", "initial-disabled-packs"];
+const NEW_WORLD_KEYS: &[&str] = &[
+    "generate-structures",
+    "generator-settings",
+    "level-seed",
+    "level-type",
+    "hardcore",
+    "initial-enabled-packs",
+    "initial-disabled-packs",
+];
 
 pub fn effect(def: &PropDef) -> Effect {
     if def.rpc_set.is_some() {
@@ -169,7 +380,9 @@ pub fn effect(def: &PropDef) -> Effect {
 pub fn mcrs_note(key: &str) -> Option<&'static str> {
     Some(match key {
         "enable-query" | "query.port" => "mcrs does not implement the GameSpy4 query protocol; the setting is stored but has no effect.",
-        "enable-rcon" | "rcon.port" | "rcon.password" | "broadcast-rcon-to-ops" => "mcrs does not implement RCON; the setting is stored but has no effect.",
+        "enable-rcon" | "rcon.port" | "rcon.password" | "broadcast-rcon-to-ops" => {
+            "mcrs does not implement RCON; the setting is stored but has no effect."
+        }
         "broadcast-console-to-ops" => "mcrs does not send console command output to operators; the setting has no effect.",
         "enable-jmx-monitoring" => "JMX is Java-only; no effect on mcrs.",
         "use-native-transport" => "mcrs uses its own async networking (tokio); no effect.",
@@ -177,7 +390,9 @@ pub fn mcrs_note(key: &str) -> Option<&'static str> {
         "function-permission-level" => "mcrs does not read this key; functions run with vanilla's default level.",
         "text-filtering-config" | "text-filtering-version" => "Text filtering is not implemented in mcrs.",
         "initial-enabled-packs" | "initial-disabled-packs" => "mcrs does not read these when creating a world.",
-        "management-server-tls-enabled" => "mcrs cannot serve the management protocol over TLS (needs a Java keystore); keep this false or the management server does not start.",
+        "management-server-tls-enabled" => {
+            "mcrs cannot serve the management protocol over TLS (needs a Java keystore); keep this false or the management server does not start."
+        }
         "management-server-tls-keystore" | "management-server-tls-keystore-password" => "mcrs has no Java keystore support; no effect.",
         _ => return None,
     })
@@ -252,8 +467,8 @@ pub fn validate(key: &str, value: &str, max_view_distance: i64) -> Result<(), St
             }
         }
         Kind::Enum { values, numeric_ids } => {
-            let ok = values.contains(&value)
-                || (numeric_ids && parse_java_int(value).is_some_and(|n| n >= 0 && (n as usize) < values.len()));
+            let ok =
+                values.contains(&value) || (numeric_ids && parse_java_int(value).is_some_and(|n| n >= 0 && (n as usize) < values.len()));
             if !ok {
                 return Err(format!("must be one of: {}", values.join(", ")));
             }

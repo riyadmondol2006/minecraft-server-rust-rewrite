@@ -8,11 +8,11 @@ use std::path::Path;
 
 use std::sync::Arc;
 
-use mc_nbt::{read_named, CompoundExt, ReadLimits, Tag};
+use mc_nbt::{CompoundExt, ReadLimits, Tag, read_named};
 use mc_registry::{DirSource, JarSource, ResourceSource};
 use mc_world::ChunkPos;
-use mc_worldgen::proto::{Hm, ProtoChunk};
 use mc_worldgen::NoiseChunkGenerator;
+use mc_worldgen::proto::{Hm, ProtoChunk};
 
 /// The extracted vanilla data (`reference/generated`, worldgen JSON and tags) with everything it
 /// lacks — structure templates (`data/*/structure/*.nbt`) — read from the user's `server.jar`.
@@ -81,7 +81,13 @@ pub struct JavaChunk {
 }
 
 fn java_be(c: &mc_nbt::Compound) -> String {
-    let mut out = format!("{},{},{} {}", c.get_i32("x").unwrap_or(0), c.get_i32("y").unwrap_or(0), c.get_i32("z").unwrap_or(0), c.get_str("id").unwrap_or("?"));
+    let mut out = format!(
+        "{},{},{} {}",
+        c.get_i32("x").unwrap_or(0),
+        c.get_i32("y").unwrap_or(0),
+        c.get_i32("z").unwrap_or(0),
+        c.get_str("id").unwrap_or("?")
+    );
     if let Some(t) = c.get_str("LootTable") {
         let seed = match c.get("LootTableSeed") {
             Some(Tag::Long(v)) => *v,
@@ -125,19 +131,25 @@ pub fn rust_be(p: (i32, i32, i32), be: &mc_worldgen::proto::BlockEntity) -> Stri
 /// Canonical entity string. End city sentry shulkers get their yaw from the `LivingEntity`
 /// constructor's unseeded per-entity random in vanilla (not reproducible), so it is not compared.
 fn entity_key(id: &str, pos: &[f64], yaw: f32) -> String {
-    if id == "minecraft:shulker" {
-        format!("{id} {pos:?} yaw=*")
-    } else {
-        format!("{id} {pos:?} yaw={yaw}")
-    }
+    if id == "minecraft:shulker" { format!("{id} {pos:?} yaw=*") } else { format!("{id} {pos:?} yaw={yaw}") }
 }
 
 fn java_ticks(root: &mc_nbt::Compound, key: &str) -> Vec<String> {
     let mut v: Vec<String> = root
         .get_list(key)
         .map(|l| {
-            l.as_compounds().iter()
-                .map(|t| format!("{} {},{},{} p={}", t.get_str("i").unwrap_or("?"), t.get_i32("x").unwrap_or(0), t.get_i32("y").unwrap_or(0), t.get_i32("z").unwrap_or(0), t.get_i32("p").unwrap_or(0)))
+            l.as_compounds()
+                .iter()
+                .map(|t| {
+                    format!(
+                        "{} {},{},{} p={}",
+                        t.get_str("i").unwrap_or("?"),
+                        t.get_i32("x").unwrap_or(0),
+                        t.get_i32("y").unwrap_or(0),
+                        t.get_i32("z").unwrap_or(0),
+                        t.get_i32("p").unwrap_or(0)
+                    )
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -167,7 +179,8 @@ pub fn read_chunk(path: &Path) -> JavaChunk {
     let bytes = read_dump_bytes(path);
     let (_, root, _) = read_named(&bytes, ReadLimits::UNLIMITED).unwrap();
     let Tag::Compound(root) = root else { panic!("root not a compound") };
-    let names: Vec<String> = root.get_list("biome_names").map(|l| l.iter().map(|t| t.as_str().unwrap().to_string()).collect()).unwrap_or_default();
+    let names: Vec<String> =
+        root.get_list("biome_names").map(|l| l.iter().map(|t| t.as_str().unwrap().to_string()).collect()).unwrap_or_default();
     let mut blocks = Vec::new();
     let mut biomes = Vec::new();
     let mut min_section = i32::MAX;
@@ -186,15 +199,23 @@ pub fn read_chunk(path: &Path) -> JavaChunk {
             heightmaps.insert(k.clone(), v.as_int_array().unwrap().to_vec());
         }
     }
-    let mut block_entities: Vec<String> = root.get_list("block_entities").map(|l| l.as_compounds().iter().map(java_be).collect()).unwrap_or_default();
+    let mut block_entities: Vec<String> =
+        root.get_list("block_entities").map(|l| l.as_compounds().iter().map(java_be).collect()).unwrap_or_default();
     block_entities.sort();
     let mut entities: Vec<String> = root
         .get_list("entities")
         .map(|l| {
-            l.as_compounds().iter()
+            l.as_compounds()
+                .iter()
                 .map(|e| {
-                    let pos: Vec<f64> = e.get_list("Pos").map(|p| p.iter().filter_map(|t| if let Tag::Double(d) = t { Some(d) } else { None }).collect()).unwrap_or_default();
-                    let yaw = e.get_list("Rotation").and_then(|r| r.iter().next().and_then(|t| if let Tag::Float(f) = t { Some(f) } else { None })).unwrap_or(0.0);
+                    let pos: Vec<f64> = e
+                        .get_list("Pos")
+                        .map(|p| p.iter().filter_map(|t| if let Tag::Double(d) = t { Some(d) } else { None }).collect())
+                        .unwrap_or_default();
+                    let yaw = e
+                        .get_list("Rotation")
+                        .and_then(|r| r.iter().next().and_then(|t| if let Tag::Float(f) = t { Some(f) } else { None }))
+                        .unwrap_or(0.0);
                     entity_key(e.get_str("id").unwrap_or("?"), &pos, yaw)
                 })
                 .collect()
@@ -478,7 +499,8 @@ pub fn compare_features(generated: &Path, dir: &Path, seed: i64) -> FStats {
                 })
                 .collect();
             rent.sort();
-            let tick_str = |t: &mc_worldgen::proto::ScheduledTick| format!("{} {},{},{} p={}", t.kind, t.pos.0, t.pos.1, t.pos.2, t.priority);
+            let tick_str =
+                |t: &mc_worldgen::proto::ScheduledTick| format!("{} {},{},{} p={}", t.kind, t.pos.0, t.pos.1, t.pos.2, t.priority);
             let mut rbt: Vec<String> = chunk.block_ticks.iter().map(tick_str).collect();
             rbt.sort();
             let mut rft: Vec<String> = chunk.fluid_ticks.iter().map(tick_str).collect();
@@ -487,7 +509,12 @@ pub fn compare_features(generated: &Path, dir: &Path, seed: i64) -> FStats {
             rpp.sort();
             let rpp_s: Vec<String> = rpp.iter().map(|p| format!("{p:?}")).collect();
             let jpp_s: Vec<String> = jc.post_processing.iter().map(|p| format!("{p:?}")).collect();
-            for (label, r, j) in [("entities", &rent, &jc.entities), ("block ticks", &rbt, &jc.block_ticks), ("fluid ticks", &rft, &jc.fluid_ticks), ("post-processing", &rpp_s, &jpp_s)] {
+            for (label, r, j) in [
+                ("entities", &rent, &jc.entities),
+                ("block ticks", &rbt, &jc.block_ticks),
+                ("fluid ticks", &rft, &jc.fluid_ticks),
+                ("post-processing", &rpp_s, &jpp_s),
+            ] {
                 let (n, d) = multiset_diff(r, j);
                 s.extra += n;
                 s.extra_diff += d;
@@ -530,7 +557,8 @@ pub fn compare_bonus(generated: &Path, dir: &Path, seed: i64) -> Result<String, 
         }
     }
     let (cx, cz) = (origin.0 >> 4, origin.2 >> 4);
-    let mut taken: Vec<ProtoChunk> = (-1..=1).flat_map(|dz| (-1..=1).map(move |dx| (dx, dz))).map(|(dx, dz)| map.remove(&(cx + dx, cz + dz)).unwrap()).collect();
+    let mut taken: Vec<ProtoChunk> =
+        (-1..=1).flat_map(|dz| (-1..=1).map(move |dx| (dx, dz))).map(|(dx, dz)| map.remove(&(cx + dx, cz + dz)).unwrap()).collect();
     let placed = {
         let mut it = taken.iter_mut();
         let refs: [&mut ProtoChunk; 9] = std::array::from_fn(|_| it.next().unwrap());

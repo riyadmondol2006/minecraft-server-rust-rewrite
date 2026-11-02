@@ -154,9 +154,7 @@ impl<'a> Loader<'a> {
 
     fn parse_typed(&self, ty: &str, v: &Value, depth: u32) -> PResult<DfArc> {
         let unary = |op| -> PResult<DfArc> { Ok(Arc::new(Df::Unary(op, self.child(v, "input", depth)?))) };
-        let binary = |op| -> PResult<DfArc> {
-            Ok(Arc::new(Df::Binary(op, self.child(v, "left", depth)?, self.child(v, "right", depth)?)))
-        };
+        let binary = |op| -> PResult<DfArc> { Ok(Arc::new(Df::Binary(op, self.child(v, "left", depth)?, self.child(v, "right", depth)?))) };
         let round = |op| -> PResult<DfArc> {
             Ok(Arc::new(Df::Round(op, self.child(v, "input", depth)?, self.opt_child(v, "multiple", depth, Df::constant(1.0))?)))
         };
@@ -241,11 +239,7 @@ impl<'a> Loader<'a> {
             "max" => binary(BinaryOp::Max)?,
             "pow" => Arc::new(Df::Pow(self.child(v, "base", depth)?, self.child(v, "exponent", depth)?)),
             "spline" => Arc::new(Df::Spline(Arc::new(self.parse_spline(field(v, "spline")?, depth + 1)?))),
-            "lerp" => Arc::new(Df::Lerp(
-                self.child(v, "alpha", depth)?,
-                self.child(v, "first", depth)?,
-                self.child(v, "second", depth)?,
-            )),
+            "lerp" => Arc::new(Df::Lerp(self.child(v, "alpha", depth)?, self.child(v, "first", depth)?, self.child(v, "second", depth)?)),
             "clamp" => {
                 let min = noise_value(field(v, "min")?)?;
                 let max = noise_value(field(v, "max")?)?;
@@ -362,12 +356,7 @@ impl<'a> Loader<'a> {
                     values.push(self.parse_spline(field(p, "value")?, depth + 1)?);
                     derivatives.push(float_value(field(p, "derivative")?)?);
                 }
-                Ok(SplineDef::Multipoint {
-                    coordinate,
-                    locations: locations.into(),
-                    values,
-                    derivatives: derivatives.into(),
-                })
+                Ok(SplineDef::Multipoint { coordinate, locations: locations.into(), values, derivatives: derivatives.into() })
             }
             _ => err("expected spline"),
         }

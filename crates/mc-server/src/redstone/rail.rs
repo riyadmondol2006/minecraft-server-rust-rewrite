@@ -102,7 +102,8 @@ struct RailState {
 
 impl RailState {
     fn new(pos: BlockPos, state: BlockState) -> RailState {
-        let mut r = RailState { pos, block: state.block(), state, straight: is_straight(state.block()), connections: Vec::with_capacity(3) };
+        let mut r =
+            RailState { pos, block: state.block(), state, straight: is_straight(state.block()), connections: Vec::with_capacity(3) };
         r.update_connections(shape_of(state));
         r
     }
@@ -323,7 +324,13 @@ impl RailState {
         self.state = with_shape(self.state, shape);
         if first || ctx.block_state(self.pos) != self.state {
             ctx.set_block_and_update(self.pos, self.state);
-            let me = RailState { pos: self.pos, block: self.block, state: self.state, straight: self.straight, connections: self.connections.clone() };
+            let me = RailState {
+                pos: self.pos,
+                block: self.block,
+                state: self.state,
+                straight: self.straight,
+                connections: self.connections.clone(),
+            };
             for c in self.connections.clone() {
                 if let Some(mut n) = RailState::get_rail(ctx, c) {
                     n.remove_soft_connections(ctx);
@@ -438,7 +445,9 @@ fn is_same_rail_with_power(ctx: &Ctx, b: Block, pos: BlockPos, forward: bool, de
     if dir == Shape::EastWest && matches!(mine, Shape::NorthSouth | Shape::AscendingNorth | Shape::AscendingSouth) {
         return false;
     }
-    if (dir != Shape::NorthSouth || !matches!(mine, Shape::EastWest | Shape::AscendingEast | Shape::AscendingWest)) && props::POWERED.bool(s) {
+    if (dir != Shape::NorthSouth || !matches!(mine, Shape::EastWest | Shape::AscendingEast | Shape::AscendingWest))
+        && props::POWERED.bool(s)
+    {
         if ctx.has_neighbor_signal(pos) {
             return true;
         }
@@ -452,14 +461,18 @@ fn update_state_on_neighbor(ctx: &mut Ctx, state: BlockState, pos: BlockPos, cha
     let b = state.block();
     if b == B::RAIL {
         // RailBlock: a signal source changed next to a T junction → re-place
-        if crate::block::behaviour(changed).is_signal_source(changed.default_state()) && RailState::new(pos, state).count_potential_connections(ctx) == 3 {
+        if crate::block::behaviour(changed).is_signal_source(changed.default_state())
+            && RailState::new(pos, state).count_potential_connections(ctx) == 3
+        {
             update_dir(ctx, pos, state, false);
         }
         return;
     }
     if b == B::POWERED_RAIL || b == B::ACTIVATOR_RAIL {
         let powered = props::POWERED.bool(state);
-        let should = ctx.has_neighbor_signal(pos) || find_powered_rail_signal(ctx, b, pos, state, true, 0) || find_powered_rail_signal(ctx, b, pos, state, false, 0);
+        let should = ctx.has_neighbor_signal(pos)
+            || find_powered_rail_signal(ctx, b, pos, state, true, 0)
+            || find_powered_rail_signal(ctx, b, pos, state, false, 0);
         if should != powered {
             ctx.set_block_and_update(pos, props::POWERED.with_bool(state, should));
             ctx.update_neighbors_at(pos.below(), b);

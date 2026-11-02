@@ -72,7 +72,13 @@ mc_protocol::impl_packet!(PlayerLookAt = cb::PLAYER_LOOK_AT, "player_look_at");
 /// decimal representation (`Double.toString` digits) HALF_UP to six decimals.
 pub fn format_double(v: f64) -> String {
     if !v.is_finite() {
-        return if v.is_nan() { "NaN".into() } else if v > 0.0 { "Infinity".into() } else { "-Infinity".into() };
+        return if v.is_nan() {
+            "NaN".into()
+        } else if v > 0.0 {
+            "Infinity".into()
+        } else {
+            "-Infinity".into()
+        };
     }
     let neg = v.is_sign_negative();
     // Rust's Display is the shortest round-trip representation, never in exponent form
@@ -223,7 +229,17 @@ fn anchor_arg(c: &ParsedContext, name: &str) -> CResult<i32> {
 /// vanilla `TeleportCommand.performTeleport` (`flags` = the `Relative` set; `x`/`y`/`z`,
 /// `y_rot`/`x_rot` absolute values like the command computed them)
 #[allow(clippy::too_many_arguments)]
-fn perform(g: &mut Game, s: &CmdSource, tg: Target, level: usize, p: Vec3, flags: i32, y_rot: f32, x_rot: f32, look: Option<&LookAt>) -> CResult<()> {
+fn perform(
+    g: &mut Game,
+    s: &CmdSource,
+    tg: Target,
+    level: usize,
+    p: Vec3,
+    flags: i32,
+    y_rot: f32,
+    x_rot: f32,
+    look: Option<&LookAt>,
+) -> CResult<()> {
     // vanilla Level.isInSpawnableBounds(BlockPos.containing(x, y, z))
     let bp = crate::predicate::block::block_pos_containing(p.x, p.y, p.z);
     if !(bp.x.abs() < 30_000_000 && bp.z.abs() < 30_000_000 && bp.y > -20_000_000 && bp.y < 20_000_000) {

@@ -174,26 +174,62 @@ pub enum ContainerType {
 pub enum MenuKind {
     Inventory,
     /// vanilla ChestMenu (`rows` × 9 container slots from one or two chests)
-    Chest { rows: u8, first: BlockPos, second: Option<BlockPos> },
+    Chest {
+        rows: u8,
+        first: BlockPos,
+        second: Option<BlockPos>,
+    },
     /// vanilla CraftingMenu (crafting table at `pos`; grid and result are menu-local)
-    Crafting { pos: BlockPos },
+    Crafting {
+        pos: BlockPos,
+    },
     /// hopper / dispenser / dropper / shulker box / barrel
-    Container { ty: ContainerType, pos: BlockPos },
+    Container {
+        ty: ContainerType,
+        pos: BlockPos,
+    },
     /// vanilla FurnaceMenu / SmokerMenu / BlastFurnaceMenu
-    Furnace { kind: CookingKind, pos: BlockPos },
-    Brewing { pos: BlockPos },
-    Beacon { pos: BlockPos },
-    Anvil { pos: BlockPos },
-    Smithing { pos: BlockPos },
-    Enchanting { pos: BlockPos },
-    Grindstone { pos: BlockPos },
-    Stonecutter { pos: BlockPos },
-    Loom { pos: BlockPos },
-    Cartography { pos: BlockPos },
-    Crafter { pos: BlockPos },
-    Lectern { pos: BlockPos },
+    Furnace {
+        kind: CookingKind,
+        pos: BlockPos,
+    },
+    Brewing {
+        pos: BlockPos,
+    },
+    Beacon {
+        pos: BlockPos,
+    },
+    Anvil {
+        pos: BlockPos,
+    },
+    Smithing {
+        pos: BlockPos,
+    },
+    Enchanting {
+        pos: BlockPos,
+    },
+    Grindstone {
+        pos: BlockPos,
+    },
+    Stonecutter {
+        pos: BlockPos,
+    },
+    Loom {
+        pos: BlockPos,
+    },
+    Cartography {
+        pos: BlockPos,
+    },
+    Crafter {
+        pos: BlockPos,
+    },
+    Lectern {
+        pos: BlockPos,
+    },
     /// vanilla MerchantMenu (the villager's network id; payment / result slots are menu-local)
-    Merchant { villager: i32 },
+    Merchant {
+        villager: i32,
+    },
 }
 
 impl MenuKind {
@@ -241,7 +277,11 @@ impl MenuKind {
             MenuKind::Furnace { .. } => 4,
             MenuKind::Brewing { .. } => 2,
             MenuKind::Beacon { .. } => 3,
-            MenuKind::Anvil { .. } | MenuKind::Smithing { .. } | MenuKind::Stonecutter { .. } | MenuKind::Loom { .. } | MenuKind::Lectern { .. } => 1,
+            MenuKind::Anvil { .. }
+            | MenuKind::Smithing { .. }
+            | MenuKind::Stonecutter { .. }
+            | MenuKind::Loom { .. }
+            | MenuKind::Lectern { .. } => 1,
             MenuKind::Enchanting { .. } => 10,
             MenuKind::Crafter { .. } => 10,
             _ => 0,

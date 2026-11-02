@@ -102,8 +102,26 @@ pub struct MerchantOffer {
 }
 
 impl MerchantOffer {
-    pub fn new(cost_a: ItemCost, cost_b: Option<ItemCost>, result: ItemStack, max_uses: i32, xp: i32, price_multiplier: f32) -> MerchantOffer {
-        MerchantOffer { base_cost_a: cost_a, cost_b, result, uses: 0, max_uses, reward_exp: true, special_price_diff: 0, demand: 0, price_multiplier, xp }
+    pub fn new(
+        cost_a: ItemCost,
+        cost_b: Option<ItemCost>,
+        result: ItemStack,
+        max_uses: i32,
+        xp: i32,
+        price_multiplier: f32,
+    ) -> MerchantOffer {
+        MerchantOffer {
+            base_cost_a: cost_a,
+            cost_b,
+            result,
+            uses: 0,
+            max_uses,
+            reward_exp: true,
+            special_price_diff: 0,
+            demand: 0,
+            price_multiplier,
+            xp,
+        }
     }
     /// vanilla getModifiedCostCount
     fn modified_cost_count(&self, cost: &ItemCost) -> i32 {
@@ -175,7 +193,13 @@ impl MerchantOffer {
             c.insert("sell".into(), Tag::Compound(s));
         }
         // vanilla lenientOptionalFieldOf(name, default): defaults are omitted
-        for (k, v, d) in [("uses", self.uses, 0), ("maxUses", self.max_uses, 4), ("specialPrice", self.special_price_diff, 0), ("demand", self.demand, 0), ("xp", self.xp, 1)] {
+        for (k, v, d) in [
+            ("uses", self.uses, 0),
+            ("maxUses", self.max_uses, 4),
+            ("specialPrice", self.special_price_diff, 0),
+            ("demand", self.demand, 0),
+            ("xp", self.xp, 1),
+        ] {
             if v != d {
                 c.insert(k.into(), Tag::Int(v));
             }
@@ -264,7 +288,15 @@ impl MerchantOffers {
 
 /// vanilla `ClientboundMerchantOffersPacket` payload (container id, offers, level, xp,
 /// showProgress, canRestock), ready to send.
-pub fn merchant_offers_packet(container_id: i32, offers: &MerchantOffers, level: i32, xp: i32, show_progress: bool, can_restock: bool, reg: &dyn crate::item::components::Registries) -> Vec<u8> {
+pub fn merchant_offers_packet(
+    container_id: i32,
+    offers: &MerchantOffers,
+    level: i32,
+    xp: i32,
+    show_progress: bool,
+    can_restock: bool,
+    reg: &dyn crate::item::components::Registries,
+) -> Vec<u8> {
     use mc_protocol::codec::WriteExt;
     let mut w = Vec::new();
     w.put_varint(mc_data::packets::play::clientbound::MERCHANT_OFFERS);
@@ -300,11 +332,14 @@ impl TradeCost {
             None => Holder::Direct(Arc::new(IntProvider::Constant(1))),
         };
         let components = match o.get("components").and_then(|c| c.as_object()) {
-            Some(m) => m.iter().map(|(k, v)| {
-                let q = mc_registry::qualified(k);
-                let t = crate::loot::function::component_value(&q, v);
-                (q, t)
-            }).collect(),
+            Some(m) => m
+                .iter()
+                .map(|(k, v)| {
+                    let q = mc_registry::qualified(k);
+                    let t = crate::loot::function::component_value(&q, v);
+                    (q, t)
+                })
+                .collect(),
             None => Vec::new(),
         };
         Ok(TradeCost { item, count, components })
@@ -354,7 +389,10 @@ impl VillagerTrade {
             max_uses: ip("max_uses", 4)?,
             xp: ip("xp", 1)?,
             reputation_discount,
-            merchant_predicate: o.get("merchant_predicate").map(|x| crate::loot::parse_holder(x, |v| Condition::parse(v, tags))).transpose()?,
+            merchant_predicate: o
+                .get("merchant_predicate")
+                .map(|x| crate::loot::parse_holder(x, |v| Condition::parse(v, tags)))
+                .transpose()?,
             given_item_modifier: o.get("given_item_modifier").map(|x| Function::parse_holder(x, tags)).transpose()?,
             double_price_enchantments: o.get("double_trade_price_enchantments").map(|x| holder_set_names(x, "minecraft:enchantment")),
         })
@@ -469,7 +507,12 @@ fn data(ctx: &Ctx) -> &'static TradeData {
                 };
                 sets.insert(
                     mc_registry::qualified(k),
-                    TradeSet { trades: list, amount, allow_duplicates: o.get("allow_duplicates").and_then(|b| b.as_bool()).unwrap_or(false), random_sequence: o.get("random_sequence").and_then(|r| r.as_str()).map(mc_registry::qualified) },
+                    TradeSet {
+                        trades: list,
+                        amount,
+                        allow_duplicates: o.get("allow_duplicates").and_then(|b| b.as_bool()).unwrap_or(false),
+                        random_sequence: o.get("random_sequence").and_then(|r| r.as_str()).map(mc_registry::qualified),
+                    },
                 );
             }
         }
@@ -479,13 +522,24 @@ fn data(ctx: &Ctx) -> &'static TradeData {
 
 /// vanilla `AbstractVillager.addOffersFromTradeSet(level, offers, tradeSet)` with the villager
 /// snapshot as THIS_ENTITY at `origin`.
-pub fn add_offers_from_trade_set(ctx: &mut Ctx, offers: &mut MerchantOffers, set_id: &str, this: crate::predicate::entity::EntitySnapshot, origin: mc_protocol::types::Vec3) {
+pub fn add_offers_from_trade_set(
+    ctx: &mut Ctx,
+    offers: &mut MerchantOffers,
+    set_id: &str,
+    this: crate::predicate::entity::EntitySnapshot,
+    origin: mc_protocol::types::Vec3,
+) {
     let d = data(ctx);
     let Some(set) = d.sets.get(set_id) else {
         tracing::debug!("Missing expected trade set {set_id}");
         return;
     };
-    let params = LootParams { origin: Some(origin), this_entity: Some(Arc::new(this)), additional_cost_component_allowed: true, ..Default::default() };
+    let params = LootParams {
+        origin: Some(origin),
+        this_entity: Some(Arc::new(this)),
+        additional_cost_component_allowed: true,
+        ..Default::default()
+    };
     let res = crate::item::resources::get();
     let run = |ctx: &mut Ctx, rng: &mut dyn Rng| {
         let world = crate::loot::world::CtxWorld { ctx: &*ctx };

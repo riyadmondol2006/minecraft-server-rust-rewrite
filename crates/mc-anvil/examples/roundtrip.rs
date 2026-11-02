@@ -8,14 +8,8 @@ use std::{
 };
 fn semantic(a: &Tag, b: &Tag) -> bool {
     match (a, b) {
-        (Tag::Compound(a), Tag::Compound(b)) => {
-            a.len() == b.len()
-                && a.iter()
-                    .all(|(k, v)| b.get(k).is_some_and(|w| semantic(v, w)))
-        }
-        (Tag::List(a), Tag::List(b)) => {
-            a.len() == b.len() && a.iter().zip(b.iter()).all(|(v, w)| semantic(&v, &w))
-        }
+        (Tag::Compound(a), Tag::Compound(b)) => a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| semantic(v, w))),
+        (Tag::List(a), Tag::List(b)) => a.len() == b.len() && a.iter().zip(b.iter()).all(|(v, w)| semantic(&v, &w)),
         _ => a == b,
     }
 }
@@ -36,10 +30,7 @@ fn compare(original: &Compound, out: &Compound) {
             }
         }
     }
-    assert!(
-        semantic(&Tag::Compound(a), &Tag::Compound(b)),
-        "non-section fields changed"
-    );
+    assert!(semantic(&Tag::Compound(a), &Tag::Compound(b)), "non-section fields changed");
     let sections = |c: &Compound| match c.get("sections") {
         Some(Tag::List(List::Compound(v))) => v.clone(),
         _ => vec![],
@@ -55,10 +46,7 @@ fn compare(original: &Compound, out: &Compound) {
             x.shift_remove(key);
             y.shift_remove(key);
         }
-        assert!(
-            semantic(&Tag::Compound(x), &Tag::Compound(y)),
-            "extra section data changed"
-        );
+        assert!(semantic(&Tag::Compound(x), &Tag::Compound(y)), "extra section data changed");
     }
 }
 fn walk(p: &Path, files: &mut Vec<PathBuf>) {
@@ -76,16 +64,10 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let _lock = SessionLock::acquire(&world)?;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let db = DataRegistries::load(&DirSource::new(root.join("reference/generated")))?;
-    let biomes: Vec<_> = db.registries["minecraft:worldgen/biome"]
-        .keys()
-        .cloned()
-        .collect();
+    let biomes: Vec<_> = db.registries["minecraft:worldgen/biome"].keys().cloned().collect();
     let level = LevelData::read(&world)?;
     level.write(&world, true)?;
-    assert!(semantic(
-        &Tag::Compound(level.root.clone()),
-        &Tag::Compound(LevelData::read(&world)?.root)
-    ));
+    assert!(semantic(&Tag::Compound(level.root.clone()), &Tag::Compound(LevelData::read(&world)?.root)));
     let mut files = vec![];
     walk(&world, &mut files);
     let start = Instant::now();
@@ -95,17 +77,9 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut reads = std::time::Duration::ZERO;
     let mut writes = reads;
     for p in files {
-        let is_terrain = p
-            .parent()
-            .unwrap()
-            .file_name()
-            .is_some_and(|v| v == "region");
-        let nether = p
-            .components()
-            .any(|v| v.as_os_str() == "DIM-1" || v.as_os_str() == "the_nether");
-        let end = p
-            .components()
-            .any(|v| v.as_os_str() == "DIM1" || v.as_os_str() == "the_end");
+        let is_terrain = p.parent().unwrap().file_name().is_some_and(|v| v == "region");
+        let nether = p.components().any(|v| v.as_os_str() == "DIM-1" || v.as_os_str() == "the_nether");
+        let end = p.components().any(|v| v.as_os_str() == "DIM1" || v.as_os_str() == "the_end");
         let (min_y, height) = if nether || end { (0, 256) } else { (-64, 384) };
         let name = p.file_stem().unwrap().to_str().unwrap();
         let parts: Vec<_> = name.split('.').collect();
@@ -139,10 +113,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             let t = Instant::now();
             r.write_nbt(x, z, &out, Compression::Zlib)?;
             writes += t.elapsed();
-            assert!(semantic(
-                &Tag::Compound(out),
-                &Tag::Compound(r.read_nbt(x, z)?.unwrap())
-            ));
+            assert!(semantic(&Tag::Compound(out), &Tag::Compound(r.read_nbt(x, z)?.unwrap())));
             count += 1;
         }
     }

@@ -20,8 +20,7 @@ pub const SOUTH: usize = 3;
 pub const WEST: usize = 4;
 pub const EAST: usize = 5;
 /// `(dx, dy, dz)` per direction ordinal.
-pub const OFFSETS: [(i32, i32, i32); 6] =
-    [(0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0)];
+pub const OFFSETS: [(i32, i32, i32); 6] = [(0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0)];
 #[inline]
 pub const fn opposite(dir: usize) -> usize {
     dir ^ 1
@@ -133,21 +132,18 @@ impl LightTable {
                 [EMPTY_FACE; 6]
             } else {
                 let boxes = s.occlusion_shapes();
-                *by_shape
-                    .entry((boxes.as_ptr() as usize, boxes.len(), p.solid_render))
-                    .or_insert_with(|| {
-                        let mut f = [EMPTY_FACE; 6];
-                        for (dir, slot) in f.iter_mut().enumerate() {
-                            *slot = intern(face_rects(boxes, dir, p.solid_render));
-                        }
-                        f
-                    })
+                *by_shape.entry((boxes.as_ptr() as usize, boxes.len(), p.solid_render)).or_insert_with(|| {
+                    let mut f = [EMPTY_FACE; 6];
+                    for (dir, slot) in f.iter_mut().enumerate() {
+                        *slot = intern(face_rects(boxes, dir, p.solid_render));
+                    }
+                    f
+                })
             };
             states.push(StateLight {
                 dampening: p.light_block,
                 emission: p.light_emission,
-                flags: if empty { FLAG_EMPTY_SHAPE } else { 0 }
-                    | if use_shape { FLAG_USE_SHAPE } else { 0 },
+                flags: if empty { FLAG_EMPTY_SHAPE } else { 0 } | if use_shape { FLAG_USE_SHAPE } else { 0 },
                 faces,
             });
         }
@@ -158,12 +154,7 @@ impl LightTable {
                 occludes[a * n + b] = union_covers_face(&faces[a], &faces[b]);
             }
         }
-        LightTable {
-            states: states.into_boxed_slice(),
-            face_count: n,
-            occludes: occludes.into_boxed_slice(),
-            faces,
-        }
+        LightTable { states: states.into_boxed_slice(), face_count: n, occludes: occludes.into_boxed_slice(), faces }
     }
 }
 
@@ -202,11 +193,7 @@ fn face_rects(boxes: &[mc_data::Aabb], dir: usize, solid_render: bool) -> Vec<[f
     }
     let (axis, u, v) = face_axes(dir);
     let p = if dir & 1 == 1 { 0.9999999f64 } else { 1.0E-7f64 };
-    boxes
-        .iter()
-        .filter(|b| b.min[axis] <= p && p < b.max[axis])
-        .map(|b| [b.min[u], b.min[v], b.max[u], b.max[v]])
-        .collect()
+    boxes.iter().filter(|b| b.min[axis] <= p && p < b.max[axis]).map(|b| [b.min[u], b.min[v], b.max[u], b.max[v]]).collect()
 }
 
 /// vanilla `Shapes.faceShapeOccludes`: true iff the union of both faces covers the unit square.

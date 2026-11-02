@@ -61,14 +61,19 @@ fn parse_count(v: Option<&serde_json::Value>) -> (i32, i32) {
 
 fn spawns_from_json(j: Option<&serde_json::Value>) -> BiomeSpawns {
     let mut out = BiomeSpawns::default();
-    let Some(arg) = j.and_then(|j| j.get("attributes")).and_then(|a| a.get("minecraft:gameplay/natural_mob_spawns")).and_then(|s| s.get("argument")) else {
+    let Some(arg) =
+        j.and_then(|j| j.get("attributes")).and_then(|a| a.get("minecraft:gameplay/natural_mob_spawns")).and_then(|s| s.get("argument"))
+    else {
         return out;
     };
     if let Some(by) = arg.get("spawns_by_category").and_then(|v| v.as_object()) {
         for (cat, list) in by {
             let Some(ci) = CATEGORIES.iter().position(|c| c.name == cat) else { continue };
             for e in list.as_array().into_iter().flatten() {
-                let Some(kind) = e.get("type").and_then(|t| t.as_str()).and_then(|t| EntityKind::from_name(&mc_registry::qualified(t))) else { continue };
+                let Some(kind) = e.get("type").and_then(|t| t.as_str()).and_then(|t| EntityKind::from_name(&mc_registry::qualified(t)))
+                else {
+                    continue;
+                };
                 let weight = e.get("weight").and_then(|w| w.as_i64()).unwrap_or(1).clamp(0, i32::MAX as i64) as i32;
                 out.by_category[ci].push(SpawnerData { kind, weight, count: parse_count(e.get("count")) });
             }
@@ -99,7 +104,10 @@ pub fn biome_spawns(biome: u16) -> &'static BiomeSpawns {
 fn biome_in_tag(ctx: &Ctx, biome: u16, tag: &str) -> bool {
     let tags = ctx.data().registries.all_tags();
     let Some(m) = tags.get("minecraft:worldgen/biome") else { return false };
-    m.get(tag).or_else(|| m.get(&format!("#{tag}"))).or_else(|| m.get(tag.trim_start_matches("minecraft:"))).is_some_and(|v| v.contains(&(biome as u32)))
+    m.get(tag)
+        .or_else(|| m.get(&format!("#{tag}")))
+        .or_else(|| m.get(tag.trim_start_matches("minecraft:")))
+        .is_some_and(|v| v.contains(&(biome as u32)))
 }
 
 /// vanilla WeightedList.getRandom(random)
@@ -165,14 +173,19 @@ pub fn is_block_dangerous(ctx: &Ctx, kind: EntityKind, state: BlockState) -> boo
     }
     let fire_immune = kind.properties().fire_immune;
     let name = state.block().name();
-    (!fire_immune && crate::entity::ai::nav::walk::is_burning_block(state)) || matches!(name, "minecraft:wither_rose" | "minecraft:sweet_berry_bush" | "minecraft:cactus" | "minecraft:powder_snow")
+    (!fire_immune && crate::entity::ai::nav::walk::is_burning_block(state))
+        || matches!(name, "minecraft:wither_rose" | "minecraft:sweet_berry_bush" | "minecraft:cactus" | "minecraft:powder_snow")
 }
 
 /// vanilla NaturalSpawner.isValidEmptySpawnBlock
 pub fn is_valid_empty_spawn_block(ctx: &Ctx, pos: BlockPos, state: BlockState, kind: EntityKind) -> bool {
     let full = crate::block::collision_shape(state, pos, &Default::default()).is_full_block;
     let fluid_empty = crate::fluid::fluid_state(state).is_empty();
-    !(full || is_signal_source(state) || !fluid_empty || ctx.block_in_tag("minecraft:prevent_mob_spawning_inside", state.block()) || is_block_dangerous(ctx, kind, state))
+    !(full
+        || is_signal_source(state)
+        || !fluid_empty
+        || ctx.block_in_tag("minecraft:prevent_mob_spawning_inside", state.block())
+        || is_block_dangerous(ctx, kind, state))
 }
 
 fn within_border(ctx: &Ctx, p: BlockPos) -> bool {
@@ -198,7 +211,9 @@ pub fn is_spawn_position_ok(ctx: &Ctx, kind: EntityKind, pos: BlockPos) -> bool 
             let above = BlockPos::new(pos.x, pos.y + 1, pos.z);
             let below = BlockPos::new(pos.x, pos.y - 1, pos.z);
             let bs = ctx.block_state(below);
-            is_valid_spawn(bs, kind) && is_valid_empty_spawn_block(ctx, pos, ctx.block_state(pos), kind) && is_valid_empty_spawn_block(ctx, above, ctx.block_state(above), kind)
+            is_valid_spawn(bs, kind)
+                && is_valid_empty_spawn_block(ctx, pos, ctx.block_state(pos), kind)
+                && is_valid_empty_spawn_block(ctx, above, ctx.block_state(above), kind)
         }
     }
 }
@@ -218,10 +233,16 @@ pub fn is_dark_enough_to_spawn(ctx: &mut Ctx, pos: BlockPos) -> bool {
         return false;
     }
     let rules = sensing::dim_rules(ctx);
-    if rules.monster_spawn_block_light_limit < 15 && ctx.level.brightness(mc_light::LightLayer::Block, pos) > rules.monster_spawn_block_light_limit {
+    if rules.monster_spawn_block_light_limit < 15
+        && ctx.level.brightness(mc_light::LightLayer::Block, pos) > rules.monster_spawn_block_light_limit
+    {
         return false;
     }
-    let brightness = if ctx.level.is_thundering() { sensing::max_local_raw_brightness_with(ctx, pos, 10) } else { sensing::max_local_raw_brightness(ctx, pos) };
+    let brightness = if ctx.level.is_thundering() {
+        sensing::max_local_raw_brightness_with(ctx, pos, 10)
+    } else {
+        sensing::max_local_raw_brightness(ctx, pos)
+    };
     let (lo, hi) = rules.monster_spawn_light_level;
     // IntProvider.sample: constant → value, uniform → randomBetweenInclusive
     let test = if lo == hi { lo } else { ctx.level.random.next_int_bound(hi - lo + 1) + lo };
@@ -256,10 +277,29 @@ pub fn check_spawn_rules(ctx: &mut Ctx, kind: EntityKind, reason: SpawnReason, p
     }
     let name = mc_data::registries::ENTITY_TYPE.name_of(kind.0 as u32).unwrap_or("");
     match name {
-        "minecraft:zombie" | "minecraft:skeleton" | "minecraft:bogged" | "minecraft:creeper" | "minecraft:spider" | "minecraft:cave_spider" | "minecraft:enderman" | "minecraft:witch"
-        | "minecraft:zombie_villager" | "minecraft:zombie_horse" | "minecraft:giant" | "minecraft:wither" | "minecraft:wither_skeleton" | "minecraft:creaking" | "minecraft:evoker" | "minecraft:illusioner"
-        | "minecraft:ravager" | "minecraft:vex" | "minecraft:vindicator" | "minecraft:warden" => check_monster_rules(ctx, kind, reason, pos),
-        "minecraft:husk" | "minecraft:parched" | "minecraft:camel_husk" => check_monster_rules(ctx, kind, reason, pos) && (reason.is_spawner() || ctx.can_see_sky(pos)),
+        "minecraft:zombie"
+        | "minecraft:skeleton"
+        | "minecraft:bogged"
+        | "minecraft:creeper"
+        | "minecraft:spider"
+        | "minecraft:cave_spider"
+        | "minecraft:enderman"
+        | "minecraft:witch"
+        | "minecraft:zombie_villager"
+        | "minecraft:zombie_horse"
+        | "minecraft:giant"
+        | "minecraft:wither"
+        | "minecraft:wither_skeleton"
+        | "minecraft:creaking"
+        | "minecraft:evoker"
+        | "minecraft:illusioner"
+        | "minecraft:ravager"
+        | "minecraft:vex"
+        | "minecraft:vindicator"
+        | "minecraft:warden" => check_monster_rules(ctx, kind, reason, pos),
+        "minecraft:husk" | "minecraft:parched" | "minecraft:camel_husk" => {
+            check_monster_rules(ctx, kind, reason, pos) && (reason.is_spawner() || ctx.can_see_sky(pos))
+        }
         "minecraft:stray" => {
             let mut p = pos;
             let mut guard = 0;
@@ -273,11 +313,25 @@ pub fn check_spawn_rules(ctx: &mut Ctx, kind: EntityKind, reason: SpawnReason, p
             check_monster_rules(ctx, kind, reason, pos) && (reason.is_spawner() || ctx.can_see_sky(BlockPos::new(p.x, p.y - 1, p.z)))
         }
         "minecraft:blaze" | "minecraft:breeze" | "minecraft:zoglin" => check_mob_rules(ctx, kind, reason, pos),
-        "minecraft:chicken" | "minecraft:cow" | "minecraft:donkey" | "minecraft:happy_ghast" | "minecraft:horse" | "minecraft:llama" | "minecraft:mule" | "minecraft:pig" | "minecraft:sheep"
-        | "minecraft:cat" | "minecraft:panda" | "minecraft:trader_llama" => check_animal_rules(ctx, reason, pos),
-        "minecraft:ender_dragon" | "minecraft:iron_golem" | "minecraft:snow_golem" | "minecraft:villager" | "minecraft:phantom" | "minecraft:shulker" | "minecraft:wandering_trader" => {
-            check_mob_rules(ctx, kind, reason, pos)
-        }
+        "minecraft:chicken"
+        | "minecraft:cow"
+        | "minecraft:donkey"
+        | "minecraft:happy_ghast"
+        | "minecraft:horse"
+        | "minecraft:llama"
+        | "minecraft:mule"
+        | "minecraft:pig"
+        | "minecraft:sheep"
+        | "minecraft:cat"
+        | "minecraft:panda"
+        | "minecraft:trader_llama" => check_animal_rules(ctx, reason, pos),
+        "minecraft:ender_dragon"
+        | "minecraft:iron_golem"
+        | "minecraft:snow_golem"
+        | "minecraft:villager"
+        | "minecraft:phantom"
+        | "minecraft:shulker"
+        | "minecraft:wandering_trader" => check_mob_rules(ctx, kind, reason, pos),
         "minecraft:slime" => {
             if ctx.world.difficulty as i32 == 0 {
                 return false;
@@ -288,7 +342,9 @@ pub fn check_spawn_rules(ctx: &mut Ctx, kind: EntityKind, reason: SpawnReason, p
             let biome = ctx.biome_at(pos);
             if biome_in_tag(ctx, biome, "minecraft:allows_surface_slime_spawns") && pos.y > 50 && pos.y < 70 {
                 let chance = surface_slime_spawn_chance(ctx);
-                if ctx.level.random.next_float() < chance && sensing::max_local_raw_brightness(ctx, pos) <= ctx.level.random.next_int_bound(8) {
+                if ctx.level.random.next_float() < chance
+                    && sensing::max_local_raw_brightness(ctx, pos) <= ctx.level.random.next_int_bound(8)
+                {
                     return check_mob_rules(ctx, kind, reason, pos);
                 }
             }
@@ -306,7 +362,8 @@ pub fn check_spawn_rules(ctx: &mut Ctx, kind: EntityKind, reason: SpawnReason, p
             if sensing::max_local_raw_brightness(ctx, pos) > ctx.level.random.next_int_bound(4) {
                 return false;
             }
-            ctx.block_in_tag("minecraft:bats_spawnable_on", ctx.block_state(BlockPos::new(pos.x, pos.y - 1, pos.z)).block()) && check_mob_rules(ctx, kind, reason, pos)
+            ctx.block_in_tag("minecraft:bats_spawnable_on", ctx.block_state(BlockPos::new(pos.x, pos.y - 1, pos.z)).block())
+                && check_mob_rules(ctx, kind, reason, pos)
         }
         "minecraft:drowned" => {
             let below_water = crate::fluid::fluid_state(ctx.block_state(BlockPos::new(pos.x, pos.y - 1, pos.z))).is_water();
@@ -430,7 +487,10 @@ fn player_close_for_spawning(ctx: &Ctx, i: usize, cp: ChunkPos) -> bool {
 
 impl SpawnState {
     fn players_near(&mut self, ctx: &Ctx, cp: ChunkPos) -> Vec<usize> {
-        self.players_near.entry(cp).or_insert_with(|| ctx.level_players().filter(|&i| player_close_for_spawning(ctx, i, cp)).collect()).clone()
+        self.players_near
+            .entry(cp)
+            .or_insert_with(|| ctx.level_players().filter(|&i| player_close_for_spawning(ctx, i, cp)).collect())
+            .clone()
     }
     fn add_mob_local(&mut self, ctx: &Ctx, cp: ChunkPos, ci: usize) {
         for p in self.players_near(ctx, cp) {
@@ -500,7 +560,14 @@ fn natural_spawn_chunk_count(ctx: &Ctx) -> i32 {
 
 /// vanilla NaturalSpawner.createState
 pub fn create_state(ctx: &Ctx) -> SpawnState {
-    let mut st = SpawnState { spawnable_chunks: natural_spawn_chunk_count(ctx), counts: [0; 8], potential: Potential::default(), players_near: HashMap::new(), player_counts: HashMap::new(), last_checked: None };
+    let mut st = SpawnState {
+        spawnable_chunks: natural_spawn_chunk_count(ctx),
+        counts: [0; 8],
+        potential: Potential::default(),
+        players_near: HashMap::new(),
+        player_counts: HashMap::new(),
+        last_checked: None,
+    };
     let mut entries = Vec::new();
     for h in ctx.level.entities.handles() {
         let Some(e) = ctx.level.entities.get(h) else { continue };
@@ -537,7 +604,11 @@ pub fn create_state(ctx: &Ctx) -> SpawnState {
 
 /// vanilla NaturalSpawner.getFilteredSpawningCategories
 pub fn filtered_categories(st: &SpawnState, spawn_enemies: bool, spawn_persistent: bool) -> Vec<Category> {
-    CATEGORIES.iter().copied().filter(|c| c.name != "misc" && (spawn_enemies || c.friendly) && (spawn_persistent || !c.persistent) && st.can_spawn_global(*c)).collect()
+    CATEGORIES
+        .iter()
+        .copied()
+        .filter(|c| c.name != "misc" && (spawn_enemies || c.friendly) && (spawn_persistent || !c.persistent) && st.can_spawn_global(*c))
+        .collect()
 }
 
 /// vanilla NaturalSpawner.spawnForChunk
@@ -604,13 +675,17 @@ fn spawn_category_for_position(ctx: &mut Ctx, cat: Category, cp: ChunkPos, start
             }
             if data.is_none() {
                 let biome = ctx.biome_at(pos);
-                if cat.name == "water_ambient" && biome_in_tag(ctx, biome, "minecraft:reduced_water_ambient_spawns") && ctx.level.random.next_float() < 0.98 {
+                if cat.name == "water_ambient"
+                    && biome_in_tag(ctx, biome, "minecraft:reduced_water_ambient_spawns")
+                    && ctx.level.random.next_float() < 0.98
+                {
                     break;
                 }
                 let list = &biome_spawns(biome).by_category[cat_index(cat)];
                 let Some(d) = weighted_random(list, &mut ctx.level.random) else { break };
                 data = Some(d);
-                max = if d.count.0 == d.count.1 { d.count.0 } else { ctx.level.random.next_int_bound(d.count.1 - d.count.0 + 1) + d.count.0 };
+                max =
+                    if d.count.0 == d.count.1 { d.count.0 } else { ctx.level.random.next_int_bound(d.count.1 - d.count.0 + 1) + d.count.0 };
             }
             let Some(d) = data else { break };
             if !valid_spawn_position_for_type(ctx, cat, d, pos, dist) || !st.can_spawn(ctx, d.kind, pos) {
@@ -622,7 +697,10 @@ fn spawn_category_for_position(ctx: &mut Ctx, cat: Category, cp: ChunkPos, start
                 if let Ok(mut g) = SEEN.get_or_init(Default::default).lock()
                     && g.insert(d.kind.0)
                 {
-                    tracing::info!("unimplemented: natural spawning of {} (type not simulated)", mc_data::registries::ENTITY_TYPE.name_of(d.kind.0 as u32).unwrap_or("?"));
+                    tracing::info!(
+                        "unimplemented: natural spawning of {} (type not simulated)",
+                        mc_data::registries::ENTITY_TYPE.name_of(d.kind.0 as u32).unwrap_or("?")
+                    );
                 }
                 return;
             };
@@ -717,7 +795,12 @@ pub fn tick_chunks(ctx: &mut Ctx, mut random_tick: impl FnMut(&mut Ctx, ChunkPos
     };
     // vanilla collectSpawningChunks: candidate chunks (≤ 8 chunks from a player) that are
     // ticking and have a non-spectator player within 128 blocks
-    let mut chunks: Vec<ChunkPos> = ctx.level.entity_ticking_chunks().into_iter().filter(|c| ctx.level_players().any(|i| player_close_for_spawning(ctx, i, *c))).collect();
+    let mut chunks: Vec<ChunkPos> = ctx
+        .level
+        .entity_ticking_chunks()
+        .into_iter()
+        .filter(|c| ctx.level_players().any(|i| player_close_for_spawning(ctx, i, *c)))
+        .collect();
     // vanilla Util.shuffle(list, level.random)
     let mut i = chunks.len();
     while i > 1 {

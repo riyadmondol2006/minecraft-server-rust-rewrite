@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use crate::climate::{target, Param, ParamPoint, ParameterList};
-use crate::density::parse::{field, float_value, normalize_id, Loader, PResult};
+use crate::climate::{Param, ParamPoint, ParameterList, target};
+use crate::density::parse::{Loader, PResult, field, float_value, normalize_id};
 use crate::density::{DfError, SamplerContext};
 use crate::mth;
-use crate::noise::{legacy_simplex, Layer, Noise, NoiseStack, SimplexNoise};
+use crate::noise::{Layer, Noise, NoiseStack, SimplexNoise, legacy_simplex};
 use crate::proto::ProtoChunk;
 use crate::random::{LegacyRandom, RandomSource};
 use crate::state::NoiseState;
@@ -118,11 +118,7 @@ impl TemperatureNoises {
             let large = (self.frozen.get2(x as f64 * 0.05, z as f64 * 0.05) * 7.0f32) as f64;
             let edge = self.biome_info.get2(x as f64 * 0.2, z as f64 * 0.2) as f64;
             let patches = large + edge;
-            if patches < 0.3 && (self.biome_info.get2(x as f64 * 0.09, z as f64 * 0.09) as f64) < 0.8 {
-                0.2
-            } else {
-                c.temperature
-            }
+            if patches < 0.3 && (self.biome_info.get2(x as f64 * 0.09, z as f64 * 0.09) as f64) < 0.8 { 0.2 } else { c.temperature }
         } else {
             c.temperature
         };
@@ -416,8 +412,20 @@ const PLATEAU_VARIANT: [[B; 5]; 5] = [
     [Some("eroded_badlands"), Some("eroded_badlands"), None, None, None],
 ];
 const SHATTERED: [[B; 5]; 5] = [
-    [Some("windswept_gravelly_hills"), Some("windswept_gravelly_hills"), Some("windswept_hills"), Some("windswept_forest"), Some("windswept_forest")],
-    [Some("windswept_gravelly_hills"), Some("windswept_gravelly_hills"), Some("windswept_hills"), Some("windswept_forest"), Some("windswept_forest")],
+    [
+        Some("windswept_gravelly_hills"),
+        Some("windswept_gravelly_hills"),
+        Some("windswept_hills"),
+        Some("windswept_forest"),
+        Some("windswept_forest"),
+    ],
+    [
+        Some("windswept_gravelly_hills"),
+        Some("windswept_gravelly_hills"),
+        Some("windswept_hills"),
+        Some("windswept_forest"),
+        Some("windswept_forest"),
+    ],
     [Some("windswept_hills"), Some("windswept_hills"), Some("windswept_hills"), Some("windswept_forest"), Some("windswept_forest")],
     [None, None, None, None, None],
     [None, None, None, None, None],

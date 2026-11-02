@@ -74,9 +74,8 @@ fn regions(orig: &Path, up: &Path, patterns: usize) {
             let st = all.entry(kind.to_owned()).or_default();
             for ((file, x, z), rec) in a {
                 let from = mc_datafix::data_version(&rec).unwrap_or(-1);
-                let ours = upgrade(kind_for(kind, dim), rec, from)
-                    .map(|c| Value::Compound(Value::from_compound(c)))
-                    .map_err(|e| e.to_string());
+                let ours =
+                    upgrade(kind_for(kind, dim), rec, from).map(|c| Value::Compound(Value::from_compound(c))).map_err(|e| e.to_string());
                 let van = b.get(&(file.clone(), x, z)).map(|c| Value::Compound(Value::from_compound(c.clone())));
                 st.record(ours, van.as_ref(), &format!("{dim} {kind}/{file} ({x},{z})"));
             }
@@ -232,7 +231,13 @@ fn write_jobs(orig: &Path, work: &Path) {
             let v = mc_datafix::text::parse_strict(&text).map(|r| mc_datafix::json_data_version(&r)).unwrap_or(-1);
             let inp = work.join("in").join(format!("{i}.json"));
             std::fs::write(&inp, text).unwrap();
-            lines.push_str(&format!("{}\t{}\t{}\t{}\n", j.reference, v, inp.display(), work.join("out").join(format!("{i}.json")).display()));
+            lines.push_str(&format!(
+                "{}\t{}\t{}\t{}\n",
+                j.reference,
+                v,
+                inp.display(),
+                work.join("out").join(format!("{i}.json")).display()
+            ));
             continue;
         }
         let Some((rec, v)) = job_input(j) else { continue };
@@ -254,15 +259,26 @@ fn compare_oracle(orig: &Path, work: &Path, patterns: usize) {
                 }
                 x
             };
-            let van = std::fs::read_to_string(work.join("out").join(format!("{i}.json"))).ok().and_then(|t| mc_datafix::text::parse_strict(&t).ok()).map(strip);
-            let ours = mc_datafix::upgrade_json(j.kind.clone(), &std::fs::read_to_string(&j.source).unwrap()).map(strip).map_err(|e| e.to_string());
+            let van = std::fs::read_to_string(work.join("out").join(format!("{i}.json")))
+                .ok()
+                .and_then(|t| mc_datafix::text::parse_strict(&t).ok())
+                .map(strip);
+            let ours = mc_datafix::upgrade_json(j.kind.clone(), &std::fs::read_to_string(&j.source).unwrap())
+                .map(strip)
+                .map_err(|e| e.to_string());
             let to_v = |x: &mc_datafix::text::Json| mc_datafix::text::json_to_value(x).unwrap();
             let ours_v = match (&ours, &van) {
-                (Ok(o), Some(v)) if to_v(o).same(&to_v(v)) && json_canon(o) != json_canon(v) => Err("same values, different JSON types".to_owned()),
+                (Ok(o), Some(v)) if to_v(o).same(&to_v(v)) && json_canon(o) != json_canon(v) => {
+                    Err("same values, different JSON types".to_owned())
+                }
                 (Ok(o), _) => Ok(to_v(o)),
                 (Err(e), _) => Err(e.clone()),
             };
-            all.entry(format!("{:?}", j.kind)).or_default().record(ours_v, van.as_ref().map(to_v).as_ref(), &j.source.display().to_string());
+            all.entry(format!("{:?}", j.kind)).or_default().record(
+                ours_v,
+                van.as_ref().map(to_v).as_ref(),
+                &j.source.display().to_string(),
+            );
             continue;
         }
         let Some((rec, v)) = job_input(j) else { continue };

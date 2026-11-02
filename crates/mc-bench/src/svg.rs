@@ -54,7 +54,10 @@ pub fn grouped_bars(title: &str, unit: &str, cats: &[String], java: &[Bar], rust
     let (ymax, step) = nice_max(maxv);
     let y = |v: f64| t + ph - v / ymax * ph;
     let mut s = String::new();
-    let _ = write!(s, r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">"#);
+    let _ = write!(
+        s,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">"#
+    );
     let _ = write!(s, r#"<rect width="100%" height="100%" fill="white"/>"#);
     let _ = write!(s, r#"<text x="{l}" y="24" font-size="15" font-weight="600" fill="{INK}">{}</text>"#, esc(title));
     let _ = write!(s, r#"<text x="{l}" y="42" fill="{MUTED}">{}</text>"#, esc(subtitle));
@@ -65,7 +68,12 @@ pub fn grouped_bars(title: &str, unit: &str, cats: &[String], java: &[Bar], rust
         let _ = write!(s, r#"<text x="{}" y="{:.1}" text-anchor="end" fill="{MUTED}">{}</text>"#, l - 6.0, yy + 4.0, fmt_num(v));
         v += step;
     }
-    let _ = write!(s, r#"<text transform="translate(16,{}) rotate(-90)" text-anchor="middle" fill="{MUTED}">{}</text>"#, t + ph / 2.0, esc(unit));
+    let _ = write!(
+        s,
+        r#"<text transform="translate(16,{}) rotate(-90)" text-anchor="middle" fill="{MUTED}">{}</text>"#,
+        t + ph / 2.0,
+        esc(unit)
+    );
     let gw = pw / cats.len().max(1) as f64;
     let bw = (gw * 0.32).min(44.0);
     for (i, c) in cats.iter().enumerate() {
@@ -74,27 +82,58 @@ pub fn grouped_bars(title: &str, unit: &str, cats: &[String], java: &[Bar], rust
             let x = cx + if k == 0 { -bw - 2.0 } else { 2.0 };
             match bar.value {
                 Some(val) => {
-                    let _ = write!(s, r#"<rect x="{x:.1}" y="{:.1}" width="{bw:.1}" height="{:.1}" fill="{color}" rx="2"><title>{}</title></rect>"#,
-                        y(val), (t + ph - y(val)).max(0.0), fmt_num(val));
+                    let _ = write!(
+                        s,
+                        r#"<rect x="{x:.1}" y="{:.1}" width="{bw:.1}" height="{:.1}" fill="{color}" rx="2"><title>{}</title></rect>"#,
+                        y(val),
+                        (t + ph - y(val)).max(0.0),
+                        fmt_num(val)
+                    );
                     if let (Some(lo), Some(hi)) = (bar.min, bar.max)
                         && hi > lo
                     {
                         let mx = x + bw / 2.0;
-                        let _ = write!(s, r#"<line x1="{mx:.1}" x2="{mx:.1}" y1="{:.1}" y2="{:.1}" stroke="{INK}" stroke-width="1.2"/>"#, y(lo), y(hi));
+                        let _ = write!(
+                            s,
+                            r#"<line x1="{mx:.1}" x2="{mx:.1}" y1="{:.1}" y2="{:.1}" stroke="{INK}" stroke-width="1.2"/>"#,
+                            y(lo),
+                            y(hi)
+                        );
                         for yy in [y(lo), y(hi)] {
-                            let _ = write!(s, r#"<line x1="{:.1}" x2="{:.1}" y1="{yy:.1}" y2="{yy:.1}" stroke="{INK}" stroke-width="1.2"/>"#, mx - 4.0, mx + 4.0);
+                            let _ = write!(
+                                s,
+                                r#"<line x1="{:.1}" x2="{:.1}" y1="{yy:.1}" y2="{yy:.1}" stroke="{INK}" stroke-width="1.2"/>"#,
+                                mx - 4.0,
+                                mx + 4.0
+                            );
                         }
                     }
-                    let _ = write!(s, r#"<text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="10" fill="{INK}">{}</text>"#, x + bw / 2.0, y(val) - 4.0, fmt_num(val));
+                    let _ = write!(
+                        s,
+                        r#"<text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="10" fill="{INK}">{}</text>"#,
+                        x + bw / 2.0,
+                        y(val) - 4.0,
+                        fmt_num(val)
+                    );
                 }
                 None => {
-                    let _ = write!(s, r#"<text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="10" fill="{MUTED}">N/A</text>"#, x + bw / 2.0, t + ph - 4.0);
+                    let _ = write!(
+                        s,
+                        r#"<text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="10" fill="{MUTED}">N/A</text>"#,
+                        x + bw / 2.0,
+                        t + ph - 4.0
+                    );
                 }
             }
         }
         // category label, wrapped on " · "
         for (j, part) in c.split(" · ").enumerate() {
-            let _ = write!(s, r#"<text x="{cx:.1}" y="{:.1}" text-anchor="middle" fill="{INK}">{}</text>"#, t + ph + 18.0 + j as f64 * 14.0, esc(part));
+            let _ = write!(
+                s,
+                r#"<text x="{cx:.1}" y="{:.1}" text-anchor="middle" fill="{INK}">{}</text>"#,
+                t + ph + 18.0 + j as f64 * 14.0,
+                esc(part)
+            );
         }
     }
     legend(&mut s, l, h - 22.0);
@@ -103,8 +142,21 @@ pub fn grouped_bars(title: &str, unit: &str, cats: &[String], java: &[Bar], rust
 }
 
 fn legend(s: &mut String, x: f64, y: f64) {
-    let _ = write!(s, r#"<rect x="{x}" y="{}" width="12" height="12" fill="{JAVA}"/><text x="{}" y="{}" fill="{INK}">Original Java (26.3 server.jar)</text>"#, y - 10.0, x + 18.0, y);
-    let _ = write!(s, r#"<rect x="{}" y="{}" width="12" height="12" fill="{RUST}"/><text x="{}" y="{}" fill="{INK}">Rust rewrite (mcrs)</text>"#, x + 230.0, y - 10.0, x + 248.0, y);
+    let _ = write!(
+        s,
+        r#"<rect x="{x}" y="{}" width="12" height="12" fill="{JAVA}"/><text x="{}" y="{}" fill="{INK}">Original Java (26.3 server.jar)</text>"#,
+        y - 10.0,
+        x + 18.0,
+        y
+    );
+    let _ = write!(
+        s,
+        r#"<rect x="{}" y="{}" width="12" height="12" fill="{RUST}"/><text x="{}" y="{}" fill="{INK}">Rust rewrite (mcrs)</text>"#,
+        x + 230.0,
+        y - 10.0,
+        x + 248.0,
+        y
+    );
 }
 
 /// One line: (label, colour, dashed, points (x, mean, min, max)).
@@ -123,7 +175,10 @@ pub fn lines(title: &str, x_label: &str, y_label: &str, subtitle: &str, series: 
     let px = |x: f64| l + (x - xmin) / (xmax - xmin) * pw;
     let py = |v: f64| t + ph - v / ymax * ph;
     let mut s = String::new();
-    let _ = write!(s, r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">"#);
+    let _ = write!(
+        s,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">"#
+    );
     let _ = write!(s, r#"<rect width="100%" height="100%" fill="white"/>"#);
     let _ = write!(s, r#"<text x="{l}" y="24" font-size="15" font-weight="600" fill="{INK}">{}</text>"#, esc(title));
     let _ = write!(s, r#"<text x="{l}" y="42" fill="{MUTED}">{}</text>"#, esc(subtitle));
@@ -142,7 +197,12 @@ pub fn lines(title: &str, x_label: &str, y_label: &str, subtitle: &str, series: 
         let _ = write!(s, r#"<text x="{:.1}" y="{}" text-anchor="middle" fill="{MUTED}">{label}</text>"#, px(x), t + ph + 16.0);
     }
     let _ = write!(s, r#"<text x="{}" y="{}" text-anchor="middle" fill="{MUTED}">{}</text>"#, l + pw / 2.0, t + ph + 34.0, esc(x_label));
-    let _ = write!(s, r#"<text transform="translate(16,{}) rotate(-90)" text-anchor="middle" fill="{MUTED}">{}</text>"#, t + ph / 2.0, esc(y_label));
+    let _ = write!(
+        s,
+        r#"<text transform="translate(16,{}) rotate(-90)" text-anchor="middle" fill="{MUTED}">{}</text>"#,
+        t + ph / 2.0,
+        esc(y_label)
+    );
     for (i, (name, color, dashed, pts)) in series.iter().enumerate() {
         let dash = if *dashed { r#" stroke-dasharray="6 4""# } else { "" };
         let path: Vec<String> = pts.iter().map(|p| format!("{:.1},{:.1}", px(p.0), py(p.1))).collect();
@@ -151,13 +211,34 @@ pub fn lines(title: &str, x_label: &str, y_label: &str, subtitle: &str, series: 
         }
         for p in pts {
             if p.3 > p.2 {
-                let _ = write!(s, r#"<line x1="{0:.1}" x2="{0:.1}" y1="{1:.1}" y2="{2:.1}" stroke="{color}" stroke-width="1"/>"#, px(p.0), py(p.2), py(p.3));
+                let _ = write!(
+                    s,
+                    r#"<line x1="{0:.1}" x2="{0:.1}" y1="{1:.1}" y2="{2:.1}" stroke="{color}" stroke-width="1"/>"#,
+                    px(p.0),
+                    py(p.2),
+                    py(p.3)
+                );
             }
-            let _ = write!(s, r#"<circle cx="{:.1}" cy="{:.1}" r="3.5" fill="{color}"><title>{}: {}</title></circle>"#, px(p.0), py(p.1), esc(name), fmt_num(p.1));
+            let _ = write!(
+                s,
+                r#"<circle cx="{:.1}" cy="{:.1}" r="3.5" fill="{color}"><title>{}: {}</title></circle>"#,
+                px(p.0),
+                py(p.1),
+                esc(name),
+                fmt_num(p.1)
+            );
         }
         let lx = l + (i % 2) as f64 * 290.0;
         let ly = h - 30.0 + (i / 2) as f64 * 18.0;
-        let _ = write!(s, r#"<line x1="{lx}" x2="{}" y1="{}" y2="{}" stroke="{color}" stroke-width="2"{dash}/><text x="{}" y="{ly}" fill="{INK}">{}</text>"#, lx + 22.0, ly - 4.0, ly - 4.0, lx + 28.0, esc(name));
+        let _ = write!(
+            s,
+            r#"<line x1="{lx}" x2="{}" y1="{}" y2="{}" stroke="{color}" stroke-width="2"{dash}/><text x="{}" y="{ly}" fill="{INK}">{}</text>"#,
+            lx + 22.0,
+            ly - 4.0,
+            ly - 4.0,
+            lx + 28.0,
+            esc(name)
+        );
     }
     s.push_str("</svg>\n");
     s

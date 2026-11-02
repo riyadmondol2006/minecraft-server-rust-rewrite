@@ -360,13 +360,26 @@ mod tests {
             format!("#Minecraft server properties\nmanagement-server-secret={MGMT}\nrcon.password={RCON}\nmanagement-server-tls-keystore-password={KEYSTORE}\nresource-pack-sha1=0123456789abcdef0123456789abcdef01234567\nresource-pack=https://bob:{RCON}@cdn.example.com/p.zip\nmotd=Hello\n"),
         )
         .unwrap();
-        std::fs::write(inst.join("mcrs.toml"), format!("[logging]\nfile-level = \"info\"\n[skins.providers.mineskin]\napi_key = \"{MSK}\" # key\n")).unwrap();
+        std::fs::write(
+            inst.join("mcrs.toml"),
+            format!("[logging]\nfile-level = \"info\"\n[skins.providers.mineskin]\napi_key = \"{MSK}\" # key\n"),
+        )
+        .unwrap();
         // secrets that leaked into logs must be scrubbed too
-        std::fs::write(logs.join("latest.log"), format!("[12:00:00] [Server thread/INFO]: Done (1.0s)!\n[12:00:01] [mcrs-net/WARN]: bad auth {MGMT}\n")).unwrap();
+        std::fs::write(
+            logs.join("latest.log"),
+            format!("[12:00:00] [Server thread/INFO]: Done (1.0s)!\n[12:00:01] [mcrs-net/WARN]: bad auth {MGMT}\n"),
+        )
+        .unwrap();
         gz(&logs.join("2026-11-01-1.log.gz"), &format!("[11:00:00] [Server thread/INFO]: old {RCON}\n"));
-        std::fs::write(logs.join("debug.log"), format!("[2026-11-02 12:00:00.123] [Server thread/DEBUG] [mc_server::x]: key {MSK}\n")).unwrap();
+        std::fs::write(logs.join("debug.log"), format!("[2026-11-02 12:00:00.123] [Server thread/DEBUG] [mc_server::x]: key {MSK}\n"))
+            .unwrap();
         gz(&logs.join("debug-1.log.gz"), "[2026-11-02 11:00:00.001] [Server thread/DEBUG] [mc_server::x]: older\n");
-        std::fs::write(inst.join("crash-reports/crash-2026-11-02_12.00.00-server.txt"), format!("---- Minecraft Crash Report ----\nDescription: x\n{KEYSTORE}\n")).unwrap();
+        std::fs::write(
+            inst.join("crash-reports/crash-2026-11-02_12.00.00-server.txt"),
+            format!("---- Minecraft Crash Report ----\nDescription: x\n{KEYSTORE}\n"),
+        )
+        .unwrap();
         // a symlinked "log" pointing outside must not be read
         std::fs::write(d.path().join("outside.txt"), "OUTSIDE-FILE").unwrap();
         std::os::unix::fs::symlink(d.path().join("outside.txt"), logs.join("debug-2.log.gz")).unwrap();
@@ -375,7 +388,13 @@ mod tests {
         std::fs::write(console.join("console.log"), format!("[out] secret {RCON}\n")).unwrap();
         let pl = d.path().join("panel-logs");
         std::fs::create_dir_all(&pl).unwrap();
-        std::fs::write(pl.join("panel.log"), format!("2026 INFO mc_panel: inst started pid 5\n2026 INFO mc_panel: lobby started\n2026 ERROR mc_panel: webhook {WEBHOOK} failed\n")).unwrap();
+        std::fs::write(
+            pl.join("panel.log"),
+            format!(
+                "2026 INFO mc_panel: inst started pid 5\n2026 INFO mc_panel: lobby started\n2026 ERROR mc_panel: webhook {WEBHOOK} failed\n"
+            ),
+        )
+        .unwrap();
         let input = BundleInput {
             instance_id: "inst".into(),
             instance_dir: inst.clone(),

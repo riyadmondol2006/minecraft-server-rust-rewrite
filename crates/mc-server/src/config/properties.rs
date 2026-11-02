@@ -114,10 +114,7 @@ impl Difficulty {
             // Difficulty.byId uses ByIdMap WRAP
             return Difficulty::from_id(n.rem_euclid(4));
         }
-        ["peaceful", "easy", "normal", "hard"]
-            .iter()
-            .position(|n| *n == s)
-            .and_then(|i| Difficulty::from_id(i as i32))
+        ["peaceful", "easy", "normal", "hard"].iter().position(|n| *n == s).and_then(|i| Difficulty::from_id(i as i32))
     }
 }
 
@@ -150,10 +147,7 @@ impl GameMode {
             // GameType.byId falls back to the default (survival) for unknown ids
             return Some(GameMode::from_id(n).unwrap_or(GameMode::Survival));
         }
-        ["survival", "creative", "adventure", "spectator"]
-            .iter()
-            .position(|n| *n == s)
-            .and_then(|i| GameMode::from_id(i as i32))
+        ["survival", "creative", "adventure", "spectator"].iter().position(|n| *n == s).and_then(|i| GameMode::from_id(i as i32))
     }
 }
 
@@ -536,23 +530,75 @@ mod tests {
         assert_eq!(p.function_permission_level, 2);
         // Every key the official server writes is present.
         for k in [
-            "accepts-transfers", "allow-flight", "broadcast-console-to-ops", "broadcast-rcon-to-ops",
-            "bug-report-link", "chat-spam-threshold-seconds", "command-spam-threshold-seconds", "difficulty",
-            "enable-code-of-conduct", "enable-jmx-monitoring", "enable-query", "enable-rcon", "enable-status",
-            "enforce-secure-profile", "enforce-whitelist", "entity-broadcast-range-percentage", "force-gamemode",
-            "function-permission-level", "gamemode", "generate-structures", "generator-settings", "hardcore",
-            "hide-online-players", "initial-disabled-packs", "initial-enabled-packs", "level-name", "level-seed",
-            "level-type", "log-ips", "management-server-allowed-origins", "management-server-enabled",
-            "management-server-host", "management-server-port", "management-server-secret",
-            "management-server-tls-enabled", "management-server-tls-keystore",
-            "management-server-tls-keystore-password", "max-chained-neighbor-updates", "max-players",
-            "max-tick-time", "max-world-size", "motd", "network-compression-threshold", "online-mode",
-            "op-permission-level", "pause-when-empty-seconds", "player-idle-timeout", "prevent-proxy-connections",
-            "query.port", "rate-limit", "rcon.password", "rcon.port", "region-file-compression",
-            "require-resource-pack", "resource-pack", "resource-pack-id", "resource-pack-prompt",
-            "resource-pack-sha1", "server-ip", "server-port", "simulation-distance", "spawn-protection",
-            "status-heartbeat-interval", "sync-chunk-writes", "text-filtering-config", "text-filtering-version",
-            "use-native-transport", "view-distance", "white-list",
+            "accepts-transfers",
+            "allow-flight",
+            "broadcast-console-to-ops",
+            "broadcast-rcon-to-ops",
+            "bug-report-link",
+            "chat-spam-threshold-seconds",
+            "command-spam-threshold-seconds",
+            "difficulty",
+            "enable-code-of-conduct",
+            "enable-jmx-monitoring",
+            "enable-query",
+            "enable-rcon",
+            "enable-status",
+            "enforce-secure-profile",
+            "enforce-whitelist",
+            "entity-broadcast-range-percentage",
+            "force-gamemode",
+            "function-permission-level",
+            "gamemode",
+            "generate-structures",
+            "generator-settings",
+            "hardcore",
+            "hide-online-players",
+            "initial-disabled-packs",
+            "initial-enabled-packs",
+            "level-name",
+            "level-seed",
+            "level-type",
+            "log-ips",
+            "management-server-allowed-origins",
+            "management-server-enabled",
+            "management-server-host",
+            "management-server-port",
+            "management-server-secret",
+            "management-server-tls-enabled",
+            "management-server-tls-keystore",
+            "management-server-tls-keystore-password",
+            "max-chained-neighbor-updates",
+            "max-players",
+            "max-tick-time",
+            "max-world-size",
+            "motd",
+            "network-compression-threshold",
+            "online-mode",
+            "op-permission-level",
+            "pause-when-empty-seconds",
+            "player-idle-timeout",
+            "prevent-proxy-connections",
+            "query.port",
+            "rate-limit",
+            "rcon.password",
+            "rcon.port",
+            "region-file-compression",
+            "require-resource-pack",
+            "resource-pack",
+            "resource-pack-id",
+            "resource-pack-prompt",
+            "resource-pack-sha1",
+            "server-ip",
+            "server-port",
+            "simulation-distance",
+            "spawn-protection",
+            "status-heartbeat-interval",
+            "sync-chunk-writes",
+            "text-filtering-config",
+            "text-filtering-version",
+            "use-native-transport",
+            "view-distance",
+            "white-list",
         ] {
             assert!(p.raw.contains_key(k), "missing {k}");
         }

@@ -53,9 +53,7 @@ pub fn is_instance(block: Block, class: &str) -> bool {
 
 /// Whether an item's vanilla class is `class` or a subclass of it.
 pub fn item_is_instance(item: i32, class: &str) -> bool {
-    super::classes::ITEM_CLASSES
-        .get(item as usize)
-        .is_some_and(|chain| chain.iter().any(|&c| CLASS_NAMES[c as usize] == class))
+    super::classes::ITEM_CLASSES.get(item as usize).is_some_and(|chain| chain.iter().any(|&c| CLASS_NAMES[c as usize] == class))
 }
 
 /// vanilla `Block.asItem()` (item registry id).

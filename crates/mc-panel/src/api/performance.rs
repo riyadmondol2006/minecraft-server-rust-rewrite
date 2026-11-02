@@ -48,7 +48,12 @@ pub struct ReportQuery {
     format: Option<String>,
 }
 
-pub async fn report(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<ReportQuery>) -> ApiResult<Response> {
+pub async fn report(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Query(q): Query<ReportQuery>,
+) -> ApiResult<Response> {
     let inst = access(&app, &actor, &id, Perm::View)?;
     let fmt = q.format.as_deref().unwrap_or("md");
     if fmt != "md" && fmt != "json" {
@@ -61,10 +66,15 @@ pub async fn report(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
     } else {
         let name = inst.cfg.read().name.clone();
         let at = chrono::Local::now().format("%Y-%m-%d %H:%M:%S %Z").to_string();
-        (advisor::markdown(&name, &at, &v["analysis"], v["perf"].as_object().map(|_| &v["perf"]), &v["sample"]), "text/markdown; charset=utf-8", "md")
+        (
+            advisor::markdown(&name, &at, &v["analysis"], v["perf"].as_object().map(|_| &v["perf"]), &v["sample"]),
+            "text/markdown; charset=utf-8",
+            "md",
+        )
     };
     let mut r = body.into_response();
     r.headers_mut().insert(header::CONTENT_TYPE, ctype.parse().map_err(internal)?);
-    r.headers_mut().insert(header::CONTENT_DISPOSITION, format!("attachment; filename=\"{id}-performance-{stamp}.{ext}\"").parse().map_err(internal)?);
+    r.headers_mut()
+        .insert(header::CONTENT_DISPOSITION, format!("attachment; filename=\"{id}-performance-{stamp}.{ext}\"").parse().map_err(internal)?);
     Ok(r)
 }

@@ -25,10 +25,22 @@ fn main() {
             "daytime" => o.day_time = Some(v.parse().unwrap()),
             "gametime" => o.game_time = v.parse().unwrap(),
             "rain" => o.weather = Some(Weather { raining: v == "true", rain_time: 24000, thunder_time: 24000, ..Default::default() }),
-            "border" => o.world_borders = vec![("minecraft:overworld".into(), WorldBorderSettings { size: v.parse().unwrap(), lerp_target: v.parse().unwrap(), ..Default::default() })],
+            "border" => {
+                o.world_borders = vec![(
+                    "minecraft:overworld".into(),
+                    WorldBorderSettings { size: v.parse().unwrap(), lerp_target: v.parse().unwrap(), ..Default::default() },
+                )]
+            }
             "packs" => {
                 let enabled: Vec<String> = v.split(',').map(str::to_string).collect();
-                o.data_packs = Some(DataPackConfig { disabled: ["minecart_improvements", "redstone_experiments", "trade_rebalance"].iter().filter(|p| !enabled.iter().any(|e| e == *p)).map(|s| s.to_string()).collect(), enabled });
+                o.data_packs = Some(DataPackConfig {
+                    disabled: ["minecart_improvements", "redstone_experiments", "trade_rebalance"]
+                        .iter()
+                        .filter(|p| !enabled.iter().any(|e| e == *p))
+                        .map(|s| s.to_string())
+                        .collect(),
+                    enabled,
+                });
             }
             "spawn" => {
                 let p: Vec<i32> = v.split(',').map(|n| n.parse().unwrap()).collect();

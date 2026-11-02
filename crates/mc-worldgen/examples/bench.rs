@@ -23,13 +23,15 @@ fn main() {
     let t = Instant::now();
     std::thread::scope(|s| {
         for _ in 0..threads {
-            s.spawn(|| loop {
-                let i = next.fetch_add(1, Ordering::Relaxed);
-                if i >= n {
-                    break;
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    if i >= n {
+                        break;
+                    }
+                    let pos = ChunkPos::new(i as i32 % side - side / 2, i as i32 / side - side / 2);
+                    std::hint::black_box(g.generate(pos));
                 }
-                let pos = ChunkPos::new(i as i32 % side - side / 2, i as i32 / side - side / 2);
-                std::hint::black_box(g.generate(pos));
             });
         }
     });

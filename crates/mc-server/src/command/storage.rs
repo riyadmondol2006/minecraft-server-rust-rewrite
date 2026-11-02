@@ -50,9 +50,7 @@ pub fn set(id: &str, data: Compound) {
 /// All storage ids (for suggestions).
 pub fn keys() -> Vec<String> {
     let g = STATE.lock();
-    g.as_ref()
-        .map(|s| s.by_ns.iter().flat_map(|(ns, m)| m.keys().map(move |p| format!("{ns}:{p}"))).collect())
-        .unwrap_or_default()
+    g.as_ref().map(|s| s.by_ns.iter().flat_map(|(ns, m)| m.keys().map(move |p| format!("{ns}:{p}"))).collect()).unwrap_or_default()
 }
 
 pub fn load(world: &Path) {
@@ -64,7 +62,8 @@ pub fn load(world: &Path) {
             let Some(ns) = name.strip_prefix("command_storage_").and_then(|n| n.strip_suffix(".dat")) else { continue };
             match mc_anvil::read_gzip_nbt(e.path()) {
                 Ok(c) => {
-                    let contents = c.get("data").and_then(|d| d.as_compound()).and_then(|d| d.get("contents")).and_then(|c| c.as_compound());
+                    let contents =
+                        c.get("data").and_then(|d| d.as_compound()).and_then(|d| d.get("contents")).and_then(|c| c.as_compound());
                     let mut m = BTreeMap::new();
                     for (k, v) in contents.into_iter().flatten() {
                         if let Tag::Compound(v) = v {

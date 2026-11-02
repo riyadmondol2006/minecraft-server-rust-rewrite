@@ -5,17 +5,17 @@ use std::sync::Arc;
 use mc_registry::ResourceSource;
 use mc_world::{Chunk, ChunkPos, ChunkStatus};
 
+use crate::ChunkGenerator;
 use crate::aquifer::{Blocks, FluidPicker};
 use crate::biome::{BiomeRegistry, BiomeSource};
 use crate::density::parse::Loader;
 use crate::density::{DfError, NodeId, SamplerContext};
 use crate::material::{MaterialRuleDef, MaterialSystem};
 use crate::proto::ProtoChunk;
-use crate::settings::{load_dimension, NoiseGeneratorSettings};
+use crate::settings::{NoiseGeneratorSettings, load_dimension};
 use crate::state::NoiseState;
 use crate::tags::BlockSet;
 use crate::terrain::{NoiseChunk, TerrainConfig};
-use crate::ChunkGenerator;
 
 /// Stages implemented completely by `generate` (vanilla 26.3 `terrain` = noise + surface + carvers,
 /// incl. the Beardifier when structure hooks are installed).
@@ -25,10 +25,7 @@ pub const PARTIAL: &[(ChunkStatus, &str)] = &[
         ChunkStatus::StructureStarts,
         "structure starts/references come from StructureHooks (install structure::integration::StructureManager)",
     ),
-    (
-        ChunkStatus::Features,
-        "vanilla-exact through decorate/decorate_area (needs the 3x3 neighbourhood); generate() stops at terrain",
-    ),
+    (ChunkStatus::Features, "vanilla-exact through decorate/decorate_area (needs the 3x3 neighbourhood); generate() stops at terrain"),
 ];
 
 /// Everything derived from data + seed; immutable and shareable across threads.
@@ -158,12 +155,7 @@ pub struct NoiseChunkGenerator {
 impl NoiseChunkGenerator {
     /// Build a generator for `dimension` (`minecraft:overworld`, `minecraft:the_nether`,
     /// `minecraft:the_end`) of the `minecraft:normal` world preset.
-    pub fn new(
-        source: &dyn ResourceSource,
-        dimension: &str,
-        seed: i64,
-        biome_ids: impl Fn(&str) -> Option<u16>,
-    ) -> Result<Self, DfError> {
+    pub fn new(source: &dyn ResourceSource, dimension: &str, seed: i64, biome_ids: impl Fn(&str) -> Option<u16>) -> Result<Self, DfError> {
         Self::with_preset(source, "minecraft:normal", dimension, seed, biome_ids)
     }
 

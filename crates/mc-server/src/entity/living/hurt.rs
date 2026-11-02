@@ -44,11 +44,7 @@ pub fn fall_sounds(kind: mc_data::EntityKind) -> (&'static str, &'static str) {
 pub fn type_sound(kind: mc_data::EntityKind, suffix: &str, fallback: Option<&'static str>) -> Option<String> {
     let name = mc_data::registries::ENTITY_TYPE.name_of(kind.0 as u32)?.trim_start_matches("minecraft:");
     let s = format!("minecraft:entity.{name}.{suffix}");
-    if mc_data::registries::SOUND_EVENT.id_of(&s).is_some() {
-        Some(s)
-    } else {
-        fallback.map(str::to_owned)
-    }
+    if mc_data::registries::SOUND_EVENT.id_of(&s).is_some() { Some(s) } else { fallback.map(str::to_owned) }
 }
 
 /// vanilla getVoicePitch
@@ -118,7 +114,13 @@ pub trait HurtHooks {
 }
 
 /// vanilla LivingEntity.hurtServer for a mob. Returns whether the damage was taken.
-pub fn hurt_server<L: EntityLogic + HurtHooks + ?Sized>(ctx: &mut Ctx, e: &mut EntityBase, logic: &mut L, src: &DamageSource, damage: f32) -> bool {
+pub fn hurt_server<L: EntityLogic + HurtHooks + ?Sized>(
+    ctx: &mut Ctx,
+    e: &mut EntityBase,
+    logic: &mut L,
+    src: &DamageSource,
+    damage: f32,
+) -> bool {
     if is_invulnerable_to_base(e, src) || logic.invulnerable_to(e, src) || e.is_dead_or_dying() {
         return false;
     }
@@ -193,9 +195,7 @@ pub fn hurt_server<L: EntityLogic + HurtHooks + ?Sized>(ctx: &mut Ctx, e: &mut E
             }
             die(ctx, e, logic, src);
         }
-    } else if took_full
-        && let Some(s) = logic.hurt_sound(e, src)
-    {
+    } else if took_full && let Some(s) = logic.hurt_sound(e, src) {
         let vol = logic.sound_volume(e);
         let base = if logic.is_baby(e) { logic.baby_voice_base() } else { 1.0 };
         let pitch = voice_pitch_base(liv(e), base);

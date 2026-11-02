@@ -307,7 +307,11 @@ fn unpack_power(v: i32) -> i32 {
 }
 #[inline]
 fn unpack_orientation(v: i32) -> Orientation {
-    Orientation::from_index((v >> 4) as u8).unwrap_or(Orientation::of(Direction::Up, Direction::North, crate::block::orientation::SideBias::Left))
+    Orientation::from_index((v >> 4) as u8).unwrap_or(Orientation::of(
+        Direction::Up,
+        Direction::North,
+        crate::block::orientation::SideBias::Left,
+    ))
 }
 
 struct Experimental {
@@ -511,7 +515,15 @@ impl BlockBehaviour for Wire {
         let below = pos.below();
         can_survive_on(ctx.block_state(below), below)
     }
-    fn update_shape(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, dir: Direction, neighbor_pos: BlockPos, neighbor: BlockState) -> BlockState {
+    fn update_shape(
+        &self,
+        state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        dir: Direction,
+        neighbor_pos: BlockPos,
+        neighbor: BlockState,
+    ) -> BlockState {
         if dir == Direction::Down {
             return if can_survive_on(neighbor, neighbor_pos) { state } else { BlockState::AIR };
         }
@@ -565,7 +577,15 @@ impl BlockBehaviour for Wire {
         update_power_strength(ctx, pos, state, None, false);
         update_neighbors_of_neighboring_wires(ctx, pos);
     }
-    fn neighbor_changed(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, changed: Block, orientation: Option<Orientation>, _moved: bool) {
+    fn neighbor_changed(
+        &self,
+        state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        changed: Block,
+        orientation: Option<Orientation>,
+        _moved: bool,
+    ) {
         if changed == B::REDSTONE_WIRE && ctx.redstone_experiments() {
             return;
         }

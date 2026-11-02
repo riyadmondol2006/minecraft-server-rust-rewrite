@@ -103,7 +103,11 @@ fn fresh(name: &str) -> PathBuf {
 fn assert_clean(r: &Run) {
     for line in r.log.lines().filter(|l| !l.starts_with("Unpacking ") && !l.starts_with("WARNING: ")) {
         let l = line.to_lowercase();
-        let bad = (l.contains("/error]") || l.contains("exception") || l.contains("failed") || l.contains("data fixer") || l.contains("datafix"))
+        let bad = (l.contains("/error]")
+            || l.contains("exception")
+            || l.contains("failed")
+            || l.contains("data fixer")
+            || l.contains("datafix"))
             && !l.contains("failed to start")
             || l.contains("/warn]")
                 && !(l.contains("offline") || l.contains("handledisconnection") /* some local client probed the port */ || l.contains("requires features") || l.contains("missing features") || l.contains("insecure") || l.contains("authenticate") || l.contains("online-mode") || l.contains("opens up the ability") || l.contains("server.properties"));
@@ -129,13 +133,22 @@ fn numeric_seed_rules_gamemode_loaded_by_official_server() {
         difficulty: Difficulty::Hard,
         game_mode: GameType::Creative,
         allow_commands: true,
-        game_rules: vec![("keep_inventory".into(), RuleValue::Bool(true)), ("random_tick_speed".into(), RuleValue::Int(17)), ("pvp".into(), RuleValue::Bool(false))],
+        game_rules: vec![
+            ("keep_inventory".into(), RuleValue::Bool(true)),
+            ("random_tick_speed".into(), RuleValue::Int(17)),
+            ("pvp".into(), RuleValue::Bool(false)),
+        ],
         ..Default::default()
     };
     make(&d, &o);
     // properties deliberately disagree about seed/type: the world files must win. `gamemode` and
     // `difficulty` are the exceptions: vanilla applies them from server.properties on every start.
-    let r = run_server(&d, 25640, &["level-seed=999", "level-type=minecraft:flat", "gamemode=creative", "difficulty=hard"], &["seed", "gamerule keep_inventory", "gamerule random_tick_speed", "gamerule pvp", "difficulty"]);
+    let r = run_server(
+        &d,
+        25640,
+        &["level-seed=999", "level-type=minecraft:flat", "gamemode=creative", "difficulty=hard"],
+        &["seed", "gamerule keep_inventory", "gamerule random_tick_speed", "gamerule pvp", "difficulty"],
+    );
     assert_clean(&r);
     has(&r, "Seed: [4242]");
     has(&r, "keep_inventory is currently set to true");
@@ -176,7 +189,13 @@ fn text_seed_and_amplified() {
 fn custom_flat_world_is_generated_flat() {
     let d = fresh("flat");
     let json = r##"{"biome":"minecraft:desert","lakes":false,"features":false,"structure_overrides":"minecraft:villages","layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:stone","height":20},{"block":"minecraft:sand","height":3}]}"##;
-    let o = NewWorldOptions { seed: SeedInput::Numeric(-77), preset: WorldPreset::Flat, generator_settings_json: Some(json.into()), generate_structures: false, ..Default::default() };
+    let o = NewWorldOptions {
+        seed: SeedInput::Numeric(-77),
+        preset: WorldPreset::Flat,
+        generator_settings_json: Some(json.into()),
+        generate_structures: false,
+        ..Default::default()
+    };
     make(&d, &o);
     let r = run_server(&d, 25642, &["level-seed=5", "level-type=minecraft:normal", "generate-structures=true"], &["seed"]);
     assert_clean(&r);
@@ -198,7 +217,13 @@ fn custom_flat_world_is_generated_flat() {
 #[ignore = "needs Java and the user's server.jar"]
 fn hardcore_large_biomes_extreme_seed() {
     let d = fresh("hardcore");
-    let o = NewWorldOptions { seed: SeedInput::Text("9223372036854775807".into()), preset: WorldPreset::LargeBiomes, hardcore: true, bonus_chest: true, ..Default::default() };
+    let o = NewWorldOptions {
+        seed: SeedInput::Text("9223372036854775807".into()),
+        preset: WorldPreset::LargeBiomes,
+        hardcore: true,
+        bonus_chest: true,
+        ..Default::default()
+    };
     make(&d, &o);
     let r = run_server(&d, 25643, &["hardcore=false", "difficulty=easy"], &["seed", "difficulty"]);
     assert_clean(&r);
@@ -219,7 +244,10 @@ fn time_weather_border_spawn() {
         day_time: Some(13_000),
         game_time: 5_000,
         weather: Some(Weather { raining: true, rain_time: 24_000, thunder_time: 30_000, clear_weather_time: 0, thundering: false }),
-        world_borders: vec![("minecraft:overworld".into(), WorldBorderSettings { size: 500.0, lerp_target: 500.0, center_x: 100.0, ..Default::default() })],
+        world_borders: vec![(
+            "minecraft:overworld".into(),
+            WorldBorderSettings { size: 500.0, lerp_target: 500.0, center_x: 100.0, ..Default::default() },
+        )],
         spawn: Some(RespawnData { pos: [10, 70, -10], ..Default::default() }),
         ..Default::default()
     };
@@ -258,7 +286,10 @@ fn feature_pack_enables_minecart_rule() {
     let d = fresh("minecart");
     let o = NewWorldOptions {
         seed: SeedInput::Numeric(3),
-        data_packs: Some(DataPackConfig { enabled: vec!["vanilla".into(), "minecart_improvements".into()], disabled: vec!["redstone_experiments".into(), "trade_rebalance".into()] }),
+        data_packs: Some(DataPackConfig {
+            enabled: vec!["vanilla".into(), "minecart_improvements".into()],
+            disabled: vec!["redstone_experiments".into(), "trade_rebalance".into()],
+        }),
         game_rules: vec![("max_minecart_speed".into(), RuleValue::Int(30))],
         ..Default::default()
     };
@@ -306,15 +337,19 @@ fn write_pack(dir: &Path, name: &str, features: Option<&str>) {
 
 /// Predict the server's start-up configuration for the world in `dir`, run the server, and compare.
 fn check_pack_config(dir: &Path, port: u16, init: bool, props: &[&str]) -> LevelSettings {
-    let mut predicted = if init {
-        LevelSettings::default()
-    } else {
-        LevelData::read(dir.join("world")).unwrap().settings().unwrap()
-    };
+    let mut predicted = if init { LevelSettings::default() } else { LevelData::read(dir.join("world")).unwrap().settings().unwrap() };
     if init {
         // server.properties initial-enabled-packs / initial-disabled-packs
-        let get = |k: &str| props.iter().find_map(|p| p.strip_prefix(k)).map(|v| v.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect::<Vec<_>>());
-        predicted.data_packs = DataPackConfig { enabled: get("initial-enabled-packs=").unwrap_or(vec!["vanilla".into()]), disabled: get("initial-disabled-packs=").unwrap_or_default() };
+        let get = |k: &str| {
+            props
+                .iter()
+                .find_map(|p| p.strip_prefix(k))
+                .map(|v| v.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect::<Vec<_>>())
+        };
+        predicted.data_packs = DataPackConfig {
+            enabled: get("initial-enabled-packs=").unwrap_or(vec!["vanilla".into()]),
+            disabled: get("initial-disabled-packs=").unwrap_or_default(),
+        };
         predicted.enabled_features = default_features();
     }
     predicted.configure_packs(vanilla_source(), &dir.join("world"), init).unwrap();
@@ -342,7 +377,10 @@ fn packs_forced_by_enabled_features() {
     let d = fresh("packs-forced");
     let o = NewWorldOptions {
         seed: SeedInput::Numeric(1),
-        data_packs: Some(DataPackConfig { enabled: vec!["vanilla".into()], disabled: vec!["minecart_improvements".into(), "redstone_experiments".into(), "trade_rebalance".into()] }),
+        data_packs: Some(DataPackConfig {
+            enabled: vec!["vanilla".into()],
+            disabled: vec!["minecart_improvements".into(), "redstone_experiments".into(), "trade_rebalance".into()],
+        }),
         enabled_features: Some(vec!["minecraft:vanilla".into(), "minecraft:minecart_improvements".into()]),
         ..Default::default()
     };
@@ -357,7 +395,10 @@ fn packs_disabled_when_features_missing() {
     let d = fresh("packs-missing");
     let o = NewWorldOptions {
         seed: SeedInput::Numeric(1),
-        data_packs: Some(DataPackConfig { enabled: vec!["vanilla".into(), "trade_rebalance".into()], disabled: vec!["minecart_improvements".into(), "redstone_experiments".into()] }),
+        data_packs: Some(DataPackConfig {
+            enabled: vec!["vanilla".into(), "trade_rebalance".into()],
+            disabled: vec!["minecart_improvements".into(), "redstone_experiments".into()],
+        }),
         enabled_features: Some(vec!["minecraft:vanilla".into()]),
         ..Default::default()
     };

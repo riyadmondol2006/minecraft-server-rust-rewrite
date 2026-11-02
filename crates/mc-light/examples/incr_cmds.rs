@@ -50,11 +50,8 @@ fn main() {
     let mut out = String::new();
     let pick = |rng: &mut Rng, border: bool| -> (i32, i32) {
         let c = interior[rng.below(interior.len())];
-        let (lx, lz) = if border {
-            ([0, 15][rng.below(2)], rng.below(16) as i32)
-        } else {
-            (1 + rng.below(14) as i32, 1 + rng.below(14) as i32)
-        };
+        let (lx, lz) =
+            if border { ([0, 15][rng.below(2)], rng.below(16) as i32) } else { (1 + rng.below(14) as i32, 1 + rng.below(14) as i32) };
         let (lx, lz) = if rng.below(2) == 0 { (lx, lz) } else { (lz, lx) };
         (c.x * 16 + lx, c.z * 16 + lz)
     };
@@ -110,7 +107,9 @@ fn main() {
                 *count.entry("canopy").or_default() += 1;
             }
             8 if want("lantern_water", &count, 3) && top_is_water => {
-                if let Some(y) = (s - 30..s).find(|&y| is(&chunks, x, y, z, "minecraft:water") && !is(&chunks, x, y - 1, z, "minecraft:water")) {
+                if let Some(y) =
+                    (s - 30..s).find(|&y| is(&chunks, x, y, z, "minecraft:water") && !is(&chunks, x, y - 1, z, "minecraft:water"))
+                {
                     writeln!(out, "setblock {x} {y} {z} minecraft:sea_lantern").unwrap();
                     *count.entry("lantern_water").or_default() += 1;
                 }

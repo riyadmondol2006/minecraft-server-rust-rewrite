@@ -171,7 +171,16 @@ impl Decode for LevelParticles {
         // test-side decoding only: the particle data length is not self-describing; keep the
         // rest as opaque bytes
         let rest = r.rest().to_vec();
-        Ok(LevelParticles { particle: rest, override_limiter: false, always_show: false, pos: Vec3::ZERO, dist: [0.0; 3], max_speed: [0.0; 3], count: 0, randomization: 0 })
+        Ok(LevelParticles {
+            particle: rest,
+            override_limiter: false,
+            always_show: false,
+            pos: Vec3::ZERO,
+            dist: [0.0; 3],
+            max_speed: [0.0; 3],
+            count: 0,
+            randomization: 0,
+        })
     }
 }
 impl_packet!(LevelParticles = cb::LEVEL_PARTICLES, "level_particles");
@@ -256,7 +265,8 @@ pub fn send_particles(ctx: &Ctx, particle: Vec<u8>, pos: Vec3, count: i32, dist:
         let p = &ctx.players[i];
         // vanilla blockPosition().closerToCenterThan(pos, 32)
         let bp = p.pos;
-        let (bx, by, bz) = (crate::physics::floor(bp.x) as f64 + 0.5, crate::physics::floor(bp.y) as f64 + 0.5, crate::physics::floor(bp.z) as f64 + 0.5);
+        let (bx, by, bz) =
+            (crate::physics::floor(bp.x) as f64 + 0.5, crate::physics::floor(bp.y) as f64 + 0.5, crate::physics::floor(bp.z) as f64 + 0.5);
         let d = (bx - pos.x).powi(2) + (by - pos.y).powi(2) + (bz - pos.z).powi(2);
         if d < 32.0 * 32.0 {
             p.out.send_payload(payload.clone());

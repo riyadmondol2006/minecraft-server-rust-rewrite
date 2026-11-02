@@ -24,19 +24,97 @@ struct Pattern {
 }
 
 const PATTERNS: &[Pattern] = &[
-    Pattern { id: "oom", needles: &["java.lang.OutOfMemoryError", "memory allocation of", "Out of memory"], title: "Out of memory", severity: "critical", hint: "Increase -Xmx / the memory limit, or lower view-distance and simulation-distance." },
-    Pattern { id: "bind", needles: &["FAILED TO BIND TO PORT", "Address already in use", "Failed to bind"], title: "Port already in use", severity: "critical", hint: "Another process is using server-port (or the management port). Change server-port or stop the other server." },
-    Pattern { id: "eula", needles: &["You need to agree to the EULA"], title: "EULA not accepted", severity: "critical", hint: "Accept the Minecraft EULA in the instance settings (writes eula=true)." },
-    Pattern { id: "java_version", needles: &["UnsupportedClassVersionError", "has been compiled by a more recent version of the Java Runtime"], title: "Java too old", severity: "critical", hint: "Minecraft 26.x needs Java 25 or newer. Point java_path at a newer JDK." },
-    Pattern { id: "jar_missing", needles: &["Unable to access jarfile", "Error: Invalid or corrupt jarfile"], title: "Server jar missing or corrupt", severity: "critical", hint: "Check the server_jar path in the instance settings." },
-    Pattern { id: "session_lock", needles: &["session.lock", "already locked", "LevelStorageException"], title: "World is locked by another process", severity: "critical", hint: "Another server is using this world folder; stop it or remove a stale session.lock while all servers are stopped." },
-    Pattern { id: "tick_crash", needles: &["Encountered an unexpected exception", "Exception in server tick loop"], title: "Exception in the server tick loop", severity: "critical", hint: "See the newest crash report under crash-reports/ for the stack trace." },
-    Pattern { id: "watchdog", needles: &["A single server tick took", "Considering it to be crashed, server will forcibly shutdown"], title: "Watchdog killed a stalled tick", severity: "critical", hint: "A tick took longer than max-tick-time. Look for heavy redstone/entities, or raise max-tick-time (-1 disables)." },
-    Pattern { id: "level_read", needles: &["Failed to load level", "Failed to read level", "Exception reading", "Failed to load data for", "Couldn't load chunk"], title: "World data could not be read", severity: "warning", hint: "Possible corruption. Validate the world on the Worlds page and restore a backup if needed." },
-    Pattern { id: "overloaded", needles: &["Can't keep up! Is the server overloaded?"], title: "Server is overloaded", severity: "warning", hint: "Ticks are taking longer than 50 ms. Reduce view/simulation distance, entities, or add CPU." },
-    Pattern { id: "datapack", needles: &["Failed to load datapacks", "Errors in currently selected data packs"], title: "Data pack errors", severity: "warning", hint: "A data pack failed to load. Disable recently added packs on the Data packs page." },
-    Pattern { id: "mgmt_tls", needles: &["Failed to start management server", "management server"], title: "Management server problem", severity: "info", hint: "The panel needs the management server on localhost without TLS; it configures this automatically on start." },
-    Pattern { id: "spawn_fail", needles: &["failed to spawn:"], title: "Process could not be started", severity: "critical", hint: "Check java_path / binary path and permissions." },
+    Pattern {
+        id: "oom",
+        needles: &["java.lang.OutOfMemoryError", "memory allocation of", "Out of memory"],
+        title: "Out of memory",
+        severity: "critical",
+        hint: "Increase -Xmx / the memory limit, or lower view-distance and simulation-distance.",
+    },
+    Pattern {
+        id: "bind",
+        needles: &["FAILED TO BIND TO PORT", "Address already in use", "Failed to bind"],
+        title: "Port already in use",
+        severity: "critical",
+        hint: "Another process is using server-port (or the management port). Change server-port or stop the other server.",
+    },
+    Pattern {
+        id: "eula",
+        needles: &["You need to agree to the EULA"],
+        title: "EULA not accepted",
+        severity: "critical",
+        hint: "Accept the Minecraft EULA in the instance settings (writes eula=true).",
+    },
+    Pattern {
+        id: "java_version",
+        needles: &["UnsupportedClassVersionError", "has been compiled by a more recent version of the Java Runtime"],
+        title: "Java too old",
+        severity: "critical",
+        hint: "Minecraft 26.x needs Java 25 or newer. Point java_path at a newer JDK.",
+    },
+    Pattern {
+        id: "jar_missing",
+        needles: &["Unable to access jarfile", "Error: Invalid or corrupt jarfile"],
+        title: "Server jar missing or corrupt",
+        severity: "critical",
+        hint: "Check the server_jar path in the instance settings.",
+    },
+    Pattern {
+        id: "session_lock",
+        needles: &["session.lock", "already locked", "LevelStorageException"],
+        title: "World is locked by another process",
+        severity: "critical",
+        hint: "Another server is using this world folder; stop it or remove a stale session.lock while all servers are stopped.",
+    },
+    Pattern {
+        id: "tick_crash",
+        needles: &["Encountered an unexpected exception", "Exception in server tick loop"],
+        title: "Exception in the server tick loop",
+        severity: "critical",
+        hint: "See the newest crash report under crash-reports/ for the stack trace.",
+    },
+    Pattern {
+        id: "watchdog",
+        needles: &["A single server tick took", "Considering it to be crashed, server will forcibly shutdown"],
+        title: "Watchdog killed a stalled tick",
+        severity: "critical",
+        hint: "A tick took longer than max-tick-time. Look for heavy redstone/entities, or raise max-tick-time (-1 disables).",
+    },
+    Pattern {
+        id: "level_read",
+        needles: &["Failed to load level", "Failed to read level", "Exception reading", "Failed to load data for", "Couldn't load chunk"],
+        title: "World data could not be read",
+        severity: "warning",
+        hint: "Possible corruption. Validate the world on the Worlds page and restore a backup if needed.",
+    },
+    Pattern {
+        id: "overloaded",
+        needles: &["Can't keep up! Is the server overloaded?"],
+        title: "Server is overloaded",
+        severity: "warning",
+        hint: "Ticks are taking longer than 50 ms. Reduce view/simulation distance, entities, or add CPU.",
+    },
+    Pattern {
+        id: "datapack",
+        needles: &["Failed to load datapacks", "Errors in currently selected data packs"],
+        title: "Data pack errors",
+        severity: "warning",
+        hint: "A data pack failed to load. Disable recently added packs on the Data packs page.",
+    },
+    Pattern {
+        id: "mgmt_tls",
+        needles: &["Failed to start management server", "management server"],
+        title: "Management server problem",
+        severity: "info",
+        hint: "The panel needs the management server on localhost without TLS; it configures this automatically on start.",
+    },
+    Pattern {
+        id: "spawn_fail",
+        needles: &["failed to spawn:"],
+        title: "Process could not be started",
+        severity: "critical",
+        hint: "Check java_path / binary path and permissions.",
+    },
 ];
 
 pub fn diagnose_lines(lines: &[String]) -> Vec<Finding> {
@@ -92,7 +170,13 @@ pub fn crash_reports(instance_dir: &Path) -> Vec<CrashReport> {
                     let modified = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
                     let head = std::fs::read(e.path()).ok().map(|b| String::from_utf8_lossy(&b[..b.len().min(64 * 1024)]).into_owned());
                     let (description, exception) = head.as_deref().map(parse_crash_head).unwrap_or((None, None));
-                    Some(CrashReport { file: e.file_name().to_string_lossy().into_owned(), modified, size: m.len(), description, exception })
+                    Some(CrashReport {
+                        file: e.file_name().to_string_lossy().into_owned(),
+                        modified,
+                        size: m.len(),
+                        description,
+                        exception,
+                    })
                 })
                 .collect()
         })

@@ -9,8 +9,8 @@
 use mc_data::{Block, BlockState};
 use mc_world::ChunkPos;
 
-use crate::feature::blocks::{self, Tags};
 use crate::feature::FeatureData;
+use crate::feature::blocks::{self, Tags};
 use crate::generator::GeneratorCore;
 use crate::proto::{BlockEntity, GenEntity, Hm, ProtoChunk, ScheduledTick};
 use crate::random::{RandomSource, Rng};
@@ -37,11 +37,23 @@ pub struct RegionStats {
 /// `NoiseChunkGenerator::place_feature_live`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum RegionWrite {
-    Block { pos: (i32, i32, i32), state: BlockState, flags: i32 },
-    BlockTick { pos: (i32, i32, i32), block: Block },
-    FluidTick { pos: (i32, i32, i32), fluid: &'static str },
+    Block {
+        pos: (i32, i32, i32),
+        state: BlockState,
+        flags: i32,
+    },
+    BlockTick {
+        pos: (i32, i32, i32),
+        block: Block,
+    },
+    FluidTick {
+        pos: (i32, i32, i32),
+        fluid: &'static str,
+    },
     /// `level.destroyBlock(pos, true)` (live placement only)
-    Destroy { pos: (i32, i32, i32) },
+    Destroy {
+        pos: (i32, i32, i32),
+    },
 }
 
 pub struct WorldGenRegion<'a> {
@@ -86,8 +98,21 @@ impl<'a> WorldGenRegion<'a> {
     /// `chunks` in z-major order: index `(dz + 1) * 3 + (dx + 1)` for `dz, dx in -1..=1`.
     pub fn new(core: &'a GeneratorCore, chunks: [&'a mut ProtoChunk; 9]) -> Self {
         let center = chunks[4].pos;
-        let random = core.state.random.from_hash_of("minecraft:worldgen_region_random").fork_positional().at(center.x * 16, 0, center.z * 16);
-        WorldGenRegion { core, chunks, center, random, far_reads: std::cell::Cell::new(0), far_writes: 0, unimplemented_attempts: 0, template_features: 0, current_feature: None, write_log: None, live: false }
+        let random =
+            core.state.random.from_hash_of("minecraft:worldgen_region_random").fork_positional().at(center.x * 16, 0, center.z * 16);
+        WorldGenRegion {
+            core,
+            chunks,
+            center,
+            random,
+            far_reads: std::cell::Cell::new(0),
+            far_writes: 0,
+            unimplemented_attempts: 0,
+            template_features: 0,
+            current_feature: None,
+            write_log: None,
+            live: false,
+        }
     }
 
     pub fn stats(&self) -> RegionStats {
@@ -173,11 +198,7 @@ impl<'a> WorldGenRegion<'a> {
             None => {
                 // See module docs: counted, answered as an empty chunk.
                 self.far_reads.set(self.far_reads.get() + 1);
-                if self.is_outside_build_height(y) {
-                    blocks::blk().void_air.default_state()
-                } else {
-                    BlockState::AIR
-                }
+                if self.is_outside_build_height(y) { blocks::blk().void_air.default_state() } else { BlockState::AIR }
             }
         }
     }

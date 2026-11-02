@@ -309,9 +309,7 @@ impl Value {
             (Value::IntArray(a), Value::IntArray(b)) => a == b,
             (Value::LongArray(a), Value::LongArray(b)) => a == b,
             (Value::List(a), Value::List(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.same(y)),
-            (Value::Compound(a), Value::Compound(b)) => {
-                a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| v.same(w)))
-            }
+            (Value::Compound(a), Value::Compound(b)) => a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| v.same(w))),
             _ => false,
         }
     }

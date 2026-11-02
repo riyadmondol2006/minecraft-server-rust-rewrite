@@ -9,17 +9,63 @@ use crate::value::{Map, Value};
 
 const POTION_HOLDERS: [&str; 4] = ["minecraft:potion", "minecraft:splash_potion", "minecraft:lingering_potion", "minecraft:tipped_arrow"];
 const BUCKETED_MOBS: [&str; 6] = [
-    "minecraft:pufferfish_bucket", "minecraft:salmon_bucket", "minecraft:cod_bucket",
-    "minecraft:tropical_fish_bucket", "minecraft:axolotl_bucket", "minecraft:tadpole_bucket",
+    "minecraft:pufferfish_bucket",
+    "minecraft:salmon_bucket",
+    "minecraft:cod_bucket",
+    "minecraft:tropical_fish_bucket",
+    "minecraft:axolotl_bucket",
+    "minecraft:tadpole_bucket",
 ];
-const BUCKETED_MOB_TAGS: [&str; 10] = ["NoAI", "Silent", "NoGravity", "Glowing", "Invulnerable", "Health", "Age", "Variant", "HuntingCooldown", "BucketVariantTag"];
+const BUCKETED_MOB_TAGS: [&str; 10] =
+    ["NoAI", "Silent", "NoGravity", "Glowing", "Invulnerable", "Health", "Age", "Variant", "HuntingCooldown", "BucketVariantTag"];
 const BOOLEAN_PROPERTIES: [&str; 47] = [
-    "attached", "bottom", "conditional", "disarmed", "drag", "enabled", "extended", "eye", "falling", "hanging",
-    "has_bottle_0", "has_bottle_1", "has_bottle_2", "has_record", "has_book", "inverted", "in_wall", "lit", "locked",
-    "occupied", "open", "persistent", "powered", "short", "signal_fire", "snowy", "triggered", "unstable",
-    "waterlogged", "berries", "bloom", "shrieking", "can_summon", "up", "down", "north", "east", "south", "west",
-    "slot_0_occupied", "slot_1_occupied", "slot_2_occupied", "slot_3_occupied", "slot_4_occupied",
-    "slot_5_occupied", "cracked", "crafting",
+    "attached",
+    "bottom",
+    "conditional",
+    "disarmed",
+    "drag",
+    "enabled",
+    "extended",
+    "eye",
+    "falling",
+    "hanging",
+    "has_bottle_0",
+    "has_bottle_1",
+    "has_bottle_2",
+    "has_record",
+    "has_book",
+    "inverted",
+    "in_wall",
+    "lit",
+    "locked",
+    "occupied",
+    "open",
+    "persistent",
+    "powered",
+    "short",
+    "signal_fire",
+    "snowy",
+    "triggered",
+    "unstable",
+    "waterlogged",
+    "berries",
+    "bloom",
+    "shrieking",
+    "can_summon",
+    "up",
+    "down",
+    "north",
+    "east",
+    "south",
+    "west",
+    "slot_0_occupied",
+    "slot_1_occupied",
+    "slot_2_occupied",
+    "slot_3_occupied",
+    "slot_4_occupied",
+    "slot_5_occupied",
+    "cracked",
+    "crafting",
 ];
 
 struct Stack {
@@ -395,10 +441,21 @@ fn fix_block_entity_tag(s: &mut Stack, mut be: Value, id: &str) -> Value {
             be.remove("patterns");
             be.remove("Base");
         }
-        "minecraft:shulker_box" | "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:furnace"
-        | "minecraft:ender_chest" | "minecraft:dispenser" | "minecraft:dropper" | "minecraft:brewing_stand"
-        | "minecraft:hopper" | "minecraft:barrel" | "minecraft:smoker" | "minecraft:blast_furnace"
-        | "minecraft:campfire" | "minecraft:chiseled_bookshelf" | "minecraft:crafter" => {
+        "minecraft:shulker_box"
+        | "minecraft:chest"
+        | "minecraft:trapped_chest"
+        | "minecraft:furnace"
+        | "minecraft:ender_chest"
+        | "minecraft:dispenser"
+        | "minecraft:dropper"
+        | "minecraft:brewing_stand"
+        | "minecraft:hopper"
+        | "minecraft:barrel"
+        | "minecraft:smoker"
+        | "minecraft:blast_furnace"
+        | "minecraft:campfire"
+        | "minecraft:chiseled_bookshelf"
+        | "minecraft:crafter" => {
             let items: Vec<Value> = elements(be.get("Items"))
                 .into_iter()
                 .map(|mut d| {
@@ -525,12 +582,40 @@ fn fix_attribute_modifier(input: &Value) -> Value {
 
 fn map_decoration_type(id: i32) -> &'static str {
     const NAMES: [&str; 34] = [
-        "player", "frame", "red_marker", "blue_marker", "target_x", "target_point", "player_off_map",
-        "player_off_limits", "mansion", "monument", "banner_white", "banner_orange", "banner_magenta",
-        "banner_light_blue", "banner_yellow", "banner_lime", "banner_pink", "banner_gray", "banner_light_gray",
-        "banner_cyan", "banner_purple", "banner_blue", "banner_brown", "banner_green", "banner_red", "banner_black",
-        "red_x", "village_desert", "village_plains", "village_savanna", "village_snowy", "village_taiga",
-        "jungle_temple", "swamp_hut",
+        "player",
+        "frame",
+        "red_marker",
+        "blue_marker",
+        "target_x",
+        "target_point",
+        "player_off_map",
+        "player_off_limits",
+        "mansion",
+        "monument",
+        "banner_white",
+        "banner_orange",
+        "banner_magenta",
+        "banner_light_blue",
+        "banner_yellow",
+        "banner_lime",
+        "banner_pink",
+        "banner_gray",
+        "banner_light_gray",
+        "banner_cyan",
+        "banner_purple",
+        "banner_blue",
+        "banner_brown",
+        "banner_green",
+        "banner_red",
+        "banner_black",
+        "red_x",
+        "village_desert",
+        "village_plains",
+        "village_savanna",
+        "village_snowy",
+        "village_taiga",
+        "jungle_temple",
+        "swamp_hut",
     ];
     if (0..34).contains(&id) { NAMES[id as usize] } else { "player" }
 }
@@ -544,10 +629,7 @@ fn filtered_text(text: &str, filtered: Option<&str>) -> Value {
 }
 
 fn book_pages(s: &mut Stack) -> Option<Value> {
-    let pages: Vec<String> = elements(s.remove_tag("pages").as_ref())
-        .iter()
-        .map(|p| p.as_str().unwrap_or("").to_owned())
-        .collect();
+    let pages: Vec<String> = elements(s.remove_tag("pages").as_ref()).iter().map(|p| p.as_str().unwrap_or("").to_owned()).collect();
     let filtered: Vec<(String, String)> = match s.remove_tag("filtered_pages") {
         Some(Value::Compound(m)) => m.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_owned())).collect(),
         _ => Vec::new(),
@@ -590,7 +672,11 @@ fn valid_player_name(n: &str) -> bool {
 /// vanilla: ItemStackComponentizationFix.fixProfile
 pub fn fix_profile(v: &Value) -> Value {
     if let Some(name) = v.as_str() {
-        return if valid_player_name(name) { map! { "name" => name } } else { Value::empty_map() };
+        return if valid_player_name(name) {
+            map! { "name" => name }
+        } else {
+            Value::empty_map()
+        };
     }
     let name = v.get_str("Name").unwrap_or("").to_owned();
     let id = v.get("Id").cloned();

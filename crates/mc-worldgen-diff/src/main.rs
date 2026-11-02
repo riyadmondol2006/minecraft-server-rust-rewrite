@@ -33,13 +33,7 @@ impl Dump {
             return Err(error("dump exceeds 16 MiB"));
         }
         let data = std::fs::read(path)?;
-        let (_, tag, used) = mc_nbt::read_named(
-            &data,
-            ReadLimits {
-                max_depth: 32,
-                max_bytes: 32 * 1024 * 1024,
-            },
-        )?;
+        let (_, tag, used) = mc_nbt::read_named(&data, ReadLimits { max_depth: 32, max_bytes: 32 * 1024 * 1024 })?;
         if used != data.len() {
             return Err(error("trailing data after NBT root"));
         }
@@ -83,13 +77,7 @@ struct Counts {
     total: usize,
 }
 impl Counts {
-    fn compare<T: PartialEq + std::fmt::Debug>(
-        &mut self,
-        a: &[T],
-        b: &[T],
-        label: &str,
-        position: impl Fn(usize) -> String,
-    ) -> bool {
+    fn compare<T: PartialEq + std::fmt::Debug>(&mut self, a: &[T], b: &[T], label: &str, position: impl Fn(usize) -> String) -> bool {
         let mut first = None;
         for (i, (x, y)) in a.iter().zip(b).enumerate() {
             self.total += 1;
@@ -100,10 +88,7 @@ impl Counts {
             }
         }
         if let Some((i, x, y)) = first {
-            println!(
-                "  {label}: first difference {}: {x:?} != {y:?}",
-                position(i)
-            );
+            println!("  {label}: first difference {}: {x:?} != {y:?}", position(i));
             return false;
         }
         true
@@ -112,12 +97,7 @@ impl Counts {
         if self.total == 0 {
             "n/a".into()
         } else {
-            format!(
-                "{:.6}% ({}/{})",
-                self.equal as f64 * 100. / self.total as f64,
-                self.equal,
-                self.total
-            )
+            format!("{:.6}% ({}/{})", self.equal as f64 * 100. / self.total as f64, self.equal, self.total)
         }
     }
 }
@@ -158,11 +138,7 @@ fn compare(a: &Dump, b: &Dump, label: &str, counts: &mut [Counts; 3]) -> Result<
             array(c, "biomes", 64)?
                 .iter()
                 .map(|i| {
-                    usize::try_from(*i)
-                        .ok()
-                        .and_then(|i| names.get(i))
-                        .cloned()
-                        .ok_or_else(|| error("biome palette index out of bounds"))
+                    usize::try_from(*i).ok().and_then(|i| names.get(i)).cloned().ok_or_else(|| error("biome palette index out of bounds"))
                 })
                 .collect()
         };
@@ -176,11 +152,7 @@ fn compare(a: &Dump, b: &Dump, label: &str, counts: &mut [Counts; 3]) -> Result<
                 i64::from(z) * 4 + (i / 4 % 4) as i64
             )
         });
-        println!(
-            "{label} section {y}: blocks {} biomes {}",
-            local.rate(),
-            bio.rate()
-        );
+        println!("{label} section {y}: blocks {} biomes {}", local.rate(), bio.rate());
         counts[1].equal += bio.equal;
         counts[1].total += bio.total;
     }
@@ -189,36 +161,15 @@ fn compare(a: &Dump, b: &Dump, label: &str, counts: &mut [Counts; 3]) -> Result<
         return Err(error("heightmap sets differ"));
     }
     for k in ma.keys() {
-        same &= counts[2].compare(
-            array(ma, k, 256)?,
-            array(mb, k, 256)?,
-            &format!("{label} {k}"),
-            |i| {
-                format!(
-                    "({},{})",
-                    i64::from(x) * 16 + (i % 16) as i64,
-                    i64::from(z) * 16 + (i / 16) as i64
-                )
-            },
-        );
+        same &= counts[2].compare(array(ma, k, 256)?, array(mb, k, 256)?, &format!("{label} {k}"), |i| {
+            format!("({},{})", i64::from(x) * 16 + (i % 16) as i64, i64::from(z) * 16 + (i / 16) as i64)
+        });
     }
     // Ensure malformed metadata is rejected even if equally malformed in both inputs.
     let _ = text(&a.root, "Status")?;
-    let rates: Vec<_> = counts
-        .iter()
-        .zip(before)
-        .map(|(c, (equal, total))| {
-            Counts {
-                equal: c.equal - equal,
-                total: c.total - total,
-            }
-            .rate()
-        })
-        .collect();
-    println!(
-        "{label}: blocks {} biomes {} heightmaps {}",
-        rates[0], rates[1], rates[2]
-    );
+    let rates: Vec<_> =
+        counts.iter().zip(before).map(|(c, (equal, total))| Counts { equal: c.equal - equal, total: c.total - total }.rate()).collect();
+    println!("{label}: blocks {} biomes {} heightmaps {}", rates[0], rates[1], rates[2]);
     Ok(same)
 }
 fn files(path: &Path) -> Result<BTreeMap<String, std::path::PathBuf>> {
@@ -252,19 +203,9 @@ fn run() -> Result<bool> {
     let mut counts = [Counts::default(), Counts::default(), Counts::default()];
     let mut same = true;
     for (name, path) in a {
-        same &= compare(
-            &Dump::read(&path)?,
-            &Dump::read(&b[&name])?,
-            &name,
-            &mut counts,
-        )?;
+        same &= compare(&Dump::read(&path)?, &Dump::read(&b[&name])?, &name, &mut counts)?;
     }
-    println!(
-        "kind\texact match\nblocks\t{}\nbiomes\t{}\nheightmaps\t{}",
-        counts[0].rate(),
-        counts[1].rate(),
-        counts[2].rate()
-    );
+    println!("kind\texact match\nblocks\t{}\nbiomes\t{}\nheightmaps\t{}", counts[0].rate(), counts[1].rate(), counts[2].rate());
     Ok(same)
 }
 fn main() {
@@ -287,10 +228,7 @@ mod tests {
         c.insert("biomes".into(), Tag::IntArray(vec![id; 64]));
         let mut root = Compound::new();
         root.insert("sections".into(), Tag::List(List::Compound(vec![c])));
-        root.insert(
-            "biome_names".into(),
-            Tag::List(List::String(names.into_iter().map(str::to_owned).collect())),
-        );
+        root.insert("biome_names".into(), Tag::List(List::String(names.into_iter().map(str::to_owned).collect())));
         for k in ["xPos", "zPos", "DataVersion"] {
             root.insert(k.into(), Tag::Int(0));
         }
@@ -300,47 +238,25 @@ mod tests {
     }
     #[test]
     fn biome_palette_remap() {
-        assert!(
-            compare(
-                &dump(vec!["plains"], 0),
-                &dump(vec!["forest", "plains"], 1),
-                "test",
-                &mut Default::default()
-            )
-            .unwrap()
-        )
+        assert!(compare(&dump(vec!["plains"], 0), &dump(vec!["forest", "plains"], 1), "test", &mut Default::default()).unwrap())
     }
     #[test]
     fn bad_palette_is_error() {
-        assert!(
-            compare(
-                &dump(vec!["plains"], 2),
-                &dump(vec!["plains"], 0),
-                "test",
-                &mut Default::default()
-            )
-            .is_err()
-        )
+        assert!(compare(&dump(vec!["plains"], 2), &dump(vec!["plains"], 0), "test", &mut Default::default()).is_err())
     }
     fn section(root: &mut Compound) -> &mut Compound {
-        let Some(Tag::List(List::Compound(v))) = root.get_mut("sections") else {
-            panic!("sections")
-        };
+        let Some(Tag::List(List::Compound(v))) = root.get_mut("sections") else { panic!("sections") };
         &mut v[0]
     }
     #[test]
     fn block_status_and_heightmap_mutations_detected() {
         let base = dump(vec!["plains"], 0);
         let mut block = dump(vec!["plains"], 0);
-        let Some(Tag::IntArray(b)) = section(&mut block.root).get_mut("block_states") else {
-            panic!("blocks")
-        };
+        let Some(Tag::IntArray(b)) = section(&mut block.root).get_mut("block_states") else { panic!("blocks") };
         b[4095] = 1;
         assert!(!compare(&base, &block, "t", &mut Default::default()).unwrap());
         let mut status = dump(vec!["plains"], 0);
-        status
-            .root
-            .insert("Status".into(), Tag::String("minecraft:features".into()));
+        status.root.insert("Status".into(), Tag::String("minecraft:features".into()));
         assert!(!compare(&base, &status, "t", &mut Default::default()).unwrap());
         let (mut a, mut b) = (dump(vec!["plains"], 0), dump(vec!["plains"], 0));
         for (d, h) in [(&mut a, 0), (&mut b, 1)] {
@@ -359,14 +275,6 @@ mod tests {
     }
     #[test]
     fn difference_detected() {
-        assert!(
-            !compare(
-                &dump(vec!["plains"], 0),
-                &dump(vec!["forest"], 0),
-                "test",
-                &mut Default::default()
-            )
-            .unwrap()
-        )
+        assert!(!compare(&dump(vec!["plains"], 0), &dump(vec!["forest"], 0), "test", &mut Default::default()).unwrap())
     }
 }

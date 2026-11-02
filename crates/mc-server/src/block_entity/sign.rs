@@ -70,7 +70,10 @@ impl BlockEntityLogic for SignBlockEntity {
         // vanilla clearInvalidPlayerWhoMayEdit: editor gone or out of range (+4 blocks)
         if let Some(u) = self.player_who_may_edit {
             let li = ctx.li;
-            let near = ctx.players.iter().any(|p| p.profile.id == u && p.level == li && !p.removed && p.within_block_range(pos.x, pos.y, pos.z, 4.0));
+            let near = ctx
+                .players
+                .iter()
+                .any(|p| p.profile.id == u && p.level == li && !p.removed && p.within_block_range(pos.x, pos.y, pos.z, 4.0));
             if !near {
                 self.player_who_may_edit = None;
             }

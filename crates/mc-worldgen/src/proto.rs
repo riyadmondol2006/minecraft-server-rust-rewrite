@@ -19,7 +19,8 @@ pub enum Hm {
 }
 
 impl Hm {
-    pub const ALL: [Hm; 6] = [Hm::WorldSurfaceWg, Hm::WorldSurface, Hm::OceanFloorWg, Hm::OceanFloor, Hm::MotionBlocking, Hm::MotionBlockingNoLeaves];
+    pub const ALL: [Hm; 6] =
+        [Hm::WorldSurfaceWg, Hm::WorldSurface, Hm::OceanFloorWg, Hm::OceanFloor, Hm::MotionBlocking, Hm::MotionBlockingNoLeaves];
     /// vanilla `ChunkStatus.WORLDGEN_HEIGHTMAPS` (statuses before `terrain` completes).
     pub const WORLDGEN: [Hm; 2] = [Hm::WorldSurfaceWg, Hm::OceanFloorWg];
     /// vanilla `ChunkStatus.FINAL_HEIGHTMAPS` (EnumSet order).

@@ -69,10 +69,7 @@ impl NoiseChunk {
                 for y in (0..vol.size_y).rev() {
                     let by = vol.block_y(y);
                     let d = density[vol.index_unchecked(x, y, z)];
-                    let s = self
-                        .aquifer
-                        .compute_substance(prog, &mut self.ctx, bx, by, bz, d as f64)
-                        .unwrap_or(cfg.default_block);
+                    let s = self.aquifer.compute_substance(prog, &mut self.ctx, bx, by, bz, d as f64).unwrap_or(cfg.default_block);
                     if s != BlockState::AIR {
                         chunk.set_raw(x, by, z, s);
                         chunk.heightmap_update(Hm::OceanFloorWg, x, by, z, s, &cfg.motion);

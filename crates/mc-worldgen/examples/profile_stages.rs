@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 
 use mc_registry::DirSource;
 use mc_world::ChunkPos;
-use mc_worldgen::proto::ProtoChunk;
 use mc_worldgen::NoiseChunkGenerator;
+use mc_worldgen::proto::ProtoChunk;
 
 fn main() {
     let dim = std::env::args().nth(1).unwrap_or_else(|| "minecraft:overworld".into());

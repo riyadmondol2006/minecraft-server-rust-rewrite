@@ -280,9 +280,7 @@ pub fn collect_files(root: &Path, include: &[PathBuf], exclude: &dyn Fn(&Path) -
 /// Write a zip of `files` (relative to root) to `w` without seeking (streamable).
 pub fn write_zip_stream<W: Write>(root: &Path, files: &[PathBuf], prefix: &str, w: W) -> io::Result<()> {
     let mut z = zip::ZipWriter::new_stream(w);
-    let opts = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated)
-        .large_file(true);
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(true);
     for rel in files {
         let p = root.join(rel);
         let name = format!("{prefix}{}", rel.to_string_lossy());

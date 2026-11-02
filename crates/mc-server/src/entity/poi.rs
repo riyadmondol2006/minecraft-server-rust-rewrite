@@ -390,7 +390,16 @@ impl PoiManager {
     }
     /// vanilla getInRange(predicate, center, radius, occupancy) in vanilla order
     #[allow(clippy::too_many_arguments)]
-    pub fn in_range(&mut self, ls: Option<&Arc<mc_anvil::RegionStorage>>, min_sy: i32, max_sy: i32, pred: &mut dyn FnMut(u8) -> bool, center: BlockPos, radius: i32, occ: Occupancy) -> Vec<Poi> {
+    pub fn in_range(
+        &mut self,
+        ls: Option<&Arc<mc_anvil::RegionStorage>>,
+        min_sy: i32,
+        max_sy: i32,
+        pred: &mut dyn FnMut(u8) -> bool,
+        center: BlockPos,
+        radius: i32,
+        occ: Occupancy,
+    ) -> Vec<Poi> {
         let cr = radius.div_euclid(16) + 1;
         let (ccx, ccz) = (center.x >> 4, center.z >> 4);
         let mut out = Vec::new();
@@ -417,7 +426,16 @@ impl PoiManager {
     /// vanilla getInSquare (chunks z-outer / x-inner like `ChunkPos.rangeClosed`, sections bottom
     /// to top, then the square filter).
     #[allow(clippy::too_many_arguments)]
-    pub fn in_square(&mut self, ls: Option<&Arc<mc_anvil::RegionStorage>>, min_sy: i32, max_sy: i32, pred: &mut dyn FnMut(u8) -> bool, center: BlockPos, radius: i32, occ: Occupancy) -> Vec<Poi> {
+    pub fn in_square(
+        &mut self,
+        ls: Option<&Arc<mc_anvil::RegionStorage>>,
+        min_sy: i32,
+        max_sy: i32,
+        pred: &mut dyn FnMut(u8) -> bool,
+        center: BlockPos,
+        radius: i32,
+        occ: Occupancy,
+    ) -> Vec<Poi> {
         let cr = radius.div_euclid(16) + 1;
         let (ccx, ccz) = (center.x >> 4, center.z >> 4);
         let mut out = Vec::new();
@@ -452,7 +470,8 @@ impl PoiManager {
                     let mut s = Section::new(true);
                     if may {
                         for (pos, ty) in scan_section(sec, cx, sy, cz) {
-                            let poi = old.recs.iter().find(|r| r.poi.pos == pos).map(|r| r.poi).unwrap_or(Poi { pos, ty, free: max_tickets(ty) });
+                            let poi =
+                                old.recs.iter().find(|r| r.poi.pos == pos).map(|r| r.poi).unwrap_or(Poi { pos, ty, free: max_tickets(ty) });
                             let seq = self.next_seq();
                             s.add(poi, seq);
                         }
@@ -489,7 +508,14 @@ impl PoiManager {
                 sy,
                 mc_anvil::PoiSection {
                     valid: s.valid,
-                    records: recs.into_iter().map(|r| mc_anvil::PoiRecord { pos: [r.poi.pos.x, r.poi.pos.y, r.poi.pos.z], poi_type: type_name(r.poi.ty).to_owned(), free_tickets: r.poi.free }).collect(),
+                    records: recs
+                        .into_iter()
+                        .map(|r| mc_anvil::PoiRecord {
+                            pos: [r.poi.pos.x, r.poi.pos.y, r.poi.pos.z],
+                            poi_type: type_name(r.poi.ty).to_owned(),
+                            free_tickets: r.poi.free,
+                        })
+                        .collect(),
                 },
             );
         }
@@ -498,7 +524,14 @@ impl PoiManager {
 
     /// Write dirty columns (all, or only `only`) through the background writer; `forget` drops
     /// the columns from memory afterwards (chunk unload).
-    pub fn save(&mut self, ls: Option<&Arc<mc_anvil::RegionStorage>>, min_sy: i32, max_sy: i32, only: Option<&[mc_world::ChunkPos]>, forget: bool) {
+    pub fn save(
+        &mut self,
+        ls: Option<&Arc<mc_anvil::RegionStorage>>,
+        min_sy: i32,
+        max_sy: i32,
+        only: Option<&[mc_world::ChunkPos]>,
+        forget: bool,
+    ) {
         let Some(storage) = self.storage(ls) else { return };
         let cols: Vec<(i32, i32)> = match only {
             Some(v) => v.iter().map(|p| (p.x, p.z)).collect(),
@@ -605,7 +638,11 @@ impl PoiManager {
     /// Recompute village centers of changed sections (vanilla DistanceTracker sources).
     fn update_centers(&mut self, village: u32) {
         for k in std::mem::take(&mut self.centers_dirty) {
-            let is_center = self.sections.get(&k).and_then(|s| s.as_ref()).is_some_and(|s| s.recs.iter().any(|r| village & (1 << r.poi.ty) != 0 && r.poi.is_occupied()));
+            let is_center = self
+                .sections
+                .get(&k)
+                .and_then(|s| s.as_ref())
+                .is_some_and(|s| s.recs.iter().any(|r| village & (1 << r.poi.ty) != 0 && r.poi.is_occupied()));
             if is_center {
                 self.centers.insert(k);
             } else {
@@ -729,12 +766,26 @@ pub fn in_range(ctx: &mut Ctx, mut pred: impl FnMut(u8) -> bool, center: BlockPo
 }
 
 /// vanilla findAllWithType(predicate, filter, center, radius, occupancy): (type, pos) in order
-pub fn find_all_with_type(ctx: &mut Ctx, pred: impl FnMut(u8) -> bool, center: BlockPos, radius: i32, occ: Occupancy, mut filter: impl FnMut(BlockPos) -> bool) -> Vec<(u8, BlockPos)> {
+pub fn find_all_with_type(
+    ctx: &mut Ctx,
+    pred: impl FnMut(u8) -> bool,
+    center: BlockPos,
+    radius: i32,
+    occ: Occupancy,
+    mut filter: impl FnMut(BlockPos) -> bool,
+) -> Vec<(u8, BlockPos)> {
     in_range(ctx, pred, center, radius, occ).into_iter().filter(|p| filter(p.pos)).map(|p| (p.ty, p.pos)).collect()
 }
 
 /// vanilla findAllClosestFirstWithType (stable sort by distSqr to `center`)
-pub fn find_all_closest_first_with_type(ctx: &mut Ctx, pred: impl FnMut(u8) -> bool, center: BlockPos, radius: i32, occ: Occupancy, filter: impl FnMut(BlockPos) -> bool) -> Vec<(u8, BlockPos)> {
+pub fn find_all_closest_first_with_type(
+    ctx: &mut Ctx,
+    pred: impl FnMut(u8) -> bool,
+    center: BlockPos,
+    radius: i32,
+    occ: Occupancy,
+    filter: impl FnMut(BlockPos) -> bool,
+) -> Vec<(u8, BlockPos)> {
     let mut v = find_all_with_type(ctx, pred, center, radius, occ, filter);
     v.sort_by(|a, b| {
         let (da, db) = (super::ai::brain::memory::dist_sqr(a.1, center), super::ai::brain::memory::dist_sqr(b.1, center));
@@ -756,13 +807,26 @@ pub fn find_closest(ctx: &mut Ctx, pred: impl FnMut(u8) -> bool, center: BlockPo
 }
 
 /// vanilla find(predicate, filter, center, radius, occupancy): the first match in order
-pub fn find(ctx: &mut Ctx, pred: impl FnMut(u8) -> bool, mut filter: impl FnMut(BlockPos) -> bool, center: BlockPos, radius: i32, occ: Occupancy) -> Option<BlockPos> {
+pub fn find(
+    ctx: &mut Ctx,
+    pred: impl FnMut(u8) -> bool,
+    mut filter: impl FnMut(BlockPos) -> bool,
+    center: BlockPos,
+    radius: i32,
+    occ: Occupancy,
+) -> Option<BlockPos> {
     in_range(ctx, pred, center, radius, occ).into_iter().map(|p| p.pos).find(|p| filter(*p))
 }
 
 /// vanilla take(predicate, filter(type, pos), center, radius): acquire a ticket of the first
 /// matching POI with space.
-pub fn take(ctx: &mut Ctx, pred: impl FnMut(u8) -> bool, mut filter: impl FnMut(&mut Ctx, u8, BlockPos) -> bool, center: BlockPos, radius: i32) -> Option<BlockPos> {
+pub fn take(
+    ctx: &mut Ctx,
+    pred: impl FnMut(u8) -> bool,
+    mut filter: impl FnMut(&mut Ctx, u8, BlockPos) -> bool,
+    center: BlockPos,
+    radius: i32,
+) -> Option<BlockPos> {
     let list = in_range(ctx, pred, center, radius, Occupancy::HasSpace);
     for p in list {
         if filter(ctx, p.ty, p.pos) {
@@ -776,7 +840,15 @@ pub fn take(ctx: &mut Ctx, pred: impl FnMut(u8) -> bool, mut filter: impl FnMut(
 
 /// vanilla getRandom(predicate, filter, occupancy, center, radius, random): `Util.toShuffledList`
 /// with the given random, then the first match.
-pub fn get_random(ctx: &mut Ctx, pred: impl FnMut(u8) -> bool, mut filter: impl FnMut(BlockPos) -> bool, occ: Occupancy, center: BlockPos, radius: i32, random: &mut mc_worldgen::random::LegacyRandom) -> Option<BlockPos> {
+pub fn get_random(
+    ctx: &mut Ctx,
+    pred: impl FnMut(u8) -> bool,
+    mut filter: impl FnMut(BlockPos) -> bool,
+    occ: Occupancy,
+    center: BlockPos,
+    radius: i32,
+    random: &mut mc_worldgen::random::LegacyRandom,
+) -> Option<BlockPos> {
     let mut list = in_range(ctx, pred, center, radius, occ);
     let n = list.len();
     for i in (2..=n).rev() {

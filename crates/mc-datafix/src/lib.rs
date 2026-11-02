@@ -11,6 +11,7 @@
 //! Records older than [`MIN_SUPPORTED_VERSION`] are refused with [`Error::Unsupported`]; the
 //! input is never returned half-upgraded. See the crate README for coverage and verification.
 
+mod data;
 pub mod engine;
 pub mod fixes;
 pub mod hooks;
@@ -19,7 +20,6 @@ pub mod schema;
 pub mod text;
 pub mod types;
 pub mod value;
-mod data;
 
 pub use types::TypeRef;
 pub use value::{Map, Value};
@@ -310,7 +310,9 @@ pub fn upgrade_json(kind: DataKind, json: &str) -> Result<text::Json> {
             for (_, e) in entries.iter_mut() {
                 if let Json::Object(fields) = e {
                     for (k, f) in fields.iter_mut() {
-                        if k == "done" && let Json::Number(n) = f {
+                        if k == "done"
+                            && let Json::Number(n) = f
+                        {
                             *f = Json::Bool(n != "0");
                         }
                     }

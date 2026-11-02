@@ -164,9 +164,9 @@ impl ItemStack {
     }
     /// vanilla: getDamageValue (clamped to 0..=max_damage)
     pub fn damage_value(&self) -> i32 {
-        let d = self.patch_int("minecraft:damage").or_else(|| {
-            default_components(self.item).and_then(|v| v.get("minecraft:damage")).and_then(|v| v.as_i64()).map(|v| v as i32)
-        });
+        let d = self
+            .patch_int("minecraft:damage")
+            .or_else(|| default_components(self.item).and_then(|v| v.get("minecraft:damage")).and_then(|v| v.as_i64()).map(|v| v as i32));
         d.unwrap_or(0).clamp(0, self.max_damage())
     }
     /// vanilla: isDamageableItem — has max_damage, no unbreakable, has damage component

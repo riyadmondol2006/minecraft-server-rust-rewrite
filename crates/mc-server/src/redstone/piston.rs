@@ -45,7 +45,14 @@ fn push_reaction(s: BlockState) -> &'static str {
 }
 
 /// vanilla `PistonBaseBlock.isPushable`
-pub fn is_pushable(ctx: &Ctx, state: BlockState, pos: BlockPos, direction: Direction, allow_destroyable: bool, connection: Direction) -> bool {
+pub fn is_pushable(
+    ctx: &Ctx,
+    state: BlockState,
+    pos: BlockPos,
+    direction: Direction,
+    allow_destroyable: bool,
+    connection: Direction,
+) -> bool {
     let min_y = ctx.level.dim.min_y;
     let max_y = min_y + ctx.level.dim.height as i32 - 1;
     if pos.y < min_y || pos.y > max_y || !ctx.level.border.is_within_bounds(pos.x as f64, pos.z as f64, 0.0) {
@@ -104,9 +111,20 @@ fn can_stick_to_each_other(a: BlockState, b: BlockState) -> bool {
 
 impl StructureResolver {
     pub fn new(piston_pos: BlockPos, direction: Direction, extending: bool) -> Self {
-        let (push_direction, start_pos) =
-            if extending { (direction, piston_pos.relative(direction)) } else { (direction.opposite(), piston_pos.relative_n(direction, 2)) };
-        StructureResolver { piston_pos, extending, start_pos, push_direction, to_push: Vec::new(), to_destroy: Vec::new(), piston_direction: direction }
+        let (push_direction, start_pos) = if extending {
+            (direction, piston_pos.relative(direction))
+        } else {
+            (direction.opposite(), piston_pos.relative_n(direction, 2))
+        };
+        StructureResolver {
+            piston_pos,
+            extending,
+            start_pos,
+            push_direction,
+            to_push: Vec::new(),
+            to_destroy: Vec::new(),
+            piston_direction: direction,
+        }
     }
 
     /// vanilla `resolve`
@@ -137,7 +155,11 @@ impl StructureResolver {
 
     fn add_block_line(&mut self, ctx: &Ctx, start: BlockPos, direction: Direction) -> bool {
         let mut next = ctx.block_state(start);
-        if next.is_air() || !is_pushable(ctx, next, start, self.push_direction, false, direction) || start == self.piston_pos || self.to_push.contains(&start) {
+        if next.is_air()
+            || !is_pushable(ctx, next, start, self.push_direction, false, direction)
+            || start == self.piston_pos
+            || self.to_push.contains(&start)
+        {
             return true;
         }
         let mut block_count = 1;
@@ -279,7 +301,15 @@ fn check_if_extend(ctx: &mut Ctx, pos: BlockPos, state: BlockState) {
 
 /// Install a moving-piston block entity (vanilla `level.setBlockEntity(MovingPistonBlock
 /// .newMovingBlockEntity(...))`).
-fn set_moving_block_entity(ctx: &mut Ctx, pos: BlockPos, state: BlockState, moved: BlockState, dir: Direction, extending: bool, source: bool) {
+fn set_moving_block_entity(
+    ctx: &mut Ctx,
+    pos: BlockPos,
+    state: BlockState,
+    moved: BlockState,
+    dir: Direction,
+    extending: bool,
+    source: bool,
+) {
     let be = crate::block_entity::new_block_entity(
         "minecraft:piston",
         pos,
@@ -428,7 +458,11 @@ impl BlockBehaviour for PistonBase {
                 let moving_state = ctx.block_state(two);
                 let mut piston_piece = false;
                 if moving_state.block() == B::MOVING_PISTON {
-                    let hit = ctx.level.block_entity(two).and_then(|b| b.logic_as::<PistonMovingBlockEntity>()).is_some_and(|e| e.direction == direction && e.extending);
+                    let hit = ctx
+                        .level
+                        .block_entity(two)
+                        .and_then(|b| b.logic_as::<PistonMovingBlockEntity>())
+                        .is_some_and(|e| e.direction == direction && e.extending);
                     if hit {
                         final_tick(ctx, two);
                         piston_piece = true;
@@ -608,7 +642,14 @@ pub fn tick_moving(ctx: &mut Ctx, pos: BlockPos, _state: BlockState, be: &mut Pi
 /// `moveCollidedEntities` / `moveStuckEntities` are agent A's movement code; until then this
 /// only reports (once) that an entity was in a moving block's way.
 fn report_entity_pushing(ctx: &Ctx, pos: BlockPos, be: &PistonMovingBlockEntity, _new_progress: f32) {
-    let area = crate::physics::Aabb::new(pos.x as f64 - 1.0, pos.y as f64 - 1.0, pos.z as f64 - 1.0, pos.x as f64 + 2.0, pos.y as f64 + 2.5, pos.z as f64 + 2.0);
+    let area = crate::physics::Aabb::new(
+        pos.x as f64 - 1.0,
+        pos.y as f64 - 1.0,
+        pos.z as f64 - 1.0,
+        pos.x as f64 + 2.0,
+        pos.y as f64 + 2.5,
+        pos.z as f64 + 2.0,
+    );
     let mut any = ctx.players.iter().any(|p| p.level == ctx.li && p.bounding_box().intersects(&area));
     if !any {
         ctx.level.entities.query(&area, |_, e| {
@@ -618,7 +659,12 @@ fn report_entity_pushing(ctx: &Ctx, pos: BlockPos, be: &PistonMovingBlockEntity,
     }
     if any {
         static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| tracing::warn!("unimplemented: piston entity pushing (moveCollidedEntities, agent A); first near {pos:?}, moving {:?}", be.moved_state));
+        ONCE.call_once(|| {
+            tracing::warn!(
+                "unimplemented: piston entity pushing (moveCollidedEntities, agent A); first near {pos:?}, moving {:?}",
+                be.moved_state
+            )
+        });
     }
 }
 

@@ -496,9 +496,7 @@ pub fn allocate_rpc_port(app: &App) -> Option<u16> {
 // Start
 
 fn read_properties(cfg: &InstanceConfig) -> PropertiesFile {
-    std::fs::read(cfg.properties_path())
-        .map(|b| PropertiesFile::parse(&decode_properties(&b)))
-        .unwrap_or_default()
+    std::fs::read(cfg.properties_path()).map(|b| PropertiesFile::parse(&decode_properties(&b))).unwrap_or_default()
 }
 
 /// vanilla Settings.loadFromFile: UTF-8, falling back to ISO-8859-1.
@@ -576,7 +574,10 @@ fn build_command(app: &App, cfg: &InstanceConfig) -> Result<(tokio::process::Com
                 && let Some(v) = cfg.vanilla_path()
             {
                 if !v.exists() {
-                    return Err(format!("vanilla data for mcrs not found: {} (set the server.jar path in the instance settings)", v.display()));
+                    return Err(format!(
+                        "vanilla data for mcrs not found: {} (set the server.jar path in the instance settings)",
+                        v.display()
+                    ));
                 }
                 a.push("--vanilla".into());
                 a.push(v.to_string_lossy().into_owned());
@@ -610,12 +611,7 @@ fn build_command(app: &App, cfg: &InstanceConfig) -> Result<(tokio::process::Com
         c.args(std::mem::take(&mut args));
         c
     };
-    cmd.current_dir(&cfg.dir)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(false)
-        .envs(&cfg.env);
+    cmd.current_dir(&cfg.dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(false).envs(&cfg.env);
     let nice = cfg.nice;
     let affinity = cfg.cpu_affinity.clone();
     // SAFETY: only async-signal-safe libc calls between fork and exec.
@@ -624,9 +620,10 @@ fn build_command(app: &App, cfg: &InstanceConfig) -> Result<(tokio::process::Com
             libc::setpgid(0, 0);
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
             if let Some(n) = nice
-                && libc::setpriority(libc::PRIO_PROCESS, 0, n) != 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
+                && libc::setpriority(libc::PRIO_PROCESS, 0, n) != 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
             if !affinity.is_empty() {
                 let mut set: libc::cpu_set_t = std::mem::zeroed();
                 for &c in &affinity {
@@ -682,7 +679,11 @@ pub async fn start(app: &Arc<App>, inst: &Arc<Instance>) -> Result<(), String> {
         rt.generation
     };
     *inst.game.lock() = GameMetrics::default();
-    inst.console.push("panel", &format!("Started {} (pid {})", if cfg.kind == Kind::Java { "Java server" } else { "mcrs" }, pid.unwrap_or(0)), false);
+    inst.console.push(
+        "panel",
+        &format!("Started {} (pid {})", if cfg.kind == Kind::Java { "Java server" } else { "mcrs" }, pid.unwrap_or(0)),
+        false,
+    );
     app.emit(Some(&cfg.id), "status", inst.summary());
 
     // stdin writer
@@ -820,7 +821,9 @@ fn is_stop_feedback(msg: &str) -> bool {
     const T: &str = "Stopping the server";
     // mcrs log format: "[HH:MM:SS]  INFO <message>".
     let msg = match msg.strip_prefix('[').and_then(|r| r.split_once(']')) {
-        Some((t, rest)) if t.len() == 8 && t.bytes().all(|b| b.is_ascii_digit() || b == b':') => rest.trim_start().strip_prefix("INFO ").unwrap_or(msg),
+        Some((t, rest)) if t.len() == 8 && t.bytes().all(|b| b.is_ascii_digit() || b == b':') => {
+            rest.trim_start().strip_prefix("INFO ").unwrap_or(msg)
+        }
         _ => msg,
     };
     if msg == T {
@@ -1008,7 +1011,12 @@ async fn rpc_loop(app: Arc<App>, inst: Arc<Instance>, generation: u64) {
                     *inst.rpc.lock() = Some(client.clone());
                     // The management port opens before the world is loaded: only report Running
                     // once the server says it has started (else wait for server/started or "Done").
-                    let started = client.call("minecraft:server/status", Value::Null).await.ok().and_then(|v| v["started"].as_bool()).unwrap_or(false);
+                    let started = client
+                        .call("minecraft:server/status", Value::Null)
+                        .await
+                        .ok()
+                        .and_then(|v| v["started"].as_bool())
+                        .unwrap_or(false);
                     {
                         let mut rt = inst.rt.lock();
                         rt.rpc = "connected".into();
@@ -1207,11 +1215,15 @@ pub fn detect_capabilities() -> crate::app::Capabilities {
     caps.systemd_scope = ok;
     // SAFETY: getuid has no preconditions.
     let uid = unsafe { libc::getuid() };
-    let ctrl = std::fs::read_to_string(format!("/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/cgroup.controllers")).unwrap_or_default();
+    let ctrl = std::fs::read_to_string(format!("/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/cgroup.controllers"))
+        .unwrap_or_default();
     caps.memory_controller = ctrl.split_whitespace().any(|c| c == "memory");
     caps.cpu_controller = ctrl.split_whitespace().any(|c| c == "cpu");
     if !ok {
-        caps.notes.push("systemd-run --user --scope is unavailable: memory and CPU-quota limits cannot be enforced (nice and CPU affinity still work)".into());
+        caps.notes.push(
+            "systemd-run --user --scope is unavailable: memory and CPU-quota limits cannot be enforced (nice and CPU affinity still work)"
+                .into(),
+        );
     } else {
         if !caps.memory_controller {
             caps.notes.push("cgroup memory controller is not delegated to the user session: MemoryMax may not be enforced".into());

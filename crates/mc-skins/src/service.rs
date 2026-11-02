@@ -16,10 +16,10 @@ use crate::command::{CommandSyntax, ParseError, SkinCommand, parse};
 use crate::config::{FieldError, SkinsConfig};
 use crate::error::SkinError;
 use crate::logic::{ApplyPlan, LoginEnv, fetch_value, on_login, plan_apply, plan_reset, refresh_context};
+use crate::png::validate_skin_png;
 use crate::property::{Property, TexturesInfo, decode_textures};
 use crate::provider::{ProviderEnv, ProviderRegistry};
 use crate::store::SkinStore;
-use crate::png::validate_skin_png;
 use crate::value::{SkinContext, SkinValue, SkinVariant, UPLOAD_PROVIDER};
 
 /// Concurrent provider fetches (logins + commands).
@@ -292,13 +292,7 @@ impl SkinService {
     /// `SkinService.applySkin` for an online player; see [`plan_apply`]. With `save`, a change
     /// is persisted before this returns. The caller then replaces the profile's textures with
     /// [`ApplyPlan::Change::new_textures`] and runs the refresh packet sequence.
-    pub fn apply_online(
-        &self,
-        uuid: Uuid,
-        current: Option<&Property>,
-        value: SkinValue,
-        save: bool,
-    ) -> Result<ApplyPlan, SkinError> {
+    pub fn apply_online(&self, uuid: Uuid, current: Option<&Property>, value: SkinValue, save: bool) -> Result<ApplyPlan, SkinError> {
         let st = self.state();
         let plan = plan_apply(st.store.has_saved(uuid), current, value);
         if save && let ApplyPlan::Change { saved, .. } = &plan {
@@ -420,12 +414,19 @@ mod tests {
     #[test]
     fn enabled_accepts_bool_and_auto() {
         use crate::config::Enabled;
-        for (j, want) in [(serde_json::json!(true), Enabled::On), (serde_json::json!(false), Enabled::Off), (serde_json::json!("auto"), Enabled::Auto), (serde_json::json!("AUTO"), Enabled::Auto)] {
+        for (j, want) in [
+            (serde_json::json!(true), Enabled::On),
+            (serde_json::json!(false), Enabled::Off),
+            (serde_json::json!("auto"), Enabled::Auto),
+            (serde_json::json!("AUTO"), Enabled::Auto),
+        ] {
             assert_eq!(SkinsConfig::from_json(serde_json::json!({ "enabled": j })).unwrap().enabled, want);
         }
         assert!(SkinsConfig::from_json(serde_json::json!({"enabled": "on"})).is_err());
         assert!(SkinsConfig::from_json(serde_json::json!({"enabled": 1})).is_err());
-        for (t, want) in [("enabled = true", Enabled::On), ("enabled = false", Enabled::Off), ("enabled = \"auto\"", Enabled::Auto), ("", Enabled::Auto)] {
+        for (t, want) in
+            [("enabled = true", Enabled::On), ("enabled = false", Enabled::Off), ("enabled = \"auto\"", Enabled::Auto), ("", Enabled::Auto)]
+        {
             assert_eq!(SkinsConfig::from_toml_document(&format!("[skins]\n{t}\n")).unwrap().enabled, want, "{t}");
         }
         for e in [Enabled::On, Enabled::Off, Enabled::Auto] {
@@ -442,7 +443,8 @@ mod tests {
         mojang.ok("Steve", Some(tex("steve")));
         let own = tex("own");
         // saved skin with a recorded original
-        let v = SkinValue::from_context(&SkinContext::new("mojang", Some("Steve".into()), None), Some(tex("steve"))).with_original(Some(own.clone()));
+        let v = SkinValue::from_context(&SkinContext::new("mojang", Some("Steve".into()), None), Some(tex("steve")))
+            .with_original(Some(own.clone()));
         svc.store().set(ID, v, true).unwrap();
         let mut cfg = (*svc.config()).clone();
         cfg.enabled = crate::config::Enabled::Off;
@@ -533,11 +535,12 @@ mod tests {
         use axum::Router;
         use axum::routing::post;
         let ((mut reg, dirs, store), _m, _d) = service_parts();
-        let base = crate::provider::mojang::tests::serve(Router::new().route(
-            "/v2/queue",
-            post(|| async { r#"{"success":true,"skin":{"texture":{"data":{"value":"dg==","signature":"cw=="}}}}"# }),
-        ))
-        .await;
+        let base =
+            crate::provider::mojang::tests::serve(Router::new().route(
+                "/v2/queue",
+                post(|| async { r#"{"success":true,"skin":{"texture":{"data":{"value":"dg==","signature":"cw=="}}}}"# }),
+            ))
+            .await;
         reg.set_mineskin(Arc::new(MineSkinClient::with_base(reqwest::Client::new(), "", std::time::Duration::from_secs(5), base)));
         let svc = SkinService::from_parts(SkinsConfig::default(), reg, store, dirs);
         let v = svc.sign_png(crate::png::test_png(64, 64), Some(SkinVariant::Slim)).await.unwrap();

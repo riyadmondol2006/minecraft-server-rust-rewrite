@@ -95,14 +95,11 @@ pub fn summarize_level(world: &Path) -> anyhow::Result<LevelSummary> {
         s.disabled_datapacks = string_list(dp, "Disabled");
     }
     // Seed: legacy Data.WorldGenSettings.seed, 26.x data/minecraft/world_gen_settings.dat.
-    let seed = data
-        .get_compound("WorldGenSettings")
-        .and_then(|w| w.get_i64("seed"))
-        .or_else(|| {
-            let wgs = read_nbt_file(&world.join("data/minecraft/world_gen_settings.dat"), 16 << 20).ok()?;
-            let d = wgs.get_compound("data").unwrap_or(&wgs);
-            d.get_i64("seed").or_else(|| d.get_compound("WorldGenSettings").and_then(|w| w.get_i64("seed")))
-        });
+    let seed = data.get_compound("WorldGenSettings").and_then(|w| w.get_i64("seed")).or_else(|| {
+        let wgs = read_nbt_file(&world.join("data/minecraft/world_gen_settings.dat"), 16 << 20).ok()?;
+        let d = wgs.get_compound("data").unwrap_or(&wgs);
+        d.get_i64("seed").or_else(|| d.get_compound("WorldGenSettings").and_then(|w| w.get_i64("seed")))
+    });
     s.seed = seed.map(|v| v.to_string());
     Ok(s)
 }
@@ -160,12 +157,14 @@ pub fn dimensions(world: &Path) -> Vec<Dimension> {
 pub fn dimension_reset_paths(world: &Path, id: &str) -> Vec<PathBuf> {
     let mut v = Vec::new();
     if let Some((ns, name)) = id.split_once(':')
-        && crate::fsutil::normalize(ns).is_ok_and(|p| p.len() == 1) && crate::fsutil::normalize(name).is_ok_and(|p| p.len() == 1) {
-            let p = world.join("dimensions").join(ns).join(name);
-            if p.is_dir() {
-                v.push(p);
-            }
+        && crate::fsutil::normalize(ns).is_ok_and(|p| p.len() == 1)
+        && crate::fsutil::normalize(name).is_ok_and(|p| p.len() == 1)
+    {
+        let p = world.join("dimensions").join(ns).join(name);
+        if p.is_dir() {
+            v.push(p);
         }
+    }
     match id {
         "minecraft:overworld" => {
             for d in ["region", "entities", "poi"] {
@@ -182,9 +181,7 @@ pub fn dimension_reset_paths(world: &Path, id: &str) -> Vec<PathBuf> {
 }
 
 fn count_mca(p: &Path) -> usize {
-    std::fs::read_dir(p)
-        .map(|it| it.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".mca")).count())
-        .unwrap_or(0)
+    std::fs::read_dir(p).map(|it| it.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".mca")).count()).unwrap_or(0)
 }
 
 /// Which server will load the world (their compatibility rules differ).
@@ -283,7 +280,11 @@ pub fn deep_scan(world: &Path) -> DeepScan {
                             s.issue(format!("{rel} chunk ({x},{z}): DataVersion {v} is newer than {DATA_VERSION}"));
                         }
                         Some(v) => {
-                            if v < DATAFIX_MIN { s.too_old += 1 } else { s.older += 1 }
+                            if v < DATAFIX_MIN {
+                                s.too_old += 1
+                            } else {
+                                s.older += 1
+                            }
                             s.oldest_version = Some(s.oldest_version.map_or(v, |o| o.min(v)));
                         }
                         None => {
@@ -413,13 +414,19 @@ pub fn validate_world(world: &Path, server: ServerKind, deep: bool) -> Validatio
     }
     if !v.region_files_bad.is_empty() {
         v.corrupted = true;
-        v.warnings.push(format!("{} region files have damaged headers (see region_files_bad); nothing was repaired", v.region_files_bad.len()));
+        v.warnings
+            .push(format!("{} region files have damaged headers (see region_files_bad); nothing was repaired", v.region_files_bad.len()));
     }
     if deep {
         let s = deep_scan(world);
         v.deep_validation = format!(
             "read {} records in {} region files: {} at {DATA_VERSION}, {} older, {} newer, {} damaged",
-            s.records, s.region_files, s.current, s.older + s.too_old, s.newer, s.corrupt
+            s.records,
+            s.region_files,
+            s.current,
+            s.older + s.too_old,
+            s.newer,
+            s.corrupt
         );
         if s.corrupt > 0 {
             v.corrupted = true;
@@ -439,7 +446,9 @@ pub fn validate_world(world: &Path, server: ServerKind, deep: bool) -> Validatio
     let fix_hint = "Open it once with the official 26.3 server (for example a Java instance in this panel) started with --forceUpgrade, which converts the folder layout and upgrades every chunk, then import that copy";
     match (server, dv) {
         (_, Some(d)) if d > DATA_VERSION => {
-            v.errors.push(format!("world DataVersion {d} is newer than {DATA_VERSION} ({VERSION_NAME}); it cannot be loaded (downgrades are not supported)"));
+            v.errors.push(format!(
+                "world DataVersion {d} is newer than {DATA_VERSION} ({VERSION_NAME}); it cannot be loaded (downgrades are not supported)"
+            ));
         }
         (ServerKind::Java, Some(d)) if d < DATA_VERSION => {
             v.upgrade = Some(format!(
@@ -448,7 +457,9 @@ pub fn validate_world(world: &Path, server: ServerKind, deep: bool) -> Validatio
             v.warnings.push(v.upgrade.clone().unwrap_or_default());
         }
         (ServerKind::Java, None) => {
-            v.warnings.push("level.dat has no DataVersion (a world from before 1.9); the official server will try to upgrade it — keep a backup".into());
+            v.warnings.push(
+                "level.dat has no DataVersion (a world from before 1.9); the official server will try to upgrade it — keep a backup".into(),
+            );
         }
         (ServerKind::Mcrs, None) => {
             v.errors.push(format!("level.dat has no DataVersion (a world from before 1.9): mcrs cannot load it. {fix_hint}."));
@@ -460,7 +471,11 @@ pub fn validate_world(world: &Path, server: ServerKind, deep: bool) -> Validatio
                 } else {
                     format!("DataVersion {d} is from before 26.1")
                 };
-                let folders = if legacy.is_empty() { String::new() } else { format!(" and it uses the pre-26.1 folder layout ({})", legacy.join(", ")) };
+                let folders = if legacy.is_empty() {
+                    String::new()
+                } else {
+                    format!(" and it uses the pre-26.1 folder layout ({})", legacy.join(", "))
+                };
                 v.errors.push(format!(
                     "mcrs cannot load this world: {what}{folders}. mcrs does not implement vanilla's world-layout conversion (FileFixerUpper) and refuses to start on it rather than create a fresh world next to it. {fix_hint}."
                 ));
@@ -513,7 +528,11 @@ pub fn set_datapack_enabled(world: &Path, pack_id: &str, enable: bool) -> anyhow
     let mut disabled = string_list(dp, "Disabled");
     enabled.retain(|x| x != pack_id);
     disabled.retain(|x| x != pack_id);
-    if enable { enabled.push(pack_id.to_string()) } else { disabled.push(pack_id.to_string()) }
+    if enable {
+        enabled.push(pack_id.to_string())
+    } else {
+        disabled.push(pack_id.to_string())
+    }
     dp.insert("Enabled".into(), Tag::List(mc_nbt::List::String(enabled)));
     dp.insert("Disabled".into(), Tag::List(mc_nbt::List::String(disabled)));
     // Keep the previous file like vanilla does.

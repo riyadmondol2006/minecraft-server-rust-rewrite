@@ -108,10 +108,7 @@ impl ProviderRegistry {
 
     /// Build the registry for a config (`SkinRestorer.onInitialize` registration order:
     /// `empty` hidden, then each built-in under its default name, plus its configured alias).
-    pub fn from_config(
-        cfg: &SkinsConfig,
-        env: &ProviderEnv,
-    ) -> Result<Self, SkinError> {
+    pub fn from_config(cfg: &SkinsConfig, env: &ProviderEnv) -> Result<Self, SkinError> {
         let settings = HttpSettings::from_config(&cfg.request);
         let api = build_api_client(&settings)?;
         let downloader = Downloader::new(&settings)?;
@@ -123,18 +120,10 @@ impl ProviderRegistry {
         let p = &cfg.providers;
         let mojang: Arc<dyn SkinProvider> = Arc::new(MojangProvider::new(api.clone(), p.mojang.cache));
         let ely: Arc<dyn SkinProvider> = Arc::new(ElyByProvider::new(api, p.ely_by.cache));
-        let web: Arc<dyn SkinProvider> = Arc::new(MineSkinProvider::new(
-            downloader.clone(),
-            mineskin.clone(),
-            p.mineskin.cache,
-            p.mineskin.allowed_domains.clone(),
-        ));
-        let collection: Arc<dyn SkinProvider> = Arc::new(CollectionProvider::new(
-            &p.collection,
-            &env.skins_config_dir,
-            downloader,
-            mineskin,
-        ));
+        let web: Arc<dyn SkinProvider> =
+            Arc::new(MineSkinProvider::new(downloader.clone(), mineskin.clone(), p.mineskin.cache, p.mineskin.allowed_domains.clone()));
+        let collection: Arc<dyn SkinProvider> =
+            Arc::new(CollectionProvider::new(&p.collection, &env.skins_config_dir, downloader, mineskin));
         for (kind, provider, enabled, alias) in [
             (ProviderKind::Mojang, mojang, p.mojang.enabled, &p.mojang.name),
             (ProviderKind::ElyBy, ely, p.ely_by.enabled, &p.ely_by.name),
@@ -202,11 +191,21 @@ mod tests {
     struct Dummy(&'static str);
     #[async_trait]
     impl SkinProvider for Dummy {
-        fn name(&self) -> &'static str { self.0 }
-        fn parameter_type(&self) -> ParameterType { ParameterType::Username }
-        fn argument_name(&self) -> &'static str { "username" }
-        fn has_variant_support(&self) -> bool { false }
-        async fn fetch(&self, _: &str, _: Option<SkinVariant>) -> Result<Option<Property>, SkinError> { Ok(None) }
+        fn name(&self) -> &'static str {
+            self.0
+        }
+        fn parameter_type(&self) -> ParameterType {
+            ParameterType::Username
+        }
+        fn argument_name(&self) -> &'static str {
+            "username"
+        }
+        fn has_variant_support(&self) -> bool {
+            false
+        }
+        async fn fetch(&self, _: &str, _: Option<SkinVariant>) -> Result<Option<Property>, SkinError> {
+            Ok(None)
+        }
     }
 
     #[test]

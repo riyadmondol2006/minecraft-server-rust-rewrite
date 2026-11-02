@@ -15,7 +15,10 @@ use mc_nbt::{Compound, Tag};
 
 use crate::block::InteractionResult;
 use crate::entity::ai::goal::{Goal, GoalSelector, flag};
-use crate::entity::ai::goals::{AvoidEntityGoal, FloatGoal, HurtByTargetGoal, LookAtPlayerGoal, MeleeAttackGoal, NearestAttackableTargetGoal, RandomLookAroundGoal, RandomStrollGoal, TargetKind, target_info};
+use crate::entity::ai::goals::{
+    AvoidEntityGoal, FloatGoal, HurtByTargetGoal, LookAtPlayerGoal, MeleeAttackGoal, NearestAttackableTargetGoal, RandomLookAroundGoal,
+    RandomStrollGoal, TargetKind, target_info,
+};
 use crate::entity::ai::nav::navigation::NavKind;
 use crate::entity::ai::{Mob, MobLike, random_pos};
 use crate::entity::damage::DamageSource;
@@ -54,7 +57,15 @@ impl Creeper {
         let mut mob = Mob::new(kind("minecraft:creeper"), NavKind::Ground);
         mob.xp_reward = 5;
         mob.nav.max_fall_rule = Some(creeper_max_fall_distance);
-        Creeper { mob, goals: GoalSelector::default(), targets: GoalSelector::default(), old_swell: 0, swell: 0, max_swell: 30, explosion_radius: 3 }
+        Creeper {
+            mob,
+            goals: GoalSelector::default(),
+            targets: GoalSelector::default(),
+            old_swell: 0,
+            swell: 0,
+            max_swell: 30,
+            explosion_radius: 3,
+        }
     }
     pub fn swell_dir(e: &EntityBase) -> i32 {
         e.data.int(data::SWELL_DIR)
@@ -83,7 +94,9 @@ impl Creeper {
         let st = e.liv();
         if !st.effects.is_empty() {
             static ONCE: std::sync::Once = std::sync::Once::new();
-            ONCE.call_once(|| tracing::warn!("unimplemented: the lingering effect cloud of an exploding creeper (AreaEffectCloud is not simulated)"));
+            ONCE.call_once(|| {
+                tracing::warn!("unimplemented: the lingering effect cloud of an exploding creeper (AreaEffectCloud is not simulated)")
+            });
             st.effects.list.clear();
             st.effects.dirty = true;
         }
@@ -191,7 +204,8 @@ impl MobLike for Creeper {
         if stack.is_empty() || !crate::item::resources::get().item_in_tag("minecraft:creeper_igniters", stack.item) {
             return InteractionResult::Pass;
         }
-        let sound = if stack.item_name() == "minecraft:fire_charge" { "minecraft:item.firecharge.use" } else { "minecraft:item.flintandsteel.use" };
+        let sound =
+            if stack.item_name() == "minecraft:fire_charge" { "minecraft:item.firecharge.use" } else { "minecraft:item.flintandsteel.use" };
         let pitch = e.liv().random.next_float() * 0.4 + 0.8;
         let src = crate::entity::living::hurt::sound_source(e.kind);
         ctx.play_sound(Some(player), e.pos, sound, src, 1.0, pitch);

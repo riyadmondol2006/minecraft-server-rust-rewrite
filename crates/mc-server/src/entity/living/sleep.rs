@@ -80,8 +80,15 @@ pub fn stop_sleeping(e: &mut EntityBase, ctx: &mut Ctx) {
             }
             // vanilla onStopSleeping: bed rules that destroy on leave (not for vanilla beds in
             // the overworld; the dimension bed rule is not modelled)
-            let stand = crate::entity::dismount::find_stand_up_position(ctx, e.kind, bed, facing, e.y_rot).unwrap_or(Vec3::new(bed.x as f64 + 0.5, bed.y as f64 + 1.0 + 0.1, bed.z as f64 + 0.5));
-            let look = crate::physics::vec::normalize(crate::physics::vec::sub(Vec3::new(bed.x as f64 + 0.5, bed.y as f64, bed.z as f64 + 0.5), stand));
+            let stand = crate::entity::dismount::find_stand_up_position(ctx, e.kind, bed, facing, e.y_rot).unwrap_or(Vec3::new(
+                bed.x as f64 + 0.5,
+                bed.y as f64 + 1.0 + 0.1,
+                bed.z as f64 + 0.5,
+            ));
+            let look = crate::physics::vec::normalize(crate::physics::vec::sub(
+                Vec3::new(bed.x as f64 + 0.5, bed.y as f64, bed.z as f64 + 0.5),
+                stand,
+            ));
             let yaw = wrap_degrees_d(crate::physics::mth_atan2(look.z, look.x) * 57.2957763671875 - 90.0) as f32;
             e.pos = stand;
             e.y_rot = yaw;

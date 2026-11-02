@@ -4,11 +4,11 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use mc_nbt::{read_named, CompoundExt, ReadLimits, Tag};
+use mc_nbt::{CompoundExt, ReadLimits, Tag, read_named};
 use mc_registry::DirSource;
-use mc_worldgen::proto::{Hm, ProtoChunk};
-use mc_worldgen::NoiseChunkGenerator;
 use mc_world::ChunkPos;
+use mc_worldgen::NoiseChunkGenerator;
+use mc_worldgen::proto::{Hm, ProtoChunk};
 
 pub struct JavaChunk {
     pub x: i32,
@@ -23,10 +23,8 @@ pub fn read_java_chunk(path: &Path) -> JavaChunk {
     let bytes = std::fs::read(path).unwrap();
     let (_, root, _) = read_named(&bytes, ReadLimits::UNLIMITED).unwrap();
     let Tag::Compound(root) = root else { panic!("root not a compound") };
-    let names: Vec<String> = root
-        .get_list("biome_names")
-        .map(|l| l.iter().map(|t| t.as_str().unwrap().to_string()).collect())
-        .unwrap_or_default();
+    let names: Vec<String> =
+        root.get_list("biome_names").map(|l| l.iter().map(|t| t.as_str().unwrap().to_string()).collect()).unwrap_or_default();
     let mut blocks = Vec::new();
     let mut biomes = Vec::new();
     let mut min_section = i32::MAX;
@@ -115,7 +113,8 @@ pub enum Mode {
 pub fn compare_dir(generated: &Path, dir: &Path, dim: &str, seed: i64, mode: Mode) -> Stats {
     let src = DirSource::new(generated);
     let generator = NoiseChunkGenerator::new(&src, dim, seed, |_| Some(0)).unwrap();
-    let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "nbt")).collect();
+    let mut files: Vec<_> =
+        std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "nbt")).collect();
     files.sort();
     let java: Vec<JavaChunk> = files.iter().map(|p| read_java_chunk(p)).collect();
     let (x0, x1) = (java.iter().map(|c| c.x).min().unwrap(), java.iter().map(|c| c.x).max().unwrap());
@@ -138,16 +137,16 @@ pub fn compare_dir(generated: &Path, dir: &Path, dim: &str, seed: i64, mode: Mod
     for z in z0..=z1 {
         for x in x0..=x1 {
             let Some(jc) = java.iter().find(|c| c.x == x && c.z == z) else { continue };
-            let mut chunk = if mode == Mode::Generate { generator.generate_proto(ChunkPos::new(x, z)) } else { protos.remove(&(x, z)).unwrap() };
+            let mut chunk =
+                if mode == Mode::Generate { generator.generate_proto(ChunkPos::new(x, z)) } else { protos.remove(&(x, z)).unwrap() };
             if mode != Mode::Biomes
                 && mode != Mode::Generate
                 && let Some(mut nc) = generator.fill_noise(&mut chunk)
                 && (mode == Mode::Surface || mode == Mode::Carvers)
             {
                 let center = ProtoChunk::biome_only(chunk.pos, chunk.min_y, chunk.height, chunk.biomes.clone());
-                let region = |cx: i32, cz: i32| -> Option<&ProtoChunk> {
-                    if cx == x && cz == z { Some(&center) } else { protos.get(&(cx, cz)) }
-                };
+                let region =
+                    |cx: i32, cz: i32| -> Option<&ProtoChunk> { if cx == x && cz == z { Some(&center) } else { protos.get(&(cx, cz)) } };
                 generator.build_surface(&mut chunk, &mut nc, &region);
                 if mode == Mode::Carvers {
                     generator.generate_carvers(&mut chunk, &mut nc);
@@ -188,7 +187,8 @@ pub fn compare_dir(generated: &Path, dir: &Path, dim: &str, seed: i64, mode: Mod
                     if rb != jc.biomes[si][i] {
                         s.biome_diff += 1;
                         if s.first_diffs.len() < 6 {
-                            s.first_diffs.push(format!("biome chunk ({x},{z}) section {si} q({qx},{qy},{qz}): rust {rb} java {}", jc.biomes[si][i]));
+                            s.first_diffs
+                                .push(format!("biome chunk ({x},{z}) section {si} q({qx},{qy},{qz}): rust {rb} java {}", jc.biomes[si][i]));
                         }
                     }
                 }
@@ -201,7 +201,11 @@ pub fn compare_dir(generated: &Path, dir: &Path, dim: &str, seed: i64, mode: Mod
                         s.height_diff += 256;
                         s.heights += 256;
                         if s.first_diffs.len() < 8 {
-                            s.first_diffs.push(format!("heightmap {key} chunk ({x},{z}): present in java {} rust {}", jh.is_some(), rh.is_some()));
+                            s.first_diffs.push(format!(
+                                "heightmap {key} chunk ({x},{z}): present in java {} rust {}",
+                                jh.is_some(),
+                                rh.is_some()
+                            ));
                         }
                     }
                     if let (Some(jh), Some(rh)) = (jh, rh) {

@@ -23,7 +23,9 @@ pub struct LecternBlockEntity {
 
 /// vanilla `LecternBlockEntity.getPageCount` (written or writable book pages)
 pub fn page_count(book: &ItemStack) -> i32 {
-    let pages = |n: &str| book.component(n).and_then(|t| t.as_compound().and_then(|c| c.get("pages")).and_then(|p| p.as_list().map(|l| l.len() as i32)));
+    let pages = |n: &str| {
+        book.component(n).and_then(|t| t.as_compound().and_then(|c| c.get("pages")).and_then(|p| p.as_list().map(|l| l.len() as i32)))
+    };
     pages("minecraft:written_book_content").or_else(|| pages("minecraft:writable_book_content")).unwrap_or(0)
 }
 
@@ -126,7 +128,8 @@ pub fn click_menu_button(m: &mut Menu, ctx: &mut Ctx, player: usize, pos: BlockP
     match target {
         Some(p) => {
             // vanilla setData(0, page) → dataAccess.set → setPage (+ signalPageChange) → broadcastChanges
-            let changed = ctx.level.block_entity_mut(pos).and_then(|be| be.logic_as_mut::<LecternBlockEntity>()).is_some_and(|l| l.set_page(p));
+            let changed =
+                ctx.level.block_entity_mut(pos).and_then(|be| be.logic_as_mut::<LecternBlockEntity>()).is_some_and(|l| l.set_page(p));
             if changed {
                 ctx.level.mark_dirty(mc_world::ChunkPos::new(pos.x >> 4, pos.z >> 4));
                 let state = ctx.block_state(pos);

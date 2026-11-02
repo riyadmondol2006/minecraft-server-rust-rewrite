@@ -110,7 +110,16 @@ impl BlockBehaviour for Composter {
             ctx.schedule_tick(pos, state.block(), 20);
         }
     }
-    fn use_item_on(&self, item: &ItemStack, state: BlockState, ctx: &mut Ctx, pos: BlockPos, player: usize, main_hand: bool, _hit: &BlockHit) -> InteractionResult {
+    fn use_item_on(
+        &self,
+        item: &ItemStack,
+        state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        player: usize,
+        main_hand: bool,
+        _hit: &BlockHit,
+    ) -> InteractionResult {
         let fill = level_of(state);
         if fill < 8 && item.has_component("minecraft:compostable") {
             if fill < 7 {

@@ -18,9 +18,9 @@ use mc_protocol::types::BlockPos;
 use mc_world::ChunkPos;
 use mc_worldgen::NoiseChunkGenerator;
 
-use crate::block::ids as B;
-use crate::block::flags;
 use crate::block::PosExt;
+use crate::block::flags;
+use crate::block::ids as B;
 use crate::game::ctx::Ctx;
 
 fn once(what: &str) {
@@ -40,14 +40,41 @@ pub struct Grower {
     pub shortest: Option<&'static str>,
 }
 
-pub static OAK: Grower = Grower { trees: &[("minecraft:oak", 9), ("minecraft:fancy_oak", 1)], mega: &[], flowers: &[("minecraft:oak_bees_005", 9), ("minecraft:fancy_oak_bees_005", 1)], shortest: Some("minecraft:oak") };
-pub static SPRUCE: Grower = Grower { trees: &[("minecraft:spruce", 1)], mega: &[("minecraft:mega_spruce", 1), ("minecraft:mega_pine", 1)], flowers: &[], shortest: Some("minecraft:spruce") };
-pub static MANGROVE: Grower = Grower { trees: &[("minecraft:mangrove", 15), ("minecraft:tall_mangrove", 85)], mega: &[], flowers: &[], shortest: Some("minecraft:mangrove") };
-pub static AZALEA: Grower = Grower { trees: &[("minecraft:azalea_tree", 1)], mega: &[], flowers: &[], shortest: Some("minecraft:azalea_tree") };
-pub static BIRCH: Grower = Grower { trees: &[("minecraft:birch", 1)], mega: &[], flowers: &[("minecraft:birch_bees_005", 1)], shortest: Some("minecraft:birch") };
-pub static JUNGLE: Grower = Grower { trees: &[("minecraft:jungle_tree_no_vine", 1)], mega: &[("minecraft:mega_jungle_tree", 1)], flowers: &[], shortest: Some("minecraft:jungle_tree_no_vine") };
+pub static OAK: Grower = Grower {
+    trees: &[("minecraft:oak", 9), ("minecraft:fancy_oak", 1)],
+    mega: &[],
+    flowers: &[("minecraft:oak_bees_005", 9), ("minecraft:fancy_oak_bees_005", 1)],
+    shortest: Some("minecraft:oak"),
+};
+pub static SPRUCE: Grower = Grower {
+    trees: &[("minecraft:spruce", 1)],
+    mega: &[("minecraft:mega_spruce", 1), ("minecraft:mega_pine", 1)],
+    flowers: &[],
+    shortest: Some("minecraft:spruce"),
+};
+pub static MANGROVE: Grower = Grower {
+    trees: &[("minecraft:mangrove", 15), ("minecraft:tall_mangrove", 85)],
+    mega: &[],
+    flowers: &[],
+    shortest: Some("minecraft:mangrove"),
+};
+pub static AZALEA: Grower =
+    Grower { trees: &[("minecraft:azalea_tree", 1)], mega: &[], flowers: &[], shortest: Some("minecraft:azalea_tree") };
+pub static BIRCH: Grower =
+    Grower { trees: &[("minecraft:birch", 1)], mega: &[], flowers: &[("minecraft:birch_bees_005", 1)], shortest: Some("minecraft:birch") };
+pub static JUNGLE: Grower = Grower {
+    trees: &[("minecraft:jungle_tree_no_vine", 1)],
+    mega: &[("minecraft:mega_jungle_tree", 1)],
+    flowers: &[],
+    shortest: Some("minecraft:jungle_tree_no_vine"),
+};
 pub static ACACIA: Grower = Grower { trees: &[("minecraft:acacia", 1)], mega: &[], flowers: &[], shortest: Some("minecraft:acacia") };
-pub static CHERRY: Grower = Grower { trees: &[("minecraft:cherry", 1)], mega: &[], flowers: &[("minecraft:cherry_bees_005", 1)], shortest: Some("minecraft:cherry") };
+pub static CHERRY: Grower = Grower {
+    trees: &[("minecraft:cherry", 1)],
+    mega: &[],
+    flowers: &[("minecraft:cherry_bees_005", 1)],
+    shortest: Some("minecraft:cherry"),
+};
 pub static DARK_OAK: Grower = Grower { trees: &[], mega: &[("minecraft:dark_oak", 1)], flowers: &[], shortest: None };
 pub static PALE_OAK: Grower = Grower { trees: &[], mega: &[("minecraft:pale_oak_bonemeal", 1)], flowers: &[], shortest: None };
 pub static POPLAR: Grower = Grower {

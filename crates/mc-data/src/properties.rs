@@ -103,58 +103,29 @@ impl BlockState {
         let unit = |shift: i64| ((seed >> shift) & 15) as f32 / 15.0f32;
         let max = p.max_horizontal_offset;
         let clamp = |v: f64| {
-            if v < f64::from(-max) {
-                f64::from(-max)
-            } else {
-                v.min(f64::from(max))
-            }
+            if v < f64::from(-max) { f64::from(-max) } else { v.min(f64::from(max)) }
         };
-        let y = if p.offset_type == "XYZ" {
-            (f64::from(unit(4)) - 1.0) * f64::from(p.max_vertical_offset)
-        } else {
-            0.0
-        };
-        [
-            clamp((f64::from(unit(0)) - 0.5) * 0.5),
-            y,
-            clamp((f64::from(unit(8)) - 0.5) * 0.5),
-        ]
+        let y = if p.offset_type == "XYZ" { (f64::from(unit(4)) - 1.0) * f64::from(p.max_vertical_offset) } else { 0.0 };
+        [clamp((f64::from(unit(0)) - 0.5) * 0.5), y, clamp((f64::from(unit(8)) - 0.5) * 0.5)]
     }
     /// Collision boxes at a position, in block-local coordinates (offset applied).
     pub fn collision_shapes_at(self, x: i32, y: i32, z: i32) -> impl Iterator<Item = Aabb> {
-        let o = if self.physical().collision_offset {
-            self.offset(x, y, z)
-        } else {
-            [0.0; 3]
-        };
+        let o = if self.physical().collision_offset { self.offset(x, y, z) } else { [0.0; 3] };
         moved(self.collision_shapes(), o)
     }
     pub fn outline_shapes_at(self, x: i32, y: i32, z: i32) -> impl Iterator<Item = Aabb> {
-        let o = if self.physical().outline_offset {
-            self.offset(x, y, z)
-        } else {
-            [0.0; 3]
-        };
+        let o = if self.physical().outline_offset { self.offset(x, y, z) } else { [0.0; 3] };
         moved(self.outline_shapes(), o)
     }
     pub fn support_shapes_at(self, x: i32, y: i32, z: i32) -> impl Iterator<Item = Aabb> {
-        let o = if self.physical().support_offset {
-            self.offset(x, y, z)
-        } else {
-            [0.0; 3]
-        };
+        let o = if self.physical().support_offset { self.offset(x, y, z) } else { [0.0; 3] };
         moved(self.support_shapes(), o)
     }
 }
 // vanilla: Mth.getSeed(int, int, int) — int multiply wraps before widening.
 fn mth_get_seed(x: i32, y: i32, z: i32) -> i64 {
-    let seed = i64::from(x.wrapping_mul(3_129_871))
-        ^ i64::from(z).wrapping_mul(116_129_781)
-        ^ i64::from(y);
-    seed.wrapping_mul(seed)
-        .wrapping_mul(42_317_861)
-        .wrapping_add(seed.wrapping_mul(11))
-        >> 16
+    let seed = i64::from(x.wrapping_mul(3_129_871)) ^ i64::from(z).wrapping_mul(116_129_781) ^ i64::from(y);
+    seed.wrapping_mul(seed).wrapping_mul(42_317_861).wrapping_add(seed.wrapping_mul(11)) >> 16
 }
 // vanilla: VoxelShape.move adds the offset to every coordinate.
 fn moved(boxes: &'static [Aabb], o: [f64; 3]) -> impl Iterator<Item = Aabb> {
@@ -183,9 +154,7 @@ impl Item {
         &ITEMS[self.0 as usize]
     }
     pub fn name(self) -> &'static str {
-        registries::ITEM
-            .name_of(self.0 as u32)
-            .expect("valid item id")
+        registries::ITEM.name_of(self.0 as u32).expect("valid item id")
     }
     pub fn max_stack_size(self) -> u8 {
         self.properties().max_stack_size
@@ -215,9 +184,7 @@ impl EntityKind {
         ((id as usize) < ENTITIES.len()).then_some(Self(id as u16))
     }
     pub fn from_name(name: &str) -> Option<Self> {
-        registries::ENTITY_TYPE
-            .id_of(name)
-            .map(|id| Self(id as u16))
+        registries::ENTITY_TYPE.id_of(name).map(|id| Self(id as u16))
     }
     pub fn properties(self) -> &'static EntityProperties {
         &ENTITIES[self.0 as usize]
@@ -234,33 +201,13 @@ mod tests {
     fn extracted_properties() {
         let stone = BlockState::parse("stone").unwrap();
         assert_eq!(stone.hardness(), 1.5);
-        assert_eq!(
-            stone.collision_shapes(),
-            &[Aabb {
-                min: [0.; 3],
-                max: [1.; 3]
-            }]
-        );
+        assert_eq!(stone.collision_shapes(), &[Aabb { min: [0.; 3], max: [1.; 3] }]);
         assert!(BlockState::AIR.collision_shapes().is_empty());
         assert!(BlockState::parse("water[level=0]").unwrap().fluid().source);
         assert!(!BlockState::parse("water[level=1]").unwrap().fluid().source);
-        assert!(
-            BlockState::parse("oak_stairs[waterlogged=true]")
-                .unwrap()
-                .has_fluid()
-        );
-        assert_eq!(
-            Item::from_name("minecraft:diamond_sword")
-                .unwrap()
-                .max_stack_size(),
-            1
-        );
-        assert_eq!(
-            EntityKind::from_name("minecraft:player")
-                .unwrap()
-                .dimensions(),
-            [0.6, 1.8, 1.62]
-        );
+        assert!(BlockState::parse("oak_stairs[waterlogged=true]").unwrap().has_fluid());
+        assert_eq!(Item::from_name("minecraft:diamond_sword").unwrap().max_stack_size(), 1);
+        assert_eq!(EntityKind::from_name("minecraft:player").unwrap().dimensions(), [0.6, 1.8, 1.62]);
         for id in 0..BlockState::COUNT {
             let s = BlockState(id as u16);
             assert_eq!(s.has_fluid(), !s.fluid().is_empty());
@@ -274,29 +221,17 @@ mod tests {
         let bits = |v: [f64; 3]| v.map(f64::to_bits);
         assert_eq!(b("stone").offset(5, 6, 7), [0.0; 3]);
         let bamboo = b("bamboo");
-        assert_eq!(
-            bits(bamboo.offset(i32::MAX, 0, i32::MIN)),
-            [0xbfd0000000000000, 0, 0xbfc3333330000000]
-        );
+        assert_eq!(bits(bamboo.offset(i32::MAX, 0, i32::MIN)), [0xbfd0000000000000, 0, 0xbfc3333330000000]);
         let c: Vec<Aabb> = bamboo.collision_shapes_at(i32::MAX, 0, i32::MIN).collect();
         assert_eq!(c.len(), 1);
         assert_eq!(bits(c[0].min), [0x3fc4000000000000, 0, 0x3fd0666668000000]);
-        assert_eq!(
-            bits(c[0].max),
-            [0x3fd6000000000000, 0x3ff0000000000000, 0x3fdc666668000000]
-        );
+        assert_eq!(bits(c[0].max), [0x3fd6000000000000, 0x3ff0000000000000, 0x3fdc666668000000]);
         // The unmoved base shape differs from the one at any probed position.
         assert_ne!(bamboo.collision_shapes()[0], c[0]);
         let dripstone = b("pointed_dripstone");
-        assert_eq!(
-            bits(dripstone.offset(-1, 0, 3)),
-            [0x3fbdddde00000000, 0, 0x3fc0000000000000]
-        );
+        assert_eq!(bits(dripstone.offset(-1, 0, 3)), [0x3fbdddde00000000, 0, 0x3fc0000000000000]);
         let leaf = b("small_dripleaf");
-        assert_eq!(
-            bits(leaf.offset(-30_000_000, -64, 29_999_999)),
-            [0xbfd0000000000000, 0xbf7b4e81a06d3a00, 0x3fc3333340000000]
-        );
+        assert_eq!(bits(leaf.offset(-30_000_000, -64, 29_999_999)), [0xbfd0000000000000, 0xbf7b4e81a06d3a00, 0x3fc3333340000000]);
         // Short grass has an XYZ offset, but vanilla does not move its outline.
         let grass = b("short_grass");
         assert_ne!(grass.offset(-1, 0, 3), [0.0; 3]);

@@ -19,17 +19,7 @@ impl DensityVolume {
     /// Panics (debug) on non-positive sizes/steps; callers construct volumes from trusted values.
     #[allow(clippy::too_many_arguments)]
     #[inline]
-    pub fn new(
-        size_x: i32,
-        size_y: i32,
-        size_z: i32,
-        min_x: i32,
-        min_y: i32,
-        min_z: i32,
-        step_x: i32,
-        step_y: i32,
-        step_z: i32,
-    ) -> Self {
+    pub fn new(size_x: i32, size_y: i32, size_z: i32, min_x: i32, min_y: i32, min_z: i32, step_x: i32, step_y: i32, step_z: i32) -> Self {
         debug_assert!(size_x > 0 && size_y > 0 && size_z > 0, "bad volume size");
         debug_assert!(step_x > 0 && step_y > 0 && step_z > 0, "bad volume step");
         DensityVolume { size_x, size_y, size_z, min_x, min_y, min_z, step_x, step_y, step_z }
@@ -94,11 +84,7 @@ impl DensityVolume {
             return None;
         }
         if self.contains_relative(rx, ry, rz) {
-            Some(self.index_unchecked(
-                mth::floor_div(rx, self.step_x),
-                mth::floor_div(ry, self.step_y),
-                mth::floor_div(rz, self.step_z),
-            ))
+            Some(self.index_unchecked(mth::floor_div(rx, self.step_x), mth::floor_div(ry, self.step_y), mth::floor_div(rz, self.step_z)))
         } else {
             None
         }

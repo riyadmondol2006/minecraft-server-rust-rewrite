@@ -76,7 +76,8 @@ pub const AGEABLE: &[&str] = &[
 ];
 
 /// vanilla Zombie subclasses (Zombie.DATA_BABY_ID)
-pub const ZOMBIES: &[&str] = &["minecraft:zombie", "minecraft:husk", "minecraft:drowned", "minecraft:zombie_villager", "minecraft:zombified_piglin"];
+pub const ZOMBIES: &[&str] =
+    &["minecraft:zombie", "minecraft:husk", "minecraft:drowned", "minecraft:zombie_villager", "minecraft:zombified_piglin"];
 
 /// The synched-data slot of the type's baby flag (vanilla AgeableMob / Zombie / Zoglin /
 /// Piglin DATA_BABY_ID), if it has one.
@@ -171,7 +172,9 @@ macro_rules! impl_mob_logic {
             }
             fn load(&mut self, e: &mut $crate::entity::EntityBase, nbt: &mc_nbt::Compound) {
                 let fresh = e.living.is_none();
-                $crate::entity::ai::ensure_living_for_load_with(e, &mut |b, r| <$t as $crate::entity::ai::MobLike>::construct_random(self, b, r));
+                $crate::entity::ai::ensure_living_for_load_with(e, &mut |b, r| {
+                    <$t as $crate::entity::ai::MobLike>::construct_random(self, b, r)
+                });
                 if fresh {
                     <$t as $crate::entity::ai::MobLike>::after_construct(self, e);
                 }
@@ -181,7 +184,13 @@ macro_rules! impl_mob_logic {
             fn owned_keys(&self) -> &'static [&'static str] {
                 <$t as $crate::entity::ai::MobLike>::type_keys(self)
             }
-            fn hurt(&mut self, e: &mut $crate::entity::EntityBase, ctx: &mut $crate::game::ctx::Ctx, source: &$crate::entity::damage::DamageSource, amount: f32) -> bool {
+            fn hurt(
+                &mut self,
+                e: &mut $crate::entity::EntityBase,
+                ctx: &mut $crate::game::ctx::Ctx,
+                source: &$crate::entity::damage::DamageSource,
+                amount: f32,
+            ) -> bool {
                 if let Some(r) = <$t as $crate::entity::ai::MobLike>::hurt_override(self, e, ctx, source, amount) {
                     return r;
                 }
@@ -201,7 +210,13 @@ macro_rules! impl_mob_logic {
             fn is_pushed_by_fluid(&self, e: &$crate::entity::EntityBase) -> bool {
                 <$t as $crate::entity::ai::MobLike>::pushed_by_fluid(self, e)
             }
-            fn interact(&mut self, e: &mut $crate::entity::EntityBase, ctx: &mut $crate::game::ctx::Ctx, player: usize, main_hand: bool) -> $crate::block::InteractionResult {
+            fn interact(
+                &mut self,
+                e: &mut $crate::entity::EntityBase,
+                ctx: &mut $crate::game::ctx::Ctx,
+                player: usize,
+                main_hand: bool,
+            ) -> $crate::block::InteractionResult {
                 // vanilla Mob.interact: alive, checkAndHandleImportantInteractions, Entity.interact
                 // (leashes), mobInteract
                 if !e.is_alive() {
@@ -217,7 +232,13 @@ macro_rules! impl_mob_logic {
                 }
                 <$t as $crate::entity::ai::MobLike>::mob_interact(self, e, ctx, player, main_hand)
             }
-            fn finalize_spawn(&mut self, e: &mut $crate::entity::EntityBase, ctx: &mut $crate::game::ctx::Ctx, reason: $crate::entity::mobs::SpawnReason, group: &mut $crate::entity::mobs::GroupData) {
+            fn finalize_spawn(
+                &mut self,
+                e: &mut $crate::entity::EntityBase,
+                ctx: &mut $crate::game::ctx::Ctx,
+                reason: $crate::entity::mobs::SpawnReason,
+                group: &mut $crate::entity::mobs::GroupData,
+            ) {
                 let d = $crate::entity::difficulty::at(ctx, e.block_position());
                 <$t as $crate::entity::ai::MobLike>::finalize(self, e, ctx, &d, reason, group);
             }
@@ -227,7 +248,12 @@ macro_rules! impl_mob_logic {
             fn remove_when_far_away(&self, e: &$crate::entity::EntityBase, dist_sqr: f64) -> bool {
                 <$t as $crate::entity::ai::MobLike>::remove_when_far_away(self, e, dist_sqr)
             }
-            fn check_spawn_rules(&self, _e: &$crate::entity::EntityBase, ctx: &$crate::game::ctx::Ctx, pos: mc_protocol::types::BlockPos) -> bool {
+            fn check_spawn_rules(
+                &self,
+                _e: &$crate::entity::EntityBase,
+                ctx: &$crate::game::ctx::Ctx,
+                pos: mc_protocol::types::BlockPos,
+            ) -> bool {
                 // vanilla PathfinderMob.checkSpawnRules: getWalkTargetValue(pos) >= 0
                 (<$t as $crate::entity::ai::MobLike>::walk_weight(self))(ctx, pos) >= 0.0
             }
@@ -237,7 +263,12 @@ macro_rules! impl_mob_logic {
             fn set_baby(&mut self, e: &mut $crate::entity::EntityBase, baby: bool) {
                 <$t as $crate::entity::ai::MobLike>::set_baby_flag(self, e, baby);
             }
-            fn check_spawn_obstruction(&self, e: &$crate::entity::EntityBase, ctx: &$crate::game::ctx::Ctx, bb: &$crate::physics::Aabb) -> bool {
+            fn check_spawn_obstruction(
+                &self,
+                e: &$crate::entity::EntityBase,
+                ctx: &$crate::game::ctx::Ctx,
+                bb: &$crate::physics::Aabb,
+            ) -> bool {
                 <$t as $crate::entity::ai::MobLike>::spawn_obstruction(self, e, ctx, bb)
             }
             fn custom_jump_from_ground(&self, e: &mut $crate::entity::EntityBase, ctx: &$crate::game::ctx::Ctx) -> bool {
@@ -249,13 +280,25 @@ macro_rules! impl_mob_logic {
             fn player_touch(&mut self, e: &mut $crate::entity::EntityBase, ctx: &mut $crate::game::ctx::Ctx, player: usize) {
                 <$t as $crate::entity::ai::MobLike>::player_touch(self, e, ctx, player);
             }
-            fn pushed_by(&mut self, e: &mut $crate::entity::EntityBase, ctx: &mut $crate::game::ctx::Ctx, pusher: &mut $crate::entity::EntityBase, pusher_logic: &mut dyn $crate::entity::EntityLogic) {
+            fn pushed_by(
+                &mut self,
+                e: &mut $crate::entity::EntityBase,
+                ctx: &mut $crate::game::ctx::Ctx,
+                pusher: &mut $crate::entity::EntityBase,
+                pusher_logic: &mut dyn $crate::entity::EntityLogic,
+            ) {
                 <$t as $crate::entity::ai::MobLike>::pushed_by(self, e, ctx, pusher, pusher_logic);
             }
             fn construct_random(&mut self, e: &mut $crate::entity::EntityBase, r: &mut mc_worldgen::random::LegacyRandom) {
                 <$t as $crate::entity::ai::MobLike>::construct_random(self, e, r);
             }
-            fn on_push(&mut self, e: &mut $crate::entity::EntityBase, ctx: &mut $crate::game::ctx::Ctx, other: i32, other_kind: mc_data::EntityKind) {
+            fn on_push(
+                &mut self,
+                e: &mut $crate::entity::EntityBase,
+                ctx: &mut $crate::game::ctx::Ctx,
+                other: i32,
+                other_kind: mc_data::EntityKind,
+            ) {
                 <$t as $crate::entity::ai::MobLike>::on_push(self, e, ctx, other, other_kind);
             }
             fn brain_path_serial(&self) -> Option<u32> {
@@ -288,7 +331,9 @@ macro_rules! impl_mob_logic {
 /// vanilla `instanceof Enemy`: the monster category minus the non-Enemy classes in it.
 pub fn is_enemy(kind: EntityKind) -> bool {
     kind.properties().category == "monster"
-        && !["minecraft:camel_husk", "minecraft:zombie_horse", "minecraft:zombie_nautilus", "minecraft:sulfur_cube"].iter().any(|n| crate::entity::types::kind(n) == kind)
+        && !["minecraft:camel_husk", "minecraft:zombie_horse", "minecraft:zombie_nautilus", "minecraft:sulfur_cube"]
+            .iter()
+            .any(|n| crate::entity::types::kind(n) == kind)
 }
 
 /// vanilla `Mob.playAmbientSound()` for the entity behind `h` (SpawnUtil, golem summoning).
@@ -377,10 +422,38 @@ pub fn equipment_for_slot(slot: crate::combat::items::Slot, ty: i32) -> Option<&
     use crate::combat::items::Slot;
     let set = |a: [&'static str; 6]| a.get(ty as usize).copied();
     match slot {
-        Slot::Head => set(["minecraft:leather_helmet", "minecraft:copper_helmet", "minecraft:golden_helmet", "minecraft:chainmail_helmet", "minecraft:iron_helmet", "minecraft:diamond_helmet"]),
-        Slot::Chest => set(["minecraft:leather_chestplate", "minecraft:copper_chestplate", "minecraft:golden_chestplate", "minecraft:chainmail_chestplate", "minecraft:iron_chestplate", "minecraft:diamond_chestplate"]),
-        Slot::Legs => set(["minecraft:leather_leggings", "minecraft:copper_leggings", "minecraft:golden_leggings", "minecraft:chainmail_leggings", "minecraft:iron_leggings", "minecraft:diamond_leggings"]),
-        Slot::Feet => set(["minecraft:leather_boots", "minecraft:copper_boots", "minecraft:golden_boots", "minecraft:chainmail_boots", "minecraft:iron_boots", "minecraft:diamond_boots"]),
+        Slot::Head => set([
+            "minecraft:leather_helmet",
+            "minecraft:copper_helmet",
+            "minecraft:golden_helmet",
+            "minecraft:chainmail_helmet",
+            "minecraft:iron_helmet",
+            "minecraft:diamond_helmet",
+        ]),
+        Slot::Chest => set([
+            "minecraft:leather_chestplate",
+            "minecraft:copper_chestplate",
+            "minecraft:golden_chestplate",
+            "minecraft:chainmail_chestplate",
+            "minecraft:iron_chestplate",
+            "minecraft:diamond_chestplate",
+        ]),
+        Slot::Legs => set([
+            "minecraft:leather_leggings",
+            "minecraft:copper_leggings",
+            "minecraft:golden_leggings",
+            "minecraft:chainmail_leggings",
+            "minecraft:iron_leggings",
+            "minecraft:diamond_leggings",
+        ]),
+        Slot::Feet => set([
+            "minecraft:leather_boots",
+            "minecraft:copper_boots",
+            "minecraft:golden_boots",
+            "minecraft:chainmail_boots",
+            "minecraft:iron_boots",
+            "minecraft:diamond_boots",
+        ]),
         _ => None,
     }
 }
@@ -426,7 +499,11 @@ pub fn populate_default_enchantments(e: &mut EntityBase, ctx: &mut Ctx, d: &Diff
         let empty = e.liv().equipment[slot as usize].is_empty();
         if !empty && ctx.level.random.next_float() < chance * d.special_multiplier() {
             static ONCE: std::sync::Once = std::sync::Once::new();
-            ONCE.call_once(|| tracing::warn!("unimplemented: enchantItemFromProvider(mob_spawn_equipment) for spawned mob equipment (agent C enchantments)"));
+            ONCE.call_once(|| {
+                tracing::warn!(
+                    "unimplemented: enchantItemFromProvider(mob_spawn_equipment) for spawned mob equipment (agent C enchantments)"
+                )
+            });
         }
     }
 }
@@ -445,7 +522,14 @@ pub fn base_finalize<M: MobLike>(m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) {
 /// CONVERSION): the new mob takes over position, motion, equipment (+ drop chances), fall
 /// distance, hurt state, body yaw, absorption, effects, baby flag, persistence, name, flags and
 /// tags; the old one is discarded. `None` if the target type is not simulated.
-pub fn convert_to(ctx: &mut Ctx, from: &mut EntityBase, from_mob: &Mob, to: EntityKind, keep_equipment: bool, preserve_loot: bool) -> Option<Handle> {
+pub fn convert_to(
+    ctx: &mut Ctx,
+    from: &mut EntityBase,
+    from_mob: &Mob,
+    to: EntityKind,
+    keep_equipment: bool,
+    preserve_loot: bool,
+) -> Option<Handle> {
     if from.removed.is_some() {
         return None;
     }
@@ -462,7 +546,8 @@ pub fn convert_to(ctx: &mut Ctx, from: &mut EntityBase, from_mob: &Mob, to: Enti
         b.remaining_fire_ticks = b.remaining_fire_ticks.max(0);
         b.tags = from.tags.clone();
         b.set_no_gravity(from.is_no_gravity());
-        for k in [crate::entity::data::base::CUSTOM_NAME, crate::entity::data::base::CUSTOM_NAME_VISIBLE, crate::entity::data::base::SILENT] {
+        for k in [crate::entity::data::base::CUSTOM_NAME, crate::entity::data::base::CUSTOM_NAME_VISIBLE, crate::entity::data::base::SILENT]
+        {
             if let Some(v) = from.data.get(k).cloned() {
                 b.data.set(k, v);
             }
@@ -513,7 +598,13 @@ pub fn convert_to(ctx: &mut Ctx, from: &mut EntityBase, from_mob: &Mob, to: Enti
 
 /// Run an entity loot table (shearing, gifts) with the mob as `this_entity` and an optional
 /// tool (vanilla `dropFromShearingLootTable` / `dropFromGiftLootTable` parameters).
-pub fn run_entity_table<L: EntityLogic + ?Sized>(ctx: &mut Ctx, e: &crate::entity::EntityBase, logic: &L, table: &str, tool: Option<crate::item::ItemStack>) -> Vec<crate::item::ItemStack> {
+pub fn run_entity_table<L: EntityLogic + ?Sized>(
+    ctx: &mut Ctx,
+    e: &crate::entity::EntityBase,
+    logic: &L,
+    table: &str,
+    tool: Option<crate::item::ItemStack>,
+) -> Vec<crate::item::ItemStack> {
     let res = crate::item::resources::get();
     let Some(t) = res.loot.tables.get(table).cloned() else { return Vec::new() };
     let type_name = mc_data::registries::ENTITY_TYPE.name_of(e.kind.0 as u32).unwrap_or("minecraft:pig");

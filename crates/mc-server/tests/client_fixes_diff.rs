@@ -60,7 +60,14 @@ impl Side {
                                 let _ = self.c.send(&play::KeepAlivePlay { id: k.id });
                             }
                             play::Clientbound::PlayerPosition(t) => {
-                                let _ = self.c.send(&play::AcceptTeleportation { id: t.teleport_id, x: t.change.pos.x, y: t.change.pos.y, z: t.change.pos.z, y_rot: t.change.y_rot, x_rot: t.change.x_rot });
+                                let _ = self.c.send(&play::AcceptTeleportation {
+                                    id: t.teleport_id,
+                                    x: t.change.pos.x,
+                                    y: t.change.pos.y,
+                                    z: t.change.pos.z,
+                                    y_rot: t.change.y_rot,
+                                    x_rot: t.change.x_rot,
+                                });
                                 let _ = self.c.send(&play::PlayerLoaded {});
                             }
                             play::Clientbound::ChunkBatchFinished(_) => {
@@ -262,7 +269,8 @@ fn scenario(s: &mut Side) -> Results {
     let give_lines: Vec<String> = lines.iter().map(|l| message(l)).filter(|m| m.starts_with("Gave ")).collect();
     // (6) the advancement line comes before the give feedback
     let lines = s.console_lines("give Tester minecraft:diamond 1", 800);
-    let diamond_order: Vec<String> = lines.iter().map(|l| message(l)).filter(|m| m.starts_with("Gave ") || m.contains("advancement")).collect();
+    let diamond_order: Vec<String> =
+        lines.iter().map(|l| message(l)).filter(|m| m.starts_with("Gave ") || m.contains("advancement")).collect();
     // (4) /tp feedback with %f
     let lines = s.console_lines("tp Tester 0.5 151 0.5", 800);
     let tp_line: Vec<String> = lines.iter().map(|l| message(l)).filter(|m| m.starts_with("Teleported")).collect();

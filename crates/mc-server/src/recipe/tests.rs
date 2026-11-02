@@ -147,7 +147,14 @@ mod diff {
                 }
             }
             RecipeKind::FireworkStar { fuel, .. } => {
-                let mut cells = vec![it(&first(fuel, false)), it("minecraft:red_dye"), it("minecraft:blue_dye"), it("minecraft:diamond"), it("minecraft:glowstone_dust"), it("minecraft:fire_charge")];
+                let mut cells = vec![
+                    it(&first(fuel, false)),
+                    it("minecraft:red_dye"),
+                    it("minecraft:blue_dye"),
+                    it("minecraft:diamond"),
+                    it("minecraft:glowstone_dust"),
+                    it("minecraft:fire_charge"),
+                ];
                 cells.resize(9, null.clone());
                 out.push(grid(cells));
                 let mut cells = vec![it(&first(fuel, false)), it("minecraft:lime_dye")];
@@ -242,7 +249,8 @@ mod diff {
     fn recipe_differential() {
         let res = crate::item::resources::install_vanilla_for_tests().expect("vanilla data");
         let spec: Vec<Value> = serde_json::from_slice(&std::fs::read(run_dir().join("craft_spec.json")).expect("spec")).unwrap();
-        let exp: Vec<Value> = serde_json::from_slice(&std::fs::read(run_dir().join("craft_expected.json")).expect("oracle output")).unwrap();
+        let exp: Vec<Value> =
+            serde_json::from_slice(&std::fs::read(run_dir().join("craft_expected.json")).expect("oracle output")).unwrap();
         assert_eq!(spec.len(), exp.len());
         let parse = |v: &Value| v.as_str().map(|s| mc_nbt::parse_snbt(s).unwrap().as_compound().cloned().unwrap());
         let (mut ok, mut bad) = (0, 0);
@@ -262,7 +270,10 @@ mod diff {
                 let rem_want: Vec<Option<mc_nbt::Compound>> = e["remaining"].as_array().unwrap().iter().map(parse).collect();
                 same = res_got == res_want && rem_got == rem_want;
                 if !same && bad < 20 {
-                    eprintln!("MISMATCH {}\n  result want {:?}\n         got  {:?}\n  remaining want {:?}\n            got  {:?}", r.id, res_want, res_got, rem_want, rem_got);
+                    eprintln!(
+                        "MISMATCH {}\n  result want {:?}\n         got  {:?}\n  remaining want {:?}\n            got  {:?}",
+                        r.id, res_want, res_got, rem_want, rem_got
+                    );
                 }
             } else if !same && bad < 20 {
                 eprintln!("MISMATCH recipe want {want_id:?} got {got_id:?} for {}", c["items"]);

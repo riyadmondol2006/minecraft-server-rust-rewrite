@@ -55,7 +55,8 @@ impl TestWorld {
         let keypair = mc_protocol::crypto::ServerKeyPair::generate().unwrap();
         let (tx, rx) = crossbeam_channel::unbounded();
         let metrics = Arc::new(crate::metrics::Metrics::new());
-        let shared = Arc::new(crate::shared::Shared::new(dir.path().to_path_buf(), props, lists, data, keypair, None, None, tx, metrics, engine));
+        let shared =
+            Arc::new(crate::shared::Shared::new(dir.path().to_path_buf(), props, lists, data, keypair, None, None, tx, metrics, engine));
         let mut g = Game::new(shared, rx, 2, Arc::from(source)).unwrap();
         let r = radius.max(1);
         g.levels[0].force_area(1, -r, -r, r, r);
@@ -163,7 +164,11 @@ impl TestWorld {
     /// the main hand (hit at the face centre).
     pub fn use_item_on(&mut self, i: usize, pos: BlockPos, face: mc_protocol::types::Direction) -> crate::block::InteractionResult {
         let (dx, dy, dz) = face.offset();
-        let location = mc_protocol::types::Vec3::new(pos.x as f64 + 0.5 + dx as f64 * 0.5, pos.y as f64 + 0.5 + dy as f64 * 0.5, pos.z as f64 + 0.5 + dz as f64 * 0.5);
+        let location = mc_protocol::types::Vec3::new(
+            pos.x as f64 + 0.5 + dx as f64 * 0.5,
+            pos.y as f64 + 0.5 + dy as f64 * 0.5,
+            pos.z as f64 + 0.5 + dz as f64 * 0.5,
+        );
         let hit = crate::block::BlockHit { pos, face, location, inside: false };
         let li = self.g.players[i].level;
         let mut ctx = self.g.ctx(li);

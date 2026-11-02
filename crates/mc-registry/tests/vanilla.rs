@@ -28,27 +28,24 @@ fn pack_tags_replace_optional_and_nested() {
             self.0.get(p).cloned()
         }
         fn list(&self, p: &str) -> Vec<String> {
-            self.0
-                .keys()
-                .filter(|k| k.starts_with(p))
-                .cloned()
-                .collect()
+            self.0.keys().filter(|k| k.starts_with(p)).cloned().collect()
         }
     }
     let make = |replace| {
         Arc::new(Memory(BTreeMap::from([
-        ("pack.mcmeta".into(),br#"{"pack":{"min_format":121,"max_format":121,"description":"test"}}"#.to_vec()),
-        ("data/minecraft/tags/item/base.json".into(),format!(r#"{{"replace":{replace},"values":["minecraft:stone",{{"id":"minecraft:missing","required":false}}]}}"#).into_bytes()),
-        ("data/minecraft/tags/item/nested.json".into(),br##"{"values":["#minecraft:base"]}"##.to_vec())
-    ])))
+            ("pack.mcmeta".into(), br#"{"pack":{"min_format":121,"max_format":121,"description":"test"}}"#.to_vec()),
+            (
+                "data/minecraft/tags/item/base.json".into(),
+                format!(r#"{{"replace":{replace},"values":["minecraft:stone",{{"id":"minecraft:missing","required":false}}]}}"#)
+                    .into_bytes(),
+            ),
+            ("data/minecraft/tags/item/nested.json".into(), br##"{"values":["#minecraft:base"]}"##.to_vec()),
+        ])))
     };
     let mut stack = PackStack::new(make(false));
     stack.push(make(true)).unwrap();
     let db = DataRegistries::load(&stack).unwrap();
-    assert_eq!(
-        db.tags_for_sync()["minecraft:item"]["minecraft:nested"],
-        vec![mc_data::registries::ITEM.id_of("stone").unwrap()]
-    );
+    assert_eq!(db.tags_for_sync()["minecraft:item"]["minecraft:nested"], vec![mc_data::registries::ITEM.id_of("stone").unwrap()]);
 }
 #[test]
 fn overlays_shadow_tags_within_pack_and_identifier_path_order() {
@@ -59,11 +56,7 @@ fn overlays_shadow_tags_within_pack_and_identifier_path_order() {
             self.0.get(p).cloned()
         }
         fn list(&self, p: &str) -> Vec<String> {
-            self.0
-                .keys()
-                .filter(|s| s.starts_with(p))
-                .cloned()
-                .collect()
+            self.0.keys().filter(|s| s.starts_with(p)).cloned().collect()
         }
     }
     let source=Arc::new(Memory(BTreeMap::from([
@@ -76,10 +69,7 @@ fn overlays_shadow_tags_within_pack_and_identifier_path_order() {
     let mut stack = PackStack::default();
     stack.push(source).unwrap();
     let db = DataRegistries::load(&stack).unwrap();
-    assert_eq!(
-        db.tags_for_sync()["minecraft:item"]["minecraft:test"],
-        vec![mc_data::registries::ITEM.id_of("dirt").unwrap()]
-    );
+    assert_eq!(db.tags_for_sync()["minecraft:item"]["minecraft:test"], vec![mc_data::registries::ITEM.id_of("dirt").unwrap()]);
     assert_eq!(db.biome_id("z:a"), Some(0));
     assert_eq!(db.biome_id("a:z"), Some(1));
     assert_eq!(db.biome_name(0), Some("z:a"));

@@ -1,8 +1,8 @@
 //! `netcmp <netdump-dir> [reference-data-dir] [registry-stem...]`: compares the Rust network
 //! encoding of every vanilla entry with the Java dump and prints the match rate per registry.
 use mc_registry::{DataRegistries, DirSource, PackStack, ResourceSource, netcodec};
-use std::sync::Arc;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 fn first_diff(a: &mc_nbt::Tag, b: &mc_nbt::Tag, path: &str) -> Option<String> {
     use mc_nbt::Tag::*;
@@ -26,9 +26,10 @@ fn first_diff(a: &mc_nbt::Tag, b: &mc_nbt::Tag, path: &str) -> Option<String> {
             }
             for i in 0..x.len() {
                 if let (Some(p), Some(q)) = (x.get(i), y.get(i))
-                    && let Some(d) = first_diff(&p, &q, &format!("{path}[{i}]")) {
-                        return Some(d);
-                    }
+                    && let Some(d) = first_diff(&p, &q, &format!("{path}[{i}]"))
+                {
+                    return Some(d);
+                }
             }
             if x != y { Some(format!("{path}: list element types differ")) } else { None }
         }

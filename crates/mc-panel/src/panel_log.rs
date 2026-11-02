@@ -94,19 +94,13 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for PanelLogWriter {
 
 /// Install the panel's subscriber. With a data dir, also log to `<data-dir>/logs/panel.log`.
 pub fn init(data_dir: Option<&Path>) -> Option<PathBuf> {
-    let filter = || {
-        tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "mcrs_panel=info,mc_panel=info,warn".into())
-    };
+    let filter = || tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "mcrs_panel=info,mc_panel=info,warn".into());
     if let Some(d) = data_dir {
         let dir = d.join("logs");
         match PanelLogWriter::open(&dir) {
             Ok(w) => {
-                let _ = tracing_subscriber::fmt()
-                    .with_env_filter(filter())
-                    .with_ansi(false)
-                    .with_thread_names(true)
-                    .with_writer(w)
-                    .try_init();
+                let _ =
+                    tracing_subscriber::fmt().with_env_filter(filter()).with_ansi(false).with_thread_names(true).with_writer(w).try_init();
                 tracing::info!("mcrs-panel {} (commit {COMMIT}) logging to {}", env!("CARGO_PKG_VERSION"), dir.join("panel.log").display());
                 return Some(dir.join("panel.log"));
             }

@@ -35,11 +35,7 @@ impl PartialEq for DataRegistries {
     }
 }
 pub fn qualified(s: &str) -> String {
-    if s.contains(':') {
-        s.into()
-    } else {
-        format!("minecraft:{s}")
-    }
+    if s.contains(':') { s.into() } else { format!("minecraft:{s}") }
 }
 impl DataRegistries {
     pub fn load(source: &dyn ResourceSource) -> Result<Self> {
@@ -55,19 +51,12 @@ impl DataRegistries {
             let suffix = registry.strip_prefix("minecraft:").unwrap_or(registry);
             let mut entries = BTreeMap::new();
             for path in &paths {
-                let Some((ns, rel)) = path.strip_prefix("data/").and_then(|p| p.split_once('/'))
-                else {
+                let Some((ns, rel)) = path.strip_prefix("data/").and_then(|p| p.split_once('/')) else {
                     continue;
                 };
-                if let Some(id) = rel
-                    .strip_prefix(&format!("{suffix}/"))
-                    .and_then(|p| p.strip_suffix(".json"))
-                {
-                    let bytes = source
-                        .read(path)
-                        .ok_or_else(|| Error(format!("missing {path}")))?;
-                    let value = serde_json::from_slice(&bytes)
-                        .map_err(|e| Error(format!("{path}: {e}")))?;
+                if let Some(id) = rel.strip_prefix(&format!("{suffix}/")).and_then(|p| p.strip_suffix(".json")) {
+                    let bytes = source.read(path).ok_or_else(|| Error(format!("missing {path}")))?;
+                    let value = serde_json::from_slice(&bytes).map_err(|e| Error(format!("{path}: {e}")))?;
                     let key = format!("{ns}:{id}");
                     if let Some(k) = source.known_pack(path) {
                         out.origins.insert((registry.to_string(), key.clone()), k);
@@ -83,10 +72,7 @@ impl DataRegistries {
         out.sync_tags = out
             .tags
             .iter()
-            .filter(|(r, t)| {
-                !t.is_empty()
-                    && (SYNCHRONIZED_REGISTRIES.contains(&r.as_str()) || mc_data::registry::by_name(r).is_some())
-            })
+            .filter(|(r, t)| !t.is_empty() && (SYNCHRONIZED_REGISTRIES.contains(&r.as_str()) || mc_data::registry::by_name(r).is_some()))
             .map(|(r, t)| (r.clone(), t.clone()))
             .collect();
         Ok(out)
@@ -104,36 +90,22 @@ impl DataRegistries {
         let r = qualified(registry);
         let e = qualified(entry);
         if let Some(entries) = self.registries.get(&r) {
-            ordered(entries)
-                .iter()
-                .position(|k| *k == &e)
-                .map(|i| i as u32)
+            ordered(entries).iter().position(|k| *k == &e).map(|i| i as u32)
         } else {
             mc_data::registry::by_name(&r)?.id_of(&e)
         }
     }
     pub fn entry_names(&self, registry: &str) -> Option<Vec<&str>> {
-        Some(
-            ordered(self.registries.get(&qualified(registry))?)
-                .into_iter()
-                .map(String::as_str)
-                .collect(),
-        )
+        Some(ordered(self.registries.get(&qualified(registry))?).into_iter().map(String::as_str).collect())
     }
     pub fn biome_id(&self, name: &str) -> Option<u16> {
-        self.id_of("minecraft:worldgen/biome", name)?
-            .try_into()
-            .ok()
+        self.id_of("minecraft:worldgen/biome", name)?.try_into().ok()
     }
     pub fn biome_name(&self, id: u16) -> Option<&str> {
-        ordered(self.registries.get("minecraft:worldgen/biome")?)
-            .get(id as usize)
-            .map(|s| s.as_str())
+        ordered(self.registries.get("minecraft:worldgen/biome")?).get(id as usize).map(|s| s.as_str())
     }
     pub fn get_json(&self, registry: &str, entry: &str) -> Option<&Value> {
-        self.registries
-            .get(&qualified(registry))?
-            .get(&qualified(entry))
+        self.registries.get(&qualified(registry))?.get(&qualified(entry))
     }
     /// Known-pack entries only. Callers MUST negotiate minecraft:core/26.3 first.
     pub fn synced(&self) -> Vec<SyncedRegistry> {
@@ -146,10 +118,7 @@ impl DataRegistries {
                     .get(id)
                     .into_iter()
                     .flat_map(ordered)
-                    .map(|id| RegistryEntry {
-                        id: id.clone(),
-                        data: None,
-                    })
+                    .map(|id| RegistryEntry { id: id.clone(), data: None })
                     .collect(),
             })
             .collect()
@@ -210,12 +179,8 @@ impl DataRegistries {
     fn load_tags(&mut self, source: &dyn ResourceSource, paths: &[String]) -> Result<()> {
         type Key = (String, String);
         let mut defs: BTreeMap<Key, Vec<(String, bool)>> = BTreeMap::new();
-        let registries: BTreeSet<_> = self
-            .registries
-            .keys()
-            .cloned()
-            .chain(mc_data::registries::ALL.iter().map(|r| r.name.to_owned()))
-            .collect();
+        let registries: BTreeSet<_> =
+            self.registries.keys().cloned().chain(mc_data::registries::ALL.iter().map(|r| r.name.to_owned())).collect();
         // Longest registry paths first to disambiguate worldgen/*.
         let mut registries: Vec<_> = registries.into_iter().collect();
         registries.sort_by_key(|r| std::cmp::Reverse(r.len()));
@@ -326,11 +291,7 @@ impl DataRegistries {
             if missing.is_empty() {
                 built.insert(key.clone(), out);
             } else {
-                self.warnings.push(format!(
-                    "Couldn't load tag {} as it is missing following references: {}",
-                    key.1,
-                    missing.join(", ")
-                ));
+                self.warnings.push(format!("Couldn't load tag {} as it is missing following references: {}", key.1, missing.join(", ")));
             }
         }
         for (key, ids) in built {
@@ -387,11 +348,7 @@ pub struct KnownPack {
     pub id: &'static str,
     pub version: &'static str,
 }
-pub const CORE_PACK: KnownPack = KnownPack {
-    namespace: "minecraft",
-    id: "core",
-    version: "26.3",
-};
+pub const CORE_PACK: KnownPack = KnownPack { namespace: "minecraft", id: "core", version: "26.3" };
 
 // vanilla: ResourceManagerRegistryLoadTask sorts by the *file* identifier
 // (`<registry>/<path>.json`, Identifier.compareTo: path first, namespace second), so the ".json"

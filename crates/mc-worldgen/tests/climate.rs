@@ -1,7 +1,7 @@
 //! R-tree biome search vs brute force on the vanilla overworld parameter list.
 
 use mc_registry::DirSource;
-use mc_worldgen::climate::{target, ParameterList};
+use mc_worldgen::climate::{ParameterList, target};
 use mc_worldgen::random::XoroshiroRandom;
 use mc_worldgen::{ChunkGenerator, NoiseChunkGenerator};
 
@@ -72,9 +72,19 @@ fn parameter_lists_match_vanilla() {
         for (i, (p, b)) in list.entries.iter().enumerate() {
             let line = format!(
                 "{preset} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
-                p.temperature.min, p.temperature.max, p.humidity.min, p.humidity.max,
-                p.continentalness.min, p.continentalness.max, p.erosion.min, p.erosion.max,
-                p.depth.min, p.depth.max, p.weirdness.min, p.weirdness.max, p.offset,
+                p.temperature.min,
+                p.temperature.max,
+                p.humidity.min,
+                p.humidity.max,
+                p.continentalness.min,
+                p.continentalness.max,
+                p.erosion.min,
+                p.erosion.max,
+                p.depth.min,
+                p.depth.max,
+                p.weirdness.min,
+                p.weirdness.max,
+                p.offset,
                 generator.core.biomes.name(*b)
             );
             assert_eq!(line, expected[i], "{preset} entry {i}");

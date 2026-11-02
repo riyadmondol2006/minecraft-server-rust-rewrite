@@ -7,7 +7,10 @@ use mc_data::BlockState;
 use mc_protocol::types::BlockPos;
 use serde_json::Value;
 
-use super::{ComponentMatchers, Doubles, IdSet, Ints, NameSet, NbtPredicate, PResult, Tags, WorldView, obj, opt_bool, parse_id_set, parse_name_set, warn_once};
+use super::{
+    ComponentMatchers, Doubles, IdSet, Ints, NameSet, NbtPredicate, PResult, Tags, WorldView, obj, opt_bool, parse_id_set, parse_name_set,
+    warn_once,
+};
 
 /// vanilla `StatePropertiesPredicate` (exact string or `{min, max}` per property)
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -47,10 +50,9 @@ impl StateProperties {
                 // JsonOps (`getAsString` of a primitive)
                 Value::Number(n) => ValueMatcher::Exact(n.to_string()),
                 Value::Bool(b) => ValueMatcher::Exact(b.to_string()),
-                Value::Object(o) => ValueMatcher::Ranged(
-                    o.get("min").map(json_prim_string).transpose()?,
-                    o.get("max").map(json_prim_string).transpose()?,
-                ),
+                Value::Object(o) => {
+                    ValueMatcher::Ranged(o.get("min").map(json_prim_string).transpose()?, o.get("max").map(json_prim_string).transpose()?)
+                }
                 _ => return Err(format!("invalid state matcher for {k}")),
             };
             out.push((k.clone(), vm));
@@ -334,7 +336,12 @@ pub fn is_smokey_pos(w: &dyn WorldView, pos: BlockPos) -> bool {
             return true;
         }
         let blocked = s.collision_shapes().iter().any(|b| {
-            b.min[0] < 10.0 / 16.0 && b.max[0] > 6.0 / 16.0 && b.min[2] < 10.0 / 16.0 && b.max[2] > 6.0 / 16.0 && b.max[1] > 0.0 && b.min[1] < 1.0
+            b.min[0] < 10.0 / 16.0
+                && b.max[0] > 6.0 / 16.0
+                && b.min[2] < 10.0 / 16.0
+                && b.max[2] > 6.0 / 16.0
+                && b.max[1] > 0.0
+                && b.min[1] < 1.0
         });
         if blocked {
             return is_lit_campfire(w.block_state(BlockPos::new(p.x, p.y - 1, p.z)));

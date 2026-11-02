@@ -364,7 +364,14 @@ pub fn scenarios() -> Vec<Scenario> {
                 "setblock -35 -58 24 rail",
             ]),
             actions: vec![
-                (2, s(&["setblock -33 -60 14 lever[face=floor,facing=north,powered=true]", "setblock -39 -60 18 redstone_block", "setblock -28 -60 20 redstone_block"])),
+                (
+                    2,
+                    s(&[
+                        "setblock -33 -60 14 lever[face=floor,facing=north,powered=true]",
+                        "setblock -39 -60 18 redstone_block",
+                        "setblock -28 -60 20 redstone_block",
+                    ]),
+                ),
                 (5, s(&["setblock -33 -60 14 lever[face=floor,facing=north,powered=false]", "setblock -38 -61 12 air"])),
                 (7, s(&["setblock -39 -60 18 air"])),
             ],
@@ -377,12 +384,7 @@ pub fn scenarios() -> Vec<Scenario> {
             name: "lava_settled",
             min: (20, y - 1, -10),
             max: (44, y + 2, 6),
-            setup: s(&[
-                "setblock 26 -60 -4 lava",
-                "setblock 38 -60 -4 lava",
-                "setblock 38 -60 2 water",
-                "setblock 30 -59 2 lava",
-            ]),
+            setup: s(&["setblock 26 -60 -4 lava", "setblock 38 -60 -4 lava", "setblock 38 -60 2 water", "setblock 30 -59 2 lava"]),
             actions: vec![],
             ticks: 400,
             compare_from: 400,
@@ -478,17 +480,16 @@ impl Vanilla {
         self.cmd(line);
         match self.wait_for(|l| l.contains(expect), Duration::from_secs(60)) {
             Some(l) => l,
-            None => panic!("vanilla: no '{expect}' after '{line}'; recent output:\n{}", self.recent.iter().cloned().collect::<Vec<_>>().join("\n")),
+            None => panic!(
+                "vanilla: no '{expect}' after '{line}'; recent output:\n{}",
+                self.recent.iter().cloned().collect::<Vec<_>>().join("\n")
+            ),
         }
     }
     fn game_time(&mut self) -> i64 {
         // 26.3: "The game time is N tick(s)"
         let l = self.cmd_expect("time query gametime", "The game time is ");
-        l.rsplit("The game time is ")
-            .next()
-            .and_then(|t| t.split_whitespace().next())
-            .and_then(|t| t.parse().ok())
-            .expect("game time")
+        l.rsplit("The game time is ").next().and_then(|t| t.split_whitespace().next()).and_then(|t| t.parse().ok()).expect("game time")
     }
     /// `/tick step 1` and wait until the stepped tick ran.
     fn step(&mut self) {
@@ -585,7 +586,8 @@ pub fn run_all(scenarios: &[Scenario]) -> Vec<Report> {
     let mut w = TestWorld::flat(3).expect("server.jar");
     let biomes = w.g.shared.data.biome_names.clone();
     let mut v = Vanilla::start(&root, 25820);
-    for c in ["gamerule random_tick_speed 0", "gamerule spawn_mobs false", "gamerule advance_weather false", "gamerule advance_time false"] {
+    for c in ["gamerule random_tick_speed 0", "gamerule spawn_mobs false", "gamerule advance_weather false", "gamerule advance_time false"]
+    {
         v.cmd(c);
     }
     v.cmd_expect(&format!("forceload add {} {} {} {}", AREA.0, AREA.1, AREA.2, AREA.3), "force loaded");

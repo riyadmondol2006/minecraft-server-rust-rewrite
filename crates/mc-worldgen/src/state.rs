@@ -93,14 +93,7 @@ impl NoiseState {
             }),
         };
         let t = extra(&mut b)?;
-        let state = NoiseState {
-            seed,
-            legacy: b.legacy,
-            random: b.random,
-            program: Arc::new(b.compiler.program),
-            router,
-            aquifer,
-        };
+        let state = NoiseState { seed, legacy: b.legacy, random: b.random, program: Arc::new(b.compiler.program), router, aquifer };
         Ok((state, t))
     }
 

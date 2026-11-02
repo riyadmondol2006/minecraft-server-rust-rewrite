@@ -251,7 +251,9 @@ fn combat_end_to_end() {
     assert_eq!(before - after, 3.0, "zombie melee damage on normal difficulty");
     assert!(count(&ann.1, "hurt_animation") >= 1, "mob attacks knock back and indicate damage");
     assert!(
-        ann.1.packets.iter().any(|p| matches!(p, Cb::MoveEntityPos(m) if m.id == zombie) || matches!(p, Cb::MoveEntityPosRot(m) if m.id == zombie) || matches!(p, Cb::EntityPositionSync(m) if m.id == zombie)),
+        ann.1.packets.iter().any(|p| matches!(p, Cb::MoveEntityPos(m) if m.id == zombie)
+            || matches!(p, Cb::MoveEntityPosRot(m) if m.id == zombie)
+            || matches!(p, Cb::EntityPositionSync(m) if m.id == zombie)),
         "zombie movement is synced"
     );
 
@@ -304,10 +306,7 @@ fn combat_end_to_end() {
     assert!(after < before && after > 0.0, "the explosion hurt the player ({before} → {after})");
     // mob griefing is on: the flat world's blocks around the creeper are destroyed and drop items
     let item_type = entity_type("minecraft:item");
-    assert!(
-        ann.1.packets.iter().any(|p| matches!(p, Cb::AddEntity(e) if e.entity_type == item_type)),
-        "destroyed blocks drop items"
-    );
+    assert!(ann.1.packets.iter().any(|p| matches!(p, Cb::AddEntity(e) if e.entity_type == item_type)), "destroyed blocks drop items");
 
     // ---- a skeleton draws its bow and shoots the player -----------------------------------------
     srv.console("effect give Ann minecraft:resistance 120 2");

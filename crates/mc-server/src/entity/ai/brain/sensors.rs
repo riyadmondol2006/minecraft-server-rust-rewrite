@@ -204,7 +204,8 @@ impl<T: BrainMob> Sensor<T> for VillagerBabies {
     }
     fn do_tick(&mut self, m: &mut T, e: &mut EntityBase, ctx: &mut Ctx) {
         let villager = crate::entity::types::kind("minecraft:villager");
-        let babies: Vec<i32> = m.brain_ref().mem.find_all_visible(ctx, e, |t| t.kind == villager && t.baby).into_iter().map(|t| t.id).collect();
+        let babies: Vec<i32> =
+            m.brain_ref().mem.find_all_visible(ctx, e, |t| t.kind == villager && t.baby).into_iter().map(|t| t.id).collect();
         m.brain().mem.set(Mem::VisibleVillagerBabies, MemVal::Entities(babies));
     }
 }
@@ -260,18 +261,25 @@ impl<T: BrainMob> Sensor<T> for NearestBed {
         let mut cache = std::mem::take(&mut self.batch_cache);
         let lu = self.last_update;
         let mut tried = 0;
-        let pois = crate::entity::poi::find_all_with_type(ctx, |t| t == crate::entity::poi::types::HOME, center, 48, crate::entity::poi::Occupancy::Any, |p| {
-            let key = crate::entity::poi::pos_key(p);
-            if cache.contains_key(&key) {
-                return false;
-            }
-            tried += 1;
-            if tried >= 5 {
-                return false;
-            }
-            cache.insert(key, lu + 40);
-            true
-        });
+        let pois = crate::entity::poi::find_all_with_type(
+            ctx,
+            |t| t == crate::entity::poi::types::HOME,
+            center,
+            48,
+            crate::entity::poi::Occupancy::Any,
+            |p| {
+                let key = crate::entity::poi::pos_key(p);
+                if cache.contains_key(&key) {
+                    return false;
+                }
+                tried += 1;
+                if tried >= 5 {
+                    return false;
+                }
+                cache.insert(key, lu + 40);
+                true
+            },
+        );
         self.tried = tried;
         let path = super::behaviors::find_path_to_pois(m, e, ctx, &pois);
         match path {

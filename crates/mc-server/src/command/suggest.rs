@@ -69,8 +69,16 @@ fn candidates(g: &Game, child: usize, remaining: &str, src: &CmdSource, out: &mu
             }
             out.extend(names().filter(|p| p.to_lowercase().starts_with(&remaining.to_lowercase())));
         }
-        "minecraft:objective" => out.extend(super::scoreboard::with(|sb| sb.objectives.iter().map(|o| o.name.clone()).collect::<Vec<_>>()).into_iter().filter(|o| o.starts_with(remaining))),
-        "minecraft:team" => out.extend(super::scoreboard::with(|sb| sb.teams.iter().map(|o| o.name.clone()).collect::<Vec<_>>()).into_iter().filter(|o| o.starts_with(remaining))),
+        "minecraft:objective" => out.extend(
+            super::scoreboard::with(|sb| sb.objectives.iter().map(|o| o.name.clone()).collect::<Vec<_>>())
+                .into_iter()
+                .filter(|o| o.starts_with(remaining)),
+        ),
+        "minecraft:team" => out.extend(
+            super::scoreboard::with(|sb| sb.teams.iter().map(|o| o.name.clone()).collect::<Vec<_>>())
+                .into_iter()
+                .filter(|o| o.starts_with(remaining)),
+        ),
         "minecraft:item_stack" | "minecraft:item_predicate" if !remaining.contains('[') => {
             resource(mc_data::registries::ITEM.entries.iter().map(|s| s.to_string()), remaining, out)
         }
@@ -81,7 +89,8 @@ fn candidates(g: &Game, child: usize, remaining: &str, src: &CmdSource, out: &mu
         "minecraft:loot_predicate" => resource(crate::item::resources::get().loot.predicates.keys().cloned(), remaining, out),
         "minecraft:loot_modifier" => resource(crate::item::resources::get().loot.modifiers.keys().cloned(), remaining, out),
         "minecraft:dimension" => resource(g.levels.iter().map(|l| l.name.clone()), remaining, out),
-        "minecraft:gamemode" => out.extend(["survival", "creative", "adventure", "spectator"].iter().filter(|m| m.starts_with(remaining)).map(|m| m.to_string())),
+        "minecraft:gamemode" => out
+            .extend(["survival", "creative", "adventure", "spectator"].iter().filter(|m| m.starts_with(remaining)).map(|m| m.to_string())),
         "brigadier:bool" => out.extend(["true", "false"].iter().filter(|m| m.starts_with(remaining)).map(|m| m.to_string())),
         "minecraft:entity_anchor" => out.extend(["eyes", "feet"].iter().filter(|m| m.starts_with(remaining)).map(|m| m.to_string())),
         "minecraft:resource" | "minecraft:resource_key" | "minecraft:resource_or_tag" | "minecraft:resource_or_tag_key" => {

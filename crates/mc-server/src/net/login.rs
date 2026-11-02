@@ -143,10 +143,7 @@ pub fn can_player_login(shared: &Shared, addr: SocketAddr, profile: &GameProfile
     if let Some(ban) = lists.banned_players.get(&profile.id) {
         let mut c = Component::translatable("multiplayer.disconnect.banned.reason", vec![Component::text(ban.reason.clone())]);
         if ban.expires != crate::config::lists::EXPIRES_NEVER {
-            c = c.append(Component::translatable(
-                "multiplayer.disconnect.banned.expiration",
-                vec![Component::text(ban.expires.clone())],
-            ));
+            c = c.append(Component::translatable("multiplayer.disconnect.banned.expiration", vec![Component::text(ban.expires.clone())]));
         }
         return Some(c);
     }
@@ -155,13 +152,10 @@ pub fn can_player_login(shared: &Shared, addr: SocketAddr, profile: &GameProfile
     }
     let ip = addr.ip().to_string();
     if let Some(ban) = lists.banned_ips.get(&ip) {
-        let mut c =
-            Component::translatable("multiplayer.disconnect.banned_ip.reason", vec![Component::text(ban.reason.clone())]);
+        let mut c = Component::translatable("multiplayer.disconnect.banned_ip.reason", vec![Component::text(ban.reason.clone())]);
         if ban.expires != crate::config::lists::EXPIRES_NEVER {
-            c = c.append(Component::translatable(
-                "multiplayer.disconnect.banned_ip.expiration",
-                vec![Component::text(ban.expires.clone())],
-            ));
+            c = c
+                .append(Component::translatable("multiplayer.disconnect.banned_ip.expiration", vec![Component::text(ban.expires.clone())]));
         }
         return Some(c);
     }
@@ -174,10 +168,6 @@ pub fn can_player_login(shared: &Shared, addr: SocketAddr, profile: &GameProfile
 }
 
 /// vanilla: PlayerList.isWhiteListed — whitelist off, or op, or listed.
-pub fn is_whitelisted(
-    props: &crate::config::properties::ServerProperties,
-    lists: &crate::config::lists::UserLists,
-    id: &Uuid,
-) -> bool {
+pub fn is_whitelisted(props: &crate::config::properties::ServerProperties, lists: &crate::config::lists::UserLists, id: &Uuid) -> bool {
     !props.white_list || lists.ops.get(id).is_some() || lists.whitelist.contains(id)
 }

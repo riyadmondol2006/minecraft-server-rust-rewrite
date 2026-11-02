@@ -150,7 +150,16 @@ fn hashed(item: i32, count: i32) -> Option<HashedStack> {
 }
 
 #[allow(clippy::too_many_arguments)] // mirrors the packet fields
-fn click(c: &mut Client, container: i32, state_id: i32, slot: i16, button: i8, input: i32, changed: Vec<(i16, Option<HashedStack>)>, carried: Option<HashedStack>) {
+fn click(
+    c: &mut Client,
+    container: i32,
+    state_id: i32,
+    slot: i16,
+    button: i8,
+    input: i32,
+    changed: Vec<(i16, Option<HashedStack>)>,
+    carried: Option<HashedStack>,
+) {
     c.send(&play::ContainerClick { container_id: container, state_id, slot, button, input, changed, carried }).unwrap();
 }
 
@@ -226,7 +235,10 @@ fn gameplay_core_end_to_end() {
     // vanilla loot (blocks/grass_block): dirt without silk touch (agent B: drops via loot tables)
     let grass_item = item("minecraft:dirt");
     assert!(
-        has(&bob.1, |p| matches!(p, Cb::ContainerSetSlot(s) if s.container_id == 0 && s.slot == 36 && s.item.item == grass_item && s.item.count == 1)),
+        has(
+            &bob.1,
+            |p| matches!(p, Cb::ContainerSetSlot(s) if s.container_id == 0 && s.slot == 36 && s.item.item == grass_item && s.item.count == 1)
+        ),
         "the picked-up item lands in the selected hotbar slot"
     );
 
@@ -293,7 +305,10 @@ fn gameplay_core_end_to_end() {
     both(&mut alice, &mut bob, 300);
     use_on(&mut alice.0, BlockPos::new(0, -61, 3), Direction::Up, 4);
     both(&mut alice, &mut bob, 400);
-    assert!(has(&bob.1, |p| matches!(p, Cb::BlockUpdate(b) if b.pos == chest_pos && mc_data::BlockState::from_id(b.state as u32).is_some_and(|s| s.block().name() == "minecraft:chest"))));
+    assert!(has(
+        &bob.1,
+        |p| matches!(p, Cb::BlockUpdate(b) if b.pos == chest_pos && mc_data::BlockState::from_id(b.state as u32).is_some_and(|s| s.block().name() == "minecraft:chest"))
+    ));
     alice.1.packets.clear();
     bob.1.packets.clear();
     use_on(&mut alice.0, chest_pos, Direction::Up, 5);
@@ -368,24 +383,22 @@ fn gameplay_core_end_to_end() {
         a.1.packets.clear();
         use_on(&mut a.0, chest_pos, Direction::Up, 1);
         tick(&mut a.0, &mut a.1, 600);
-        let open = a
-            .1
-            .packets
-            .iter()
-            .find_map(|p| match p {
-                Cb::OpenScreen(o) => Some(o.container_id),
-                _ => None,
-            })
-            .expect("the chest opens after the restart");
-        let content = a
-            .1
-            .packets
-            .iter()
-            .find_map(|p| match p {
-                Cb::ContainerSetContent(c) if c.container_id == open => Some(c.clone()),
-                _ => None,
-            })
-            .expect("chest contents");
+        let open =
+            a.1.packets
+                .iter()
+                .find_map(|p| match p {
+                    Cb::OpenScreen(o) => Some(o.container_id),
+                    _ => None,
+                })
+                .expect("the chest opens after the restart");
+        let content =
+            a.1.packets
+                .iter()
+                .find_map(|p| match p {
+                    Cb::ContainerSetContent(c) if c.container_id == open => Some(c.clone()),
+                    _ => None,
+                })
+                .expect("chest contents");
         assert_eq!((content.items[0].item, content.items[0].count), (diamond, 5), "the diamonds persisted");
         // take them back into hotbar slot 2 (menu slot 56)
         let sid = last_state_id(&a.1, open);
@@ -396,15 +409,14 @@ fn gameplay_core_end_to_end() {
         a.1.packets.clear();
         use_on(&mut a.0, chest_pos, Direction::Up, 2);
         tick(&mut a.0, &mut a.1, 600);
-        let content = a
-            .1
-            .packets
-            .iter()
-            .find_map(|p| match p {
-                Cb::ContainerSetContent(c) if c.items.len() == 63 => Some(c.clone()),
-                _ => None,
-            })
-            .expect("chest contents again");
+        let content =
+            a.1.packets
+                .iter()
+                .find_map(|p| match p {
+                    Cb::ContainerSetContent(c) if c.items.len() == 63 => Some(c.clone()),
+                    _ => None,
+                })
+                .expect("chest contents again");
         assert_eq!(content.items[0].count, 0, "the chest is empty after taking");
         assert_eq!((content.items[56].item, content.items[56].count), (diamond, 5), "the diamonds are in the hotbar");
         drop(a);

@@ -17,7 +17,7 @@ mod features_common;
 
 use std::path::{Path, PathBuf};
 
-use features_common::{compare_features, dump_has_structures, FStats};
+use features_common::{FStats, compare_features, dump_has_structures};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

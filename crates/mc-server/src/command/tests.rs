@@ -20,7 +20,9 @@ fn key_args(e: &CmdError) -> (String, Vec<String>) {
 #[ignore = "needs run/gameplay-c/cmd_{lines,expected}.json from the oracle"]
 fn command_parse_differential() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../run/gameplay-c");
-    let (Ok(lines), Ok(expected)) = (std::fs::read_to_string(root.join("cmd_lines.json")), std::fs::read_to_string(root.join("cmd_expected.json"))) else {
+    let (Ok(lines), Ok(expected)) =
+        (std::fs::read_to_string(root.join("cmd_lines.json")), std::fs::read_to_string(root.join("cmd_expected.json")))
+    else {
         eprintln!("no oracle data; skipping");
         return;
     };
@@ -37,7 +39,8 @@ fn command_parse_differential() {
         let got = tree::check(&p);
         let exp_ok = exp["ok"].as_bool().unwrap_or(false);
         let exp_key = exp["message"]["key"].as_str().unwrap_or("").to_owned();
-        let exp_args: Vec<String> = exp["message"]["args"].as_array().map(|a| a.iter().map(|v| v.as_str().unwrap_or("").to_owned()).collect()).unwrap_or_default();
+        let exp_args: Vec<String> =
+            exp["message"]["args"].as_array().map(|a| a.iter().map(|v| v.as_str().unwrap_or("").to_owned()).collect()).unwrap_or_default();
         let exp_text = exp["message"]["text"].as_str().map(str::to_owned);
         let exp_cursor = exp["cursor"].as_i64().unwrap_or(-1) as i32;
         let same = match (&got, exp_ok) {
@@ -67,7 +70,10 @@ fn command_parse_differential() {
                 Ok(()) => "ok".to_owned(),
                 Err(e) => format!("{:?} @{}", key_args(e), e.cursor),
             };
-            eprintln!("DIFF `{line}`\n  vanilla: {} {exp_key} {exp_args:?} {exp_text:?} @{exp_cursor}\n  mcrs:    {mine}", if exp_ok { "ok" } else { "err" });
+            eprintln!(
+                "DIFF `{line}`\n  vanilla: {} {exp_key} {exp_args:?} {exp_text:?} @{exp_cursor}\n  mcrs:    {mine}",
+                if exp_ok { "ok" } else { "err" }
+            );
         }
     }
     eprintln!("command parse differential: {equal}/{} equal (both ok {ok_both}, both failing {fail_both})", lines.len());

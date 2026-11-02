@@ -26,9 +26,9 @@ use std::sync::Arc;
 
 use mc_data::BlockState;
 use mc_nbt::{Compound, List, Tag};
-use mc_protocol::types::Vec3;
 #[cfg(test)]
 use mc_protocol::types::BlockPos;
+use mc_protocol::types::Vec3;
 use mc_worldgen::random::Rng;
 use serde_json::Value;
 
@@ -741,8 +741,18 @@ pub fn block_entity_components(type_name: &str, nbt: &Compound) -> Compound {
         }
     };
     let containers = [
-        "chest", "trapped_chest", "barrel", "shulker_box", "hopper", "dispenser", "dropper", "furnace", "blast_furnace", "smoker",
-        "brewing_stand", "crafter",
+        "chest",
+        "trapped_chest",
+        "barrel",
+        "shulker_box",
+        "hopper",
+        "dispenser",
+        "dropper",
+        "furnace",
+        "blast_furnace",
+        "smoker",
+        "brewing_stand",
+        "crafter",
     ];
     if containers.contains(&t) {
         put("custom_name", nbt.get("CustomName"));

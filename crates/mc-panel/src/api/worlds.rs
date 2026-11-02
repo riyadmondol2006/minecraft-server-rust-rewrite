@@ -174,7 +174,12 @@ pub async fn seed_preview(actor: Actor, Query(q): Query<std::collections::HashMa
 fn initial_packs(p: &PropertiesFile) -> mc_anvil::DataPackConfig {
     const FEATURE_PACKS: [&str; 3] = ["minecart_improvements", "redstone_experiments", "trade_rebalance"];
     let list = |k: &str, d: &str| -> Vec<String> {
-        p.get(k).unwrap_or(d).split(',').map(|s| s.trim().strip_prefix("minecraft:").unwrap_or(s.trim()).to_string()).filter(|s| !s.is_empty()).collect()
+        p.get(k)
+            .unwrap_or(d)
+            .split(',')
+            .map(|s| s.trim().strip_prefix("minecraft:").unwrap_or(s.trim()).to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
     };
     let requested = list("initial-enabled-packs", "vanilla");
     let refused = list("initial-disabled-packs", "");
@@ -192,7 +197,12 @@ fn initial_packs(p: &PropertiesFile) -> mc_anvil::DataPackConfig {
 /// (what vanilla's `Main.createNewWorldData` would write: level.dat + world_gen_settings.dat +
 /// game_rules.dat, `initialized: false` so the server picks the spawn on first start), and
 /// `level-name` plus the world-creation keys are set in server.properties.
-pub async fn create(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Json(b): Json<CreateWorld>) -> ApiResult<Json<Value>> {
+pub async fn create(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Json(b): Json<CreateWorld>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     let wd = world_dir(&inst, &b.name)?;
     if wd.exists() {
@@ -206,7 +216,9 @@ pub async fn create(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
         return Err(bad("bonus chest, spawn and border need create_now (server.properties has no keys for them)"));
     }
     if b.bonus_chest == Some(true) && b.spawn.is_some() {
-        return Err(bad("a bonus chest is placed next to the spawn the server picks for a new world; with a fixed spawn vanilla never places it"));
+        return Err(bad(
+            "a bonus chest is placed next to the spawn the server picks for a new world; with a fixed spawn vanilla never places it",
+        ));
     }
     if let Some(s) = b.spawn {
         check_spawn(s)?;
@@ -214,7 +226,9 @@ pub async fn create(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
     if let Some(bd) = b.border {
         check_border(bd.center_x.unwrap_or(0.0), bd.center_z.unwrap_or(0.0), bd.size)?;
         if server_kind(&inst) == ServerKind::Mcrs {
-            return Err(unsupported("mcrs does not implement world borders yet (its border is fixed at ±29999984); world_border.dat would be ignored"));
+            return Err(unsupported(
+                "mcrs does not implement world borders yet (its border is fixed at ±29999984); world_border.dat would be ignored",
+            ));
         }
     }
     let mut p = props(&inst);
@@ -279,7 +293,12 @@ pub async fn create(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
                 .map(|bd| {
                     vec![(
                         "minecraft:overworld".to_string(),
-                        mc_anvil::WorldBorderSettings { center_x: bd.center_x.unwrap_or(0.0), center_z: bd.center_z.unwrap_or(0.0), size: bd.size, ..Default::default() },
+                        mc_anvil::WorldBorderSettings {
+                            center_x: bd.center_x.unwrap_or(0.0),
+                            center_z: bd.center_z.unwrap_or(0.0),
+                            size: bd.size,
+                            ..Default::default()
+                        },
                     )]
                 })
                 .unwrap_or_default(),
@@ -347,7 +366,12 @@ pub struct NameBody {
     new_name: String,
 }
 
-pub async fn clone(State(app): State<Arc<App>>, actor: Actor, Path((id, world)): Path<(String, String)>, Json(b): Json<NameBody>) -> ApiResult<Json<Value>> {
+pub async fn clone(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path((id, world)): Path<(String, String)>,
+    Json(b): Json<NameBody>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     let src = world_dir(&inst, &world)?;
     let dst = world_dir(&inst, &b.new_name)?;
@@ -369,10 +393,17 @@ pub async fn clone(State(app): State<Arc<App>>, actor: Actor, Path((id, world)):
         internal(e)
     })?;
     actor.audit(&app, "world.clone", Some(&id), &world, json!({"to": b.new_name, "bytes": bytes}), true);
-    Ok(Json(json!({"ok": true, "bytes": bytes, "note": if running_active { "copied from a running server after save-all flush" } else { "" }})))
+    Ok(Json(
+        json!({"ok": true, "bytes": bytes, "note": if running_active { "copied from a running server after save-all flush" } else { "" }}),
+    ))
 }
 
-pub async fn rename(State(app): State<Arc<App>>, actor: Actor, Path((id, world)): Path<(String, String)>, Json(b): Json<NameBody>) -> ApiResult<Json<Value>> {
+pub async fn rename(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path((id, world)): Path<(String, String)>,
+    Json(b): Json<NameBody>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     let src = world_dir(&inst, &world)?;
     let dst = world_dir(&inst, &b.new_name)?;
@@ -427,7 +458,12 @@ async fn backup_world_copy(app: &Arc<App>, inst: &Arc<Instance>, world: &str) ->
     Ok(file)
 }
 
-pub async fn delete(State(app): State<Arc<App>>, actor: Actor, Path((id, world)): Path<(String, String)>, Query(q): Query<DeleteQuery>) -> ApiResult<Json<Value>> {
+pub async fn delete(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path((id, world)): Path<(String, String)>,
+    Query(q): Query<DeleteQuery>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     if q.confirm.as_deref() != Some(world.as_str()) {
         return Err(bad("confirm must equal the world name"));
@@ -446,7 +482,12 @@ pub async fn delete(State(app): State<Arc<App>>, actor: Actor, Path((id, world))
     Ok(Json(json!({"ok": true, "backup": backup})))
 }
 
-pub async fn validate(State(app): State<Arc<App>>, actor: Actor, Path((id, world)): Path<(String, String)>, Query(q): Query<std::collections::HashMap<String, String>>) -> ApiResult<Json<Value>> {
+pub async fn validate(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path((id, world)): Path<(String, String)>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::View)?;
     let wd = world_dir(&inst, &world)?;
     if !wd.is_dir() {
@@ -456,7 +497,9 @@ pub async fn validate(State(app): State<Arc<App>>, actor: Actor, Path((id, world
     let running = inst.is_alive() && world == active_name(&inst);
     let kind = server_kind(&inst);
     let v = tokio::task::spawn_blocking(move || validate_full(&wd, kind, deep)).await.map_err(internal)?;
-    Ok(Json(json!({"report": v, "note": if running { "the world is in use by the running server; results may include chunks being written" } else { "" }})))
+    Ok(Json(
+        json!({"report": v, "note": if running { "the world is in use by the running server; results may include chunks being written" } else { "" }}),
+    ))
 }
 
 /// Structural checks plus, if `deep`, a read-only scan of every region record.
@@ -471,7 +514,13 @@ pub struct ImportQuery {
     deep: Option<bool>,
 }
 
-pub async fn import(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<ImportQuery>, body: Body) -> ApiResult<Json<Value>> {
+pub async fn import(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Query(q): Query<ImportQuery>,
+    body: Body,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     let target = world_dir(&inst, &q.name)?;
     if target.exists() {
@@ -495,7 +544,8 @@ pub async fn import(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
         std::fs::create_dir(&out).map_err(|e| e.to_string())?;
         let rep = crate::archive::extract(&up2, &out, limits).map_err(|e| e.to_string())?;
         let _ = std::fs::remove_file(&up2);
-        let root = crate::world::find_world_root(&out).ok_or("the archive must contain level.dat at its root or inside a single top-level folder")?;
+        let root = crate::world::find_world_root(&out)
+            .ok_or("the archive must contain level.dat at its root or inside a single top-level folder")?;
         let mut report = validate_full(&root, kind, deep);
         report["extracted"] = json!(rep);
         Ok((root, report))
@@ -514,7 +564,11 @@ pub async fn import(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
         cleanup(&staging);
         actor.audit(&app, "world.import", Some(&id), &q.name, json!({"errors": report["errors"]}), false);
         let errs: Vec<&str> = report["errors"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
-        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid_world", format!("import rejected, nothing was installed: {}", errs.join("; "))));
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_world",
+            format!("import rejected, nothing was installed: {}", errs.join("; ")),
+        ));
     }
     // Drop a stale session.lock from the archive.
     let _ = std::fs::remove_file(root.join("session.lock"));
@@ -561,13 +615,14 @@ pub async fn export(State(app): State<Arc<App>>, actor: Actor, Path((id, world))
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<bytes::Bytes, std::io::Error>>(16);
     let w2 = world.clone();
     tokio::task::spawn_blocking(move || {
-        let files = match crate::archive::collect_files(&root, &[PathBuf::from(&w2)], &|p| p.file_name().is_some_and(|n| n == "session.lock")) {
-            Ok(f) => f,
-            Err(e) => {
-                let _ = tx.blocking_send(Err(e));
-                return;
-            }
-        };
+        let files =
+            match crate::archive::collect_files(&root, &[PathBuf::from(&w2)], &|p| p.file_name().is_some_and(|n| n == "session.lock")) {
+                Ok(f) => f,
+                Err(e) => {
+                    let _ = tx.blocking_send(Err(e));
+                    return;
+                }
+            };
         if let Err(e) = crate::archive::write_zip_stream(&root, &files, "", ChanWriter(tx.clone())) {
             let _ = tx.blocking_send(Err(e));
         }
@@ -577,7 +632,8 @@ pub async fn export(State(app): State<Arc<App>>, actor: Actor, Path((id, world))
     let mut r = Body::from_stream(stream).into_response();
     let safe: String = world.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
     r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
-    r.headers_mut().insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(&format!("attachment; filename=\"{safe}.zip\"")).map_err(internal)?);
+    r.headers_mut()
+        .insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(&format!("attachment; filename=\"{safe}.zip\"")).map_err(internal)?);
     Ok(r)
 }
 
@@ -588,7 +644,12 @@ pub struct ResetBody {
     backup_first: Option<bool>,
 }
 
-pub async fn reset_dimension(State(app): State<Arc<App>>, actor: Actor, Path((id, world)): Path<(String, String)>, Json(b): Json<ResetBody>) -> ApiResult<Json<Value>> {
+pub async fn reset_dimension(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path((id, world)): Path<(String, String)>,
+    Json(b): Json<ResetBody>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     if b.confirm != Some(true) {
         return Err(bad("send confirm: true to delete this dimension's chunks"));
@@ -613,7 +674,14 @@ pub async fn reset_dimension(State(app): State<Arc<App>>, actor: Actor, Path((id
     .await
     .map_err(internal)?
     .map_err(internal)?;
-    actor.audit(&app, "world.reset_dimension", Some(&id), &world, json!({"dimension": b.dimension, "removed": removed, "backup": backup}), true);
+    actor.audit(
+        &app,
+        "world.reset_dimension",
+        Some(&id),
+        &world,
+        json!({"dimension": b.dimension, "removed": removed, "backup": backup}),
+        true,
+    );
     Ok(Json(json!({"ok": true, "removed": removed, "backup": backup})))
 }
 
@@ -646,12 +714,14 @@ pub async fn datapacks(State(app): State<Arc<App>>, actor: Actor, Path((id, worl
         }
     }
     packs.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
-    Ok(Json(json!({"packs": packs, "enabled": enabled, "disabled": disabled, "level_exists": level.is_some(), "live_toggle_supported": !mcrs,
+    Ok(Json(
+        json!({"packs": packs, "enabled": enabled, "disabled": disabled, "level_exists": level.is_some(), "live_toggle_supported": !mcrs,
         "note": if mcrs {
             "mcrs selects packs from level.dat's enabled/disabled lists like vanilla (new packs are enabled automatically) on start and /reload. It has no /datapack command yet, so switch packs while the server is stopped. mcrs applies recipes, loot tables, functions and advancements from packs; registries and tags still come from the vanilla pack"
         } else {
             "the official server enables new packs found in datapacks/ on the next start; while it runs, enabling a pack rescans the folder first. Built-in and feature packs are listed in enabled/disabled"
-        }})))
+        }}),
+    ))
 }
 
 fn pack_name(name: &str) -> ApiResult<()> {
@@ -661,7 +731,13 @@ fn pack_name(name: &str) -> ApiResult<()> {
     Ok(())
 }
 
-pub async fn upload_datapack(State(app): State<Arc<App>>, actor: Actor, Path((id, world)): Path<(String, String)>, Query(q): Query<std::collections::HashMap<String, String>>, body: Body) -> ApiResult<Json<Value>> {
+pub async fn upload_datapack(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path((id, world)): Path<(String, String)>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+    body: Body,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     let name = q.get("name").ok_or_else(|| bad("name query parameter is required"))?.to_string();
     pack_name(&name)?;
@@ -707,7 +783,12 @@ pub async fn upload_datapack(State(app): State<Arc<App>>, actor: Actor, Path((id
     Ok(Json(json!({"ok": true, "id": format!("file/{name}")})))
 }
 
-pub async fn toggle_datapack(State(app): State<Arc<App>>, actor: Actor, Path((id, world, pack)): Path<(String, String, String)>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+pub async fn toggle_datapack(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path((id, world, pack)): Path<(String, String, String)>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     let enable = b["enabled"].as_bool().ok_or_else(|| bad("enabled (boolean) is required"))?;
     // `pack` is the pack id with '/' URL-encoded, e.g. file%2Fmypack.zip
@@ -723,13 +804,26 @@ pub async fn toggle_datapack(State(app): State<Arc<App>>, actor: Actor, Path((id
         // vanilla DataPackCommand.getPack does not rescan the folder; `datapack list` does
         // (PackRepository.reload), so a freshly uploaded pack becomes known first.
         let _ = inst
-            .command_and_wait("datapack list available", &["data pack(s) available", "There are no more data packs available"], std::time::Duration::from_secs(30))
+            .command_and_wait(
+                "datapack list available",
+                &["data pack(s) available", "There are no more data packs available"],
+                std::time::Duration::from_secs(30),
+            )
             .await;
         let cmd = format!("datapack {} \"{pack}\"", if enable { "enable" } else { "disable" });
         let out = inst
             .command_and_wait(
                 &cmd,
-                &["Enabling data pack", "Disabling data pack", "is already enabled", "is not enabled", "Unknown data pack", "cannot be disabled", "Unknown or incomplete command", "Incorrect argument"],
+                &[
+                    "Enabling data pack",
+                    "Disabling data pack",
+                    "is already enabled",
+                    "is not enabled",
+                    "Unknown data pack",
+                    "cannot be disabled",
+                    "Unknown or incomplete command",
+                    "Incorrect argument",
+                ],
                 std::time::Duration::from_secs(60),
             )
             .await
@@ -746,7 +840,11 @@ pub async fn toggle_datapack(State(app): State<Arc<App>>, actor: Actor, Path((id
     Ok(Json(json!({"ok": true, "live": false})))
 }
 
-pub async fn delete_datapack(State(app): State<Arc<App>>, actor: Actor, Path((id, world, pack)): Path<(String, String, String)>) -> ApiResult<Json<Value>> {
+pub async fn delete_datapack(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path((id, world, pack)): Path<(String, String, String)>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     let name = pack.strip_prefix("file/").unwrap_or(&pack).to_string();
     pack_name(&name)?;
@@ -783,7 +881,9 @@ async fn edit_offline(inst: &Instance, f: impl FnOnce(&mut mc_anvil::WorldSettin
 pub async fn border(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     if server_kind(&inst) == ServerKind::Mcrs {
-        return Err(unsupported("mcrs does not implement world borders yet (no /worldborder; its border is fixed at ±29999984 and world_border.dat is not read)"));
+        return Err(unsupported(
+            "mcrs does not implement world borders yet (no /worldborder; its border is fixed at ±29999984 and world_border.dat is not read)",
+        ));
     }
     let center = match (b["center_x"].as_f64(), b["center_z"].as_f64()) {
         (Some(x), Some(z)) => Some((x, z)),
@@ -805,11 +905,23 @@ pub async fn border(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
     if status == Status::Running {
         let mut out = Vec::new();
         if let Some((x, z)) = center {
-            out.push(inst.command_and_wait(&format!("worldborder center {x} {z}"), &["Set the center of the world border", "Nothing changed", "World border"], std::time::Duration::from_secs(20)).await.map_err(unavailable)?);
+            out.push(
+                inst.command_and_wait(
+                    &format!("worldborder center {x} {z}"),
+                    &["Set the center of the world border", "Nothing changed", "World border"],
+                    std::time::Duration::from_secs(20),
+                )
+                .await
+                .map_err(unavailable)?,
+            );
         }
         if let Some(size) = size {
             let cmd = if secs > 0 { format!("worldborder set {size} {secs}") } else { format!("worldborder set {size}") };
-            out.push(inst.command_and_wait(&cmd, &["world border", "World border", "Nothing changed"], std::time::Duration::from_secs(20)).await.map_err(unavailable)?);
+            out.push(
+                inst.command_and_wait(&cmd, &["world border", "World border", "Nothing changed"], std::time::Duration::from_secs(20))
+                    .await
+                    .map_err(unavailable)?,
+            );
         }
         actor.audit(&app, "world.border", Some(&id), "", b.clone(), true);
         return Ok(Json(json!({"ok": true, "live": true, "output": out})));
@@ -850,7 +962,11 @@ pub async fn spawn(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<Str
     check_spawn(SpawnBody { x, y, z })?;
     if inst.status() == Status::Running {
         let out = inst
-            .command_and_wait(&format!("setworldspawn {x} {y} {z}"), &["Set the world spawn point", MCRS_NOT_IMPLEMENTED, "Unknown or incomplete command"], std::time::Duration::from_secs(20))
+            .command_and_wait(
+                &format!("setworldspawn {x} {y} {z}"),
+                &["Set the world spawn point", MCRS_NOT_IMPLEMENTED, "Unknown or incomplete command"],
+                std::time::Duration::from_secs(20),
+            )
             .await
             .map_err(unavailable)?;
         if out.contains(MCRS_NOT_IMPLEMENTED) {

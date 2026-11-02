@@ -104,7 +104,10 @@ fn typed_poi_round_trips_vanilla_files_and_matches_blocks() {
         }
     }
     assert_eq!(out.chunks().unwrap(), chunks);
-    eprintln!("{} chunks, {sections} sections, {records} records, {block_matches} verified against blocks, {unloaded} chunks without typed block data; types: {by_type:?}", chunks.len());
+    eprintln!(
+        "{} chunks, {sections} sections, {records} records, {block_matches} verified against blocks, {unloaded} chunks without typed block data; types: {by_type:?}",
+        chunks.len()
+    );
     // vanilla keeps a stale POI where my overlapping bed `/setblock`s broke the bed (the server's
     // PoiManager.checkConsistencyWithBlocks repairs such records on the next load)
     eprintln!("stale records: {mismatches:?}");

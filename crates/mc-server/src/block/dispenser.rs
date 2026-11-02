@@ -187,7 +187,12 @@ fn dispense(ctx: &mut Ctx, pos: BlockPos, state: BlockState, stack: ItemStack) -
             return Some(stack);
         }
     }
-    if name.ends_with("shulker_box") || name == "minecraft:carved_pumpkin" || name == "minecraft:wither_skeleton_skull" || name == "minecraft:saddle" || name.ends_with("_harness") {
+    if name.ends_with("shulker_box")
+        || name == "minecraft:carved_pumpkin"
+        || name == "minecraft:wither_skeleton_skull"
+        || name == "minecraft:saddle"
+        || name.ends_with("_harness")
+    {
         once(&format!("dispensing {name}"));
         ctx.level_event(None, 1001, pos, 0);
         return Some(stack);
@@ -243,7 +248,13 @@ fn dispense_default(ctx: &mut Ctx, pos: BlockPos, state: BlockState, mut stack: 
 }
 
 /// vanilla `OptionalDispenseItemBehavior`: `execute` sets success; sound 1000 or 1001, smoke.
-fn optional(ctx: &mut Ctx, pos: BlockPos, state: BlockState, stack: ItemStack, f: fn(&mut Ctx, BlockPos, Direction, ItemStack) -> (bool, ItemStack)) -> ItemStack {
+fn optional(
+    ctx: &mut Ctx,
+    pos: BlockPos,
+    state: BlockState,
+    stack: ItemStack,
+    f: fn(&mut Ctx, BlockPos, Direction, ItemStack) -> (bool, ItemStack),
+) -> ItemStack {
     let dir = facing(state);
     let (success, out) = f(ctx, pos, dir, stack);
     ctx.level_event(None, if success { 1000 } else { 1001 }, pos, 0);
@@ -292,7 +303,8 @@ fn bucket_empty(ctx: &mut Ctx, pos: BlockPos, state: BlockState, stack: ItemStac
     let ok = if crate::block::registry::item_is_instance(stack.item, "SolidBucketItem") {
         // SolidBucketItem.emptyContents: an empty block in the world gets the block
         let b = crate::block::place::item_block(&stack);
-        if ctx.inside_build_height(target.y) && ctx.block_state(target).is_air()
+        if ctx.inside_build_height(target.y)
+            && ctx.block_state(target).is_air()
             && let Some(b) = b
         {
             ctx.set_block_and_update(target, b.default_state());
@@ -330,7 +342,9 @@ fn bucket_fill(ctx: &mut Ctx, pos: BlockPos, state: BlockState, stack: ItemStack
     let dir = facing(state);
     let target = pos.relative(dir);
     let s = ctx.block_state(target);
-    let pickup = crate::fluid::container::is_bucket_pickup(s.block()) || s.block() == crate::block::ids::WATER || s.block() == crate::block::ids::LAVA;
+    let pickup = crate::fluid::container::is_bucket_pickup(s.block())
+        || s.block() == crate::block::ids::WATER
+        || s.block() == crate::block::ids::LAVA;
     if pickup && let Some(taken) = crate::fluid::container::pickup_block(ctx, target, s) {
         ctx.game_event(crate::block::game_event::FLUID_PICKUP, target, None);
         let filled = ItemStack::of(taken, 1).unwrap_or(ItemStack::EMPTY);
@@ -435,7 +449,9 @@ fn dispense_projectile(ctx: &mut Ctx, pos: BlockPos, state: BlockState, mut stac
             // DispenserBlock.getDispensePosition(source, 0.7, (0, 0.1, 0))
             let at = Vec3::new(center.x + 0.7 * sx as f64, center.y + 0.7 * sy as f64 + 0.1, center.z + 0.7 * sz as f64);
             let (p, u) = match kind {
-                Proj::Thrown(ThrownKind::SplashPotion | ThrownKind::LingeringPotion | ThrownKind::ExperienceBottle) => (1.1f32 * 1.25, 6.0f32 * 0.5),
+                Proj::Thrown(ThrownKind::SplashPotion | ThrownKind::LingeringPotion | ThrownKind::ExperienceBottle) => {
+                    (1.1f32 * 1.25, 6.0f32 * 0.5)
+                }
                 _ => (1.1, 6.0),
             };
             (at, p, u, 1002)
@@ -461,7 +477,12 @@ fn dispense_projectile(ctx: &mut Ctx, pos: BlockPos, state: BlockState, mut stac
             let mut logic = crate::entity::types::arrow::ArrowEntity::new_trident(rand::random());
             logic.pickup = crate::entity::types::arrow::Pickup::Allowed;
             let id = ctx.ids.allocate();
-            let mut e = crate::entity::Entity::new(crate::entity::types::kind("minecraft:trident"), id, at, Box::new(crate::entity::types::arrow::ArrowEntity::new_trident(0)));
+            let mut e = crate::entity::Entity::new(
+                crate::entity::types::kind("minecraft:trident"),
+                id,
+                at,
+                Box::new(crate::entity::types::arrow::ArrowEntity::new_trident(0)),
+            );
             logic.set_trident_item(&mut e.base, &one);
             logic.shoot(&mut e.base, xd, yd, zd, power, uncertainty);
             e.logic = Box::new(logic);
@@ -516,7 +537,14 @@ fn glowstone(ctx: &mut Ctx, pos: BlockPos, dir: Direction, mut stack: ItemStack)
             // RespawnAnchorBlock.charge(null, level, pos, state)
             ctx.set_block(target, props::CHARGES.with_int(s, c + 1), crate::block::flags::UPDATE_ALL);
             ctx.game_event(crate::block::game_event::BLOCK_CHANGE, target, None);
-            ctx.play_sound(None, Vec3::new(target.x as f64 + 0.5, target.y as f64 + 0.5, target.z as f64 + 0.5), "minecraft:block.respawn_anchor.charge", crate::game::ctx::sound_source::BLOCKS, 1.0, 1.0);
+            ctx.play_sound(
+                None,
+                Vec3::new(target.x as f64 + 0.5, target.y as f64 + 0.5, target.z as f64 + 0.5),
+                "minecraft:block.respawn_anchor.charge",
+                crate::game::ctx::sound_source::BLOCKS,
+                1.0,
+                1.0,
+            );
             stack.shrink(1);
             return (true, stack);
         }
@@ -552,10 +580,9 @@ fn glass_bottle(ctx: &mut Ctx, pos: BlockPos, state: BlockState, stack: ItemStac
 }
 
 fn is_water_potion(stack: &ItemStack) -> bool {
-    stack
-        .component("minecraft:potion_contents")
-        .map(|t| crate::item::json_nbt::nbt_to_json(&t))
-        .is_some_and(|j| j.as_str().or_else(|| j.get("potion").and_then(|p| p.as_str())).map(mc_registry::qualified).as_deref() == Some("minecraft:water"))
+    stack.component("minecraft:potion_contents").map(|t| crate::item::json_nbt::nbt_to_json(&t)).is_some_and(|j| {
+        j.as_str().or_else(|| j.get("potion").and_then(|p| p.as_str())).map(mc_registry::qualified).as_deref() == Some("minecraft:water")
+    })
 }
 
 /// vanilla water potion behaviour: `#convertible_to_mud` in front becomes mud
@@ -594,7 +621,14 @@ fn equip_player_in_front(ctx: &mut Ctx, pos: BlockPos, state: BlockState, stack:
         crate::combat::items::Slot::Feet => 8,
         _ => return false,
     };
-    let bb = crate::physics::Aabb::new(target.x as f64, target.y as f64, target.z as f64, target.x as f64 + 1.0, target.y as f64 + 1.0, target.z as f64 + 1.0);
+    let bb = crate::physics::Aabb::new(
+        target.x as f64,
+        target.y as f64,
+        target.z as f64,
+        target.x as f64 + 1.0,
+        target.y as f64 + 1.0,
+        target.z as f64 + 1.0,
+    );
     let found = ctx.level_players().find(|&i| {
         let p = &ctx.players[i];
         !p.is_spectator() && p.health > 0.0 && p.bounding_box().intersects(&bb) && p.inventory[storage].is_empty()

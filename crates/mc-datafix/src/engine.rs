@@ -418,19 +418,9 @@ pub fn walk_fn(
 // ------------------------------------------------------------------------ driver
 
 /// Run every fix with `from_key < key <= to_version*10+9` on `v` of type `root`.
-pub fn run(
-    fixes: &[Fix],
-    root: TypeRef,
-    v: &mut Value,
-    from_version: i32,
-    to_version: i32,
-    ctx: &UpgradeContext,
-) -> Result<bool, Error> {
+pub fn run(fixes: &[Fix], root: TypeRef, v: &mut Value, from_version: i32, to_version: i32, ctx: &UpgradeContext) -> Result<bool, Error> {
     let from_key = (from_version as i64 * 10).max(0) as u32;
-    let selected: Vec<&Fix> = fixes
-        .iter()
-        .filter(|f| f.key > from_key && (f.key / 10) as i64 <= to_version as i64)
-        .collect();
+    let selected: Vec<&Fix> = fixes.iter().filter(|f| f.key > from_key && (f.key / 10) as i64 <= to_version as i64).collect();
     // DFU: if the composed rule is a no-op for this type, the record is returned untouched.
     let touches = selected.iter().any(|f| {
         let s = f.input_schema();
@@ -441,11 +431,7 @@ pub fn run(
     }
     let start = schema_at(from_key);
     if !decodes(v, &T::Ref(root), &start) {
-        return Err(Error::Decode(format!(
-            "record does not decode as {} at schema {}",
-            root.name(),
-            start.key
-        )));
+        return Err(Error::Decode(format!("record does not decode as {} at schema {}", root.name(), start.key)));
     }
     read(v, &T::Ref(root), &start);
     for fix in selected {
@@ -456,8 +442,7 @@ pub fn run(
                 continue;
             }
             let mut cx = Cx { input: &input, output: output.clone(), ctx, fix: fix.name };
-            walk_fn(v, &T::Ref(root), &input, rule.target, &*rule.f, &mut cx)
-                .map_err(|e| e.in_fix(fix.name, fix.key))?;
+            walk_fn(v, &T::Ref(root), &input, rule.target, &*rule.f, &mut cx).map_err(|e| e.in_fix(fix.name, fix.key))?;
         }
     }
     let end = schema_at(to_version as u32 * 10 + 9);

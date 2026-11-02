@@ -350,9 +350,12 @@ pub fn parse_number_token(tok: &str) -> Result<Tag, &'static str> {
         return make_int(neg, &digits, radix, signed, ty.unwrap_or('i'));
     }
     // decimal: integer or float
-    let is_floaty = lower.contains('.') || (lower.contains('e') && !lower.ends_with('e') && lower.chars().any(|c| c.is_ascii_digit()) && !lower.starts_with('e'));
+    let is_floaty = lower.contains('.')
+        || (lower.contains('e') && !lower.ends_with('e') && lower.chars().any(|c| c.is_ascii_digit()) && !lower.starts_with('e'));
     let last = lower.chars().last().unwrap_or(' ');
-    if is_floaty || ((last == 'f' || last == 'd') && lower[..lower.len() - 1].chars().all(|c| c.is_ascii_digit() || c == '_') && lower.len() > 1) {
+    if is_floaty
+        || ((last == 'f' || last == 'd') && lower[..lower.len() - 1].chars().all(|c| c.is_ascii_digit() || c == '_') && lower.len() > 1)
+    {
         let (num, suffix) = match last {
             'f' | 'd' => (&body[..body.len() - 1], Some(last)),
             _ => (body, None),

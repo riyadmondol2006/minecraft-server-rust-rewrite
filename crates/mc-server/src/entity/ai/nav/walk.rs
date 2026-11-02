@@ -83,7 +83,10 @@ pub fn path_type_from_state(s: BlockState) -> PathType {
     if registry::is_instance(b, "LeavesBlock") {
         return PathType::Leaves;
     }
-    if tags::state_has(s, "minecraft:fences") || tags::state_has(s, "minecraft:walls") || (registry::is_instance(b, "FenceGateBlock") && !s.bool_prop("open")) {
+    if tags::state_has(s, "minecraft:fences")
+        || tags::state_has(s, "minecraft:walls")
+        || (registry::is_instance(b, "FenceGateBlock") && !s.bool_prop("open"))
+    {
         return PathType::Fence;
     }
     if !is_pathfindable(s, LAND) {
@@ -324,7 +327,11 @@ impl<'a> WalkNodeEvaluator<'a> {
         let mut bb = self.mob.bb;
         let n = self.nodes.n(to);
         let (xs, ys, zs) = (bb.xsize(), bb.ysize(), bb.zsize());
-        let delta = mc_protocol::types::Vec3::new(n.x as f64 - self.mob.pos.x + xs / 2.0, n.y as f64 - self.mob.pos.y + ys / 2.0, n.z as f64 - self.mob.pos.z + zs / 2.0);
+        let delta = mc_protocol::types::Vec3::new(
+            n.x as f64 - self.mob.pos.x + xs / 2.0,
+            n.y as f64 - self.mob.pos.y + ys / 2.0,
+            n.z as f64 - self.mob.pos.z + zs / 2.0,
+        );
         let len = crate::physics::vec::length_sqr(delta).sqrt();
         let steps = (len / bb.size()).ceil() as i32;
         if steps <= 0 {
@@ -351,7 +358,16 @@ impl<'a> WalkNodeEvaluator<'a> {
     }
     /// vanilla findAcceptedNode
     #[allow(clippy::too_many_arguments)]
-    fn find_accepted_node(&mut self, x: i32, y: i32, z: i32, jump: i32, node_height: f64, dir: Direction, current: PathType) -> Option<u32> {
+    fn find_accepted_node(
+        &mut self,
+        x: i32,
+        y: i32,
+        z: i32,
+        jump: i32,
+        node_height: f64,
+        dir: Direction,
+        current: PathType,
+    ) -> Option<u32> {
         let mut best: Option<u32> = None;
         let max_y_target = self.floor_level_of(BlockPos::new(x, y, z));
         if max_y_target - node_height > self.mob_jump_height() {
@@ -373,7 +389,13 @@ impl<'a> WalkNodeEvaluator<'a> {
             return best;
         }
         let best_bad = best.is_none_or(|b| self.nodes.n(b).cost_malus < 0.0);
-        if best_bad && jump > 0 && (t != PathType::Fence || self.mob.can_walk_over_fences) && t != PathType::UnpassableRail && t != PathType::Trapdoor && t != PathType::PowderSnow {
+        if best_bad
+            && jump > 0
+            && (t != PathType::Fence || self.mob.can_walk_over_fences)
+            && t != PathType::UnpassableRail
+            && t != PathType::Trapdoor
+            && t != PathType::PowderSnow
+        {
             best = self.try_jump_on(x, y, z, jump, node_height, dir, current);
         } else if t == PathType::Water && !self.mob.can_float {
             best = self.try_first_non_water_below(x, y, z, best);
@@ -470,7 +492,11 @@ impl<'a> WalkNodeEvaluator<'a> {
         if let Some(&v) = self.collisions.get(&key) {
             return v;
         }
-        let who = Collider { pos: self.mob.pos, ctx: CollisionContext { entity_bottom: Some(self.mob.bb.min[1]), descending: false, is_player: false }, border: Some(self.mob.border) };
+        let who = Collider {
+            pos: self.mob.pos,
+            ctx: CollisionContext { entity_bottom: Some(self.mob.bb.min[1]), descending: false, is_player: false },
+            border: Some(self.mob.border),
+        };
         let v = !crate::physics::collide::no_collision(self.view, &who, &b, &[]);
         self.collisions.insert(key, v);
         v

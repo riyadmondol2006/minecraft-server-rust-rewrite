@@ -6,12 +6,12 @@
 use mc_data::BlockState;
 use serde_json::Value;
 
-use super::blocks::{self, blk, Dir, Support, T};
-use super::f_patch::{default_multiface, shuffle, spread_all, SpreadType, DEFAULT_SPREAD_ORDER};
+use super::blocks::{self, Dir, Support, T, blk};
+use super::f_patch::{DEFAULT_SPREAD_ORDER, SpreadType, default_multiface, shuffle, spread_all};
 use super::other_kinds::FeatureImpl;
 use super::survive::can_attach_to;
-use crate::density::parse::PResult;
 use crate::density::DfError;
+use crate::density::parse::PResult;
 use crate::random::Rng;
 use crate::region::WorldGenRegion;
 use crate::valueprov::get_i32;

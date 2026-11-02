@@ -23,18 +23,18 @@ fn user_json(app: &App, u: &auth::User) -> Value {
         .db
         .with(|c| {
             let mut st = c.prepare("SELECT instance_id, role FROM instance_access WHERE user_id=?1 ORDER BY instance_id")?;
-            let v = st.query_map([u.id], |r| Ok(json!({"instance_id": r.get::<_, String>(0)?, "role": r.get::<_, String>(1)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let v = st
+                .query_map([u.id], |r| Ok(json!({"instance_id": r.get::<_, String>(0)?, "role": r.get::<_, String>(1)?})))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(v)
         })
         .unwrap_or_default();
     let (locked_until, last_seen): (i64, Option<i64>) = app
         .db
         .with(|c| {
-            c.query_row(
-                "SELECT locked_until, (SELECT MAX(last_seen) FROM sessions WHERE user_id=?1) FROM users WHERE id=?1",
-                [u.id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
+            c.query_row("SELECT locked_until, (SELECT MAX(last_seen) FROM sessions WHERE user_id=?1) FROM users WHERE id=?1", [u.id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
         })
         .unwrap_or((0, None));
     json!({"id": u.id, "username": u.username, "role": u.role, "totp_enabled": u.totp_enabled, "disabled": u.disabled,
@@ -98,7 +98,12 @@ fn owner_count(app: &App) -> i64 {
     app.db.with(|c| c.query_row("SELECT COUNT(*) FROM users WHERE role='owner' AND disabled=0", [], |r| r.get(0))).unwrap_or(0)
 }
 
-pub async fn update_user(State(app): State<Arc<App>>, actor: Actor, Path(uid): Path<i64>, Json(b): Json<UpdateUser>) -> ApiResult<Json<Value>> {
+pub async fn update_user(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(uid): Path<i64>,
+    Json(b): Json<UpdateUser>,
+) -> ApiResult<Json<Value>> {
     let u = target_user(&app, &actor, uid)?;
     if let Some(role) = b.role {
         if !rbac::can_manage_user(actor.user.role, role) || !rbac::can_manage_user(actor.user.role, u.role) {
@@ -134,7 +139,14 @@ pub async fn update_user(State(app): State<Arc<App>>, actor: Actor, Path(uid): P
     if b.unlock == Some(true) {
         app.db.with(|c| c.execute("UPDATE users SET locked_until=0, failed_logins=0 WHERE id=?1", [uid]))?;
     }
-    actor.audit(&app, "user.update", None, &u.username, json!({"role": b.role, "disabled": b.disabled, "password_reset": b.password.is_some(), "unlock": b.unlock}), true);
+    actor.audit(
+        &app,
+        "user.update",
+        None,
+        &u.username,
+        json!({"role": b.role, "disabled": b.disabled, "password_reset": b.password.is_some(), "unlock": b.unlock}),
+        true,
+    );
     let u = auth::get_user(&app.db, uid).ok_or_else(|| not_found("no such user"))?;
     Ok(Json(user_json(&app, &u)))
 }
@@ -152,7 +164,12 @@ pub async fn delete_user(State(app): State<Arc<App>>, actor: Actor, Path(uid): P
     Ok(Json(json!({"ok": true})))
 }
 
-pub async fn set_access(State(app): State<Arc<App>>, actor: Actor, Path(uid): Path<i64>, Json(b): Json<HashMap<String, Option<Role>>>) -> ApiResult<Json<Value>> {
+pub async fn set_access(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(uid): Path<i64>,
+    Json(b): Json<HashMap<String, Option<Role>>>,
+) -> ApiResult<Json<Value>> {
     let u = target_user(&app, &actor, uid)?;
     for (inst, role) in &b {
         if app.instance(inst).is_none() {
@@ -212,7 +229,14 @@ pub async fn audit(State(app): State<Arc<App>>, actor: Actor, Query(q): Query<Au
     let restrict = (!rbac::panel_allows(actor.user.role, PanelPerm::ViewAudit)).then_some(actor.user.id);
     let entries = crate::audit::query(
         &app,
-        &crate::audit::Query { limit: q.limit.unwrap_or(100), before_id: q.before, user: q.user, action: q.action, instance: q.instance, restrict_user_id: restrict },
+        &crate::audit::Query {
+            limit: q.limit.unwrap_or(100),
+            before_id: q.before,
+            user: q.user,
+            action: q.action,
+            instance: q.instance,
+            restrict_user_id: restrict,
+        },
     );
     Ok(Json(json!(entries)))
 }
@@ -264,7 +288,8 @@ pub async fn ack_alerts(State(app): State<Arc<App>>, actor: Actor, Json(b): Json
         let mut n = 0;
         let ids: Vec<i64> = if b.all == Some(true) {
             let mut st = c.prepare("SELECT id, instance_id FROM alerts WHERE acknowledged=0")?;
-            let v = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let v =
+                st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
             v.into_iter().filter(|(_, i)| i.as_ref().map_or(admin, |i| vis.contains(i))).map(|x| x.0).collect()
         } else {
             b.ids.clone().unwrap_or_default()
@@ -272,9 +297,10 @@ pub async fn ack_alerts(State(app): State<Arc<App>>, actor: Actor, Json(b): Json
         for id in ids.iter().take(10_000) {
             let inst: Option<Option<String>> = c.query_row("SELECT instance_id FROM alerts WHERE id=?1", [id], |r| r.get(0)).optional()?;
             if let Some(i) = inst
-                && i.as_ref().map_or(admin, |i| vis.contains(i)) {
-                    n += c.execute("UPDATE alerts SET acknowledged=1 WHERE id=?1", [id])?;
-                }
+                && i.as_ref().map_or(admin, |i| vis.contains(i))
+            {
+                n += c.execute("UPDATE alerts SET acknowledged=1 WHERE id=?1", [id])?;
+            }
         }
         Ok(n)
     })?;
@@ -341,17 +367,29 @@ pub async fn create_webhook(State(app): State<Arc<App>>, actor: Actor, Json(b): 
     validate_webhook(&url, &kind, &events)?;
     let name = b.name.clone().unwrap_or_else(|| kind.clone());
     let id = app.db.with(|c| {
-        c.execute("INSERT INTO webhooks(name,url,kind,events,enabled) VALUES(?1,?2,?3,?4,?5)", params![name, url, kind, json!(events).to_string(), b.enabled.unwrap_or(true) as i64])?;
+        c.execute(
+            "INSERT INTO webhooks(name,url,kind,events,enabled) VALUES(?1,?2,?3,?4,?5)",
+            params![name, url, kind, json!(events).to_string(), b.enabled.unwrap_or(true) as i64],
+        )?;
         Ok(c.last_insert_rowid())
     })?;
     actor.audit(&app, "webhook.create", None, &name, json!({"kind": kind, "events": events}), true);
     Ok(Json(json!({"id": id})))
 }
 
-pub async fn update_webhook(State(app): State<Arc<App>>, actor: Actor, Path(wid): Path<i64>, Json(b): Json<WebhookBody>) -> ApiResult<Json<Value>> {
+pub async fn update_webhook(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(wid): Path<i64>,
+    Json(b): Json<WebhookBody>,
+) -> ApiResult<Json<Value>> {
     actor.require_panel(PanelPerm::PanelSettings)?;
-    let (url, kind, events): (String, String, String) =
-        app.db.with(|c| c.query_row("SELECT url,kind,events FROM webhooks WHERE id=?1", [wid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional())?.ok_or_else(|| not_found("no such webhook"))?;
+    let (url, kind, events): (String, String, String) = app
+        .db
+        .with(|c| {
+            c.query_row("SELECT url,kind,events FROM webhooks WHERE id=?1", [wid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()
+        })?
+        .ok_or_else(|| not_found("no such webhook"))?;
     let url = b.url.clone().unwrap_or(url);
     let kind = b.kind.clone().unwrap_or(kind);
     let events = b.events.clone().unwrap_or_else(|| serde_json::from_str(&events).unwrap_or_default());
@@ -375,7 +413,10 @@ pub async fn delete_webhook(State(app): State<Arc<App>>, actor: Actor, Path(wid)
 
 pub async fn test_webhook(State(app): State<Arc<App>>, actor: Actor, Path(wid): Path<i64>) -> ApiResult<Json<Value>> {
     actor.require_panel(PanelPerm::PanelSettings)?;
-    let (url, kind): (String, String) = app.db.with(|c| c.query_row("SELECT url,kind FROM webhooks WHERE id=?1", [wid], |r| Ok((r.get(0)?, r.get(1)?))).optional())?.ok_or_else(|| not_found("no such webhook"))?;
+    let (url, kind): (String, String) = app
+        .db
+        .with(|c| c.query_row("SELECT url,kind FROM webhooks WHERE id=?1", [wid], |r| Ok((r.get(0)?, r.get(1)?))).optional())?
+        .ok_or_else(|| not_found("no such webhook"))?;
     let p = json!({"id": 0, "ts": now(), "instance": null, "kind": "test", "severity": "info", "message": format!("Test notification from mcrs-panel (sent by {})", actor.user.username)});
     let status = crate::alerts::send_webhook(&app.http, &url, &kind, &p).await;
     app.db.with(|c| c.execute("UPDATE webhooks SET last_status=?2 WHERE id=?1", params![wid, status]))?;
@@ -403,7 +444,11 @@ pub async fn panel_settings(State(app): State<Arc<App>>, _actor: Actor) -> ApiRe
     Ok(Json(Value::Object(m)))
 }
 
-pub async fn update_panel_settings(State(app): State<Arc<App>>, actor: Actor, Json(b): Json<HashMap<String, Value>>) -> ApiResult<Json<Value>> {
+pub async fn update_panel_settings(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Json(b): Json<HashMap<String, Value>>,
+) -> ApiResult<Json<Value>> {
     actor.require_panel(PanelPerm::PanelSettings)?;
     for (k, v) in &b {
         if !SETTINGS.contains(&k.as_str()) {
@@ -497,6 +542,7 @@ pub async fn meta_mcrs_toml() -> Json<Value> {
 }
 
 pub async fn all_jobs(State(app): State<Arc<App>>, actor: Actor) -> ApiResult<Json<Value>> {
-    let jobs: Vec<_> = crate::scheduler::list(&app, None).into_iter().filter(|j| effective(&app, &actor, &j.instance_id).is_some()).collect();
+    let jobs: Vec<_> =
+        crate::scheduler::list(&app, None).into_iter().filter(|j| effective(&app, &actor, &j.instance_id).is_some()).collect();
     Ok(Json(json!(jobs)))
 }

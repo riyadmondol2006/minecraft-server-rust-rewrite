@@ -15,7 +15,10 @@ use mc_nbt::Compound;
 use mc_protocol::types::{BlockPos, Vec3};
 
 use crate::entity::ai::goal::{Goal, GoalSelector, adjusted_tick_delay, flag};
-use crate::entity::ai::goals::{FloatGoal, HurtByTargetGoal, LookAtPlayerGoal, MeleeAttackGoal, NearestAttackableTargetGoal, RandomLookAroundGoal, RandomStrollGoal, TargetKind, TargetState};
+use crate::entity::ai::goals::{
+    FloatGoal, HurtByTargetGoal, LookAtPlayerGoal, MeleeAttackGoal, NearestAttackableTargetGoal, RandomLookAroundGoal, RandomStrollGoal,
+    TargetKind, TargetState,
+};
 use crate::entity::ai::nav::PathType;
 use crate::entity::ai::nav::navigation::NavKind;
 use crate::entity::ai::sensing::{self, TargetInfo, TargetingConditions};
@@ -110,7 +113,15 @@ pub fn is_being_stared_by(e: &EntityBase, ctx: &Ctx, player: usize) -> bool {
 
 /// vanilla LivingEntity.randomTeleport(x, y, z, showParticles, invalid-position predicate) with
 /// Enderman.canRandomlyTeleportTo (not onto water)
-pub fn random_teleport(e: &mut EntityBase, ctx: &mut Ctx, x: f64, y: f64, z: f64, particles: bool, invalid: &dyn Fn(BlockState) -> bool) -> bool {
+pub fn random_teleport(
+    e: &mut EntityBase,
+    ctx: &mut Ctx,
+    x: f64,
+    y: f64,
+    z: f64,
+    particles: bool,
+    invalid: &dyn Fn(BlockState) -> bool,
+) -> bool {
     // vanilla WorldBorder.clampVec3ToBound (max - 1.0E-5F)
     let border = ctx.level.border_box();
     let eps = 1.0E-5f32 as f64;
@@ -174,7 +185,14 @@ impl Enderman {
         let mut mob = Mob::new(kind("minecraft:enderman"), NavKind::Ground);
         mob.xp_reward = 5;
         mob.malus.set(PathType::Water, -1.0);
-        Enderman { mob, goals: GoalSelector::default(), targets: GoalSelector::default(), last_stare_sound: i32::MIN, target_change_time: 0, anger: Anger::default() }
+        Enderman {
+            mob,
+            goals: GoalSelector::default(),
+            targets: GoalSelector::default(),
+            last_stare_sound: i32::MIN,
+            target_change_time: 0,
+            anger: Anger::default(),
+        }
     }
     pub fn is_creepy(e: &EntityBase) -> bool {
         e.data.bool(data::CREEPY)
@@ -213,7 +231,9 @@ impl Enderman {
             if !e.data.bool(crate::entity::data::base::SILENT) {
                 let ob = BlockPos::new(crate::physics::floor(old.x), crate::physics::floor(old.y), crate::physics::floor(old.z));
                 let nb = e.block_position();
-                let packed = (((nb.x - ob.x).clamp(-127, 127) + 127) & 255) << 16 | (((nb.y - ob.y).clamp(-127, 127) + 127) & 255) << 8 | (((nb.z - ob.z).clamp(-127, 127) + 127) & 255);
+                let packed = (((nb.x - ob.x).clamp(-127, 127) + 127) & 255) << 16
+                    | (((nb.y - ob.y).clamp(-127, 127) + 127) & 255) << 8
+                    | (((nb.z - ob.z).clamp(-127, 127) + 127) & 255);
                 ctx.level_event(None, 2018, ob, packed);
                 let src = crate::entity::living::hurt::sound_source(e.kind);
                 // vanilla plays at xo/yo/zo, which snapTo has already moved to the new position
@@ -301,7 +321,16 @@ impl MobLike for Enderman {
         self.goals.add(8, RandomLookAroundGoal::new());
         self.goals.add(10, Box::new(LeaveBlockGoal));
         self.goals.add(11, Box::new(TakeBlockGoal));
-        self.targets.add(1, Box::new(LookForPlayerGoal { pending: None, aggro_time: 0, teleport_time: 0, base: TargetState::new(false, false), target: None }));
+        self.targets.add(
+            1,
+            Box::new(LookForPlayerGoal {
+                pending: None,
+                aggro_time: 0,
+                teleport_time: 0,
+                base: TargetState::new(false, false),
+                target: None,
+            }),
+        );
         self.targets.add(2, HurtByTargetGoal::new(Vec::new()));
         self.targets.add(3, NearestAttackableTargetGoal::full(TargetKind::Kinds(vec![kind("minecraft:endermite")]), 10, true, false, None));
         self.targets.add(4, neutral::ResetUniversalAngerTargetGoal::new());
@@ -348,7 +377,8 @@ impl MobLike for Enderman {
             Some(_) => {
                 let has = st.attributes.get(attr::MOVEMENT_SPEED).is_some_and(|i| i.modifier("minecraft:attacking").is_some());
                 if !has {
-                    st.attributes.add_transient(attr::MOVEMENT_SPEED, Modifier::new("minecraft:attacking", 0.15000000596046448, Op::AddValue));
+                    st.attributes
+                        .add_transient(attr::MOVEMENT_SPEED, Modifier::new("minecraft:attacking", 0.15000000596046448, Op::AddValue));
                 }
                 self.target_change_time = e.tick_count;
                 e.data.set(data::CREEPY, DataValue::Bool(true));
@@ -461,7 +491,8 @@ struct LookForPlayerGoal {
 /// vanilla isAngerInducing: stared at or angry at, and not an indirect passenger
 fn anger_inducing(m: &Enderman, e: &EntityBase, ctx: &Ctx, player: usize) -> bool {
     let t = sensing::info_player(ctx, player);
-    (is_being_stared_by(e, ctx, player) || (sensing::can_attack(ctx, e, &t) && m.anger.is_angry_at(ctx, &t))) && !crate::entity::riding::has_indirect_passenger(ctx, e, t.id)
+    (is_being_stared_by(e, ctx, player) || (sensing::can_attack(ctx, e, &t) && m.anger.is_angry_at(ctx, &t)))
+        && !crate::entity::riding::has_indirect_passenger(ctx, e, t.id)
 }
 
 impl Goal<Enderman> for LookForPlayerGoal {
@@ -563,7 +594,9 @@ struct LeaveBlockGoal;
 impl Goal<Enderman> for LeaveBlockGoal {
     fn can_use(&mut self, _m: &mut Enderman, e: &mut EntityBase, ctx: &mut Ctx) -> bool {
         // reducedTickDelay(LevelEvent.PARTICLES_SHOOT_SMOKE = 2000)
-        carried(e).is_some() && ctx.rule_bool("minecraft:mob_griefing") && e.liv().random.next_int_bound(crate::entity::ai::goal::reduced_tick_delay(2000)) == 0
+        carried(e).is_some()
+            && ctx.rule_bool("minecraft:mob_griefing")
+            && e.liv().random.next_int_bound(crate::entity::ai::goal::reduced_tick_delay(2000)) == 0
     }
     fn tick(&mut self, _m: &mut Enderman, e: &mut EntityBase, ctx: &mut Ctx) {
         let p0 = e.pos;
@@ -579,7 +612,8 @@ impl Goal<Enderman> for LeaveBlockGoal {
         let placed = crate::block::commands::update_from_neighbour_shapes(ctx, carried_state, pos);
         // canPlaceBlock
         let full = crate::block::collision_shape(below_state, below, &Default::default()).is_full_block;
-        let bb = crate::physics::Aabb::new(pos.x as f64, pos.y as f64, pos.z as f64, pos.x as f64 + 1.0, pos.y as f64 + 1.0, pos.z as f64 + 1.0);
+        let bb =
+            crate::physics::Aabb::new(pos.x as f64, pos.y as f64, pos.z as f64, pos.x as f64 + 1.0, pos.y as f64 + 1.0, pos.z as f64 + 1.0);
         let mut entity_inside = false;
         let me = e.id;
         ctx.level.entities.query(&bb, |_, x| {
@@ -611,7 +645,9 @@ struct TakeBlockGoal;
 
 impl Goal<Enderman> for TakeBlockGoal {
     fn can_use(&mut self, _m: &mut Enderman, e: &mut EntityBase, ctx: &mut Ctx) -> bool {
-        carried(e).is_none() && ctx.rule_bool("minecraft:mob_griefing") && e.liv().random.next_int_bound(crate::entity::ai::goal::reduced_tick_delay(20)) == 0
+        carried(e).is_none()
+            && ctx.rule_bool("minecraft:mob_griefing")
+            && e.liv().random.next_int_bound(crate::entity::ai::goal::reduced_tick_delay(20)) == 0
     }
     fn tick(&mut self, _m: &mut Enderman, e: &mut EntityBase, ctx: &mut Ctx) {
         let p0 = e.pos;

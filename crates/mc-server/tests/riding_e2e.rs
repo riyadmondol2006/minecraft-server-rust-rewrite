@@ -43,17 +43,22 @@ fn ride_a_minecart_end_to_end() {
     s.console("summon minecraft:minecart 2.5 -60 0.5 {Tags:[\"cart\"]}");
     run(&mut c, 800);
     let cart_type = mc_data::registries::ENTITY_TYPE.id_of("minecraft:minecart").unwrap() as i32;
-    let cart = c
-        .1
-        .packets
-        .iter()
-        .find_map(|p| match p {
-            Cb::AddEntity(e) if e.entity_type == cart_type => Some(e.id),
-            _ => None,
-        })
-        .expect("the minecart is tracked by the client");
+    let cart =
+        c.1.packets
+            .iter()
+            .find_map(|p| match p {
+                Cb::AddEntity(e) if e.entity_type == cart_type => Some(e.id),
+                _ => None,
+            })
+            .expect("the minecart is tracked by the client");
     // mount
-    c.0.send(&play::Interact { entity_id: cart, hand: mc_protocol::types::Hand::Main, location: mc_protocol::types::Vec3::new(0.0, 0.3, 0.0), sneaking: false }).unwrap();
+    c.0.send(&play::Interact {
+        entity_id: cart,
+        hand: mc_protocol::types::Hand::Main,
+        location: mc_protocol::types::Vec3::new(0.0, 0.3, 0.0),
+        sneaking: false,
+    })
+    .unwrap();
     run(&mut c, 500);
     let mounted = c.1.packets.iter().any(|p| matches!(p, Cb::SetPassengers(sp) if sp.vehicle == cart && sp.passengers == vec![me]));
     assert!(mounted, "SetPassengers with the rider after the interact");
@@ -94,13 +99,26 @@ fn shoot_a_bow_end_to_end() {
     let mut c = (client, log);
     run(&mut c, 1500);
     let me = c.1.login.as_ref().expect("login packet").player_id;
-    s.script(&["gamerule spawn_mobs false", "gamemode survival Archer", "time set 6000", "clear Archer", "give Archer minecraft:bow", "give Archer minecraft:arrow 3"]);
+    s.script(&[
+        "gamerule spawn_mobs false",
+        "gamemode survival Archer",
+        "time set 6000",
+        "clear Archer",
+        "give Archer minecraft:bow",
+        "give Archer minecraft:arrow 3",
+    ]);
     run(&mut c, 800);
     c.0.send(&play::SetCarriedItem { slot: 0 }).unwrap();
     run(&mut c, 200);
     c.0.send(&play::UseItem { hand: mc_protocol::types::Hand::Main, sequence: 1, y_rot: 0.0, x_rot: -10.0 }).unwrap();
     run(&mut c, 1100);
-    c.0.send(&play::PlayerAction { action: play::player_action::RELEASE_USE_ITEM, pos: mc_protocol::types::BlockPos::new(0, 0, 0), direction: 0, sequence: 0 }).unwrap();
+    c.0.send(&play::PlayerAction {
+        action: play::player_action::RELEASE_USE_ITEM,
+        pos: mc_protocol::types::BlockPos::new(0, 0, 0),
+        direction: 0,
+        sequence: 0,
+    })
+    .unwrap();
     run(&mut c, 500);
     s.drain();
     let arrow_type = mc_data::registries::ENTITY_TYPE.id_of("minecraft:arrow").unwrap() as i32;

@@ -33,7 +33,7 @@ fn forbidden_v4(ip: Ipv4Addr) -> bool {
         || (a == 198 && (b == 18 || b == 19))       // 198.18.0.0/15 benchmarking
         || (a == 198 && b == 51 && c == 100)        // TEST-NET-2
         || (a == 203 && b == 0 && c == 113)         // TEST-NET-3
-        || a >= 240                                 // 240.0.0.0/4 reserved (incl. broadcast)
+        || a >= 240 // 240.0.0.0/4 reserved (incl. broadcast)
 }
 
 fn forbidden_v6(ip: Ipv6Addr) -> bool {
@@ -156,10 +156,9 @@ impl GuardedResolver {
     pub async fn resolve_checked(&self, host: &str, port: u16) -> Result<Vec<SocketAddr>, SkinError> {
         let addrs: Vec<SocketAddr> = match self.pinned.iter().find(|(h, _)| h == host) {
             Some((_, ip)) => vec![SocketAddr::new(*ip, port)],
-            None => tokio::net::lookup_host((host, port))
-                .await
-                .map_err(|e| SkinError::Http(format!("cannot resolve '{host}': {e}")))?
-                .collect(),
+            None => {
+                tokio::net::lookup_host((host, port)).await.map_err(|e| SkinError::Http(format!("cannot resolve '{host}': {e}")))?.collect()
+            }
         };
         let relevant: Vec<SocketAddr> = addrs.iter().copied().filter(|a| !self.exempt.contains(&a.ip())).collect();
         if relevant.is_empty() && !addrs.is_empty() {
@@ -174,10 +173,8 @@ impl reqwest::dns::Resolve for GuardedResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         let this = self.clone();
         Box::pin(async move {
-            let addrs = this
-                .resolve_checked(name.as_str(), 0)
-                .await
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+            let addrs =
+                this.resolve_checked(name.as_str(), 0).await.map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
             Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
         })
     }
@@ -194,10 +191,28 @@ mod tests {
     #[test]
     fn rejects_private_v4() {
         for s in [
-            "127.0.0.1", "127.255.255.254", "10.0.0.1", "10.255.255.255", "172.16.0.1", "172.31.255.255",
-            "192.168.1.1", "169.254.169.254", "0.0.0.0", "0.1.2.3", "100.64.0.1", "100.127.255.255",
-            "224.0.0.1", "239.255.255.250", "255.255.255.255", "240.0.0.1", "192.0.0.8", "192.0.2.5",
-            "198.18.0.1", "198.19.255.255", "198.51.100.7", "203.0.113.9",
+            "127.0.0.1",
+            "127.255.255.254",
+            "10.0.0.1",
+            "10.255.255.255",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.168.1.1",
+            "169.254.169.254",
+            "0.0.0.0",
+            "0.1.2.3",
+            "100.64.0.1",
+            "100.127.255.255",
+            "224.0.0.1",
+            "239.255.255.250",
+            "255.255.255.255",
+            "240.0.0.1",
+            "192.0.0.8",
+            "192.0.2.5",
+            "198.18.0.1",
+            "198.19.255.255",
+            "198.51.100.7",
+            "203.0.113.9",
         ] {
             assert!(is_forbidden_ip(ip(s)), "{s} should be forbidden");
         }
@@ -213,10 +228,26 @@ mod tests {
     #[test]
     fn rejects_private_v6() {
         for s in [
-            "::1", "::", "fe80::1", "febf::1", "fc00::1", "fd12:3456::1", "ff02::1", "fec0::1",
-            "::ffff:127.0.0.1", "::ffff:10.1.2.3", "::ffff:169.254.169.254", "::ffff:0.0.0.0",
-            "::127.0.0.1", "64:ff9b::7f00:1", "64:ff9b::a00:1", "2002:7f00:1::1", "2002:a9fe:a9fe::1",
-            "2001:db8::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2", "64:ff9b:1::1",
+            "::1",
+            "::",
+            "fe80::1",
+            "febf::1",
+            "fc00::1",
+            "fd12:3456::1",
+            "ff02::1",
+            "fec0::1",
+            "::ffff:127.0.0.1",
+            "::ffff:10.1.2.3",
+            "::ffff:169.254.169.254",
+            "::ffff:0.0.0.0",
+            "::127.0.0.1",
+            "64:ff9b::7f00:1",
+            "64:ff9b::a00:1",
+            "2002:7f00:1::1",
+            "2002:a9fe:a9fe::1",
+            "2001:db8::1",
+            "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+            "64:ff9b:1::1",
         ] {
             assert!(is_forbidden_ip(ip(s)), "{s} should be forbidden");
         }
@@ -254,9 +285,9 @@ mod tests {
             "http://[fe80::1]/",
             "http://169.254.169.254/latest/meta-data",
             "http://0.0.0.0/",
-            "http://2130706433/",      // decimal 127.0.0.1
-            "http://0x7f.1/",          // hex/short forms normalised by the URL parser
-            "http://017700000001/",    // octal
+            "http://2130706433/",   // decimal 127.0.0.1
+            "http://0x7f.1/",       // hex/short forms normalised by the URL parser
+            "http://017700000001/", // octal
             "http://10.0.0.1:8080/",
         ] {
             assert!(url(bad).is_err(), "{bad} should be rejected");

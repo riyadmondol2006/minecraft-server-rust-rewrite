@@ -48,7 +48,9 @@ pub fn find_free_position(ctx: &Ctx, allowed: &Aabb, preferred: Vec3, size: [f64
             x1 = x1.max(b.max[0]);
             z1 = z1.max(b.max[2]);
         }
-        if cells.is_empty() || !(border.is_within_bounds(x0, z0, 0.0) && border.is_within_bounds(x1 - 9.999999747378752E-6, z1 - 9.999999747378752E-6, 0.0)) {
+        if cells.is_empty()
+            || !(border.is_within_bounds(x0, z0, 0.0) && border.is_within_bounds(x1 - 9.999999747378752E-6, z1 - 9.999999747378752E-6, 0.0))
+        {
             return true;
         }
         for b in cells {
@@ -64,7 +66,9 @@ pub fn find_free_position(ctx: &Ctx, allowed: &Aabb, preferred: Vec3, size: [f64
         for yi in 0..ys.len() - 1 {
             for zi in 0..zs.len() - 1 {
                 let (x0, x1, y0, y1, z0, z1) = (xs[xi], xs[xi + 1], ys[yi], ys[yi + 1], zs[zi], zs[zi + 1]);
-                let covered = obstacles.iter().any(|o| o.min[0] <= x0 && o.max[0] >= x1 && o.min[1] <= y0 && o.max[1] >= y1 && o.min[2] <= z0 && o.max[2] >= z1);
+                let covered = obstacles
+                    .iter()
+                    .any(|o| o.min[0] <= x0 && o.max[0] >= x1 && o.min[1] <= y0 && o.max[1] >= y1 && o.min[2] <= z0 && o.max[2] >= z1);
                 if covered {
                     continue;
                 }

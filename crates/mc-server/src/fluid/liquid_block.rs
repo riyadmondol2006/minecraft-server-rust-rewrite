@@ -6,10 +6,10 @@ use mc_data::{Block, BlockState};
 use mc_protocol::types::{BlockPos, Direction};
 
 use super::{Family, FluidKind, LEVEL_EVENT_LAVA_FIZZ, fluid_state};
+use crate::block::PosExt;
 use crate::block::ids as B;
 use crate::block::tags::keys;
 use crate::block::{BlockBehaviour, Orientation};
-use crate::block::PosExt;
 use crate::game::ctx::Ctx;
 
 pub struct Liquid;
@@ -92,7 +92,15 @@ impl BlockBehaviour for Liquid {
             super::bubble_column::update_column(ctx, pos, below);
         }
     }
-    fn update_shape(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, dir: Direction, _np: BlockPos, neighbor: BlockState) -> BlockState {
+    fn update_shape(
+        &self,
+        state: BlockState,
+        ctx: &mut Ctx,
+        pos: BlockPos,
+        dir: Direction,
+        _np: BlockPos,
+        neighbor: BlockState,
+    ) -> BlockState {
         let f = fluid_state(state);
         if f.is_source() || fluid_state(neighbor).is_source() {
             let delay = family(state.block()).tick_delay(ctx);

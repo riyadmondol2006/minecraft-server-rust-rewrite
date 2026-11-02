@@ -57,7 +57,8 @@ async fn login_lockout_and_logout() {
     assert_eq!(s, 429, "account must be locked: {v}");
     assert_eq!(v["error"], "locked");
     // Audit records the failures.
-    let n: i64 = p.app.db.with(|c| c.query_row("SELECT COUNT(*) FROM audit WHERE action='auth.login' AND success=0", [], |r| r.get(0))).unwrap();
+    let n: i64 =
+        p.app.db.with(|c| c.query_row("SELECT COUNT(*) FROM audit WHERE action='auth.login' AND success=0", [], |r| r.get(0))).unwrap();
     assert!(n >= 5);
 }
 
@@ -245,7 +246,8 @@ async fn world_import_rejects_malicious_archives() {
     assert!(v["message"].as_str().unwrap().contains("newer"));
     // Nothing was left behind in the instance directory.
     let dir = p.app.instance("eps").unwrap().cfg.read().dir.clone();
-    let leftovers: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(".panel-import")).collect();
+    let leftovers: Vec<_> =
+        std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(".panel-import")).collect();
     assert!(leftovers.is_empty());
 }
 

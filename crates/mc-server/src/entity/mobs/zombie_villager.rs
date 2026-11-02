@@ -42,7 +42,14 @@ pub struct ZvState {
 
 impl Default for ZvState {
     fn default() -> Self {
-        ZvState { data: VillagerData::new(vdata::PLAINS, vdata::NONE, 1), conversion_time: -1, starter: None, gossips: None, offers: None, xp: 0 }
+        ZvState {
+            data: VillagerData::new(vdata::PLAINS, vdata::NONE, 1),
+            conversion_time: -1,
+            starter: None,
+            gossips: None,
+            offers: None,
+            xp: 0,
+        }
     }
 }
 
@@ -260,7 +267,13 @@ pub fn finish_conversion(zv: &mut ZvState, mob: &crate::entity::ai::Mob, e: &mut
 
 /// vanilla Zombie.convertVillagerToZombieVillager (from `killedEntity`); `killer_silent` /
 /// `killer_pos` for the infection sound (1026).
-pub fn convert_villager(ctx: &mut Ctx, v: &mut Villager, ve: &mut EntityBase, killer_silent: bool, killer_pos: mc_protocol::types::BlockPos) -> bool {
+pub fn convert_villager(
+    ctx: &mut Ctx,
+    v: &mut Villager,
+    ve: &mut EntityBase,
+    killer_silent: bool,
+    killer_pos: mc_protocol::types::BlockPos,
+) -> bool {
     let finalized = Villager::data_finalized(ve);
     let data = v.data;
     let gossips = v.gossips.clone();

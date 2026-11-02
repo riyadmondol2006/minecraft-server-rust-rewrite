@@ -2,9 +2,9 @@
 
 use super::util::*;
 use crate::engine::Fix;
+use crate::map;
 use crate::types::TypeRef as R;
 use crate::value::Value;
-use crate::map;
 
 fn living(v: &mut Value) {
     fix_inline_block_pos(v, "SleepingX", "SleepingY", "SleepingZ", "sleeping_pos");
@@ -40,35 +40,39 @@ fn entered_nether(v: &mut Value) {
 }
 
 pub fn inline_block_pos_format_fix(key: u32) -> Fix {
-    fix(key, "InlineBlockPosFormatFix", vec![
-        on(R::Player, |v, _| {
-            player(v);
-            Ok(())
-        }),
-        on(R::Entity, |v, _| {
-            living(v);
-            match crate::engine::choice_key(v).as_deref() {
-                Some("minecraft:vex") => {
-                    v.rename_field("LifeTicks", "life_ticks");
-                    fix_inline_block_pos(v, "BoundX", "BoundY", "BoundZ", "bound_pos");
+    fix(
+        key,
+        "InlineBlockPosFormatFix",
+        vec![
+            on(R::Player, |v, _| {
+                player(v);
+                Ok(())
+            }),
+            on(R::Entity, |v, _| {
+                living(v);
+                match crate::engine::choice_key(v).as_deref() {
+                    Some("minecraft:vex") => {
+                        v.rename_field("LifeTicks", "life_ticks");
+                        fix_inline_block_pos(v, "BoundX", "BoundY", "BoundZ", "bound_pos");
+                    }
+                    Some("minecraft:phantom") => {
+                        v.rename_field("Size", "size");
+                        fix_inline_block_pos(v, "AX", "AY", "AZ", "anchor_pos");
+                    }
+                    Some("minecraft:turtle") => {
+                        v.remove("TravelPosX");
+                        v.remove("TravelPosY");
+                        v.remove("TravelPosZ");
+                        fix_inline_block_pos(v, "HomePosX", "HomePosY", "HomePosZ", "home_pos");
+                        v.rename_field("HasEgg", "has_egg");
+                    }
+                    Some("minecraft:item_frame" | "minecraft:glow_item_frame" | "minecraft:painting" | "minecraft:leash_knot") => {
+                        fix_inline_block_pos(v, "TileX", "TileY", "TileZ", "block_pos");
+                    }
+                    _ => {}
                 }
-                Some("minecraft:phantom") => {
-                    v.rename_field("Size", "size");
-                    fix_inline_block_pos(v, "AX", "AY", "AZ", "anchor_pos");
-                }
-                Some("minecraft:turtle") => {
-                    v.remove("TravelPosX");
-                    v.remove("TravelPosY");
-                    v.remove("TravelPosZ");
-                    fix_inline_block_pos(v, "HomePosX", "HomePosY", "HomePosZ", "home_pos");
-                    v.rename_field("HasEgg", "has_egg");
-                }
-                Some("minecraft:item_frame" | "minecraft:glow_item_frame" | "minecraft:painting" | "minecraft:leash_knot") => {
-                    fix_inline_block_pos(v, "TileX", "TileY", "TileZ", "block_pos");
-                }
-                _ => {}
-            }
-            Ok(())
-        }),
-    ])
+                Ok(())
+            }),
+        ],
+    )
 }

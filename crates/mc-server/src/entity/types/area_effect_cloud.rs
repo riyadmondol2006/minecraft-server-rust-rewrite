@@ -91,7 +91,9 @@ impl AreaEffectCloud {
     fn update_particle(&self, e: &mut EntityBase) {
         if self.custom_particle.is_some() {
             static ONCE: std::sync::Once = std::sync::Once::new();
-            ONCE.call_once(|| tracing::info!("unimplemented: area effect cloud custom_particle on the wire (the potion colour particle is sent)"));
+            ONCE.call_once(|| {
+                tracing::info!("unimplemented: area effect cloud custom_particle on the wire (the potion colour particle is sent)")
+            });
         }
         let color = self.potion.color() | (0xFF00_0000u32 as i32);
         e.data.set(DATA_PARTICLE, color_particle(color));
@@ -292,7 +294,20 @@ impl EntityLogic for AreaEffectCloud {
         e.no_physics = true;
     }
     fn owned_keys(&self) -> &'static [&'static str] {
-        &["Age", "Duration", "WaitTime", "ReapplicationDelay", "DurationOnUse", "RadiusOnUse", "RadiusPerTick", "Radius", "custom_particle", "Owner", "potion_contents", "potion_duration_scale"]
+        &[
+            "Age",
+            "Duration",
+            "WaitTime",
+            "ReapplicationDelay",
+            "DurationOnUse",
+            "RadiusOnUse",
+            "RadiusPerTick",
+            "Radius",
+            "custom_particle",
+            "Owner",
+            "potion_contents",
+            "potion_duration_scale",
+        ]
     }
     fn as_any(&self) -> &dyn Any {
         self

@@ -215,7 +215,12 @@ pub fn send_changes(t: &mut TrackedState, v: &SyncView) -> Changes {
         let send_rot = (yr as i32 - s.last_y_rot as i32).abs() >= 1 || (xr as i32 - s.last_x_rot as i32).abs() >= 1;
         if v.is_passenger {
             if send_rot {
-                out.to_trackers.push(mc_protocol::encode_packet(&play::MoveEntityRot { id: v.id, on_ground: v.on_ground, y_rot: yr, x_rot: xr }));
+                out.to_trackers.push(mc_protocol::encode_packet(&play::MoveEntityRot {
+                    id: v.id,
+                    on_ground: v.on_ground,
+                    y_rot: yr,
+                    x_rot: xr,
+                }));
                 s.last_y_rot = yr;
                 s.last_x_rot = xr;
             }
@@ -242,20 +247,36 @@ pub fn send_changes(t: &mut TrackedState, v: &SyncView) -> Changes {
             } else if send_pos {
                 let full = !fits
                     || (v.is_item
-                        && ((v.vertical_collision && ((dx != 0 && precision_loss(v.pos.x) != 0.0) || (dz != 0 && precision_loss(v.pos.z) != 0.0)))
-                            || (v.horizontal_collision && ((dx != 0 && precision_loss(v.pos.z) != 0.0) || (dz != 0 && precision_loss(v.pos.x) != 0.0)))));
+                        && ((v.vertical_collision
+                            && ((dx != 0 && precision_loss(v.pos.x) != 0.0) || (dz != 0 && precision_loss(v.pos.z) != 0.0)))
+                            || (v.horizontal_collision
+                                && ((dx != 0 && precision_loss(v.pos.z) != 0.0) || (dz != 0 && precision_loss(v.pos.x) != 0.0)))));
                 pkt = Some(if full {
                     (sync_packet(v), true, true)
                 } else {
                     let delta = VecDelta::Linear { xa: dx as i16, ya: dy as i16, za: dz as i16 };
                     if send_rot {
-                        (mc_protocol::encode_packet(&play::MoveEntityPosRot { id: v.id, delta, y_rot: yr, x_rot: xr, on_ground: v.on_ground }), true, true)
+                        (
+                            mc_protocol::encode_packet(&play::MoveEntityPosRot {
+                                id: v.id,
+                                delta,
+                                y_rot: yr,
+                                x_rot: xr,
+                                on_ground: v.on_ground,
+                            }),
+                            true,
+                            true,
+                        )
                     } else {
                         (mc_protocol::encode_packet(&play::MoveEntityPos { id: v.id, delta, on_ground: v.on_ground }), true, false)
                     }
                 });
             } else if send_rot {
-                pkt = Some((mc_protocol::encode_packet(&play::MoveEntityRot { id: v.id, on_ground: v.on_ground, y_rot: yr, x_rot: xr }), false, true));
+                pkt = Some((
+                    mc_protocol::encode_packet(&play::MoveEntityRot { id: v.id, on_ground: v.on_ground, y_rot: yr, x_rot: xr }),
+                    false,
+                    true,
+                ));
             }
             if t.track_delta || v.needs_sync {
                 let m = v.delta;
@@ -305,7 +326,13 @@ pub fn scaled_range(ctx_pct: i32, range: i32) -> f64 {
 }
 
 /// vanilla TrackedEntity.updatePlayer visibility test.
-pub fn visible_to(entity_pos: Vec3, entity_chunk: mc_world::ChunkPos, range_blocks: f64, viewer: &crate::game::player::Player, server_view: i32) -> bool {
+pub fn visible_to(
+    entity_pos: Vec3,
+    entity_chunk: mc_world::ChunkPos,
+    range_blocks: f64,
+    viewer: &crate::game::player::Player,
+    server_view: i32,
+) -> bool {
     let vd = viewer.view_distance(server_view);
     let visible_range = range_blocks.min((vd * 16) as f64);
     let dx = viewer.pos.x - entity_pos.x;
@@ -440,7 +467,11 @@ impl Ctx<'_> {
             }
             let range = scaled_range(pct, e.base.tracked.range);
             let p = e.base.pos;
-            let section = crate::entity::store::section_key(crate::physics::floor(p.x) >> 4, crate::physics::floor(p.y) >> 4, crate::physics::floor(p.z) >> 4);
+            let section = crate::entity::store::section_key(
+                crate::physics::floor(p.x) >> 4,
+                crate::physics::floor(p.y) >> 4,
+                crate::physics::floor(p.z) >> 4,
+            );
             let section_changed = e.base.tracked.last_section != Some(section);
             let chunk = e.base.chunk_pos();
             let eid = e.base.id;
@@ -552,7 +583,8 @@ pub fn player_pairing_packets(t: &crate::game::player::Player, reg: &dyn crate::
         (4, &t.inventory[6]),
         (5, &t.inventory[5]),
     ];
-    let slots: Vec<(u8, mc_protocol::types::ItemStack)> = eq.iter().filter(|(_, s)| !s.is_empty()).map(|(k, s)| (*k, s.to_network(reg))).collect();
+    let slots: Vec<(u8, mc_protocol::types::ItemStack)> =
+        eq.iter().filter(|(_, s)| !s.is_empty()).map(|(k, s)| (*k, s.to_network(reg))).collect();
     if !slots.is_empty() {
         v.push(mc_protocol::encode_packet(&play::SetEquipment { id: t.entity_id, slots }));
     }
@@ -582,7 +614,11 @@ impl Ctx<'_> {
                 // vanilla ServerPlayer.broadcastToPlayer
                 let broadcast = if viewer.is_spectator() { true } else { !target.is_spectator() };
                 // a dead player is removed from the level after tickDeath (agent A)
-                let visible = viewer.level == li && !viewer.removed && broadcast && !target.combat.removed_after_death && visible_to(target.pos, target.chunk_pos(), range, viewer, server_view);
+                let visible = viewer.level == li
+                    && !viewer.removed
+                    && broadcast
+                    && !target.combat.removed_after_death
+                    && visible_to(target.pos, target.chunk_pos(), range, viewer, server_view);
                 let tid = target.entity_id;
                 let tracked = viewer.tracking.contains(&tid);
                 if visible && !tracked {
@@ -641,7 +677,10 @@ impl Ctx<'_> {
             if ch.send_dirty_data && self.players[t].combat.living.attributes.to_sync != 0 {
                 // vanilla sendDirtyEntityData: attributes to trackers and self (agent A)
                 let p = &mut self.players[t];
-                let pkt = mc_protocol::encode_packet(&crate::combat::packets::attributes_packet(eid, p.combat.living.attributes.take_to_sync().into_iter()));
+                let pkt = mc_protocol::encode_packet(&crate::combat::packets::attributes_packet(
+                    eid,
+                    p.combat.living.attributes.take_to_sync().into_iter(),
+                ));
                 out.push(pkt.clone());
                 to_self.push(pkt);
             }

@@ -15,7 +15,11 @@ pub fn diff_lines(a: &str, b: &str) -> Vec<DiffLine> {
     let b: Vec<&str> = b.lines().collect();
     if a.len() * b.len() > 25_000_000 {
         // Too big for the quadratic table; show a replace-all diff.
-        return a.iter().map(|t| DiffLine { op: "-", text: t.to_string() }).chain(b.iter().map(|t| DiffLine { op: "+", text: t.to_string() })).collect();
+        return a
+            .iter()
+            .map(|t| DiffLine { op: "-", text: t.to_string() })
+            .chain(b.iter().map(|t| DiffLine { op: "+", text: t.to_string() }))
+            .collect();
     }
     let (n, m) = (a.len(), b.len());
     let mut l = vec![vec![0u32; m + 1]; n + 1];
@@ -46,11 +50,13 @@ pub fn diff_lines(a: &str, b: &str) -> Vec<DiffLine> {
 
 /// Keep only changed lines plus `ctx` lines of context (hunks separated by "…").
 pub fn compact(d: &[DiffLine], ctx: usize) -> Vec<DiffLine> {
-    let keep: Vec<bool> = (0..d.len()).map(|i| {
-        let lo = i.saturating_sub(ctx);
-        let hi = (i + ctx + 1).min(d.len());
-        d[lo..hi].iter().any(|x| x.op != " ")
-    }).collect();
+    let keep: Vec<bool> = (0..d.len())
+        .map(|i| {
+            let lo = i.saturating_sub(ctx);
+            let hi = (i + ctx + 1).min(d.len());
+            d[lo..hi].iter().any(|x| x.op != " ")
+        })
+        .collect();
     let mut out = Vec::new();
     let mut gap = false;
     for (i, line) in d.iter().enumerate() {

@@ -46,7 +46,11 @@ pub struct OneShot<T> {
 }
 
 impl<T: BrainMob> OneShot<T> {
-    pub fn new(name: &'static str, conds: &[(Mem, Cond)], f: impl FnMut(&mut T, &mut EntityBase, &mut Ctx, i64) -> bool + Send + 'static) -> Box<OneShot<T>> {
+    pub fn new(
+        name: &'static str,
+        conds: &[(Mem, Cond)],
+        f: impl FnMut(&mut T, &mut EntityBase, &mut Ctx, i64) -> bool + Send + 'static,
+    ) -> Box<OneShot<T>> {
         Box::new(OneShot { name, conds: conds.to_vec(), f: Box::new(f), status: Status::Stopped })
     }
 }
@@ -221,7 +225,14 @@ pub struct Gate<T> {
 }
 
 impl<T: BrainMob> Gate<T> {
-    pub fn new(name: &'static str, entry: &[(Mem, Cond)], exit_erased: &[Mem], order: Order, running: Running, behaviors: Vec<(Box<dyn Behavior<T>>, i32)>) -> Box<Gate<T>> {
+    pub fn new(
+        name: &'static str,
+        entry: &[(Mem, Cond)],
+        exit_erased: &[Mem],
+        order: Order,
+        running: Running,
+        behaviors: Vec<(Box<dyn Behavior<T>>, i32)>,
+    ) -> Box<Gate<T>> {
         let mut list = ShufflingList::new();
         for (b, w) in behaviors {
             list.add(b, w);
@@ -377,7 +388,11 @@ impl<T: BrainMob> Behavior<T> for DoNothing {
 
 /// vanilla `BehaviorBuilder.sequence(triggerIf(predicate), next)`: the second runs when the
 /// predicate holds; success = both.
-pub fn sequence_if<T: BrainMob>(name: &'static str, pred: impl FnMut(&mut T, &mut EntityBase, &mut Ctx) -> bool + Send + 'static, mut next: Box<dyn Trigger<T>>) -> Box<OneShot<T>> {
+pub fn sequence_if<T: BrainMob>(
+    name: &'static str,
+    pred: impl FnMut(&mut T, &mut EntityBase, &mut Ctx) -> bool + Send + 'static,
+    mut next: Box<dyn Trigger<T>>,
+) -> Box<OneShot<T>> {
     let mut pred = pred;
     // vanilla `create(i -> i.group(i.ifTriggered(first)).apply(..))` registers no memories
     OneShot::new(name, &[], move |m: &mut T, e: &mut EntityBase, ctx: &mut Ctx, t: i64| pred(m, e, ctx) && next.trigger(m, e, ctx, t))

@@ -66,7 +66,11 @@ pub enum ClickEvent {
 pub enum HoverEvent {
     ShowText(Box<Component>),
     /// vanilla `HoverEvent.ShowEntity(EntityTooltipInfo(type, uuid, name))` (`Entity.getDisplayName`)
-    ShowEntity { id: String, uuid: [i32; 4], name: Option<Box<Component>> },
+    ShowEntity {
+        id: String,
+        uuid: [i32; 4],
+        name: Option<Box<Component>>,
+    },
 }
 
 impl Component {
@@ -74,10 +78,7 @@ impl Component {
         Component { content: Content::Text(s.into()), ..Default::default() }
     }
     pub fn translatable(key: impl Into<String>, with: Vec<Component>) -> Self {
-        Component {
-            content: Content::Translatable { key: key.into(), fallback: None, with },
-            ..Default::default()
-        }
+        Component { content: Content::Translatable { key: key.into(), fallback: None, with }, ..Default::default() }
     }
     pub fn color(mut self, c: &str) -> Self {
         self.style.color = Some(c.to_owned());
@@ -144,9 +145,10 @@ impl Component {
 
     pub fn to_json(&self) -> Value {
         if self.is_plain_text()
-            && let Content::Text(t) = &self.content {
-                return Value::String(t.clone());
-            }
+            && let Content::Text(t) = &self.content
+        {
+            return Value::String(t.clone());
+        }
         let mut m = Map::new();
         match &self.content {
             Content::Text(t) => {
@@ -268,9 +270,10 @@ impl Component {
                 }
                 if let Some(Value::Object(h)) = m.get("hover_event")
                     && h.get("action").and_then(|v| v.as_str()) == Some("show_text")
-                        && let Some(v) = h.get("value") {
-                            style.hover_event = Some(HoverEvent::ShowText(Box::new(Component::from_json(v)?)));
-                        }
+                    && let Some(v) = h.get("value")
+                {
+                    style.hover_event = Some(HoverEvent::ShowText(Box::new(Component::from_json(v)?)));
+                }
                 let extra = match m.get("extra") {
                     Some(Value::Array(a)) => a.iter().map(Component::from_json).collect::<Result<_>>()?,
                     _ => Vec::new(),
@@ -285,9 +288,10 @@ impl Component {
 
     pub fn to_nbt(&self) -> Tag {
         if self.is_plain_text()
-            && let Content::Text(t) = &self.content {
-                return Tag::String(t.clone());
-            }
+            && let Content::Text(t) = &self.content
+        {
+            return Tag::String(t.clone());
+        }
         let mut m = Compound::new();
         match &self.content {
             Content::Text(t) => {
@@ -385,9 +389,10 @@ impl Component {
             }
             Tag::Compound(m) => {
                 if m.len() == 1
-                    && let Some(inner) = m.get("") {
-                        return Component::from_nbt(inner);
-                    }
+                    && let Some(inner) = m.get("")
+                {
+                    return Component::from_nbt(inner);
+                }
                 let s = |k: &str| m.get(k).and_then(|v| v.as_str()).map(str::to_owned);
                 let b = |k: &str| m.get(k).and_then(|v| v.as_bool());
                 let list = |k: &str| -> Result<Vec<Component>> {
@@ -397,7 +402,9 @@ impl Component {
                     }
                 };
                 let content = if let Some(t) = m.get("text") {
-                    Content::Text(t.as_str().map(str::to_owned).unwrap_or_else(|| Component::from_nbt(t).map(|c| c.to_plain()).unwrap_or_default()))
+                    Content::Text(
+                        t.as_str().map(str::to_owned).unwrap_or_else(|| Component::from_nbt(t).map(|c| c.to_plain()).unwrap_or_default()),
+                    )
                 } else if let Some(k) = s("translate") {
                     Content::Translatable { key: k, fallback: s("fallback"), with: list("with")? }
                 } else if let Some(k) = s("keybind") {
@@ -426,9 +433,10 @@ impl Component {
                 }
                 if let Some(Tag::Compound(h)) = m.get("hover_event")
                     && h.get("action").and_then(|v| v.as_str()) == Some("show_text")
-                        && let Some(v) = h.get("value") {
-                            style.hover_event = Some(HoverEvent::ShowText(Box::new(Component::from_nbt(v)?)));
-                        }
+                    && let Some(v) = h.get("value")
+                {
+                    style.hover_event = Some(HoverEvent::ShowText(Box::new(Component::from_nbt(v)?)));
+                }
                 if let Some(Tag::Compound(h)) = m.get("hover_event")
                     && h.get("action").and_then(|v| v.as_str()) == Some("show_entity")
                     && let (Some(Tag::String(id)), Some(Tag::IntArray(u))) = (h.get("id"), h.get("uuid"))
@@ -457,11 +465,7 @@ impl ClickEvent {
             ClickEvent::ChangePage(p) => ("change_page", "page", Value::from(*p)),
         }
     }
-    fn from_parts(
-        action: &str,
-        s: impl Fn(&str) -> Option<String>,
-        i: impl Fn(&str) -> Option<i32>,
-    ) -> Option<ClickEvent> {
+    fn from_parts(action: &str, s: impl Fn(&str) -> Option<String>, i: impl Fn(&str) -> Option<i32>) -> Option<ClickEvent> {
         Some(match action {
             "open_url" => ClickEvent::OpenUrl(s("url")?),
             "run_command" => ClickEvent::RunCommand(s("command")?),

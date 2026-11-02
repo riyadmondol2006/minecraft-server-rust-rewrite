@@ -12,11 +12,11 @@ use mc_registry::ResourceSource;
 use mc_world::{Chunk, ChunkPos, ChunkStatus, HeightmapType};
 use serde_json::Value;
 
-use crate::density::parse::{normalize_id, Loader, PResult};
+use crate::ChunkGenerator;
 use crate::density::DfError;
+use crate::density::parse::{Loader, PResult, normalize_id};
 use crate::proto::{Hm, HmPreds};
 use crate::tags::BlockSet;
-use crate::ChunkGenerator;
 
 /// Superflat generator: a list of (block, thickness) layers from the bottom up.
 pub struct FlatGenerator {

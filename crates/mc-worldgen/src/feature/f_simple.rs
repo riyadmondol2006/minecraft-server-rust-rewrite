@@ -6,19 +6,19 @@ use std::sync::{Arc, OnceLock};
 use mc_data::{Block, BlockState};
 use serde_json::Value;
 
-use super::blocks::{self, blk, Dir, FluidKind, Support, T};
+use super::blocks::{self, Dir, FluidKind, Support, T, blk};
 use super::kinds::Replacement;
 use super::predicate::{BlockList, BlockPredicate};
 use super::provider::Provider;
 use super::rule_test::RuleTest;
 use super::survive::{can_attach_to, can_survive};
 use super::{FeatureImpl, FeatureLoader, PlacedFeature};
-use crate::density::parse::{int_value, PResult};
 use crate::density::DfError;
+use crate::density::parse::{PResult, int_value};
 use crate::proto::Hm;
 use crate::random::Rng;
-use crate::region::{WorldGenRegion, UPDATE_CLIENTS};
-use crate::valueprov::{get, get_f32, IntProvider};
+use crate::region::{UPDATE_CLIENTS, WorldGenRegion};
+use crate::valueprov::{IntProvider, get, get_f32};
 
 fn err<T>(m: impl Into<String>) -> PResult<T> {
     Err(DfError(m.into()))
@@ -67,7 +67,11 @@ impl UnderwaterMagma {
         if !(0.0..=1.0).contains(&p) {
             return err("probability out of range");
         }
-        Ok(UnderwaterMagma { floor_search_range: int_in(v, "floor_search_range", 0, 512)?, radius: int_in(v, "placement_radius_around_floor", 0, 64)?, probability: p })
+        Ok(UnderwaterMagma {
+            floor_search_range: int_in(v, "floor_search_range", 0, 512)?,
+            radius: int_in(v, "placement_radius_around_floor", 0, 64)?,
+            probability: p,
+        })
     }
 
     fn visible_from_outside(r: &WorldGenRegion, x: i32, y: i32, z: i32, covered: Dir) -> bool {
@@ -371,7 +375,11 @@ pub struct ReplaceBlobs {
 
 impl ReplaceBlobs {
     pub fn parse(l: &FeatureLoader, v: &Value) -> PResult<Self> {
-        Ok(ReplaceBlobs { target: l.block_state(get(v, "target")?)?, state: l.block_state(get(v, "state")?)?, radius: IntProvider::parse_range(get(v, "radius")?, 0, 12)? })
+        Ok(ReplaceBlobs {
+            target: l.block_state(get(v, "target")?)?,
+            state: l.block_state(get(v, "state")?)?,
+            radius: IntProvider::parse_range(get(v, "radius")?, 0, 12)?,
+        })
     }
 }
 

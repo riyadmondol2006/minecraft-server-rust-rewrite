@@ -107,7 +107,11 @@ pub fn entity_inside_portal(e: &mut crate::entity::EntityBase, kind: PortalKind,
 fn player_transition_time(ctx: &Ctx, i: usize, kind: PortalKind) -> i32 {
     match kind {
         PortalKind::Nether => {
-            let rule = if ctx.players[i].abilities.invulnerable { "minecraft:players_nether_portal_creative_delay" } else { "minecraft:players_nether_portal_default_delay" };
+            let rule = if ctx.players[i].abilities.invulnerable {
+                "minecraft:players_nether_portal_creative_delay"
+            } else {
+                "minecraft:players_nether_portal_default_delay"
+            };
             ctx.rule_int(rule).max(0)
         }
         PortalKind::End => 0,
@@ -190,7 +194,14 @@ pub struct FoundRectangle {
 }
 
 /// vanilla `BlockUtil.getLargestRectangleAround`
-pub fn largest_rectangle_around(center: BlockPos, axis1: Axis, limit1: i32, axis2: Axis, limit2: i32, test: &mut dyn FnMut(BlockPos) -> bool) -> FoundRectangle {
+pub fn largest_rectangle_around(
+    center: BlockPos,
+    axis1: Axis,
+    limit1: i32,
+    axis2: Axis,
+    limit2: i32,
+    test: &mut dyn FnMut(BlockPos) -> bool,
+) -> FoundRectangle {
     let get_limit = |from: BlockPos, a: Axis, sign: i32, limit: i32, test: &mut dyn FnMut(BlockPos) -> bool| {
         let mut max = 0;
         let mut p = from;
@@ -348,13 +359,26 @@ fn block_at(g: &Game, li: usize, p: BlockPos) -> BlockState {
 /// `DimensionType.coordinateScale` of a level (registry JSON).
 fn coordinate_scale(g: &Game, li: usize) -> f64 {
     let ty = g.levels[li].dim.name.clone();
-    g.shared.data.registries.get_json("minecraft:dimension_type", &ty).and_then(|j| j.get("coordinate_scale")).and_then(|v| v.as_f64()).unwrap_or(1.0)
+    g.shared
+        .data
+        .registries
+        .get_json("minecraft:dimension_type", &ty)
+        .and_then(|j| j.get("coordinate_scale"))
+        .and_then(|v| v.as_f64())
+        .unwrap_or(1.0)
 }
 
 /// `DimensionType.logicalHeight`
 fn logical_height(g: &Game, li: usize) -> i32 {
     let ty = g.levels[li].dim.name.clone();
-    g.shared.data.registries.get_json("minecraft:dimension_type", &ty).and_then(|j| j.get("logical_height")).and_then(|v| v.as_i64()).map(|v| v as i32).unwrap_or(g.levels[li].dim.height as i32)
+    g.shared
+        .data
+        .registries
+        .get_json("minecraft:dimension_type", &ty)
+        .and_then(|j| j.get("logical_height"))
+        .and_then(|v| v.as_i64())
+        .map(|v| v as i32)
+        .unwrap_or(g.levels[li].dim.height as i32)
 }
 
 fn border_contains(g: &Game, li: usize, x: f64, z: f64) -> bool {
@@ -393,7 +417,8 @@ fn find_closest_portal(g: &mut Game, to: usize, approx: BlockPos, to_nether: boo
     let ty = crate::entity::poi::type_by_name("minecraft:nether_portal")?;
     let (min_sy, max_sy) = crate::entity::poi::section_range(&g.levels[to]);
     let ls = g.levels[to].storage.clone();
-    let records = g.levels[to].poi.in_square(ls.as_ref(), min_sy, max_sy, &mut |t| t == ty, approx, radius, crate::entity::poi::Occupancy::Any);
+    let records =
+        g.levels[to].poi.in_square(ls.as_ref(), min_sy, max_sy, &mut |t| t == ty, approx, radius, crate::entity::poi::Occupancy::Any);
     let mut cands: Vec<BlockPos> = records.into_iter().map(|r| r.pos).filter(|p| border_contains(g, to, p.x as f64, p.z as f64)).collect();
     let dist = |p: &BlockPos| {
         let (dx, dy, dz) = ((p.x - approx.x) as f64, (p.y - approx.y) as f64, (p.z - approx.z) as f64);
@@ -442,7 +467,12 @@ fn surface_height(g: &Game, li: usize, x: i32, z: i32) -> i32 {
     g.levels[li]
         .chunks
         .get(&ChunkPos::new(x >> 4, z >> 4))
-        .and_then(|c| c.data.chunk.heightmap(mc_world::HeightmapType::MotionBlocking).map(|h| min_y + h.get_relative((x & 15) as usize, (z & 15) as usize) as i32))
+        .and_then(|c| {
+            c.data
+                .chunk
+                .heightmap(mc_world::HeightmapType::MotionBlocking)
+                .map(|h| min_y + h.get_relative((x & 15) as usize, (z & 15) as usize) as i32)
+        })
         .unwrap_or(min_y)
 }
 
@@ -537,7 +567,11 @@ fn create_portal(g: &mut Game, to: usize, origin: BlockPos, axis: Axis) -> Optio
     let portal = props::AXIS.with_str(B::NETHER_PORTAL.default_state(), if axis == Axis::Z { "z" } else { "x" });
     for w in 0..2 {
         for h in 0..3 {
-            ctx.set_block(BlockPos::new(pos.x + w * dx, pos.y + h, pos.z + w * dz), portal, flags::UPDATE_CLIENTS | flags::UPDATE_KNOWN_SHAPE);
+            ctx.set_block(
+                BlockPos::new(pos.x + w * dx, pos.y + h, pos.z + w * dz),
+                portal,
+                flags::UPDATE_CLIENTS | flags::UPDATE_KNOWN_SHAPE,
+            );
         }
     }
     Some(FoundRectangle { min_corner: pos, axis1_size: 2, axis2_size: 3 })
@@ -639,7 +673,11 @@ fn nether_destination(g: &mut Game, from: usize, to: usize, entry: BlockPos, t: 
     let up = (height - t.height as f64) * offset.y;
     let forward = 0.5 + offset.z;
     let x_aligned = exit_axis == Axis::X;
-    let target = Vec3::new(bottom_left.x as f64 + if x_aligned { right } else { forward }, bottom_left.y as f64 + up, bottom_left.z as f64 + if x_aligned { forward } else { right });
+    let target = Vec3::new(
+        bottom_left.x as f64 + if x_aligned { right } else { forward },
+        bottom_left.y as f64 + up,
+        bottom_left.z as f64 + if x_aligned { forward } else { right },
+    );
     let pos = collision_free_position(g, to, target, t.width, t.height);
     Some(Transition { level: to, pos, yaw: None, yaw_add: output_rotation as f32 })
 }
@@ -744,7 +782,13 @@ pub fn travel_entity(g: &mut Game, uuid: uuid::Uuid, from: usize, kind: PortalKi
         return;
     }
     let bb = e.base.bb();
-    let t = Traveller { pos: e.base.pos, width: (bb.max[0] - bb.min[0]) as f32, height: (bb.max[1] - bb.min[1]) as f32, is_player: false, spectator: false };
+    let t = Traveller {
+        pos: e.base.pos,
+        width: (bb.max[0] - bb.min[0]) as f32,
+        height: (bb.max[1] - bb.min[1]) as f32,
+        is_player: false,
+        spectator: false,
+    };
     let Some(tr) = destination(g, from, kind, entry, t) else { return };
     let (yaw, pitch) = match g.levels[from].entities.get(h) {
         Some(e) => (e.base.y_rot, e.base.x_rot),
@@ -759,7 +803,15 @@ pub fn travel_entity(g: &mut Game, uuid: uuid::Uuid, from: usize, kind: PortalKi
 /// (`teleportCrossDimension`): the entity is saved, removed from `from` (`CHANGED_DIMENSION`)
 /// and a copy is loaded at `pos` / rotation in `to` with a new network id. Entities with
 /// passengers or a vehicle are not moved (logged). Returns the new handle.
-pub fn move_entity_to_level(g: &mut Game, from: usize, h: crate::entity::Handle, to: usize, pos: Vec3, yaw: f32, pitch: f32) -> Option<crate::entity::Handle> {
+pub fn move_entity_to_level(
+    g: &mut Game,
+    from: usize,
+    h: crate::entity::Handle,
+    to: usize,
+    pos: Vec3,
+    yaw: f32,
+    pitch: f32,
+) -> Option<crate::entity::Handle> {
     let e = g.levels[from].entities.get(h)?;
     if !e.base.passengers.is_empty() || e.base.vehicle.is_some() {
         once("cross-dimension travel of entities with passengers / vehicles");
@@ -803,7 +855,9 @@ mod tests {
         let r = largest_rectangle_around(BlockPos::new(1, 2, 0), Axis::X, 21, Axis::Y, 21, &mut |p| inside(p));
         assert_eq!(r, FoundRectangle { min_corner: BlockPos::new(0, 0, 0), axis1_size: 2, axis2_size: 3 });
         // an L shape: the bigger rectangle wins
-        let l = |p: BlockPos| p.z == 0 && ((0..=3).contains(&p.x) && (0..=1).contains(&p.y) || (0..=1).contains(&p.x) && (0..=4).contains(&p.y));
+        let l = |p: BlockPos| {
+            p.z == 0 && ((0..=3).contains(&p.x) && (0..=1).contains(&p.y) || (0..=1).contains(&p.x) && (0..=4).contains(&p.y))
+        };
         let r = largest_rectangle_around(BlockPos::new(0, 0, 0), Axis::X, 21, Axis::Y, 21, &mut |p| l(p));
         assert_eq!(r.axis1_size * r.axis2_size, 10);
         assert_eq!(max_rectangle_location(&[2, 1, 2]), ((0, 2), 1));
@@ -867,7 +921,10 @@ mod tests {
         }
         assert!(back, "the player came back");
         let home = w.g.players[p].pos;
-        assert!((1.0..=3.0).contains(&home.x) && (home.z - 4.5).abs() < 0.5 && (home.y - (y + 1) as f64).abs() < 1.0, "back in the first portal: {home:?}");
+        assert!(
+            (1.0..=3.0).contains(&home.x) && (home.z - 4.5).abs() < 0.5 && (home.y - (y + 1) as f64).abs() < 1.0,
+            "back in the first portal: {home:?}"
+        );
     }
 
     #[test]

@@ -111,7 +111,8 @@ pub fn find_spawn(l: &Level, spawn: BlockPos, radius: i32, adventure: bool, offs
     }
     let mut radius = radius.max(0);
     let b = &l.border;
-    let to_border = ((spawn.x as f64 - b.min_x).min(b.max_x - spawn.x as f64).min(spawn.z as f64 - b.min_z).min(b.max_z - spawn.z as f64)).floor() as i32;
+    let to_border = ((spawn.x as f64 - b.min_x).min(b.max_x - spawn.x as f64).min(spawn.z as f64 - b.min_z).min(b.max_z - spawn.z as f64))
+        .floor() as i32;
     if to_border < radius {
         radius = to_border;
     }

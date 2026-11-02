@@ -65,7 +65,8 @@ pub fn read(path: &Path) -> Result<Value, String> {
 pub fn list(dir: &Path) -> Vec<BenchFile> {
     let mut out = Vec::new();
     let Ok(rd) = std::fs::read_dir(dir) else { return out };
-    let mut names: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".json")).collect();
+    let mut names: Vec<String> =
+        rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".json")).collect();
     names.sort();
     for n in names {
         match read(&dir.join(&n)) {
@@ -95,7 +96,13 @@ pub fn compare(m: &Value) -> Value {
     match (j, r) {
         (Some(j), Some(r)) if j != 0.0 => {
             let ratio = r / j;
-            let winner = if (r > j) == higher && r != j { "rust" } else if r == j { "tie" } else { "java" };
+            let winner = if (r > j) == higher && r != j {
+                "rust"
+            } else if r == j {
+                "tie"
+            } else {
+                "java"
+            };
             json!({"ratio": ratio, "winner": winner})
         }
         _ => json!({"ratio": null, "winner": null}),

@@ -14,7 +14,9 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::system::{RangeQuery, range_of};
-use super::{Actor, ApiError, ApiResult, access, bad, conflict, effective, forbidden, internal, not_found, str_field, unavailable, unsupported};
+use super::{
+    Actor, ApiError, ApiResult, access, bad, conflict, effective, forbidden, internal, not_found, str_field, unavailable, unsupported,
+};
 use crate::app::App;
 use crate::instance::{self, Instance, InstanceConfig, Kind, Status};
 use crate::properties::PropertiesFile;
@@ -51,7 +53,8 @@ fn slugify(s: &str) -> String {
     out.trim_end_matches('-').chars().take(40).collect()
 }
 
-const EULA_TEXT: &str = "#By changing the setting below to TRUE you are indicating your agreement to our EULA (https://aka.ms/MinecraftEULA).\n";
+const EULA_TEXT: &str =
+    "#By changing the setting below to TRUE you are indicating your agreement to our EULA (https://aka.ms/MinecraftEULA).\n";
 
 fn write_eula(dir: &FsPath) -> std::io::Result<()> {
     let date = chrono::Local::now().format("%a %b %d %H:%M:%S %Z %Y");
@@ -79,7 +82,10 @@ pub async fn create(State(app): State<Arc<App>>, actor: Actor, Json(b): Json<Val
     };
     let adopt = b["adopt_existing"].as_bool().unwrap_or(false);
     if dir.exists() && !adopt && std::fs::read_dir(&dir).map(|mut r| r.next().is_some()).unwrap_or(true) {
-        return Err(conflict(format!("{} exists and is not empty (set adopt_existing to manage an existing server directory)", dir.display())));
+        return Err(conflict(format!(
+            "{} exists and is not empty (set adopt_existing to manage an existing server directory)",
+            dir.display()
+        )));
     }
     if app.instances.read().values().any(|i| i.cfg.read().dir == dir) {
         return Err(conflict("another instance already uses this directory"));
@@ -152,7 +158,8 @@ pub async fn create(State(app): State<Arc<App>>, actor: Actor, Json(b): Json<Val
     }
     // Initial server.properties (only keys the user chose; the server fills in the rest).
     let ppath = dir.join("server.properties");
-    let mut props = std::fs::read(&ppath).map(|b| PropertiesFile::parse(&instance::decode_properties(&b))).unwrap_or_else(|_| PropertiesFile::new());
+    let mut props =
+        std::fs::read(&ppath).map(|b| PropertiesFile::parse(&instance::decode_properties(&b))).unwrap_or_else(|_| PropertiesFile::new());
     if let Some(p) = b["server_port"].as_u64() {
         if !(1..=65535).contains(&p) {
             return Err(bad("server_port must be 1-65535"));
@@ -181,12 +188,17 @@ pub async fn get_one(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<S
     let cfg = inst.cfg.read().clone();
     s["config"] = json!(cfg);
     s["role"] = json!(effective(&app, &actor, &id));
-    s["eula_accepted"] = json!(std::fs::read_to_string(cfg.dir.join("eula.txt")).map(|t| PropertiesFile::parse(&t).get("eula").is_some_and(|v| v.eq_ignore_ascii_case("true"))).unwrap_or(false));
+    s["eula_accepted"] = json!(
+        std::fs::read_to_string(cfg.dir.join("eula.txt"))
+            .map(|t| PropertiesFile::parse(&t).get("eula").is_some_and(|v| v.eq_ignore_ascii_case("true")))
+            .unwrap_or(false)
+    );
     s["capabilities"] = json!(app.caps);
     s["features"] = features(&inst);
     if cfg.kind == Kind::Rust {
         s["resolved_binary"] = json!(cfg.binary_path());
-        s["resolved_vanilla"] = if cfg.has_explicit_vanilla_arg() { json!("(--vanilla in engine arguments)") } else { json!(cfg.vanilla_path()) };
+        s["resolved_vanilla"] =
+            if cfg.has_explicit_vanilla_arg() { json!("(--vanilla in engine arguments)") } else { json!(cfg.vanilla_path()) };
     }
     Ok(Json(s))
 }
@@ -213,7 +225,12 @@ fn features(inst: &Instance) -> Value {
     })
 }
 
-pub async fn update(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Json(b): Json<Map<String, Value>>) -> ApiResult<Json<Value>> {
+pub async fn update(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Json(b): Json<Map<String, Value>>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Admin)?;
     let mut cfg = serde_json::to_value(&*inst.cfg.read()).map_err(internal)?;
     for (k, v) in &b {
@@ -230,7 +247,9 @@ pub async fn update(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
     }
     let new: InstanceConfig = serde_json::from_value(cfg).map_err(|e| bad(format!("invalid config: {e}")))?;
     new.validate().map_err(bad)?;
-    if new.rpc_port != inst.cfg.read().rpc_port && app.instances.read().values().any(|i| i.id() != id && i.cfg.read().rpc_port == new.rpc_port) {
+    if new.rpc_port != inst.cfg.read().rpc_port
+        && app.instances.read().values().any(|i| i.id() != id && i.cfg.read().rpc_port == new.rpc_port)
+    {
         return Err(conflict("management port already used by another instance"));
     }
     instance::save_config(&app, &new)?;
@@ -247,7 +266,12 @@ pub struct DeleteQuery {
     confirm: Option<String>,
 }
 
-pub async fn remove(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<DeleteQuery>) -> ApiResult<Json<Value>> {
+pub async fn remove(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Query(q): Query<DeleteQuery>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Admin)?;
     if q.confirm.as_deref() != Some(id.as_str()) {
         return Err(bad("confirm must equal the instance id"));
@@ -266,7 +290,10 @@ pub async fn remove(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
     let mut removed_files = false;
     if q.delete_files == Some(true) {
         let d = dir.clone();
-        tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&d)).await.map_err(internal)?.map_err(|e| internal(format!("deleting files failed: {e}")))?;
+        tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&d))
+            .await
+            .map_err(internal)?
+            .map_err(|e| internal(format!("deleting files failed: {e}")))?;
         removed_files = true;
     }
     if q.delete_backups == Some(true) {
@@ -278,7 +305,12 @@ pub async fn remove(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<St
     Ok(Json(json!({"ok": true, "files_deleted": removed_files})))
 }
 
-pub async fn accept_eula(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+pub async fn accept_eula(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     if b["accept"].as_bool() != Some(true) {
         return Err(bad("set accept: true to agree to the Minecraft EULA (https://aka.ms/MinecraftEULA)"));
@@ -356,7 +388,12 @@ pub struct ConsoleQuery {
     limit: Option<usize>,
 }
 
-pub async fn console(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<ConsoleQuery>) -> ApiResult<Json<Value>> {
+pub async fn console(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Query(q): Query<ConsoleQuery>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::View)?;
     Ok(Json(json!(inst.console.backlog(q.after.unwrap_or(0), q.limit.unwrap_or(1000).min(crate::console::RING_LINES)))))
 }
@@ -372,19 +409,35 @@ pub async fn command(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<S
     Ok(Json(json!({"ok": true})))
 }
 
-pub async fn system_message(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+pub async fn system_message(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Console)?;
     let msg = str_field(&b, "message")?;
     if msg.is_empty() || msg.len() > 1000 {
         return Err(bad("message must be 1-1000 characters"));
     }
     let c = inst.rpc_client().ok_or_else(|| unavailable("management connection not available (is the server running?)"))?;
-    let r = c.call1("minecraft:server/system_message", "message", json!({"message": {"literal": msg}, "overlay": b["overlay"].as_bool().unwrap_or(false)})).await;
+    let r = c
+        .call1(
+            "minecraft:server/system_message",
+            "message",
+            json!({"message": {"literal": msg}, "overlay": b["overlay"].as_bool().unwrap_or(false)}),
+        )
+        .await;
     actor.audit(&app, "instance.system_message", Some(&id), msg, json!({}), r.is_ok());
     Ok(Json(json!({"sent": r?})))
 }
 
-pub async fn metrics(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<RangeQuery>) -> ApiResult<Json<Value>> {
+pub async fn metrics(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Query(q): Query<RangeQuery>,
+) -> ApiResult<Json<Value>> {
     access(&app, &actor, &id, Perm::View)?;
     let (from, to) = range_of(&q);
     Ok(Json(crate::metrics::query(&app.db, &id, from, to, q.tier, q.points.unwrap_or(1500).clamp(10, 5000))))
@@ -449,7 +502,8 @@ fn read_log(path: &FsPath) -> std::io::Result<String> {
 }
 
 fn resolve_log(inst: &Instance, source: &str, name: &str) -> ApiResult<PathBuf> {
-    let dir = log_sources(inst).into_iter().find(|(s, _)| *s == source).map(|x| x.1).ok_or_else(|| bad("source must be server or panel"))?;
+    let dir =
+        log_sources(inst).into_iter().find(|(s, _)| *s == source).map(|x| x.1).ok_or_else(|| bad("source must be server or panel"))?;
     if crate::fsutil::normalize(name).map(|p| p.len()) != Ok(1) {
         return Err(bad("invalid log name"));
     }
@@ -504,7 +558,13 @@ fn line_meta(l: &str) -> (Option<u8>, Option<&str>) {
 }
 
 /// Lines kept by the level / text / time filters.
-pub fn filter_log_lines<'a>(lines: impl Iterator<Item = &'a str>, level: Option<u8>, q: Option<&str>, from: Option<&str>, to: Option<&str>) -> Vec<&'a str> {
+pub fn filter_log_lines<'a>(
+    lines: impl Iterator<Item = &'a str>,
+    level: Option<u8>,
+    q: Option<&str>,
+    from: Option<&str>,
+    to: Option<&str>,
+) -> Vec<&'a str> {
     let q = q.map(str::to_lowercase).filter(|s| !s.is_empty());
     let mut keep_cont = true; // continuation lines (stack traces) follow their head line
     lines
@@ -526,7 +586,12 @@ pub fn filter_log_lines<'a>(lines: impl Iterator<Item = &'a str>, level: Option<
         .collect()
 }
 
-pub async fn log_file(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<LogFileQuery>) -> ApiResult<Json<Value>> {
+pub async fn log_file(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Query(q): Query<LogFileQuery>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::View)?;
     let p = resolve_log(&inst, &q.source, &q.name)?;
     let level = match q.level.as_deref().filter(|s| !s.is_empty()) {
@@ -566,7 +631,11 @@ pub async fn log_file(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<
     .map_err(internal)?;
     let all: Vec<&str> = text.lines().collect();
     let filtered = level.is_some() || q.q.is_some() || q.from.is_some() || q.to.is_some();
-    let lines = if filtered { filter_log_lines(all.iter().copied(), level, q.q.as_deref(), q.from.as_deref(), q.to.as_deref()) } else { all.clone() };
+    let lines = if filtered {
+        filter_log_lines(all.iter().copied(), level, q.q.as_deref(), q.from.as_deref(), q.to.as_deref())
+    } else {
+        all.clone()
+    };
     let tail = q.tail.unwrap_or(5000).min(100_000);
     let start = lines.len().saturating_sub(tail);
     Ok(Json(json!({
@@ -576,7 +645,12 @@ pub async fn log_file(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<
 }
 
 /// Raw download of one log file (viewer: the same data the viewer can already read).
-pub async fn log_download(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<LogFileQuery>) -> ApiResult<Response> {
+pub async fn log_download(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Query(q): Query<LogFileQuery>,
+) -> ApiResult<Response> {
     let inst = access(&app, &actor, &id, Perm::View)?;
     let p = resolve_log(&inst, &q.source, &q.name)?;
     let bytes = tokio::task::spawn_blocking(move || -> std::io::Result<Vec<u8>> {
@@ -590,7 +664,8 @@ pub async fn log_download(State(app): State<Arc<App>>, actor: Actor, Path(id): P
     .map_err(internal)?;
     let ctype = if q.name.ends_with(".gz") { "application/gzip" } else { "text/plain; charset=utf-8" };
     let fname: String = format!("{id}-{}", q.name).chars().filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c)).collect();
-    Ok(([(header::CONTENT_TYPE, ctype.to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{fname}\""))], bytes).into_response())
+    Ok(([(header::CONTENT_TYPE, ctype.to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{fname}\""))], bytes)
+        .into_response())
 }
 
 /// One-click diagnostic bundle (admin, audited). docs/logging.md.
@@ -609,7 +684,11 @@ pub async fn diagnostic_bundle(State(app): State<Arc<App>>, actor: Actor, Path(i
     info["game_metrics_now"] = serde_json::to_value(&*inst.game.lock()).unwrap_or(Value::Null);
     if cfg.kind == Kind::Rust {
         let bin = cfg.binary_path();
-        let r = tokio::time::timeout(std::time::Duration::from_secs(5), tokio::process::Command::new(&bin).arg("--version").kill_on_drop(true).output()).await;
+        let r = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            tokio::process::Command::new(&bin).arg("--version").kill_on_drop(true).output(),
+        )
+        .await;
         info["server_version"] = match r {
             Ok(Ok(o)) if o.status.success() => json!(String::from_utf8_lossy(&o.stdout).trim()),
             Ok(Ok(o)) => json!(format!("{} --version failed: {}", bin.display(), o.status)),
@@ -640,7 +719,11 @@ pub async fn diagnostic_bundle(State(app): State<Arc<App>>, actor: Actor, Path(i
     tracing::info!("{id}: diagnostic bundle downloaded by {} ({} bytes, {} files)", actor.user.username, bytes.len(), manifest.len());
     let fname = format!("mcrs-diagnostics-{id}-{}.zip", chrono::Local::now().format("%Y%m%d-%H%M%S"));
     let fname: String = fname.chars().filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c)).collect();
-    Ok(([(header::CONTENT_TYPE, "application/zip".to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{fname}\""))], bytes).into_response())
+    Ok((
+        [(header::CONTENT_TYPE, "application/zip".to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{fname}\""))],
+        bytes,
+    )
+        .into_response())
 }
 
 #[derive(Deserialize)]
@@ -651,14 +734,23 @@ pub struct SearchQuery {
     limit: Option<usize>,
 }
 
-pub async fn log_search(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Query(q): Query<SearchQuery>) -> ApiResult<Json<Value>> {
+pub async fn log_search(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Query(q): Query<SearchQuery>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::View)?;
     if q.q.is_empty() || q.q.len() > 500 {
         return Err(bad("query must be 1-500 characters"));
     }
     let case = q.case.unwrap_or(false);
     let pattern = if q.regex.unwrap_or(false) { q.q.clone() } else { regex::escape(&q.q) };
-    let re = regex::RegexBuilder::new(&pattern).case_insensitive(!case).size_limit(1 << 20).build().map_err(|e| bad(format!("invalid regex: {e}")))?;
+    let re = regex::RegexBuilder::new(&pattern)
+        .case_insensitive(!case)
+        .size_limit(1 << 20)
+        .build()
+        .map_err(|e| bad(format!("invalid regex: {e}")))?;
     let limit = q.limit.unwrap_or(500).min(5000);
     let sources = log_sources(&inst);
     let res = tokio::task::spawn_blocking(move || {
@@ -819,11 +911,22 @@ fn plan_properties(inst: &Instance, body: &Value) -> ApiResult<PropPlan> {
     Ok(PropPlan { new_text, errors, changed, diff })
 }
 
-pub async fn preview_properties(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+pub async fn preview_properties(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     let plan = plan_properties(&inst, &b)?;
-    let live: Vec<&str> = plan.changed.iter().filter_map(|(k, v)| v.as_ref().and(props_schema::find(k)).and_then(|d| d.rpc_set).map(|_| k.as_str())).collect();
-    Ok(Json(json!({"errors": plan.errors, "diff": plan.diff, "changed": plan.changed.iter().map(|c| &c.0).collect::<Vec<_>>(), "live_applicable": live})))
+    let live: Vec<&str> = plan
+        .changed
+        .iter()
+        .filter_map(|(k, v)| v.as_ref().and(props_schema::find(k)).and_then(|d| d.rpc_set).map(|_| k.as_str()))
+        .collect();
+    Ok(Json(
+        json!({"errors": plan.errors, "diff": plan.diff, "changed": plan.changed.iter().map(|c| &c.0).collect::<Vec<_>>(), "live_applicable": live}),
+    ))
 }
 
 fn rpc_value(key: &str, v: &str) -> Value {
@@ -839,7 +942,12 @@ fn rpc_value(key: &str, v: &str) -> Value {
     }
 }
 
-pub async fn save_properties(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+pub async fn save_properties(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     let plan = plan_properties(&inst, &b)?;
     if !plan.errors.is_empty() {
@@ -861,10 +969,13 @@ pub async fn save_properties(State(app): State<Arc<App>>, actor: Actor, Path(id)
                     // The file has the new value but the running server rejected it.
                     restart_required.push(k.clone());
                 }
-                live.insert(k.clone(), match r {
-                    Ok(x) => json!({"ok": true, "result": x}),
-                    Err(e) => json!({"ok": false, "error": e.to_string()}),
-                });
+                live.insert(
+                    k.clone(),
+                    match r {
+                        Ok(x) => json!({"ok": true, "result": x}),
+                        Err(e) => json!({"ok": false, "error": e.to_string()}),
+                    },
+                );
             }
             _ => {
                 if inst.is_alive() {
@@ -898,7 +1009,9 @@ pub async fn save_properties(State(app): State<Arc<App>>, actor: Actor, Path(id)
     }
     let audit_changes: Map<String, Value> = plan.changed.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
     actor.audit(&app, "instance.properties", Some(&id), "", json!({"changes": audit_changes, "live": live}), true);
-    Ok(Json(json!({"ok": true, "diff": plan.diff, "applied_live": live, "restart_required": restart_required, "new_world_only": new_world_only})))
+    Ok(Json(
+        json!({"ok": true, "diff": plan.diff, "applied_live": live, "restart_required": restart_required, "new_world_only": new_world_only}),
+    ))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -934,7 +1047,9 @@ fn plan_toml(inst: &Instance, b: &Value) -> ApiResult<TomlPlan> {
         let doc = crate::mcrs_toml::parse(raw).map_err(bad)?;
         let errs: Vec<(String, String)> = crate::mcrs_toml::KEYS
             .iter()
-            .filter_map(|k| crate::mcrs_toml::get(&doc, k.key).and_then(|v| crate::mcrs_toml::validate(k.key, &v).err().map(|e| (k.key.to_string(), e))))
+            .filter_map(|k| {
+                crate::mcrs_toml::get(&doc, k.key).and_then(|v| crate::mcrs_toml::validate(k.key, &v).err().map(|e| (k.key.to_string(), e)))
+            })
             .collect();
         return Ok((old, raw.to_string(), errs));
     }
@@ -946,7 +1061,12 @@ fn plan_toml(inst: &Instance, b: &Value) -> ApiResult<TomlPlan> {
     }
 }
 
-pub async fn preview_mcrs_toml(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+pub async fn preview_mcrs_toml(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     require_rust(&inst)?;
     let (old, new, errs) = plan_toml(&inst, &b)?;
@@ -954,7 +1074,12 @@ pub async fn preview_mcrs_toml(State(app): State<Arc<App>>, actor: Actor, Path(i
     Ok(Json(json!({"errors": errors, "diff": crate::diff::compact(&crate::diff::diff_lines(&old, &new), 2)})))
 }
 
-pub async fn save_mcrs_toml(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+pub async fn save_mcrs_toml(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Admin)?;
     require_rust(&inst)?;
     let (old, new, errs) = plan_toml(&inst, &b)?;
@@ -974,7 +1099,11 @@ pub async fn save_mcrs_toml(State(app): State<Arc<App>>, actor: Actor, Path(id):
 
 fn active_world_dir(inst: &Instance) -> PathBuf {
     let (_, text) = read_props(inst);
-    let name = PropertiesFile::parse(&text).get("level-name").filter(|n| props_schema::validate_level_name(n).is_ok()).unwrap_or("world").to_string();
+    let name = PropertiesFile::parse(&text)
+        .get("level-name")
+        .filter(|n| props_schema::validate_level_name(n).is_ok())
+        .unwrap_or("world")
+        .to_string();
     inst.cfg.read().dir.join(name)
 }
 
@@ -1009,7 +1138,12 @@ pub async fn gamerules(State(app): State<Arc<App>>, actor: Actor, Path(id): Path
     Ok(Json(json!({"source": "game_rules.dat (server stopped)", "rules": rules, "schema": crate::gamerules::GAME_RULES})))
 }
 
-pub async fn set_gamerule(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+pub async fn set_gamerule(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     let key = str_field(&b, "key")?.to_string();
     let value = b["value"].clone();
@@ -1024,7 +1158,8 @@ pub async fn set_gamerule(State(app): State<Arc<App>>, actor: Actor, Path(id): P
         return Err(conflict("the server is starting or stopping; try again when it is running or stopped"));
     }
     let f = active_world_dir(&inst).join("data/minecraft/game_rules.dat");
-    let mut root = crate::world::read_nbt_file(&f, 4 << 20).map_err(|_| conflict("start the server once to create the world before editing game rules offline"))?;
+    let mut root = crate::world::read_nbt_file(&f, 4 << 20)
+        .map_err(|_| conflict("start the server once to create the world before editing game rules offline"))?;
     let data = root.entry("data".to_string()).or_insert_with(|| mc_nbt::Tag::Compound(mc_nbt::Compound::new()));
     let data = data.as_compound_mut().ok_or_else(|| internal("game_rules.dat: data is not a compound"))?;
     let tag = match value {
@@ -1044,9 +1179,27 @@ pub async fn set_gamerule(State(app): State<Arc<App>>, actor: Actor, Path(id): P
 const PROFILE_FORMAT: &str = "mcrs-panel-profile/1";
 const SECRET_KEYS: &[&str] = &["management-server-secret", "rcon.password", "management-server-tls-keystore-password"];
 const PROFILE_FIELDS: &[&str] = &[
-    "java_path", "xms_mb", "xmx_mb", "jvm_args", "engine_args", "server_args", "env", "auto_start", "auto_restart",
-    "restart_backoff_initial_secs", "restart_backoff_max_secs", "max_consecutive_restarts", "stop_timeout_secs", "term_timeout_secs",
-    "nice", "cpu_affinity", "memory_limit_mb", "cpu_quota_percent", "tps_probe_secs", "alerts", "backup",
+    "java_path",
+    "xms_mb",
+    "xmx_mb",
+    "jvm_args",
+    "engine_args",
+    "server_args",
+    "env",
+    "auto_start",
+    "auto_restart",
+    "restart_backoff_initial_secs",
+    "restart_backoff_max_secs",
+    "max_consecutive_restarts",
+    "stop_timeout_secs",
+    "term_timeout_secs",
+    "nice",
+    "cpu_affinity",
+    "memory_limit_mb",
+    "cpu_quota_percent",
+    "tps_probe_secs",
+    "alerts",
+    "backup",
 ];
 
 pub async fn export_profile(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>) -> ApiResult<Response> {
@@ -1129,17 +1282,29 @@ fn plan_profile(inst: &Instance, p: &Value) -> ApiResult<(ProfilePlan, PropPlan)
     Ok((ProfilePlan { new_cfg, instance_changes: changes, props_body, toml, errors }, pplan))
 }
 
-pub async fn preview_profile(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Json(p): Json<Value>) -> ApiResult<Json<Value>> {
+pub async fn preview_profile(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Json(p): Json<Value>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Admin)?;
     let (plan, pplan) = plan_profile(&inst, &p)?;
     let toml_diff = plan.toml.as_ref().map(|t| {
         let old = std::fs::read_to_string(inst.cfg.read().dir.join("mcrs.toml")).unwrap_or_default();
         crate::diff::compact(&crate::diff::diff_lines(&old, t), 2)
     });
-    Ok(Json(json!({"errors": plan.errors, "instance_changes": plan.instance_changes, "properties_diff": pplan.diff, "mcrs_toml_diff": toml_diff})))
+    Ok(Json(
+        json!({"errors": plan.errors, "instance_changes": plan.instance_changes, "properties_diff": pplan.diff, "mcrs_toml_diff": toml_diff}),
+    ))
 }
 
-pub async fn apply_profile(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Json(p): Json<Value>) -> ApiResult<Json<Value>> {
+pub async fn apply_profile(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Json(p): Json<Value>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Admin)?;
     let (plan, pplan) = plan_profile(&inst, &p)?;
     if !plan.errors.is_empty() {
@@ -1152,7 +1317,14 @@ pub async fn apply_profile(State(app): State<Arc<App>>, actor: Actor, Path(id): 
     }
     instance::save_config(&app, &plan.new_cfg)?;
     *inst.cfg.write() = plan.new_cfg;
-    actor.audit(&app, "instance.profile.apply", Some(&id), "", json!({"instance_changes": plan.instance_changes, "properties_changed": pplan.changed.len()}), true);
+    actor.audit(
+        &app,
+        "instance.profile.apply",
+        Some(&id),
+        "",
+        json!({"instance_changes": plan.instance_changes, "properties_changed": pplan.changed.len()}),
+        true,
+    );
     Ok(Json(json!({"ok": true, "restart_required": inst.is_alive()})))
 }
 
@@ -1181,7 +1353,12 @@ pub async fn pregen_status(State(app): State<Arc<App>>, actor: Actor, Path(id): 
     Ok(Json(json!({"tasks": st, "process": usage(&inst)})))
 }
 
-pub async fn pregen_start(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+pub async fn pregen_start(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Pregen)?;
     let c = pregen_client(&inst)?;
     let dim = b["dimension"].as_str().unwrap_or("minecraft:overworld");
@@ -1203,7 +1380,11 @@ pub async fn pregen_start(State(app): State<Arc<App>>, actor: Actor, Path(id): P
     Ok(Json(res?))
 }
 
-pub async fn pregen_action(State(app): State<Arc<App>>, actor: Actor, Path((id, pid, action)): Path<(String, String, String)>) -> ApiResult<Json<Value>> {
+pub async fn pregen_action(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path((id, pid, action)): Path<(String, String, String)>,
+) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Pregen)?;
     if !["pause", "resume", "cancel"].contains(&action.as_str()) {
         return Err(bad("action must be pause, resume or cancel"));
@@ -1249,7 +1430,12 @@ fn job_of(app: &App, id: &str, jid: i64) -> ApiResult<crate::scheduler::Job> {
     crate::scheduler::list(app, Some(id)).into_iter().find(|j| j.id == jid).ok_or_else(|| not_found("no such job"))
 }
 
-pub async fn update_job(State(app): State<Arc<App>>, actor: Actor, Path((id, jid)): Path<(String, i64)>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+pub async fn update_job(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path((id, jid)): Path<(String, i64)>,
+    Json(b): Json<Value>,
+) -> ApiResult<Json<Value>> {
     access(&app, &actor, &id, Perm::Manage)?;
     let j = job_of(&app, &id, jid)?;
     let cron = b["cron"].as_str().unwrap_or(&j.cron).to_string();
@@ -1257,7 +1443,12 @@ pub async fn update_job(State(app): State<Arc<App>>, actor: Actor, Path((id, jid
     crate::scheduler::validate_job(&j.kind, &cron, &params).map_err(bad)?;
     let enabled = b["enabled"].as_bool().unwrap_or(j.enabled);
     let name = b["name"].as_str().unwrap_or(&j.name).chars().take(64).collect::<String>();
-    app.db.with(|c| c.execute("UPDATE jobs SET cron=?2, params=?3, enabled=?4, name=?5 WHERE id=?1", params![jid, cron, params.to_string(), enabled as i64, name]))?;
+    app.db.with(|c| {
+        c.execute(
+            "UPDATE jobs SET cron=?2, params=?3, enabled=?4, name=?5 WHERE id=?1",
+            params![jid, cron, params.to_string(), enabled as i64, name],
+        )
+    })?;
     if enabled && !j.enabled {
         app.db.kv_set(&format!("job_epoch:{jid}"), &crate::db::now().to_string())?;
         app.db.with(|c| c.execute("UPDATE jobs SET last_run=NULL WHERE id=?1", [jid]))?;
@@ -1274,7 +1465,11 @@ pub async fn delete_job(State(app): State<Arc<App>>, actor: Actor, Path((id, jid
     Ok(Json(json!({"ok": true})))
 }
 
-pub async fn run_job(State(app): State<Arc<App>>, actor: Actor, Path((id, jid)): Path<(String, i64)>) -> ApiResult<(StatusCode, Json<Value>)> {
+pub async fn run_job(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path((id, jid)): Path<(String, i64)>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
     let perm = {
         let j = job_of(&app, &id, jid)?;
         if j.kind == "backup" { Perm::Backup } else { Perm::Control }
@@ -1298,7 +1493,12 @@ pub async fn backups(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<S
     Ok(Json(json!({"backups": list, "total_bytes": total, "disk": disk, "policy": inst.cfg.read().backup})))
 }
 
-pub async fn create_backup(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Json(b): Json<Value>) -> ApiResult<(StatusCode, Json<Value>)> {
+pub async fn create_backup(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path(id): Path<String>,
+    Json(b): Json<Value>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
     let inst = access(&app, &actor, &id, Perm::Backup)?;
     let scope = b["scope"].as_str().map(str::to_string);
     if scope.as_deref().is_some_and(|s| s != "world" && s != "full") {
@@ -1313,7 +1513,14 @@ pub async fn create_backup(State(app): State<Arc<App>>, actor: Actor, Path(id): 
         let _g = inst.op.lock().await;
         app2.emit(Some(&id2), "backup", json!({"state": "running"}));
         let r = crate::backup::create(&app2, &inst, "manual", &note, scope.as_deref()).await;
-        actor2.audit(&app2, "backup.create", Some(&id2), "", json!({"result": r.as_ref().map(|b| &b.file).map_err(|e| e.clone())}), r.is_ok());
+        actor2.audit(
+            &app2,
+            "backup.create",
+            Some(&id2),
+            "",
+            json!({"result": r.as_ref().map(|b| &b.file).map_err(|e| e.clone())}),
+            r.is_ok(),
+        );
         match r {
             Ok(_) => {}
             Err(e) => {
@@ -1353,7 +1560,12 @@ pub async fn verify_backup(State(app): State<Arc<App>>, actor: Actor, Path((id, 
     Ok(Json(r.unwrap_or_else(|e| json!({"ok": false, "error": e}))))
 }
 
-pub async fn restore_backup(State(app): State<Arc<App>>, actor: Actor, Path((id, bid)): Path<(String, i64)>, Json(body): Json<Value>) -> ApiResult<(StatusCode, Json<Value>)> {
+pub async fn restore_backup(
+    State(app): State<Arc<App>>,
+    actor: Actor,
+    Path((id, bid)): Path<(String, i64)>,
+    Json(body): Json<Value>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
     let inst = access(&app, &actor, &id, Perm::Manage)?;
     if body["confirm"].as_bool() != Some(true) {
         return Err(bad("restoring replaces the current data; send confirm: true"));
@@ -1371,8 +1583,11 @@ pub async fn restore_backup(State(app): State<Arc<App>>, actor: Actor, Path((id,
         app2.emit(Some(&id2), "backup", json!({"state": "restoring", "backup": b.id}));
         let r = crate::backup::restore(&app2, &inst, &b).await;
         actor.audit(&app2, "backup.restore", Some(&id2), &b.file, json!({"result": r}), r.is_ok());
-        app2.emit(Some(&id2), "backup", json!({"state": if r.is_ok() { "restored" } else { "restore_failed" }, "message": r.unwrap_or_else(|e| e)}));
+        app2.emit(
+            Some(&id2),
+            "backup",
+            json!({"state": if r.is_ok() { "restored" } else { "restore_failed" }, "message": r.unwrap_or_else(|e| e)}),
+        );
     });
     Ok((StatusCode::ACCEPTED, Json(json!({"started": true}))))
 }
-
