@@ -1672,9 +1672,11 @@ mc-skins records them as `originalValue` (the mod loses them); corrupt skin file
   see docs/features/A-server-control.md. Fixed: Rust instances now find `mcrs` next to the panel
   executable (then instance dir, then PATH) and take the user's server.jar as `vanilla_jar` (copied in,
   passed as `--vanilla`), both shown on the Overview; console `stop` / in-game `/stop` no longer counts as
-  a crash; stop while starting waits for readiness instead of SIGTERM after 60 s. Open 🟡: scheduler runs
-  a missed occurrence immediately after panel downtime (no grace window); give-up-after-N-crashes not
-  exercised live; self-signed cert blocks automated browsers (UI checks ran on `--tls off`).
+  a crash; stop while starting waits for readiness instead of SIGTERM after 60 s. Fix pass: scheduler misfire
+  policy (occurrences >60 s overdue are skipped + audited `job.missed`), mcrs cross-dimension
+  `mcrs:players/teleport`, backup file names unique within one second; give-up after N crashes,
+  player-leave / failed-job / failed-backup alerts, scheduled backups + retention and pregen CPU/RAM are
+  tested (`crates/mc-panel/tests/automation.rs`). Open 🟡: self-signed cert blocks automated browsers (UI checks ran on `--tls off`).
 
 ## Benchmarks
 🟡 Harness done and run once at modest scale (**preliminary — shared, loaded machine**); full-scale

@@ -93,8 +93,8 @@ The certificate's SHA-256 fingerprint is logged at startup so you can verify it 
 - **HTTP hardening**: strict CSP (`default-src 'self'`, no inline scripts or styles), `frame-ancestors
   'none'`, `nosniff`, `no-referrer`, COOP/CORP, HSTS with TLS, `no-store` on the API. JSON bodies are
   limited to 2 MiB; uploads stream to disk with explicit size caps.
-- **Files**: all instance file access goes through `fsutil::resolve` — absolute paths, `..`, NUL,
-  backslashes and over-long paths are rejected, no existing path component may be a symlink, and files
+- **Files**: all instance file access goes through `fsutil::resolve` — `..`, NUL, backslashes and over-long paths are rejected (a leading `/` means
+  the instance root, never the host root), no existing path component may be a symlink, and files
   are opened with `O_NOFOLLOW`. Writes are atomic (temp + fsync + rename).
 - **Archives** (world import, backup restore, data packs): zip / tar.gz / tar.zst detected by magic
   bytes; entries must be plain relative paths (zip-slip rejected), no symlinks/hardlinks/devices,
@@ -238,7 +238,7 @@ versions, crash reports); tar.zst (configurable level); hot backups use `save-of
 (verified); retention by count and age (never deletes the newest); download; restore = verify →
 stop → extract to staging → swap (old data kept in `.panel-pre-restore/<time>`) → validate → start.
 
-**Settings** — schema-driven editor for all 68 `server.properties` keys of 26.3 (keys, defaults and
+**Settings** — schema-driven editor for all 69 `server.properties` keys of 26.3 (keys, defaults and
 parsers from `DedicatedServerProperties`/`Settings`), grouped, searchable, with types, ranges and
 descriptions; changes are validated, previewed as a diff and written preserving comments and order
 (Java `Properties` escaping); keys with a `minecraft:serversettings/*/set` method are applied live.
@@ -250,7 +250,9 @@ args, environment, lifecycle, limits, alerts, management port). Configuration pr
 
 **Scheduler** — cron jobs (5 or 6 fields, panel host time zone): restart (optional warning broadcast),
 start, stop, backup, console command, broadcast message, pre-generation (mcrs). Run-now, last result,
-next run; failures raise alerts.
+next run; failures raise alerts. Misfire policy: at most one run per check; an occurrence more than
+60 s overdue (panel was down, job disabled at the time) is skipped and recorded as `skipped` with an
+audit entry `job.missed`; run-now is unaffected.
 
 **Alerts & webhooks** — TPS below threshold for N samples, memory above, disk free below, crash,
 failed job/backup, player join/leave (opt-in); 10-minute cooldown per rule; shown live in the UI and
@@ -262,6 +264,18 @@ download, mkdir, rename/move, delete; confined to the instance directory (admin 
 **Users & security UI** — users, roles, per-instance grants, password reset, unlock, disable, reset
 2FA, revoke sessions; own account: password, 2FA setup with QR/recovery codes, sessions, API tokens;
 audit log viewer with filters.
+
+**Performance** (feature D, read-only; [docs/features/D-performance-advisor.md](features/D-performance-advisor.md)) —
+tab "Performance": status + summary, bottlenecks with evidence (tick overload and dominant phase,
+slow-tick analysis, CPU incl. VPS **steal** and iowait, memory vs limit and growth trend, disk free and
+save backlog, entity / block-entity hotspots with coordinates, chunk generation outpaced by exploring
+players, slow clients), recommendations with explanation and expected effect (lower view- or
+simulation-distance N→M for X players, pre-generate radius R around spawn, raise chunk-gen-threads,
+pause-when-empty, compression threshold, io-threads, inspect a farm at x,z), tick-phase table,
+worst ticks, entity hotspots, measured per-type entity cost, per-player chunk table. Downloadable
+report: `GET /instances/{id}/performance/report?format=md|json`. mcrs → `mcrs:perf/report`; the
+official server shows process CPU/RAM, host CPU/steal, disk and `tick query` TPS/MSPT, and lists the
+rest as unavailable. The advisor never changes settings (approved one-click apply/revert is not built).
 
 **Benchmarks** — reads `bench-results/*.json` ([schema](bench-results-schema.md)), validates each
 file, shows conditions and a Java-vs-mcrs table with ratios and winners; "no data yet" when there is
@@ -317,6 +331,9 @@ nothing — no placeholder numbers.
   entities, memory_rss_bytes, chunk_gen:{queued, completed_total, per_second},
   net:{bytes_in_per_sec, bytes_out_per_sec}, uptime_s}`. Polled every sample; a `-32601` (method not
   found) reply marks the extensions unsupported and the UI says so.
+- `mcrs:perf/report` (no params) → tick phases, slow ticks, entity profile, entity/block-entity
+  hotspots, chunks per dimension/player, generation queue, pending saves, tunables (shape in
+  docs/features/D-performance-advisor.md). Used by the Performance tab; failure is shown as unavailable.
 - `mcrs:pregen/start {dimension, center_x, center_z, radius_chunks}`, `mcrs:pregen/status` (array or
   single task), `mcrs:pregen/pause|resume|cancel {id}` → `{id, state, done, total, chunks_per_sec, eta_s}`;
   notification `mcrs:notification/pregen/progress` with the same object.

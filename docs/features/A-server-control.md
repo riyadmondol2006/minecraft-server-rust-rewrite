@@ -44,7 +44,7 @@ Legend: ✅ verified end to end · 🟡 works with a limitation / only partly ve
 | Network | 🟡 | host-wide only (`/host` network_note); per-server only mcrs (`net_in_bps/out`); Java per-process network unavailable (Linux limitation, labelled) |
 | Player list (both) | ✅ | `GET /players` lists Bot0/Bot1 on both |
 | Teleport coords + rotation | ✅ | both: pos/rot read back via `/players/online/Bot0` |
-| Teleport cross-dimension | ✅ Java / 🟡 mcrs | Java: nether + end confirmed (dimension read back); mcrs answers `unsupported: not implemented yet: teleporting between dimensions` (mc-server gap, shown honestly) |
+| Teleport cross-dimension | ✅ | Java: nether + end confirmed (dimension read back). mcrs: **fixed** — `mcrs:players/teleport` with `dimension` now goes through `Game::change_dimension` (the `/execute in … run tp` path). Test `mc-server/tests/skins_admin.rs::players_rpc_methods`: overworld → nether → overworld, client receives `Respawn` for each, `details.dimension` and position read back |
 | Teleport to player / to spawn | ✅ | both, positions read back |
 | Game mode, give, clear (item+count / all) | ✅ | both, state read back |
 | Effects give/clear, XP set/add levels/points, spawnpoint | ✅ | both, state read back |
@@ -63,17 +63,17 @@ Legend: ✅ verified end to end · 🟡 works with a limitation / only partly ve
 | Stop while starting | ✅ (fixed) | bug 4 |
 | Console `stop` / in-game `/stop` | ✅ (fixed) | bug 3 |
 | Crash detection + auto-restart with exponential backoff | ✅ | external `kill -9` of mcrs: backoff 3 s → restart; second kill: 6 s; Java `kill -9`: backoff → restart. Crash alert + generic and Discord webhooks delivered |
-| Give-up after N crashes / counter reset after 10 min | 🟡 | code path read (`on_exit`), not exercised live |
+| Give-up after N crashes / counter reset after 10 min | ✅ give-up / 🟡 reset | Test `mc-panel/tests/automation.rs::crash_loop_gives_up_and_alerts`: a script that exits 3 as the server process, max 2 restarts, 1 s backoff → crashes 1 and 2 restart ("Restarting in 1s"), crash 3 → status `crashed`, no further restart, critical alert "gave up after repeated crashes". The 10-minute counter reset is still code-read only |
 | Panel SIGTERM stops all servers gracefully | ✅ | panel.log: "ja/ra: stopped via management protocol" (twice) |
 | Live console (WebSocket) + command + output | ✅ | Playwright: console tab streams lines; `say hello from the UI` → `[Server] hello from the UI` appeared |
 | Console via REST | ✅ | `GET /console`, `POST /command` |
 | Alerts: TPS low, memory, disk, crash, player join | ✅ | thresholds set via PATCH (tps 25/2 samples, memory 10 MB, disk huge) → `tps_low`, `memory_high`, `disk_low`, `crash`, `player_join` alerts, each delivered to the webhook listener |
-| Alerts: player leave, job failed, backup failed | 🟡 | same code path as join / `run_and_record`; not triggered live |
+| Alerts: player leave, job failed, backup failed | ✅ | `automation.rs::player_leave_alert` (the `players/left` notification as the RPC client delivers it; opt-in respected), `::failed_job_and_failed_backup_alert` (command job run-now on a stopped server → `job_failed`; backup job into a read-only backups dir → `backup_failed` "archive failed"). Webhook delivery is the shared `raise` path verified live for crash/join |
 | Scheduler: command job (6-field cron, every 10 s) | ✅ | ran repeatedly (`last_status ok`, 6 runs in console) |
 | Scheduler: restart job with warning, message job, run-now | ✅ | run-now: "stopped via management protocol; started"; "message sent" (system message delivery to clients not observed — bots don't log chat) |
 | Scheduler: invalid cron rejected | ✅ | 400 "Pattern must have between 5 and 7 fields" |
-| Scheduler: backup / pregen jobs | 🟡 | not run live (backup engine is agent B's area; pregen covered by docs) |
-| Scheduler: missed runs | 🟡 | a job whose occurrence passed while the panel was down (or that is re-enabled) runs once immediately on the next tick — no grace window; documented, not changed |
+| Scheduler: backup / pregen jobs | ✅ backup / 🟡 pregen | Backup: `automation.rs::scheduled_backups_with_retention_and_missed_runs` (see B-worlds). Pregen job kind: not run through the scheduler (the same `mcrs:pregen/start` call is tested via the API) |
+| Scheduler: missed runs | ✅ (fixed) | Misfire policy: an occurrence more than 60 s overdue (panel down, job disabled/re-enabled) is skipped — `last_status: skipped`, message "missed run skipped: due at …", audit `job.missed`, warning in panel.log; run-now unaffected. Unit test `scheduler::tests::misfire_policy_with_fake_clock`; integration in `automation.rs::scheduled_backups_with_retention_and_missed_runs` |
 | Users, roles, per-instance grants | ✅ | `run/featA/auth_check.py`: operator without grant → 404/empty list; with grant: command 200, properties 403, /users 403; viewer: console read 200, command/actions 403 |
 | 2FA setup / enable / login / recovery | ✅ | QR SVG + secret; wrong code 401; TOTP enable → 10 recovery codes; login → `mfa_required`, API 401 until step 2; replayed code rejected; recovery code works once, reuse rejected, `recovery_codes_left` 9; admin reset-2FA 200. (Fresh-code TOTP login also covered by `tests/api.rs`) |
 | Sessions list / revoke, admin revoke, disable user | ✅ | revoke other session; disabled user and revoked sessions → 401 |
