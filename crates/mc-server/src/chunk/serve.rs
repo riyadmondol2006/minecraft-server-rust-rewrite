@@ -134,13 +134,18 @@ impl Game {
                 l.light.take_changed_filters()
             };
             for (pos, sky, block) in changed {
-                let ready = match self.levels[li].chunks.get_mut(&pos) {
-                    Some(c) => {
-                        c.packet = None;
-                        c.ready
-                    }
-                    None => false,
-                };
+                // vanilla ChunkHolder.sectionLightChanged: chunks at initialize_light or later
+                // become unsaved (without this, light a neighbour added after the chunk was
+                // saved never reached the disk: dark seams at chunk borders after a reload)
+                let l = &mut self.levels[li];
+                if l.chunks.contains_key(&pos) {
+                    l.mark_dirty(pos);
+                } else if let Some(e) = l.pipeline.entries.get_mut(&pos)
+                    && matches!(e.status, crate::chunk::Status::InitLight | crate::chunk::Status::Light)
+                {
+                    e.dirty = true;
+                }
+                let ready = self.levels[li].chunks.get(&pos).is_some_and(|c| c.ready);
                 if !ready {
                     continue;
                 }

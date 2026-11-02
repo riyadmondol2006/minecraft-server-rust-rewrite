@@ -52,11 +52,18 @@ impl Level {
         marks[1] = t.elapsed();
         self.schedule_loads();
         marks[2] = t.elapsed();
-        self.schedule_generation();
-        marks[3] = t.elapsed();
+        // conversions first: they are what makes chunks sendable; scheduled after generation
+        // they starved behind terrain/decoration jobs until a joining player's whole view was
+        // decorated (first chunk after 11 s at view distance 32). Order-independent per chunk.
         self.schedule_conversions();
+        marks[3] = t.elapsed();
+        self.schedule_generation();
         marks[4] = t.elapsed();
         self.light_step();
+        // scans every pipeline entry: once a second is enough (chunks wait there for minutes)
+        if tick.is_multiple_of(20) {
+            self.compact_waiting_protos();
+        }
         marks[5] = t.elapsed();
         self.promote(tick, &mut out);
         marks[6] = t.elapsed();
@@ -73,7 +80,7 @@ impl Level {
                 })
                 .collect();
             tracing::debug!(
-                "pipeline tick {tick} {}: {:.1} ms [results, needs, loads, generation, conversions, light, promote, evict, prune] = {:?}; {} entries",
+                "pipeline tick {tick} {}: {:.1} ms [results, needs, loads, conversions, generation, light, promote, evict, prune] = {:?}; {} entries",
                 self.name,
                 marks[8].as_secs_f64() * 1000.0,
                 d,
@@ -94,8 +101,8 @@ impl Level {
         self.collect_jobs(tick, &mut out);
         if (self.pipeline.io_jobs, self.pipeline.cpu_jobs) != before {
             self.schedule_loads();
-            self.schedule_generation();
             self.schedule_conversions();
+            self.schedule_generation();
         }
         out
     }
@@ -335,15 +342,15 @@ impl Level {
             return;
         }
         let tickets = &self.pipeline.tickets;
-        let mut todo: Vec<(u8, i32, i32)> = self
+        let mut todo: Vec<(u8, u32, i32, i32)> = self
             .pipeline
             .entries
             .iter()
             .filter(|(_, e)| e.status == Status::Unknown && e.busy == Busy::No)
-            .map(|(p, _)| (tickets.level(*p).unwrap_or(u8::MAX), p.z, p.x))
+            .map(|(p, _)| (tickets.level(*p).unwrap_or(u8::MAX), tickets.player_distance(*p), p.z, p.x))
             .collect();
         todo.sort_unstable();
-        for (_, z, x) in todo {
+        for (_, _, z, x) in todo {
             if budget == 0 {
                 break;
             }
@@ -585,7 +592,9 @@ impl Level {
             for n in ring(x, 1) {
                 let e = self.pipeline.entries.get_mut(&n).expect("checked above");
                 e.busy = if n == x { Busy::Decorate } else { Busy::Held };
-                nine.push((n, e.proto.take().expect("proto present")));
+                let mut g = e.proto.take().expect("proto present");
+                g.proto.expand();
+                nine.push((n, g));
             }
             cpu -= 1;
             self.pipeline.cpu_jobs += 1;
@@ -643,7 +652,7 @@ impl Level {
     fn schedule_conversions(&mut self) {
         let mut cpu = self.cpu_budget();
         let tickets = &self.pipeline.tickets;
-        let mut todo: Vec<(i32, i32)> = self
+        let mut todo: Vec<(u32, i32, i32)> = self
             .pipeline
             .entries
             .iter()
@@ -654,10 +663,10 @@ impl Level {
                     && !self.pipeline.to_init_light.contains(p)
                     && tickets.level(**p).is_some_and(|l| l <= level::INIT_LIGHT)
             })
-            .map(|(p, _)| (p.z, p.x))
+            .map(|(p, _)| (tickets.player_distance(*p), p.z, p.x))
             .collect();
         todo.sort_unstable();
-        for (z, x) in todo {
+        for (_, z, x) in todo {
             let pos = ChunkPos::new(x, z);
             let ok = ring(pos, 1).all(|n| {
                 n == pos
@@ -680,7 +689,8 @@ impl Level {
                 continue;
             }
             cpu -= 1;
-            let g = e.proto.take().expect("proto");
+            let mut g = e.proto.take().expect("proto");
+            g.proto.expand();
             e.busy = Busy::Convert;
             self.pipeline.cpu_jobs += 1;
             let ctx = self.job_ctx();
@@ -688,6 +698,36 @@ impl Level {
             self.pool.spawn(move || {
                 let _ = tx.send(jobs::convert(&ctx, pos, g));
             });
+        }
+    }
+
+    /// Pack the blocks of proto chunks waiting in the outer rings (decorated `features` chunks
+    /// and the terrain-only neighbours around them; they wait as long as the player stays):
+    /// ≈ 196 KB → ≈ 20 KB each, ≈ 100 MB at view distance 32. Unpacked when a decoration, conversion or save takes them. Bounded per tick.
+    fn compact_waiting_protos(&mut self) {
+        const PER_PASS: usize = 48;
+        let tickets = &self.pipeline.tickets;
+        let mut n = 0;
+        for (p, e) in self.pipeline.entries.iter_mut() {
+            if n == PER_PASS {
+                break;
+            }
+            // decorated chunks of the `features` ring, and terrain chunks that are only a neighbour
+            // there (no decoration planned for them)
+            let waiting = match e.status {
+                Status::Features => true,
+                Status::Terrain => e.key.is_none(),
+                _ => false,
+            };
+            if !waiting || e.busy != Busy::No || tickets.level(*p).is_some_and(|l| l <= level::INIT_LIGHT) {
+                continue;
+            }
+            if let Some(g) = e.proto.as_mut()
+                && !g.proto.is_compact()
+            {
+                g.proto.compact();
+                n += 1;
+            }
         }
     }
 
@@ -701,7 +741,8 @@ impl Level {
             .into_iter()
             .filter(|p| self.pipeline.entries.get(p).is_some_and(|e| e.lit.is_some() && e.status == Status::Features))
             .collect();
-        ents.sort_unstable_by_key(|p| (p.z, p.x));
+        let tickets = &self.pipeline.tickets;
+        ents.sort_unstable_by_key(|p| (tickets.player_distance(*p), p.z, p.x));
         let fulls: Vec<(ChunkPos, bool)> =
             std::mem::take(&mut self.pipeline.full_light_pending).into_iter().filter(|(p, _)| self.chunks.contains_key(p)).collect();
         let started = std::time::Instant::now();
@@ -722,19 +763,29 @@ impl Level {
                 || l.pipeline.entries.get(&n).is_some_and(|e| matches!(e.status, Status::InitLight | Status::Light))
         };
         let tickets = &self.pipeline.tickets;
+        // full chunks at `initialized` (loaded unlit from disk): scanned only while some may exist
+        let fulls_initialized: Vec<ChunkPos> = if self.full_initialized_hint {
+            let v: Vec<ChunkPos> = self.chunks.iter().filter(|(_, c)| c.light == ChunkLight::Initialized).map(|(p, _)| *p).collect();
+            if v.is_empty() {
+                self.full_initialized_hint = false;
+            }
+            v
+        } else {
+            Vec::new()
+        };
         let mut batch: Vec<ChunkPos> = self
             .pipeline
             .entries
             .iter()
             .filter(|(p, e)| e.status == Status::InitLight && tickets.level(**p).is_some_and(|l| l <= level::FULL))
             .map(|(p, _)| *p)
-            .chain(self.chunks.iter().filter(|(_, c)| c.light == ChunkLight::Initialized).map(|(p, _)| *p))
+            .chain(fulls_initialized)
             .filter(|p| ring(*p, 1).all(|n| initialized(self, n)))
             .collect();
         if batch.is_empty() {
             return;
         }
-        batch.sort_unstable_by_key(|p| (p.z, p.x));
+        batch.sort_unstable_by_key(|p| (tickets.player_distance(*p), p.z, p.x));
         // bounded work per tick: sub-batches sized from the measured cost per chunk so the step
         // ends within its budget (a 16-chunk batch is ≈ 100k queue entries ≈ 15 ms in the
         // overworld); the rest waits for the next tick. Light values do not depend on how chunks
@@ -827,6 +878,9 @@ impl Level {
         for (p, lighted) in fulls {
             if let Some(c) = self.chunks.get_mut(p) {
                 c.light = if *lighted { ChunkLight::Lit } else { ChunkLight::Initialized };
+                if !*lighted {
+                    self.full_initialized_hint = true;
+                }
                 crate::light::strip_section_light(&mut c.data.chunk);
             }
         }
@@ -884,7 +938,8 @@ impl Level {
                     && ring(*p, 1).all(|n| self.chunks.get(&n).is_some_and(|c| c.light == ChunkLight::Lit))
             })
             .collect();
-        v.sort_unstable_by_key(|p| (p.z, p.x));
+        let tickets = &self.pipeline.tickets;
+        v.sort_unstable_by_key(|p| (tickets.player_distance(*p), p.z, p.x));
         v
     }
 

@@ -486,20 +486,18 @@ fn player_close_for_spawning(ctx: &Ctx, i: usize, cp: ChunkPos) -> bool {
 }
 
 impl SpawnState {
-    fn players_near(&mut self, ctx: &Ctx, cp: ChunkPos) -> Vec<usize> {
-        self.players_near
-            .entry(cp)
-            .or_insert_with(|| ctx.level_players().filter(|&i| player_close_for_spawning(ctx, i, cp)).collect())
-            .clone()
+    /// vanilla LocalMobCapCalculator.getPlayersNear (memoized per chunk; borrowed, not cloned)
+    fn players_near<'a>(near: &'a mut HashMap<ChunkPos, Vec<usize>>, ctx: &Ctx, cp: ChunkPos) -> &'a [usize] {
+        near.entry(cp).or_insert_with(|| ctx.level_players().filter(|&i| player_close_for_spawning(ctx, i, cp)).collect())
     }
     fn add_mob_local(&mut self, ctx: &Ctx, cp: ChunkPos, ci: usize) {
-        for p in self.players_near(ctx, cp) {
+        for &p in Self::players_near(&mut self.players_near, ctx, cp) {
             self.player_counts.entry(p).or_insert([0; 8])[ci] += 1;
         }
     }
     fn can_spawn_local(&mut self, ctx: &Ctx, cat: Category, cp: ChunkPos) -> bool {
         let ci = cat_index(cat);
-        for p in self.players_near(ctx, cp) {
+        for &p in Self::players_near(&mut self.players_near, ctx, cp) {
             match self.player_counts.get(&p) {
                 None => return true,
                 Some(c) if c[ci] < cat.max => return true,

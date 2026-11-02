@@ -1350,6 +1350,19 @@ impl LevelLight {
         self.cols.len()
     }
 
+    /// Light layers held (diagnostics): `[block, sky]` × (with a 2 KiB array, without one).
+    pub fn layer_stats(&self) -> [(usize, usize); 2] {
+        let mut out = [(0, 0); 2];
+        for c in self.cols.values() {
+            for (l, o) in out.iter_mut().enumerate() {
+                for d in c.layers[l].iter().flatten() {
+                    if d.raw().is_some() { o.0 += 1 } else { o.1 += 1 }
+                }
+            }
+        }
+        out
+    }
+
     /// Remove every trace of a column (sources, flags, queued data, layers, states) without
     /// touching neighbours. Used by the parallel tile driver; not a vanilla operation.
     pub(crate) fn take_column(&mut self, cx: i32, cz: i32) -> Option<ColumnHandle> {

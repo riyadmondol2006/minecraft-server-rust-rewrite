@@ -164,6 +164,14 @@ impl<T: TickType> ChunkTicks<T> {
 #[derive(Debug)]
 pub struct LevelTicks<T: TickType> {
     containers: HashMap<ChunkPos, ChunkTicks<T>>,
+    /// Earliest trigger tick of every non-empty container, sorted (vanilla
+    /// `nextTickForContainer`): `collect` visits only due containers instead of peeking all of
+    /// them (1.2–2.3 ms per tick with nothing due at view distance 32).
+    heads: BTreeSet<(i64, i32, i32)>,
+    head_of: HashMap<ChunkPos, i64>,
+    /// Due containers whose chunk could not tick (outside the simulation distance): left out of
+    /// `heads` until [`Self::unpark_all`] (the ticking chunks changed) or their head changes.
+    parked: HashSet<ChunkPos>,
     /// Ticks loaded from chunks whose type is unknown to this server (kept verbatim).
     raw_unknown: HashMap<ChunkPos, Vec<Compound>>,
     /// vanilla `toRunThisTickSet` (UNIQUE_TICK_HASH: type + position) while ticks run
@@ -172,11 +180,45 @@ pub struct LevelTicks<T: TickType> {
 
 impl<T: TickType> Default for LevelTicks<T> {
     fn default() -> Self {
-        LevelTicks { containers: HashMap::new(), raw_unknown: HashMap::new(), to_run_this_tick: HashSet::new() }
+        LevelTicks {
+            containers: HashMap::new(),
+            heads: BTreeSet::new(),
+            head_of: HashMap::new(),
+            parked: HashSet::new(),
+            raw_unknown: HashMap::new(),
+            to_run_this_tick: HashSet::new(),
+        }
     }
 }
 
 impl<T: TickType> LevelTicks<T> {
+    /// The set of chunks that can tick changed: re-check every parked container.
+    pub fn unpark_all(&mut self) {
+        for cp in std::mem::take(&mut self.parked) {
+            if let Some(&h) = self.head_of.get(&cp) {
+                self.heads.insert((h, cp.x, cp.z));
+            }
+        }
+    }
+
+    /// Re-index `cp` after its container changed.
+    fn update_head(&mut self, cp: ChunkPos) {
+        let new = self.containers.get(&cp).and_then(|c| c.queue.first().map(|k| k.0));
+        let old = self.head_of.get(&cp).copied();
+        if old == new {
+            return;
+        }
+        if let Some(o) = old {
+            self.heads.remove(&(o, cp.x, cp.z));
+            self.head_of.remove(&cp);
+        }
+        self.parked.remove(&cp);
+        if let Some(n) = new {
+            self.heads.insert((n, cp.x, cp.z));
+            self.head_of.insert(cp, n);
+        }
+    }
+
     /// vanilla: addContainer + LevelChunkTicks(pendingTicks).unpack(gameTime) — sub-tick orders
     /// of loaded ticks are `-n .. -1` in list order (before anything scheduled live).
     pub fn load_chunk(&mut self, pos: ChunkPos, saved: &List, game_time: i64) {
@@ -209,6 +251,7 @@ impl<T: TickType> LevelTicks<T> {
             });
         }
         self.containers.insert(pos, c);
+        self.update_head(pos);
         if !unknown.is_empty() {
             tracing::warn!("unimplemented: {} scheduled ticks of unknown type in chunk {pos} kept verbatim", unknown.len());
             self.raw_unknown.insert(pos, unknown);
@@ -239,6 +282,8 @@ impl<T: TickType> LevelTicks<T> {
 
     pub fn unload_chunk(&mut self, pos: ChunkPos) {
         self.containers.remove(&pos);
+        self.update_head(pos);
+        self.parked.remove(&pos);
         self.raw_unknown.remove(&pos);
     }
 
@@ -246,7 +291,13 @@ impl<T: TickType> LevelTicks<T> {
     pub fn schedule(&mut self, t: ScheduledTick<T>) -> bool {
         let cp = ChunkPos::new(t.pos.x >> 4, t.pos.z >> 4);
         match self.containers.get_mut(&cp) {
-            Some(c) => c.schedule(t),
+            Some(c) => {
+                let added = c.schedule(t);
+                if added {
+                    self.update_head(cp);
+                }
+                added
+            }
             None => {
                 tracing::debug!("Trying to schedule tick in not loaded position {:?}", t.pos);
                 false
@@ -275,12 +326,19 @@ impl<T: TickType> LevelTicks<T> {
         // containersToTick: due containers ordered by CONTAINER_DRAIN_ORDER (INTRA_TICK order of
         // their heads; vanilla's heap breaks equal heads arbitrarily, mcrs by chunk position)
         let mut queue: BTreeSet<(TickPriority, i64, ChunkPos)> = BTreeSet::new();
-        for (cp, c) in &self.containers {
-            if let Some(t) = c.peek()
-                && t.trigger_tick <= current_tick
-                && can_tick(*cp)
-            {
-                queue.insert((t.priority, t.sub_tick_order, *cp));
+        let due: Vec<ChunkPos> = self.heads.range(..=(current_tick, i32::MAX, i32::MAX)).map(|&(_, x, z)| ChunkPos::new(x, z)).collect();
+        let mut polled: Vec<ChunkPos> = Vec::with_capacity(due.len());
+        for cp in due {
+            if !can_tick(cp) {
+                if let Some(&h) = self.head_of.get(&cp) {
+                    self.heads.remove(&(h, cp.x, cp.z));
+                }
+                self.parked.insert(cp);
+                continue;
+            }
+            if let Some(t) = self.containers.get(&cp).and_then(|c| c.peek()) {
+                queue.insert((t.priority, t.sub_tick_order, cp));
+                polled.push(cp);
             }
         }
         let intra = |t: &ScheduledTick<T>| (t.priority, t.sub_tick_order);
@@ -306,6 +364,9 @@ impl<T: TickType> LevelTicks<T> {
             {
                 queue.insert((n.priority, n.sub_tick_order, cp));
             }
+        }
+        for cp in polled {
+            self.update_head(cp);
         }
         out
     }
@@ -568,8 +629,14 @@ mod tests {
         lt.schedule(tick(s, 4, 1, 6, TickPriority::Normal, 6));
         lt.schedule(tick(s, 5, 1, 6, TickPriority::Normal, 7));
         assert_eq!(lt.collect(6, 1, |_| true).len(), 1);
-        // non-ticking chunks wait
+        // non-ticking chunks wait (parked) until the ticking chunks change
+        let pending = lt.count();
+        assert!(pending > 0);
         assert!(lt.collect(10, 10, |_| false).is_empty());
+        assert!(lt.collect(10, 10, |_| true).is_empty(), "parked until unpark_all");
+        lt.unpark_all();
+        assert_eq!(lt.collect(10, 10, |_| true).len(), pending, "every parked tick runs once its chunk ticks");
+        assert_eq!(lt.count(), 0);
     }
 
     #[test]

@@ -105,6 +105,11 @@ pub struct Level {
     pub entity_storage: Option<Arc<RegionStorage>>,
     /// Full chunks (vanilla `LevelChunk`s); gameplay sees only these.
     pub chunks: PosMap<LoadedChunk>,
+    /// Some full chunk may be at `ChunkLight::Initialized` (the light step scans the full chunks
+    /// only while this is set instead of every tick).
+    pub(crate) full_initialized_hint: bool,
+    /// The last unload pass hit its per-tick bound (more chunks wait to be unloaded).
+    pub(crate) unload_backlog: bool,
     /// Chunks below `full` (`crate::chunk`).
     pub pipeline: Pipeline,
     /// vanilla `ThreadedLevelLightEngine` (mc-light; owns all light data).
@@ -156,6 +161,9 @@ pub struct Level {
     changed_set: PosSet,
     /// Chunks within simulation distance of a player (entity ticking / block ticking).
     entity_ticking: PosSet,
+    /// `entity_ticking` sorted by (x, z), rebuilt when it changes (spawning and random ticks
+    /// iterate it twice per tick).
+    entity_ticking_sorted: Vec<ChunkPos>,
     block_ticking: PosSet,
     /// Server view distance (for entity tracking ranges).
     pub view_distance: i32,
@@ -206,6 +214,8 @@ impl Level {
             storage,
             entity_storage,
             chunks: PosMap::default(),
+            full_initialized_hint: false,
+            unload_backlog: false,
             pipeline: Pipeline::default(),
             light,
             biomes,
@@ -240,6 +250,7 @@ impl Level {
             changed_chunks: Vec::new(),
             changed_set: PosSet::default(),
             entity_ticking: PosSet::default(),
+            entity_ticking_sorted: Vec::new(),
             block_ticking: PosSet::default(),
             view_distance,
             // vanilla WorldBorder defaults: centre 0,0, size 5.9999968E7
@@ -569,7 +580,7 @@ impl Level {
     /// propagated by Chebyshev distance). Only ticking-ready chunks tick (vanilla: the chunk's
     /// holder must be at least block/entity ticking).
     pub fn update_ticking(&mut self, player_chunks: &[ChunkPos], simulation_distance: i32) {
-        self.entity_ticking.clear();
+        let before = std::mem::take(&mut self.entity_ticking);
         self.block_ticking.clear();
         let r = simulation_distance + 1;
         for c in player_chunks {
@@ -586,6 +597,14 @@ impl Level {
                     }
                 }
             }
+        }
+        // scheduled ticks parked in chunks that could not tick are re-checked when this changes
+        if self.entity_ticking != before {
+            self.block_ticks.unpark_all();
+            self.fluid_ticks.unpark_all();
+            let mut v: Vec<ChunkPos> = self.entity_ticking.iter().copied().collect();
+            v.sort_by_key(|c| (c.x, c.z));
+            self.entity_ticking_sorted = v;
         }
     }
     /// The entity-ticking chunk set (vanilla `isPositionTickingWithEntitiesLoaded`).
@@ -636,9 +655,7 @@ impl Level {
     }
     /// Entity-ticking chunks in a stable order (vanilla iterates its own ticking chunk set).
     pub fn entity_ticking_chunks(&self) -> Vec<ChunkPos> {
-        let mut v: Vec<ChunkPos> = self.entity_ticking.iter().copied().collect();
-        v.sort_by_key(|c| (c.x, c.z));
-        v
+        self.entity_ticking_sorted.clone()
     }
 
     // ---- network encoding --------------------------------------------------------------
@@ -651,7 +668,9 @@ impl Level {
         let light = crate::light::packet_light(self.light.packet_data(pos, None, None));
         let c = self.chunks.get_mut(&pos)?;
         if c.packet.is_none() {
-            c.packet = Some(Arc::new(encode_chunk(&c.data, &c.block_entities, light)));
+            let mut bytes = encode_chunk(&c.data, &c.block_entities, light);
+            bytes.shrink_to_fit();
+            c.packet = Some(Arc::new(bytes));
         }
         c.packet_used = tick;
         c.packet.clone()
@@ -679,8 +698,10 @@ impl Level {
             use rayon::prelude::*;
             lights.into_par_iter().filter_map(|(p, l)| chunks.get(&p).map(|c| (p, encode_chunk(&c.data, &c.block_entities, l)))).collect()
         });
-        for (p, bytes) in encoded {
+        for (p, mut bytes) in encoded {
             if let Some(c) = self.chunks.get_mut(&p) {
+                // the cache budget counts lengths: spare capacity would be held uncounted
+                bytes.shrink_to_fit();
                 c.packet = Some(Arc::new(bytes));
             }
         }
@@ -759,6 +780,7 @@ impl Level {
         let e = self.pipeline.entries.get(&pos)?;
         if let Some(g) = &e.proto {
             let mut g = (**g).clone();
+            g.proto.expand();
             if !self.wants_structures(pos) {
                 Self::ensure_structures_key(&mut g.extra);
             }
@@ -784,6 +806,7 @@ impl Level {
     pub(crate) fn entry_into_save(&self, pos: ChunkPos, e: crate::chunk::Entry, game_time: i64) -> Option<PendingSave> {
         if let Some(g) = e.proto {
             let mut g = *g;
+            g.proto.expand();
             if !self.wants_structures(pos) {
                 Self::ensure_structures_key(&mut g.extra);
             }
@@ -1154,6 +1177,9 @@ impl Level {
 
     /// Insert a full chunk (generated or loaded).
     pub(crate) fn insert_full(&mut self, pos: ChunkPos, data: ChunkData, dirty: bool, light: ChunkLight, tick: u64) {
+        if light == ChunkLight::Initialized {
+            self.full_initialized_hint = true;
+        }
         self.chunks.insert(
             pos,
             LoadedChunk {

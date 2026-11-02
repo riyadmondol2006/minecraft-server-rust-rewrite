@@ -1184,6 +1184,56 @@ Code: `crates/mc-server/src/chunk/` (rules and determinism argument in `chunk/mo
   pool, serialization on the workers → more glibc arenas holding freed memory); with `MALLOC_ARENA_MAX=4` 221 KiB,
   `=2` **208 KiB** (cross-team request: arena cap in `lib.rs::tune_allocator`). Not changed: packet-cache cap
   (128 MiB per level), palette storage.
+- ✅ **Join latency fix (2026-11-02).** A player joining a fresh world at view distance 32 waited **11.8 s** for the
+  first chunk (official server: 2.9 s). Cause: conversions (`features` → light) were scheduled after
+  `schedule_generation`, which filled the worker budget every tick, so no chunk became sendable until the whole view
+  was decorated. Fixed: conversions are scheduled first; loads, conversions, light and post-processing are ordered
+  by distance to the nearest player (`TicketSet::player_distance`; 0 without players, so pre-generation and the
+  oracle tests keep z-then-x); player tickets assign decoration keys ring by ring around the player
+  (`order_band`; still a pure function of the ticket sequence). Verified: `vanilla_pipeline_diff` seed 12345
+  **1,182/1,182** and seed 987654321 **1,132/1,132** chunks exact, `determinism_1_vs_8_threads`, `world_pipeline`,
+  `e2e`, `client_compat`, `qa_regressions` all pass. Measured (`run/final/vd32/run.sh`: fresh world seed 12345, one
+  bot requesting view 32, release build, shared 16-core machine), mcrs vs official 26.3 server (`-Xmx4G`):
+  first chunk **1.3 s vs 2.9 s**, full view (3,725 chunks) **24.2 s vs 60.4 s**, RSS steady **1.21 GiB vs
+  2.9 GiB** (peak 1.21 vs 3.2), CPU while idle with everything loaded **12 % vs 25 %** of one core, total CPU for the
+  4-minute session **196 s vs 413 s**, 40 vs 74 threads. TPS 20 throughout; MSPT while the view generates avg 19 ms,
+  max ≈ 45–48 ms (before the fix ≈ 10 / 33 ms: light and conversions now overlap generation instead of following
+  it; `mcrs:perf/report`: chunk pipeline avg 11.6 / max 26 ms, autosave max 17 ms). Known: mcrs keeps 4,096
+  chunks (`chunk-cache-size`) loaded after the player leaves, so RSS stays ≈ 1.17 GiB.
+- ✅ **Memory/CPU pass (2026-11-03)**, view distance 32, one idle player, seed 12345 (`run/final/vd32/exp.sh`,
+  per-phase `mcrs:perf/report`, flat `perf` profiles). Official server for reference: 2,935 MiB steady, 24.5 % of
+  a core idle. mcrs: steady RSS **1,210 → ≈ 720 MiB** (≈ 1/4 of vanilla), idle tick **6.4 → ≈ 4.2 ms**, process CPU
+  idle **≈ 12 %** (≈ 1/2 of vanilla, not yet 1/4: game thread 8.9 %, workers 2.4 %). Changes:
+  - `lib.rs spawn_memory_trimmer`: `malloc_trim(0)` on its own thread once chunk generation/loading has been quiet
+    for 10 s (glibc kept freed generation memory in worker arenas): −330 MiB. Rejected: mimalloc (RSS worse),
+    `MALLOC_ARENA_MAX=2` (−250 MiB but +45 % generation CPU).
+  - Chunk packet cache 128 → 24 MiB per level, packets `shrink_to_fit` (the cap counted lengths): −130 MiB.
+  - Waiting proto chunks of the outer rings packed into paletted sections (`ProtoChunk::compact/expand`,
+    `drive.rs compact_waiting_protos`, once a second), unpacked by decoration, conversion and saving: −40 MiB.
+  - `LevelTicks`: containers indexed by next trigger tick (vanilla `nextTickForContainer`), due containers in
+    non-ticking chunks parked until the entity-ticking set changes (`unpark_all` from `update_ticking`): block +
+    fluid ticks 2.4 ms → < 0.05 ms per idle tick (`collect` peeked all ~4,760 containers twice per tick).
+  - Palette reads/writes use magic-multiply word indices instead of two divisions (`palette.rs word_and_shift`,
+    exhaustive test against division): block reads 15.5 % → 5.5 % of the game thread.
+  - Sorted entity-ticking list cached (rebuilt when the set changes); `SpawnState::players_near` borrowed instead
+    of cloned; `unload_unneeded` every 10 ticks unless a backlog is draining; light step scans full chunks only
+    while one may be `Initialized`.
+  - Verified after all of it: `block::difftest` 387/387 ticks identical, `vanilla_pipeline_diff` 1,182/1,182 +
+    1,132/1,132, `determinism_1_vs_8_threads`, all mc-server lib/integration tests, strict clippy.
+  - Remaining idle cost: random ticks + natural spawning ≈ 2.4 ms, entities ≈ 1 ms (diffuse; Lithium-scale work).
+- ✅ **Light saved stale at chunk borders — fixed (2026-11-03)**, found by the generation review (`run/genreview/`,
+  checker `rdiff check`: air cell darker than an air neighbour − 1; 0 such cells in vanilla worlds). Light a
+  neighbour added after a chunk was saved never reached the disk (`light_tick` only dropped the packet), so worlds
+  showed dark seams at chunk borders after a reload (pre-generation: 233/529 chunks affected, player join 21/625).
+  Now `light_tick` marks changed full chunks unsaved (`Level::mark_dirty`) and `InitLight`/`Light` entries dirty
+  (vanilla `ChunkHolder.sectionLightChanged`). Verified: same scenarios 0/529 and 0/729. Worlds generated before
+  the fix keep their dark seams until relit (vanilla `--forceUpgrade --eraseCache`).
+- 🟡 Generation review leftovers (not fixed): jigsaw piece `BB` kept from NBT on load instead of recomputed from
+  the template (desert village street maxY 87 vs vanilla 69, Y extent only; `mc-worldgen/src/structure/nbt.rs`);
+  save-format extras (`Items: []` next to `LootTable`, default vault `loot_table`, missing `countdown: -1` on
+  `potent_sulfur`); one sulfur-pool pocket in chunk (−14,−2) differs under player-ring decoration order
+  (order-sensitive lake feature, unproven). Biomes, heightmaps, structure references, compaction losslessness and
+  decoration completeness verified against the official server.
 - Known gaps: `spawn` status, dragon fight, blending/`UpgradeData`, structures in superflat,
   FileFixerUpper (see above); scheduling scans all pipeline entries each tick (≈ 10–30 ms per
   tick at ~19k entries in the view-64 load, within budget but the main remaining tick cost); the cross-team items (structure manager deadlock workaround, mc-data
@@ -1574,6 +1624,10 @@ mc-skins records them as `originalValue` (the mod loses them); corrupt skin file
 ## Dashboard
 🟡 Backend + UI feature-complete for the task scope; 🔬 verified end-to-end against the official
 26.3 server. Docs: docs/panel.md, docs/panel-api.md, docs/bench-results-schema.md, docs/mcrs-toml.md.
+- ✅ Join address card (2026-11-03): instance Overview shows this-machine / LAN / public addresses with copy
+  buttons (`GET /instances/{id}/join`, `join.rs`: getifaddrs without container/VM bridges, public IP from ipify →
+  checkip.amazonaws.com, cached 10 min). Verified on the local test panel: `localhost`, `192.168.0.30`,
+  `100.121.233.30` (Tailscale), public `118.179.132.25`. Reachability of the public address is not checked.
 - ✅ Auth: setup token (no default passwords), argon2id, lockout + per-IP throttle, TOTP 2FA with
   replay protection + recovery codes, mandatory-2FA policy, HttpOnly/SameSite=Strict sessions, CSRF
   token + Origin checks (also on WebSocket), API tokens (read-only option), RBAC owner/admin/operator/
@@ -1850,6 +1904,18 @@ Crate `mc-datafix` (new; API, coverage table, quirks and reproduction in `crates
 `LICENSE-MIT`, `LICENSE-APACHE`, `CONTRIBUTING.md`, `docs/deployment.md`. Nothing here edits a crate. Everything was
 verified on a **snapshot copy** of the tree (rsync to `/tmp`, no `reference/`, no `server.jar`), because the shared
 checkout changes underneath; snapshot 1 = tree at ~00:45, snapshot 2 = tree at commit a5d81c6 + working changes.
+- ✅ **arm64 + x86_64 release tarballs (2026-11-03)** — `run/final/release/build.sh` cross-builds both targets in an
+  `ubuntu:22.04` container (`gcc-aarch64-linux-gnu`, CI's reproducible RUSTFLAGS), `package.sh` makes
+  `dist/mcrs-0.1.0-linux-{x86_64,aarch64}.tar.gz`. Both binaries need only **glibc 2.34** (Ubuntu 22.04+, Debian 12+,
+  Raspberry Pi OS bookworm 64-bit, RHEL 9); the earlier tarball was built on the Fedora host and needed 2.38.
+  Verified: aarch64 `mcrs` run under qemu in an arm64 `debian:bookworm-slim` container (`arm-smoke.sh`): starts, a bot
+  joins and receives its full view (329/329 chunks), TPS 20. Not run on real ARM hardware.
+- ✅ **No `ca-certificates` no longer blocks startup.** reqwest's platform verifier fails to build when the system
+  store is empty (minimal VPS/LXC/container images): `mcrs` exited with `mcrs.toml [skins]: cannot build HTTP client`
+  and `mcrs-panel` would panic (`Client::default()`). `mc_skins::http::build_client` falls back to the bundled Mozilla
+  roots (`webpki-root-certs`) with one warning; used by both skins clients and both panel clients. Verified in an
+  `ubuntu:22.04` container without `/etc/ssl/certs` (starts in 0.6 s, warning logged) + unit test
+  `build_client_falls_back_to_bundled_roots`.
 - ✅ Release build `cargo build --release --locked -p mc-server -p mc-panel` (fat LTO, `-C strip=symbols`,
   `--build-id=none`, `--remap-path-prefix` for workspace/cargo/rustup): ~5 min on 16 cores; `mcrs` 15 MB, `mcrs-panel`
   17 MB. `mcrs --help` and a start with the repo's `server.jar` (flat world, port 25740): `Done (0.8s)`, TCP accepts,

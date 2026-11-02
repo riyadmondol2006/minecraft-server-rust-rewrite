@@ -81,6 +81,10 @@ impl<C> Columns<C> {
     pub fn len(&self) -> usize {
         self.slab.len()
     }
+    /// Every column (diagnostics).
+    pub fn values(&self) -> impl Iterator<Item = &C> + '_ {
+        self.slab.iter().map(|(_, c)| c)
+    }
     /// Remove and return every column.
     pub fn drain(&mut self) -> impl Iterator<Item = (i64, C)> + '_ {
         self.index.clear();

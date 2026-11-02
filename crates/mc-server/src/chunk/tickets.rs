@@ -42,6 +42,18 @@ impl Ticket {
     pub fn level_at(&self, p: ChunkPos) -> u32 {
         self.level as u32 + self.distance(p) as u32
     }
+    /// Second decoration-key component: the Chebyshev ring around the centre for player
+    /// tickets, `band` otherwise (see [`TicketSet::key_for`]).
+    fn order_band(&self, p: ChunkPos) -> i32 {
+        match self.owner {
+            Owner::Player(_) => {
+                let cx = ((self.x0 as i64 + self.x1 as i64) >> 1) as i32;
+                let cz = ((self.z0 as i64 + self.z1 as i64) >> 1) as i32;
+                p.x.abs_diff(cx).max(p.z.abs_diff(cz)).min(i32::MAX as u32) as i32
+            }
+            _ => self.band,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -103,9 +115,26 @@ impl TicketSet {
         &self.levels
     }
 
+    /// Processing priority of `p` for order-independent pipeline steps (loads, conversions,
+    /// light, post-processing): Chebyshev distance to the nearest player, so a joining player's
+    /// own chunks come first (vanilla prioritises by distance too). 0 without players, which
+    /// keeps the z-then-x order of pre-generation and the oracle tests.
+    pub fn player_distance(&self, p: ChunkPos) -> u32 {
+        self.list.iter().filter(|t| matches!(t.owner, Owner::Player(_))).map(|t| t.order_band(p) as u32).min().unwrap_or(0)
+    }
+
     /// Decoration key of `p`: the oldest ticket (by sequence) that needs `p` decorated.
+    /// Player tickets order their chunks by ring around the player (then z, x), so the chunks
+    /// a joining player stands in decorate first; a z-then-x order over the whole view made
+    /// the centre wait for half the view (first chunk after 12 s at view distance 32).
+    /// Pre-generation and forced tickets keep `band` (z-then-x, the worldgen oracle order).
     pub fn key_for(&self, p: ChunkPos) -> Option<Key> {
-        self.list.iter().filter(|t| t.level_at(p) <= level::FEATURES as u32).map(|t| (t.seq, t.band)).min().map(|(s, b)| (s, b, p.z, p.x))
+        self.list
+            .iter()
+            .filter(|t| t.level_at(p) <= level::FEATURES as u32)
+            .map(|t| (t.seq, t.order_band(p)))
+            .min()
+            .map(|(s, b)| (s, b, p.z, p.x))
     }
 }
 
@@ -136,5 +165,22 @@ mod tests {
         assert_eq!(s.key_for(ChunkPos::new(13, 0)), None);
         assert_eq!(s.key_for(ChunkPos::new(6, 0)).map(|k| k.0), Some(1), "oldest ticket wins");
         assert!(!s.set(vec![t(level::FULL, 10, 0, 10, 0, 2), t(level::PLAYER, -2, -2, 2, 2, 1)]), "order-insensitive");
+    }
+
+    #[test]
+    fn player_keys_go_outward_from_the_player() {
+        let mut s = TicketSet::default();
+        let player =
+            Ticket { owner: Owner::Player(7), seq: 1, band: 0, level: level::PLAYER, x0: 5 - 32, z0: -9 - 32, x1: 5 + 32, z1: -9 + 32 };
+        s.set(vec![player]);
+        let key = |x, z| s.key_for(ChunkPos::new(x, z)).unwrap();
+        assert_eq!(key(5, -9), (1, 0, -9, 5), "the player's own chunk decorates first");
+        assert!(key(6, -8) < key(5, -41), "ring 1 before the far edge of the view");
+        assert!(key(4, -10) < key(6, -8), "within a ring: z then x");
+        assert_eq!(key(5 + 35, -9).1, 35, "the features ring beyond the view");
+        // pre-generation keeps z-then-x
+        let mut s = TicketSet::default();
+        s.set(vec![t(level::FULL, -4, -4, 4, 4, 1)]);
+        assert!(s.key_for(ChunkPos::new(4, -4)).unwrap() < s.key_for(ChunkPos::new(0, 0)).unwrap());
     }
 }

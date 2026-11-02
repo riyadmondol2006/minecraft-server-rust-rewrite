@@ -35,7 +35,7 @@ pub mod ticks;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use tracing::{error, info, warn};
@@ -167,6 +167,41 @@ fn load_favicon(dir: &Path) -> Option<String> {
     Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
+/// Give memory freed by world generation back to the OS. glibc keeps it in the worker threads'
+/// arenas (~250 MB of a 1.2 GB RSS after a view-distance-32 join). `malloc_trim` runs on its own
+/// thread, only once generation and loading have been quiet for 10 s (no contention with the
+/// workers' arena locks) and otherwise at most every 5 minutes (unloads free memory too).
+fn spawn_memory_trimmer(metrics: Arc<metrics::Metrics>) {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        use std::sync::atomic::Ordering::Relaxed;
+        let activity = move || metrics.chunks_generated.load(Relaxed) + metrics.chunks_loaded_from_disk.load(Relaxed);
+        let spawned = std::thread::Builder::new().name("mcrs-trim".into()).spawn(move || {
+            let (mut seen, mut quiet_since, mut trimmed_at) = (activity(), Instant::now(), Instant::now());
+            let mut dirty = false;
+            loop {
+                std::thread::sleep(Duration::from_secs(2));
+                let now = activity();
+                if now != seen {
+                    (seen, quiet_since, dirty) = (now, Instant::now(), true);
+                    continue;
+                }
+                let quiet = quiet_since.elapsed() >= Duration::from_secs(10);
+                if quiet && (dirty || trimmed_at.elapsed() >= Duration::from_secs(300)) {
+                    // SAFETY: malloc_trim only releases free heap pages; it is thread-safe.
+                    unsafe { libc::malloc_trim(0) };
+                    (dirty, trimmed_at) = (false, Instant::now());
+                }
+            }
+        });
+        if let Err(e) = spawned {
+            warn!("memory trimmer not started: {e}");
+        }
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    drop(metrics);
+}
+
 /// glibc raises its mmap threshold dynamically after large frees, after which ~200 KB proto
 /// chunks (generation churns through one per chunk) are carved from the arenas and kept there:
 /// a view-distance-64 load ended at ~5 GB RSS. A fixed threshold returns them to the OS on free
@@ -253,6 +288,7 @@ pub fn run(opts: Options) -> anyhow::Result<()> {
     let source: Arc<dyn mc_registry::ResourceSource> = Arc::from(source);
     let game = game::Game::new(shared.clone(), rx, threads, source.clone())?;
     register_crash_hooks(&shared);
+    spawn_memory_trimmer(shared.metrics.clone());
     drop(source);
     runtime.spawn(net::run_listener(shared.clone(), listener));
     game::admin::install(&shared, runtime.handle().clone())?; // skins/admin integration

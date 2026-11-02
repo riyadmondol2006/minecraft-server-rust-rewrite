@@ -134,6 +134,9 @@ pub struct ProtoChunk {
     pub block_ticks: Vec<ScheduledTick>,
     pub fluid_ticks: Vec<ScheduledTick>,
     pub entities: Vec<GenEntity>,
+    /// `blocks` packed per section while the chunk waits at the edge of the loaded area
+    /// ([`Self::compact`]); `blocks` is empty meanwhile.
+    packed: Option<Box<[BlockContainer]>>,
 }
 
 #[inline(always)]
@@ -142,6 +145,32 @@ fn is_air(s: BlockState) -> bool {
 }
 
 impl ProtoChunk {
+    /// Pack the block array into paletted sections (≈ 196 KB → ≈ 20 KB in the overworld) while
+    /// the chunk waits; [`Self::expand`] restores it exactly. Not a vanilla operation.
+    pub fn compact(&mut self) {
+        if self.packed.is_some() || self.blocks.is_empty() {
+            return;
+        }
+        let secs: Box<[BlockContainer]> = self.blocks.chunks(4096).map(|v| BlockContainer::from_values(v, BlockState::COUNT)).collect();
+        self.packed = Some(secs);
+        self.blocks = Vec::new();
+    }
+
+    /// Undo [`Self::compact`] (no-op if not packed).
+    pub fn expand(&mut self) {
+        if let Some(secs) = self.packed.take() {
+            let mut v = Vec::with_capacity(secs.len() * 4096);
+            for s in secs.iter() {
+                v.extend(s.to_values());
+            }
+            self.blocks = v;
+        }
+    }
+
+    pub fn is_compact(&self) -> bool {
+        self.packed.is_some()
+    }
+
     pub fn new(pos: ChunkPos, min_y: i32, height: i32) -> Self {
         let n = (height as usize) * 256;
         let sections = (height / 16) as usize;
@@ -160,6 +189,7 @@ impl ProtoChunk {
             block_ticks: Vec::new(),
             fluid_ticks: Vec::new(),
             entities: Vec::new(),
+            packed: None,
         }
     }
 
@@ -180,6 +210,7 @@ impl ProtoChunk {
             block_ticks: Vec::new(),
             fluid_ticks: Vec::new(),
             entities: Vec::new(),
+            packed: None,
         }
     }
 
@@ -459,5 +490,36 @@ impl ProtoChunk {
     /// Heightmap values as absolute first-available y (for differential tests).
     pub fn heightmap_values(&self, t: Hm) -> Option<[i32; 256]> {
         self.heightmaps[t as usize].as_deref().copied()
+    }
+}
+
+#[cfg(test)]
+mod compact_tests {
+    use super::*;
+
+    #[test]
+    fn compact_expand_round_trip_is_exact() {
+        let mut p = ProtoChunk::new(ChunkPos::new(3, -7), -64, 384);
+        let states = [BlockState::AIR, BlockState(1), BlockState(9), BlockState(BlockState::COUNT as u16 - 1)];
+        for i in 0..p.blocks.len() {
+            // mixed sections: uniform, few-valued and noisy ones
+            let v = if i < 4096 {
+                1
+            } else if i < 3 * 4096 {
+                (i % 3) as u16
+            } else {
+                ((i * 2_654_435_761usize) >> 7) as u16 % 4
+            };
+            p.blocks[i] = states[v as usize].0;
+        }
+        let before = p.blocks.clone();
+        p.compact();
+        assert!(p.is_compact() && p.blocks.is_empty());
+        p.compact(); // idempotent
+        p.expand();
+        assert!(!p.is_compact());
+        assert_eq!(p.blocks, before);
+        p.expand(); // no-op
+        assert_eq!(p.blocks, before);
     }
 }

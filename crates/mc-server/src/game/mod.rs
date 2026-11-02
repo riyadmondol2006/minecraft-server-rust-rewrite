@@ -52,8 +52,10 @@ pub const TICK: Duration = Duration::from_millis(50);
 const AUTOSAVE_TICKS: u64 = 6000;
 /// Minimum ticks a chunk stays loaded after no ticket reaches it (then `chunk-cache-size` applies).
 const UNLOAD_GRACE_TICKS: u64 = 100;
-/// Encoded chunk packets kept for re-sending (shared by all players), per level.
-const PACKET_CACHE_BYTES: usize = 128 << 20;
+/// Encoded chunk packets kept for re-sending (shared by all players), per level. ≈ 700 chunks
+/// (≈ 33 KB each uncompressed): enough for players near each other; re-encoding is cheap and
+/// parallel. 128 MiB held ≈ 160 MiB at view distance 32 (13 % of the server's memory).
+const PACKET_CACHE_BYTES: usize = 24 << 20;
 /// Full chunks unloaded (saved and dropped) per level and tick at most.
 const UNLOAD_PER_TICK: usize = 24;
 /// How often finished chunk jobs are collected between ticks.
@@ -1044,7 +1046,12 @@ impl Game {
         let trim = self.tick.is_multiple_of(20);
         for level in &mut self.levels {
             // a bounded number per tick (saving snapshots costs tick time)
-            level.unload_unneeded(self.tick, UNLOAD_GRACE_TICKS, cache, game_time, UNLOAD_PER_TICK);
+            // it scans and sorts all loaded chunks: every tick while a backlog is being unloaded,
+            // otherwise every 10 ticks (unloads shift by < 0.5 s against the 100-tick grace)
+            if level.unload_backlog || self.tick.is_multiple_of(10) {
+                let n = level.unload_unneeded(self.tick, UNLOAD_GRACE_TICKS, cache, game_time, UNLOAD_PER_TICK).len();
+                level.unload_backlog = n == UNLOAD_PER_TICK;
+            }
             if trim {
                 level.trim_packet_cache(PACKET_CACHE_BYTES);
             }

@@ -42,26 +42,57 @@ fn longs_for(bits: u8, entries: usize) -> usize {
     entries.div_ceil(per_long)
 }
 
+/// `(64 / bits, ⌊2^32 / (64 / bits)⌋ + 1)` per bit width: word index by multiply-shift instead of
+/// two integer divisions on every block read (vanilla `SimpleBitStorage` uses magic constants
+/// too). Exact for indices < 2^16: the rounding error `i·e / 2^32 < 2^-16` stays below
+/// `1 / per` (per ≤ 64), so the floor never crosses an integer.
+const PACK: [(u32, u64); 65] = {
+    let mut t = [(1u32, 0u64); 65];
+    let mut b = 1;
+    while b <= 64 {
+        let per = 64 / b as u32;
+        t[b] = (per, (1u64 << 32) / per as u64 + 1);
+        b += 1;
+    }
+    t
+};
+
+#[inline(always)]
+fn word_and_shift(bits: u8, i: usize) -> (usize, usize) {
+    let (per, magic) = PACK[bits as usize];
+    debug_assert!(i < 1 << 16);
+    let q = ((i as u64 * magic) >> 32) as u32;
+    let r = i as u32 - q * per;
+    (q as usize, r as usize * bits as usize)
+}
+
 #[inline]
 fn get_packed(data: &[u64], bits: u8, i: usize) -> u16 {
-    let per = 64 / bits as usize;
-    let word = data[i / per];
-    let shift = (i % per) * bits as usize;
+    let (w, shift) = word_and_shift(bits, i);
+    let word = data[w];
     ((word >> shift) & ((1u64 << bits) - 1)) as u16
 }
 
 #[inline]
 fn set_packed(data: &mut [u64], bits: u8, i: usize, v: u16) {
-    let per = 64 / bits as usize;
-    let shift = (i % per) * bits as usize;
+    let (wi, shift) = word_and_shift(bits, i);
     let mask = ((1u64 << bits) - 1) << shift;
-    let w = &mut data[i / per];
+    let w = &mut data[wi];
     *w = (*w & !mask) | ((v as u64) << shift);
 }
 
 impl<const AXIS_BITS: u32> PalettedContainer<AXIS_BITS> {
     pub const ENTRIES: usize = 1 << (AXIS_BITS * 3);
     const IS_BLOCKS: bool = AXIS_BITS == 4;
+
+    /// Heap bytes held by this container (diagnostics).
+    pub fn heap_bytes(&self) -> usize {
+        match &self.storage {
+            Storage::Single(_) => 0,
+            Storage::Indirect { palette, data, .. } => palette.capacity() * 2 + data.len() * 8,
+            Storage::Direct { data, .. } => data.len() * 8,
+        }
+    }
 
     pub const fn new(value: u16) -> Self {
         PalettedContainer { storage: Storage::Single(value) }
@@ -341,6 +372,16 @@ impl<const AXIS_BITS: u32> PalettedContainer<AXIS_BITS> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn magic_word_index_matches_division() {
+        for bits in 1u8..=16 {
+            let per = 64 / bits as usize;
+            for i in 0..(1usize << 16) {
+                assert_eq!(super::word_and_shift(bits, i), (i / per, (i % per) * bits as usize), "bits {bits} i {i}");
+            }
+        }
+    }
+
     use super::*;
     const G: usize = 35723;
 
