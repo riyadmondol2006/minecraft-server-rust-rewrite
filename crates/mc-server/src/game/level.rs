@@ -781,6 +781,30 @@ impl Level {
         Some(PendingSave::Data(Arc::new(d)))
     }
 
+    /// [`Self::entry_snapshot`] of an entry that was removed from the pipeline: moves the chunk
+    /// instead of copying it (eviction).
+    pub(crate) fn entry_into_save(&self, pos: ChunkPos, e: crate::chunk::Entry, game_time: i64) -> Option<PendingSave> {
+        if let Some(g) = e.proto {
+            let mut g = *g;
+            if !self.wants_structures(pos) {
+                Self::ensure_structures_key(&mut g.extra);
+            }
+            g.extra.insert("LastUpdate".into(), Tag::Long(game_time));
+            return Some(PendingSave::Proto(Arc::new(g)));
+        }
+        let mut d = *e.lit?;
+        let lit = e.status >= Status::Light;
+        if e.status >= Status::InitLight {
+            crate::light::apply_saved_light(&mut d, self.light.saved_sections(pos), lit);
+            d.chunk.status = if lit { mc_world::ChunkStatus::Light } else { mc_world::ChunkStatus::InitializeLight };
+        }
+        if !self.wants_structures(pos) {
+            Self::ensure_structures_key(&mut d.raw_extra);
+        }
+        d.chunk.last_update = game_time;
+        Some(PendingSave::Data(Arc::new(d)))
+    }
+
     /// Entity records of a chunk (vanilla EntityStorage.storeEntities input).
     fn entity_records(&self, pos: ChunkPos) -> Vec<Compound> {
         self.entities.in_chunk(pos).into_iter().filter_map(|h| self.entities.get(h)).filter_map(crate::entity::persist::save).collect()

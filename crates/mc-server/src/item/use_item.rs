@@ -5,9 +5,10 @@
 //! stews, consume effects, use remainders, `item_used` stat), equipment swapping (armor,
 //! elytra), shields / spyglasses / goat horns (use state), written books, knowledge books.
 //!
-//! Projectile items (bow, crossbow, trident, snowball, egg, ender pearl, ender eye, splash /
-//! lingering potions, experience bottles, fireworks, wind charges) need entity types that do not
-//! exist yet: their use answers `PASS` and logs `unimplemented:` once (the item is not consumed).
+//! Thrown items (snowballs, eggs, ender pearls, splash / lingering potions, experience bottles)
+//! spawn `entity::types::thrown` projectiles; bows are `entity::projectiles`. Projectile items
+//! whose entities do not exist yet answer `PASS` and log `unimplemented:` once (the item is not
+//! consumed).
 //!
 //! The use state (`useItem`, `useItemRemaining`) lives here per player; agent A's
 //! `PlayerCombat::using_item` (hand, elapsed ticks) is kept in sync for shields and the living
@@ -592,7 +593,16 @@ pub fn use_item(ctx: &mut Ctx, player: usize, main_hand: bool) -> InteractionRes
         return InteractionResult::Pass;
     }
     let (old_count, old_damage) = (stack.count, stack.damage_value());
+    // vanilla ItemStack.use: instantly used items get applyAfterUseComponentSideEffects
+    // (use_remainder, use_cooldown) on success
+    let instantly = use_duration(&stack) <= 0;
     let (result, transformed) = item_use(ctx, player, main_hand, &stack);
+    let transformed = if instantly && matches!(result, InteractionResult::Success | InteractionResult::SuccessServer | InteractionResult::Consume) {
+        let base = transformed.unwrap_or_else(|| hand_item(ctx, player, main_hand));
+        Some(after_use_side_effects(ctx, player, base, &stack))
+    } else {
+        transformed
+    };
     let result_stack = match (result.consumes_action() && result != InteractionResult::Fail, transformed) {
         (true, Some(t)) => t,
         _ => hand_item(ctx, player, main_hand),
@@ -631,16 +641,36 @@ fn item_use(ctx: &mut Ctx, player: usize, main_hand: bool, stack: &ItemStack) ->
     if class(stack, "BottleItem") {
         return crate::item::bucket::use_bottle(ctx, player, main_hand, stack);
     }
-    // projectile items: their entities are not implemented yet
+    // thrown item projectiles (entity::types::thrown)
+    {
+        use crate::entity::types::thrown::ThrownKind;
+        let throwable = [
+            ("SnowballItem", ThrownKind::Snowball, "minecraft:entity.snowball.throw", sound_source::NEUTRAL, 0.0f32, 1.5f32),
+            ("EggItem", ThrownKind::Egg, "minecraft:entity.egg.throw", sound_source::PLAYERS, 0.0, 1.5),
+            ("EnderpearlItem", ThrownKind::EnderPearl, "minecraft:entity.ender_pearl.throw", sound_source::NEUTRAL, 0.0, 1.5),
+            ("SplashPotionItem", ThrownKind::SplashPotion, "minecraft:entity.splash_potion.throw", sound_source::PLAYERS, -20.0, 0.5),
+            ("LingeringPotionItem", ThrownKind::LingeringPotion, "minecraft:entity.lingering_potion.throw", sound_source::NEUTRAL, -20.0, 0.5),
+            ("ExperienceBottleItem", ThrownKind::ExperienceBottle, "minecraft:entity.experience_bottle.throw", sound_source::NEUTRAL, -20.0, 0.7),
+        ];
+        for (c, kind, sound, source, y_offset, pow) in throwable {
+            if class(stack, c) {
+                // vanilla <Item>.use: throw sound (level random), spawnProjectileFromRotation,
+                // ITEM_USED stat, consume one
+                let pitch = 0.4 / (ctx.level.random.next_float() * 0.4 + 0.8);
+                let at = ctx.players[player].pos;
+                ctx.play_sound(None, at, sound, source, 0.5, pitch);
+                crate::entity::types::thrown::throw_from_player(ctx, player, kind, stack, y_offset, pow, 1.0);
+                crate::advancement::stats::award(ctx, player, "minecraft:used", stack.item_name(), 1);
+                consume_held(ctx, player, main_hand, 1);
+                return (InteractionResult::Success, None);
+            }
+        }
+    }
+    // projectile items whose entities are not implemented yet
     for (c, what) in [
         ("CrossbowItem", "crossbows (arrow entities)"),
         ("TridentItem", "tridents (thrown trident entities)"),
-        ("SnowballItem", "snowballs (projectile entities)"),
-        ("EggItem", "eggs (projectile entities)"),
-        ("EnderpearlItem", "ender pearls (projectile entities)"),
         ("EnderEyeItem", "eyes of ender (entity + structure locate)"),
-        ("ThrowablePotionItem", "splash/lingering potions (projectile entities)"),
-        ("ExperienceBottleItem", "experience bottles (projectile entities)"),
         ("FireworkRocketItem", "fireworks (rocket entities)"),
         ("WindChargeItem", "wind charges (projectile entities)"),
         ("FishingRodItem", "fishing rods (bobber entities)"),
@@ -718,9 +748,8 @@ fn item_use(ctx: &mut Ctx, player: usize, main_hand: bool, stack: &ItemStack) ->
             start_using(ctx, player, main_hand);
             return (InteractionResult::Consume, None);
         }
-        let before = stack.clone();
+        // the after-use side effects are applied by `use_item` (vanilla ItemStack.use)
         let out = on_consume(ctx, player, main_hand, stack.clone(), &c);
-        let out = after_use_side_effects(ctx, player, out, &before);
         return (InteractionResult::Consume, Some(out));
     }
     if let Some(eq) = stack.component("minecraft:equippable").map(|t| crate::item::json_nbt::nbt_to_json(&t))

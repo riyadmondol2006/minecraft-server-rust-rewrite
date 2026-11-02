@@ -27,6 +27,9 @@ With `online-mode=true` (default) the client must be logged in to a Microsoft ac
 server must reach `sessionserver.mojang.com`; for local testing set `online-mode=false`.
 Note: vanilla 26.3 defaults `white-list=true`, so either add yourself (`whitelist add <name>` on
 the console) or set `white-list=false`.
+Real clients tested (vanilla 26.3, Fabric + Fabric API, Fabric + Sodium/Lithium/Iris/Mod Menu/
+Xaero's Minimap/JourneyMap/AppleSkin/Jade), the feature matrix and the remaining differences:
+docs/client-compatibility.md (scripts in `tools/compat/`).
 
 ## Configuration
 
@@ -162,6 +165,11 @@ with positional params.
   collision rollback, clicks/drag with state ids, chest open/put/take/persist, falling sand,
   two-client entity tracking, nether via `/execute in`). In-process MSPT benchmark:
   `cargo test -p mc-server --lib -- --ignored mspt_2000_items --nocapture`.
+* `tests/client_compat.rs` — regressions found with real clients: full registry NBT for clients
+  without the offered known packs, modded-client payloads, `server_links`, cookie responses;
+  `-- --ignored` compares full registry data and `server_links` bytes with the official server.
+  Ports 25752-25756. `MCRS_TEST_EXTRA_KNOWN_PACK=ns:id:version` (tests only) makes mcrs offer an
+  extra known pack so a real client takes the full-NBT path.
 * `tests/skins_admin.rs` — skins (login auto-fetch, `/skin` live refresh seen by a second client,
   RPC, master switch) and every `mcrs:players/*` method; `-- --ignored` adds a real Mojang fetch.
 * `cargo test -p mc-server` — unit tests + `tests/e2e.rs` (spawns `mcrs`, two protocol clients:

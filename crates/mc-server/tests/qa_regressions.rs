@@ -23,6 +23,12 @@ struct Server {
 
 impl Server {
     fn start(dir: &Path, port: u16, jar: &Path) -> Server {
+        Self::start_impl(dir, port, jar, false)
+    }
+
+    /// `java`: run the official server instead (differential probes; libraries are extracted by
+    /// the bundler into `dir` on first start).
+    fn start_impl(dir: &Path, port: u16, jar: &Path, java: bool) -> Server {
         std::fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
         if !dir.join("server.properties").exists() {
             std::fs::write(
@@ -36,11 +42,16 @@ impl Server {
             .unwrap();
             std::fs::write(dir.join("mcrs.toml"), "[skins]\nenabled = false\n").unwrap();
         }
-        let mut child = Command::new(env!("CARGO_BIN_EXE_mcrs"))
-            .arg("--vanilla")
-            .arg(jar)
-            .arg("--threads")
-            .arg("2")
+        let mut cmd = if java {
+            let mut c = Command::new("java");
+            c.args(["-Xmx1500M", "-jar"]).arg(jar).arg("nogui");
+            c
+        } else {
+            let mut c = Command::new(env!("CARGO_BIN_EXE_mcrs"));
+            c.arg("--vanilla").arg(jar).arg("--threads").arg("2");
+            c
+        };
+        let mut child = cmd
             .current_dir(dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -57,7 +68,7 @@ impl Server {
             }
         });
         let s = Server { child, stdin, lines: rx };
-        s.wait_for("Done (", Duration::from_secs(60)).expect("server start");
+        s.wait_for("Done (", Duration::from_secs(if java { 180 } else { 60 })).expect("server start");
         s
     }
     fn wait_for(&self, needle: &str, timeout: Duration) -> Option<String> {
@@ -235,7 +246,8 @@ fn qa3_new_players_spread_within_respawn_radius() {
 /// `incrementDestroyProgress` expects the ticks spent, so a STOP_DESTROY_BLOCK that arrives too
 /// early completes only if speed × (start tick + 1) ≥ 1. A freshly joined player that stops
 /// digging stone by hand (speed 1/1.5/100 per tick) right away never breaks it; mcrs "fixed" the
-/// formula and broke the block after ~150 ticks.
+/// formula and broke the block after ~150 ticks. Both directions (fresh: never; online for
+/// seconds: at once) were confirmed against server.jar with `vanilla_probe_delayed_destroy`.
 #[test]
 fn qa4_delayed_destroy_uses_vanilla_start_tick_quirk() {
     use mc_protocol::packets::play;
@@ -265,6 +277,118 @@ fn qa4_delayed_destroy_uses_vanilla_start_tick_quirk() {
     drop(s);
     let _ = std::fs::remove_dir_all(&dir);
     assert!(still.is_some(), "stone broke: the delayed destroy did not follow vanilla's start-tick quirk");
+}
+
+/// Open socket file descriptors of a process (Linux).
+#[cfg(target_os = "linux")]
+fn socket_fds(pid: u32) -> usize {
+    std::fs::read_dir(format!("/proc/{pid}/fd"))
+        .map(|d| d.flatten().filter(|e| std::fs::read_link(e.path()).is_ok_and(|l| l.to_string_lossy().starts_with("socket:"))).count())
+        .unwrap_or(0)
+}
+
+/// QA-5: the play-phase writer task kept a sender of its own channel, so when a client left
+/// while nothing was queued for it, the task (socket write half, buffers, fd) never ended — one
+/// leaked socket per quiet disconnect (CLOSE_WAIT), RSS growing with every session.
+#[cfg(target_os = "linux")]
+#[test]
+fn qa5_sockets_released_after_clients_leave() {
+    let Some(jar) = vanilla_jar() else {
+        eprintln!("skipping: server.jar not found at the repository root");
+        return;
+    };
+    let dir = tempdir("qa5");
+    let port = 25737;
+    let mut s = Server::start(&dir, port, &jar);
+    let pid = s.child.id();
+    std::thread::sleep(Duration::from_millis(500));
+    let before = socket_fds(pid);
+    for round in 0..3 {
+        let mut clients = Vec::new();
+        for k in 0..6 {
+            let mut log = SessionLog::default();
+            let mut c = Client::join("127.0.0.1", port, &format!("QaFive{round}x{k}"), &mut log).expect("join");
+            c.play_for(Duration::from_millis(300), &mut log).expect("play");
+            clients.push(c);
+        }
+        // everyone leaves at the same moment: nothing is sent to the last ones afterwards
+        drop(clients);
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    let after = socket_fds(pid);
+    s.console("stop");
+    let _ = s.wait_for("Stopping the server", Duration::from_secs(10));
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(after <= before, "socket fds grew from {before} to {after} after 18 sessions ended");
+}
+
+/// Spawn position from the first `player_position` of a session.
+fn spawn_pos(log: &SessionLog) -> (i32, i32, i32) {
+    use mc_protocol::packets::play::Clientbound as Cb;
+    log.packets
+        .iter()
+        .find_map(|p| match p {
+            Cb::PlayerPosition(t) => Some((t.change.pos.x.floor() as i32, t.change.pos.y.floor() as i32, t.change.pos.z.floor() as i32)),
+            _ => None,
+        })
+        .expect("spawn teleport")
+}
+
+/// START + immediate STOP on the grass block east-below the player; returns (broken within
+/// 400 ms, broken after 3 s).
+fn early_stop_probe(s: &mut Server, c: &mut Client, log: &mut SessionLog, tag: &str) -> (bool, bool) {
+    use mc_protocol::packets::play;
+    use mc_protocol::types::BlockPos;
+    let (x, y, z) = spawn_pos(log);
+    let pos = BlockPos { x: x + 1, y: y - 1, z };
+    c.send(&play::PlayerAction { action: play::player_action::START_DESTROY_BLOCK, pos, direction: 1, sequence: 100 }).unwrap();
+    c.send(&play::PlayerAction { action: play::player_action::STOP_DESTROY_BLOCK, pos, direction: 1, sequence: 101 }).unwrap();
+    c.play_for(Duration::from_millis(400), log).expect("play");
+    let probe = |s: &mut Server| {
+        s.console(&format!("execute if block {} {} {} minecraft:grass_block", pos.x, pos.y, pos.z));
+        s.wait_for("Test ", Duration::from_secs(10)).is_some_and(|l| l.contains("Test failed"))
+    };
+    let early = probe(s);
+    c.play_for(Duration::from_secs(3), log).expect("play");
+    let late = probe(s);
+    eprintln!("[{tag}] early STOP at {pos:?}: broken within 400 ms = {early}, after 3 s = {late}");
+    (early, late)
+}
+
+/// Differential probe (run with `--ignored --nocapture`): the same early-STOP digging against the
+/// official server and mcrs, for a player online ~4 s and a freshly joined one. Prints both.
+#[test]
+#[ignore]
+fn vanilla_probe_delayed_destroy() {
+    let Some(jar) = vanilla_jar() else {
+        eprintln!("skipping: server.jar not found at the repository root");
+        return;
+    };
+    let mut results = Vec::new();
+    for (java, port) in [(true, 25734), (false, 25735)] {
+        let tag = if java { "java" } else { "mcrs" };
+        let dir = tempdir(&format!("probe-{tag}"));
+        std::fs::write(dir.join("server.properties"), format!(
+            "online-mode=false\nserver-port={port}\nwhite-list=false\nview-distance=4\nsimulation-distance=4\nlevel-seed=42\n\
+             level-type=minecraft\\:flat\nspawn-protection=0\nmanagement-server-enabled=false\nenforce-secure-profile=false\n")).unwrap();
+        std::fs::write(dir.join("mcrs.toml"), "[skins]\nenabled = false\n").unwrap();
+        let mut s = Server::start_impl(&dir, port, &jar, java);
+        let mut la = SessionLog { keep_packets: true, ..Default::default() };
+        let mut a = Client::join("127.0.0.1", port, "Settled", &mut la).expect("join");
+        a.play_for(Duration::from_secs(4), &mut la).expect("play");
+        let settled = early_stop_probe(&mut s, &mut a, &mut la, &format!("{tag} settled (~80 ticks)"));
+        let mut lf = SessionLog { keep_packets: true, ..Default::default() };
+        let mut f = Client::join("127.0.0.1", port, "Fresh", &mut lf).expect("join");
+        f.play_for(Duration::from_millis(300), &mut lf).expect("play");
+        let fresh = early_stop_probe(&mut s, &mut f, &mut lf, &format!("{tag} fresh (~6 ticks)"));
+        s.console("stop");
+        let _ = s.wait_for("Stopping", Duration::from_secs(20));
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
+        results.push((tag, settled, fresh));
+    }
+    eprintln!("RESULTS (early broken, broken after 3 s): {results:?}");
 }
 
 fn tempdir(tag: &str) -> PathBuf {

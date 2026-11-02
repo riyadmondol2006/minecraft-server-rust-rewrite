@@ -196,6 +196,21 @@ impl mc_worldgen::hooks::StructureHooks for LockedHooks {
     }
 }
 
+/// The structure pieces a chunk's decoration places, sorted and deduplicated (empty without
+/// structures). Needs the chunk's references (computed by its terrain job or restored from its
+/// record); called on the worker after terrain so the tick thread never waits for the
+/// structure lock the terrain jobs hold.
+pub fn decoration_pieces(wg: &WorldGen, pos: ChunkPos) -> Box<[PieceKey]> {
+    let Some(m) = &wg.structures else { return Box::default() };
+    let mut v = {
+        let _g = wg.structure_lock.lock();
+        mc_worldgen::hooks::StructureHooks::referenced_starts(&**m, pos)
+    };
+    v.sort_unstable();
+    v.dedup();
+    v.into_boxed_slice()
+}
+
 /// The generator side of a level.
 pub struct WorldGen {
     pub dimension: String,

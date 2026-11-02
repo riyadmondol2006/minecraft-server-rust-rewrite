@@ -49,7 +49,8 @@ pub enum Loaded {
 pub enum JobResult {
     Loaded(ChunkPos, Loaded),
     StartsChecked(Vec<ChunkPos>),
-    Terrain(ChunkPos, Box<GenChunk>),
+    /// With the structure pieces its decoration will place (see `chunk::decoration_pieces`).
+    Terrain(ChunkPos, Box<GenChunk>, Option<Box<[super::PieceKey]>>),
     /// A whole chunk from a generator without decoration (superflat).
     Direct(ChunkPos, Box<ChunkData>),
     Decorated { center: ChunkPos, chunks: Vec<(ChunkPos, Box<GenChunk>)>, unimplemented: u64 },
@@ -190,7 +191,9 @@ pub fn check_starts(ctx: &JobCtx, positions: &[ChunkPos]) {
 /// `terrain` status (structure starts/references, biomes, noise, surface, carvers).
 pub fn terrain(wg: &WorldGen, pos: ChunkPos) -> JobResult {
     if let Some(noise) = &wg.noise {
-        return JobResult::Terrain(pos, Box::new(GenChunk::new(noise.generate_proto(pos))));
+        let g = Box::new(GenChunk::new(noise.generate_proto(pos)));
+        let pieces = wg.structures.is_some().then(|| super::decoration_pieces(wg, pos));
+        return JobResult::Terrain(pos, g, pieces);
     }
     let g = wg.direct.as_ref().expect("a generator");
     let mut chunk = g.generate(pos);

@@ -1,0 +1,35 @@
+# Realistic survival workload: persona bots (docs/benchmarks.md "Realistic personas").
+# Identical seed, server.properties, view = simulation distance, persona mix and bot code on both
+# sides; Java and mcrs runs alternate and never overlap. Shared development machine: runs during
+# which other processes kept more than `noisy_background_cores` busy are flagged.
+name = "realistic"
+label = "realistic personas — shared, loaded machine"
+seed = "12345"
+repeats = 3
+server_cpus = "0-7"     # both servers
+bench_cpus = "10-15"    # mcrs-bench + bots (taskset by tools/bench/run.sh via BENCH_CPUS)
+memory_max = "8G"
+java_args = ["-Xmx6G"]
+port = 25724
+mgmt_port = 25725
+noisy_background_cores = 3.0
+
+[realistic]
+counts = [1, 10, 25, 50, 100]
+view_distances = [10, 32]
+warmup_s = 45
+window_s = 90
+stagger_ms = 250
+sample_every_s = 5
+degrade_tps = 15.0
+exclude = []
+
+[realistic.weights]
+explorer = 3
+miner = 2
+builder = 2
+fighter = 2
+redstoner = 1
+chatter = 2
+afk = 2
+churn = 1

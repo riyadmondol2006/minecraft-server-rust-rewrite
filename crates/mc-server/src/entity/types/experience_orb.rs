@@ -46,12 +46,17 @@ pub fn experience_value(max: i32) -> i32 {
 }
 
 /// vanilla ExperienceOrb.award(level, pos, amount)
-pub fn award(ctx: &mut Ctx, pos: Vec3, mut amount: i32) {
+pub fn award(ctx: &mut Ctx, pos: Vec3, amount: i32) {
+    award_with_direction(ctx, pos, Vec3::ZERO, amount);
+}
+
+/// vanilla ExperienceOrb.awardWithDirection(level, pos, roughDirection, amount)
+pub fn award_with_direction(ctx: &mut Ctx, pos: Vec3, rough: Vec3, mut amount: i32) {
     while amount > 0 {
         let v = experience_value(amount);
         amount -= v;
         if !try_merge_to_existing(ctx, pos, v) {
-            let e = new_orb(ctx, pos, v);
+            let e = new_orb_with_direction(ctx, pos, rough, v);
             ctx.add_fresh_entity(e);
         }
     }
@@ -82,13 +87,38 @@ fn try_merge_to_existing(ctx: &mut Ctx, pos: Vec3, value: i32) -> bool {
 
 /// vanilla `new ExperienceOrb(level, pos, Vec3.ZERO, value)` (server branch).
 pub fn new_orb(ctx: &mut Ctx, pos: Vec3, value: i32) -> Entity {
+    new_orb_with_direction(ctx, pos, Vec3::ZERO, value)
+}
+
+/// vanilla `new ExperienceOrb(level, pos, roughly, value)` (server branch): random yaw and
+/// motion (flipped to agree with `roughly`), moved half its size along `roughly`, unstuck from
+/// blocks when needed.
+pub fn new_orb_with_direction(ctx: &mut Ctx, pos: Vec3, rough: Vec3, value: i32) -> Entity {
     let kind = crate::entity::types::kind("minecraft:experience_orb");
     let mut logic = ExperienceOrb::new(ctx.level.random.next_long());
     let mut e = Entity::new(kind, ctx.ids.allocate(), pos, Box::new(ExperienceOrb::new(0)));
     e.base.y_rot = logic.random.next_float() * 360.0;
     let r = &mut logic.random;
-    let m = Vec3::new((r.next_double() * 0.2 - 0.1) * 2.0, r.next_double() * 0.2 * 2.0, (r.next_double() * 0.2 - 0.1) * 2.0);
+    let mut m = Vec3::new((r.next_double() * 0.2 - 0.1) * 2.0, r.next_double() * 0.2 * 2.0, (r.next_double() * 0.2 - 0.1) * 2.0);
+    let rl = crate::physics::vec::length_sqr(rough);
+    if rl > 0.0 && rough.x * m.x + rough.y * m.y + rough.z * m.z < 0.0 {
+        m = crate::physics::vec::scale(m, -1.0);
+    }
+    let size = e.base.bb().size();
+    let n = crate::physics::vec::normalize(rough);
+    e.base.pos = Vec3::new(pos.x + n.x * (size * 0.5), pos.y + n.y * (size * 0.5), pos.z + n.z * (size * 0.5));
+    e.base.old_pos = e.base.pos;
     e.base.delta = m;
+    if !crate::entity::motion::no_collision(&e.base, ctx, &e.base.bb()) {
+        // vanilla unstuckIfPossible(size)
+        let [w, h, _] = e.base.dims();
+        let center = Vec3::new(e.base.pos.x, e.base.pos.y + h as f64 / 2.0, e.base.pos.z);
+        let allowed = crate::entity::free_position::aabb_of_size(center, size, size, size);
+        if let Some(p) = crate::entity::free_position::find_free_position(ctx, &allowed, center, [w as f64, h as f64, w as f64]) {
+            e.base.pos = Vec3::new(p.x, p.y + (-(h as f64)) / 2.0, p.z);
+            e.base.old_pos = e.base.pos;
+        }
+    }
     e.base.data.set(DATA_VALUE, DataValue::Int(value));
     e.logic = Box::new(logic);
     e

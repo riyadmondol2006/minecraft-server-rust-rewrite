@@ -12,6 +12,8 @@ use crate::light::LightView;
 
 /// Ticks an unneeded pipeline chunk stays in memory (player oscillating at the view border).
 const ENTRY_GRACE: u64 = 100;
+/// Unneeded pipeline entries dropped per tick at most (oldest first).
+const EVICT_PER_TICK: usize = 48;
 /// Proto chunks (≈ 200 KB each in the overworld) kept in memory before new terrain waits.
 const PROTO_BUDGET: usize = 1024;
 /// Terrain requests always allowed per tick for the earliest decorations (progress guarantee).
@@ -58,9 +60,7 @@ impl Level {
         marks[5] = t.elapsed();
         self.promote(tick, &mut out);
         marks[6] = t.elapsed();
-        if tick.is_multiple_of(20) {
-            self.evict_entries(tick, game_time);
-        }
+        self.evict_entries(tick, game_time);
         marks[7] = t.elapsed();
         if tick.is_multiple_of(200) {
             self.prune_starts();
@@ -117,7 +117,7 @@ impl Level {
                         self.pipeline.starts_checked.insert(p);
                     }
                 }
-                JobResult::Terrain(pos, g) => {
+                JobResult::Terrain(pos, g, pieces) => {
                     self.pipeline.cpu_jobs -= 1;
                     self.pipeline.stats.terrain += 1;
                     self.metrics.chunks_generated.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -126,6 +126,9 @@ impl Level {
                         e.proto = Some(g);
                         e.busy = Busy::No;
                         e.dirty = true;
+                        if pieces.is_some() {
+                            e.pieces = pieces;
+                        }
                     }
                 }
                 JobResult::Direct(pos, d) => {
@@ -387,17 +390,14 @@ impl Level {
     /// The structure pieces chunk `x`'s decoration places (empty without structures). Only
     /// valid once its starts window is known ([`Self::starts_window_ready`]); memoized.
     fn decoration_pieces(&mut self, x: ChunkPos) -> Box<[PieceKey]> {
-        let Some(m) = self.wg.structures.clone() else { return Box::default() };
+        if self.wg.structures.is_none() {
+            return Box::default();
+        }
         if let Some(p) = self.pipeline.entries.get(&x).and_then(|e| e.pieces.clone()) {
             return p;
         }
-        let mut v = {
-            let _g = self.wg.structure_lock.lock();
-            mc_worldgen::hooks::StructureHooks::referenced_starts(&*m, x)
-        };
-        v.sort_unstable();
-        v.dedup();
-        let v: Box<[PieceKey]> = v.into_boxed_slice();
+        // chunks read from disk at terrain/features (generated ones bring them from the terrain job)
+        let v = super::decoration_pieces(&self.wg, x);
         if let Some(e) = self.pipeline.entries.get_mut(&x) {
             e.pieces = Some(v.clone());
         }
@@ -444,6 +444,7 @@ impl Level {
         } else {
             Default::default()
         };
+        let walk_started = std::time::Instant::now();
         for (_, x) in planned {
             let blocked = !direct && ring(x, 2).any(|y| y != x && blockers.contains(&y));
             blockers.insert(x);
@@ -506,7 +507,11 @@ impl Level {
                 continue;
             }
             let mut piece_blocked = false;
-            if structures {
+            if structures && st == Status::Missing {
+                // no terrain yet (it cannot decorate before it has): its pieces are computed once
+                // the terrain job memoized its references, not here on the tick thread
+                unknown_pieces.insert(x);
+            } else if structures {
                 let pieces = self.decoration_pieces(x);
                 piece_blocked = pieces.iter().any(|k| claimed.contains(k) || running.contains(k))
                     || (!unknown_pieces.is_empty()
@@ -544,6 +549,16 @@ impl Level {
                 continue;
             }
             decorations.push(x);
+        }
+        if walk_started.elapsed() > std::time::Duration::from_millis(20) {
+            tracing::debug!(
+                "generation walk {}: {:.1} ms, {} decorations, {} terrain, {} start jobs",
+                self.name,
+                walk_started.elapsed().as_secs_f64() * 1000.0,
+                decorations.len(),
+                terrain.len(),
+                want_starts.len()
+            );
         }
         // decorations first (they release memory and unblock light), then terrain
         for x in decorations {
@@ -859,34 +874,40 @@ impl Level {
     // ---- eviction --------------------------------------------------------------------------
 
     fn evict_entries(&mut self, tick: u64, game_time: i64) {
-        let victims: Vec<ChunkPos> = self
+        // every tick, at most EVICT_PER_TICK (oldest first): a burst of hundreds of snapshots and
+        // light unloads (whose queued updates the next light step processes) cost 190 ms ticks
+        let mut victims: Vec<(u64, ChunkPos)> = self
             .pipeline
             .entries
             .iter()
             .filter(|(_, e)| e.busy == Busy::No && e.status != Status::Failed)
-            .filter(|(_, e)| {
-                e.unneeded_since.is_some_and(|t| tick >= t + ENTRY_GRACE || matches!(e.status, Status::Missing | Status::Unknown))
+            .filter_map(|(p, e)| {
+                let t = e.unneeded_since?;
+                (tick >= t + ENTRY_GRACE || matches!(e.status, Status::Missing | Status::Unknown)).then_some((t, *p))
             })
-            .map(|(p, _)| *p)
             .collect();
         if victims.is_empty() {
             return;
         }
+        if victims.len() > EVICT_PER_TICK {
+            victims.select_nth_unstable(EVICT_PER_TICK);
+            victims.truncate(EVICT_PER_TICK);
+        }
+        // saved light is read before any of them is unloaded from the engine (as before)
         let mut saves = Vec::new();
-        for p in &victims {
-            let dirty = self.pipeline.entries.get(p).is_some_and(|e| e.dirty);
-            if dirty && let Some(s) = self.entry_snapshot(*p, game_time) {
-                saves.push((*p, s));
+        let mut unload = Vec::new();
+        for (_, p) in victims {
+            let Some(e) = self.pipeline.entries.remove(&p) else { continue };
+            if e.status >= Status::InitLight && e.status != Status::Failed {
+                unload.push(p);
+            }
+            if e.dirty && let Some(s) = self.entry_into_save(p, e, game_time) {
+                saves.push((p, s));
                 self.pipeline.stats.saved_proto += 1;
             }
         }
-        for p in victims {
-            if let Some(e) = self.pipeline.entries.remove(&p)
-                && e.status >= Status::InitLight
-                && e.status != Status::Failed
-            {
-                self.light.unload_chunk(p);
-            }
+        for p in unload {
+            self.light.unload_chunk(p);
         }
         self.write_async(saves);
     }

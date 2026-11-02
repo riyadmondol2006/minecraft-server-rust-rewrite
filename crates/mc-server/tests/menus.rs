@@ -236,6 +236,10 @@ fn menus_end_to_end() {
     std::fs::write(pack.join("data/minecraft/tags/function/load.json"), r#"{"values":["mcrs:init"]}"#).unwrap();
     let port = 25841;
     let mut srv = Server::start(dir.path(), port, &jar);
+    // vanilla PlayerSpawnFinder spreads new players over `respawn_radius` (default 10) blocks;
+    // this test needs everyone on the spawn block (qa agent, docs/qa-findings.md QA-3)
+    srv.console("gamerule respawn_radius 0");
+    srv.wait_for("is now set to", Duration::from_secs(10));
     let mut log = SessionLog { keep_packets: true, ..Default::default() };
     let c = Client::join("127.0.0.1", port, "Alice", &mut log).expect("join");
     let mut a = P { c, log, sids: Default::default() };

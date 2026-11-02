@@ -166,6 +166,10 @@ fn e2e_join_play_persist() {
     let dir = tempfile::tempdir().unwrap();
     let (port, mgmt) = (25611, 25711);
     let mut srv = Server::start(dir.path(), port, mgmt, &jar);
+    // vanilla PlayerSpawnFinder spreads new players over `respawn_radius` (default 10) blocks;
+    // the reach checks below need everyone on the spawn block
+    srv.console("gamerule respawn_radius 0");
+    srv.wait_for("is now set to", Duration::from_secs(10));
 
     // status + ping
     let (status, _rtt) = Client::status("127.0.0.1", port).expect("status");
@@ -260,13 +264,21 @@ fn e2e_join_play_persist() {
     let dig = |c: &mut Client, action: i32, x: i32, z: i32, seq: i32| {
         c.send(&play::PlayerAction { action, pos: BlockPos::new(x, -61, z), direction: 1, sequence: seq }).unwrap();
     };
-    // too fast: vanilla does not apply the break; it acks the sequence (the client rolls back
-    // its prediction) and keeps mining in the background (ServerPlayerGameMode delayed destroy)
-    dig(&mut bob, play::player_action::START_DESTROY_BLOCK, 1, -1, 10);
-    dig(&mut bob, play::player_action::STOP_DESTROY_BLOCK, 1, -1, 11);
-    tick(&mut bob, &mut lb, 400);
-    assert!(!has(&lb, |p| at(p, 1, -61, -1, 0)), "a too-fast survival break must not apply immediately");
-    assert!(has(&lb, |p| matches!(p, Cb::BlockChangedAck(a) if a.sequence >= 11)));
+    // too fast: vanilla acks the sequence (the client rolls back its prediction) and keeps mining
+    // in the background (ServerPlayerGameMode delayed destroy). 26.3 evaluates that delayed
+    // destroy as speed × (start tick + 1) (vanilla quirk, docs/qa-findings.md QA-4): for a
+    // freshly joined player the early STOP never applies, for one online for seconds (Bob) it
+    // applies on the next tick — both verified against server.jar
+    // (qa_regressions::vanilla_probe_delayed_destroy). So the check uses a fresh player.
+    let (mut carol, mut lc) = join(port, "Carol");
+    tick(&mut carol, &mut lc, 300);
+    dig(&mut carol, play::player_action::START_DESTROY_BLOCK, 1, -1, 10);
+    dig(&mut carol, play::player_action::STOP_DESTROY_BLOCK, 1, -1, 11);
+    tick(&mut carol, &mut lc, 400);
+    assert!(!has(&lc, |p| at(p, 1, -61, -1, 0)), "a too-fast survival break must not apply immediately");
+    assert!(has(&lc, |p| matches!(p, Cb::BlockChangedAck(a) if a.sequence >= 11)));
+    drop(carol);
+    tick(&mut bob, &mut lb, 300);
     let _ = grass;
     // grass (hardness 0.6): hold for ~1 s then stop → broken, Alice sees air
     let _ = dirt;

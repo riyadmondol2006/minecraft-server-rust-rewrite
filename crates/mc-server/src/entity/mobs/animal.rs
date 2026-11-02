@@ -231,6 +231,11 @@ impl Animal {
         mc_protocol::codec::WriteExt::put_varint(&mut w, id as i32);
         DataValue::Raw(serializer, w)
     }
+    /// vanilla `setVariant(holder)` (cow, pig, chicken)
+    pub fn set_variant(&mut self, e: &mut EntityBase, variant: &str) {
+        self.variant = mc_registry::qualified(variant);
+        self.sync_variants(e);
+    }
     fn sync_variants(&self, e: &mut EntityBase) {
         if let Some((vr, sr, vs, ss)) = self.species.variant_registries() {
             let (vslot, sslot) = match self.species {

@@ -140,8 +140,8 @@ impl ConnWriter {
 pub enum OutMsg {
     Payload(Vec<u8>),
     Shared(Arc<Vec<u8>>),
-    /// Send a disconnect packet (play phase), flush, and close.
-    Disconnect(Component),
+    /// Send a disconnect packet (play phase), flush, and close (boxed: rare and large).
+    Disconnect(Box<Component>),
 }
 
 /// Handle used by the game thread to send packets to one client. Cheap to clone.
@@ -183,7 +183,7 @@ impl Outbound {
     }
     pub fn disconnect(&self, reason: Component) {
         if !self.closed.swap(true, Ordering::Relaxed) {
-            let _ = self.tx.send(OutMsg::Disconnect(reason));
+            let _ = self.tx.send(OutMsg::Disconnect(Box::new(reason)));
         }
     }
     pub fn is_closed(&self) -> bool {
@@ -197,20 +197,25 @@ impl Outbound {
 /// Writer task for the play phase: batches queued payloads into one encrypted write.
 pub async fn run_writer(mut w: ConnWriter, mut rx: mpsc::UnboundedReceiver<OutMsg>, out: Outbound) {
     use mc_protocol::packets::play;
+    // Keep only the counters: a sender clone here would keep `rx` open after the game and the
+    // reader dropped theirs, so a client that left while nothing was queued for it parked this
+    // task (socket write half, buffers, fd) forever (QA-5, docs/qa-findings.md; qa agent).
+    let Outbound { tx, queued, closed } = out;
+    drop(tx);
     'outer: while let Some(first) = rx.recv().await {
         let mut msg = Some(first);
         while let Some(m) = msg.take() {
             let r = match m {
                 OutMsg::Payload(p) => {
-                    out.queued.fetch_sub(p.len(), Ordering::Relaxed);
+                    queued.fetch_sub(p.len(), Ordering::Relaxed);
                     w.queue_payload(&p)
                 }
                 OutMsg::Shared(p) => {
-                    out.queued.fetch_sub(p.len(), Ordering::Relaxed);
+                    queued.fetch_sub(p.len(), Ordering::Relaxed);
                     w.queue_payload(&p)
                 }
                 OutMsg::Disconnect(reason) => {
-                    let _ = w.queue_payload(&encode_packet(&play::Disconnect { reason }));
+                    let _ = w.queue_payload(&encode_packet(&play::Disconnect { reason: *reason }));
                     let _ = w.flush().await;
                     let _ = w.stream.shutdown().await;
                     break 'outer;
@@ -227,5 +232,5 @@ pub async fn run_writer(mut w: ConnWriter, mut rx: mpsc::UnboundedReceiver<OutMs
             break;
         }
     }
-    out.closed.store(true, Ordering::Relaxed);
+    closed.store(true, Ordering::Relaxed);
 }

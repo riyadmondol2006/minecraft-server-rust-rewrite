@@ -14,8 +14,38 @@ Honest, per-area status. Each agent updates only its own section. Legend:
 ## Protocol & server core
 Verification legend for this section: **[vanilla]** = differential against the official 26.3
 server.jar run locally; **[e2e]** = `crates/mc-server/tests/e2e.rs` drives the real `mcrs` binary
-with the protocol test client (`mc_protocol::client`); **[unit]** = unit tests. **No real GUI
-client was run** — everything below was exercised by the protocol-level test client.
+with the protocol test client (`mc_protocol::client`); **[unit]** = unit tests; **[client]** =
+the real 26.3 game client (vanilla, Fabric + Fabric API, Fabric + 9-mod pack) driven on a private
+Xvfb display against mcrs and, as control, the official server — **docs/client-compatibility.md**.
+
+**Real-client compatibility [client]** (2026-11-02, matrix and screenshots in
+docs/client-compatibility.md)
+- ✅ Vanilla 26.3 client, Fabric 0.20.1 + Fabric API 0.165.0, and Fabric + Sodium, Lithium, Iris,
+  Mod Menu, Xaero's Minimap, JourneyMap, AppleSkin, Jade (65 mods): join, terrain, mobs, chat,
+  commands with tab completion, walk/sprint/jump, survival break, place, inventory, crafting
+  table/chest/furnace menus, death screen + respawn, nether portal travel, dimension change,
+  pause → Disconnect, reconnect with position/inventory kept. Client logs after joining are
+  identical to the control (no decode/protocol/registry errors). Code of conduct, required
+  resource pack (prompt, download, applied), `bug-report-link` server links and view distance 32
+  verified with the vanilla client.
+- ✅ Fixed (each with a regression test): **server-wide deadlock** at large view distances
+  (mc-worldgen `beardifier_for` re-locked a structure start it held; `structure_beardifier_shared_chunk`);
+  **clients that do not accept the offered known packs get full registry NBT** like vanilla
+  instead of a kick (byte-identical to the official server: 32 packets / 432 entries / 157,807
+  bytes; real client verified via the test hook `MCRS_TEST_EXTRA_KNOWN_PACK=ns:id:version`);
+  **`server_links`** from `bug-report-link` (vanilla validation, bytes identical);
+  unsolicited **cookie responses** disconnect with `multiplayer.disconnect.unexpected_query_response`
+  in configuration and play; disconnect log lines match vanilla (`lost connection: Disconnected`,
+  `Name (uuid) lost connection: …` during configuration); unknown custom payloads (Fabric's
+  `minecraft:register`/`c:*`/`fabric:*`, mod channels, ≤ 32767 bytes) are ignored and logged at
+  debug. Tests: `cargo test -p mc-server --test client_compat` (`-- --ignored`: differential vs
+  the official server), `cargo test -p mc-worldgen --test structure_beardifier_shared_chunk`,
+  mc-protocol `config::tests`. Tools: `tools/compat/` (hash-checked downloads of the client,
+  Fabric and Modrinth mods; launcher; xdotool session driver).
+- ⚠️ Not covered: online mode with Microsoft accounts and signed chat (no accounts here),
+  Forge/NeoForge/Quilt clients, other-version clients through ViaVersion (only the full-NBT path
+  they need was exercised). `update_enabled_features` always advertises `minecraft:vanilla`
+  (worlds with experimental feature packs are not advertised; mcrs simulates vanilla data only).
 
 **mc-protocol**
 - ✅🔬 VarInt/VarLong (known vectors), bounded strings (UTF-16 length like Java), byte/long arrays,
@@ -48,9 +78,11 @@ client was run** — everything below was exercised by the protocol-level test c
   duplicate-login kick, protocol-mismatch messages **[e2e for offline, online(mock), duplicate]**.
 - ✅🔬 Configuration: brand, features, known packs (minecraft:core 26.3), 32 registry_data packets
   **byte-identical to the official server**, update_tags identical (all 773 tags, same order)
-  **[vanilla]**; code of conduct and resource-pack tasks implemented (not tested). Clients that do
-  not accept the core pack are disconnected with an explicit message (full registry NBT codecs
-  are unimplemented in mc-registry).
+  **[vanilla]**; `server_links` (BUG_REPORT from `bug-report-link`) **[vanilla, client]**; code
+  of conduct and resource-pack tasks **[client]**. Known packs offered = those the registries come
+  from (`DataRegistries::known_packs_in_use`); entries from packs the client accepted are sent
+  without data, others with network NBT; clients that do not accept the offered packs get every
+  entry's NBT (vanilla `SynchronizeRegistriesTask`) **[vanilla: byte-identical, client]**.
 - ✅ Play join sequence in vanilla order (login, difficulty, abilities, held slot, recipes(empty),
   op-level entity event, commands, position, server data, tab list, border, clocks/time, spawn,
   chunk-load-start, ticking state, inventory, entity data, health, xp) **[e2e]**; individual
@@ -102,8 +134,7 @@ client was run** — everything below was exercised by the protocol-level test c
   `mcrs:metrics`, `mcrs:pregen/{start,status,pause,resume,cancel}` + `mcrs:notification/pregen/progress`
   **[e2e: auth reject, players, status, metrics, unknown method, pregen to completion]**.
   **TLS is not implemented** (`management-server-tls-enabled=true` → endpoint not started, logged).
-- ❌ Not implemented: rcon, query, JMX, text filtering, resource-pack/code-of-conduct tests,
-  command suggestions, respawn/death (see "Gameplay core" for the gameplay gaps).
+- ❌ Not implemented: rcon, query, JMX, text filtering (see "Gameplay core" for the gameplay gaps).
 - ✅ [skins-int] Player management RPC (docs/panel-players.md), executed on the tick thread:
   `mcrs:players/details` (pos/rot/dimension/health/food/saturation/ping/session/op level/game mode,
   inventory in vanilla `Inventory` slot numbering with component *type names*, skin URL/model; XP,
@@ -1017,6 +1048,37 @@ Code: `crates/mc-server/src/chunk/` (rules and determinism argument in `chunk/mo
   omitted (same values; mc-light's materialization depends on the init/light order of neighbours at the border,
   the class listed in crates/mc-light/README "Gaps"); `determinism_1_vs_8_threads` reports these with a field
   diff and still fails on them.
+- 📊 **Save / tick-stall work** [perf agent, 2026-11-02; numbers from this shared 16-core box, perf build = release
+  with thin LTO, mcrs on CPUs 0-7, bots on 12-15, load average 4–17 from other agents]:
+  - `save-all flush` after the bench's explore-10k (9,712 chunks): **86.9 s → 2.2 s** (1 run each; the old 32.9 s
+    was the terrain-only build). Cause: every chunk write did `fdatasync` + `fsync` (sync-chunk-writes) under two
+    global locks, compression included. Now `mc_anvil::RegionStorage::write_batch` writes a region's batch (≤ 128
+    chunks) with **one data fsync and one header fsync**, copy-on-write sectors released only after the header is
+    durable (crash-safe like a single write; `batch_writes_equal_single_writes`, `batch_respects_write_protection`),
+    serialization + compression run on the worker pool (`RegionStorage::prepare`), entity chunks batched the same
+    way, `encode_nbt` no longer clones the compound. World 118 vs 112 MB (sectors freed inside a batch are reused by
+    later batches only).
+  - **Bug fixed (since HEAD 73c3448): walking players never received new chunks** — `movement.rs` takes
+    `old_chunk` after the server-side `player_move`, so `update_view` never ran; `send_chunks` now refreshes every
+    view each tick (vanilla `ChunkMap.move`, no-op when unchanged). A walking bot got 117 chunks in 30 s, now 227
+    (view 4); the 25-bot load is now real (≈ 750–880 chunks per bot per minute instead of 329).
+  - Tick-thread stalls removed: chunk-packet encoding waited for `pool.install` queued behind generation jobs
+    (140–320 ms "send" phases) → own 4-thread tick pool; light step overshot its 8 ms budget (one 16-chunk batch ≈ 15
+    ms, up to 46 ms) → sub-batches sized from the measured cost per chunk (≤ 4 with players online; 30 ms budget
+    without players for pre-generation); pipeline eviction burst every 20 ticks (65 ms + 122 ms of queued light
+    unload updates) → ≤ 48 oldest per tick, chunks moved instead of cloned; decoration-piece keys computed in the
+    terrain job (on the tick thread they waited for the structure lock: 145–339 ms walks); generation workers run
+    at nice +10 (tick thread wins shared CPUs).
+  - 📊 25 walking bots, view 8, 60 s (`run/perf/scripts/tickprof.sh`, mcrs:metrics over the window): before (with the
+    fixed view bug) avg 26.7–32.8 / p95 75–104 / p99 141–198 / max 356–1028 ms; after avg 23.7–24.9 / p95 45–51 /
+    p99 63–69 ms (2 runs; one run had a single 726 ms tick and another 374 ms while the host load jumped to 12+ and
+    every phase slowed 3–5× at once — CPU starvation, not a code path). What remains per tick at 25 players:
+    natural spawning 18–36 ms + random ticks 5–24 ms (~2,000 entity-ticking chunks; cross-team notes below).
+    1 walking bot at view 32: before avg 16.1 / p95 51.5 / p99 71.1 / max 225 ms, after **avg 8.3 / p95 15.4 / p99
+    19.3 / max 33 ms**, full view (3,725 chunks) in 38.8 s (was 45.6 s).
+  - Verified after these changes: `vanilla_pipeline_diff` 591/591 + 566/566, `determinism_1_vs_8_threads` (block
+    content identical; the border sky-layer flake above appeared in 1 of 3 runs), chunk unit tests, 226 mc-server lib
+    tests, `world_pipeline`, `skins_admin`.
 - Known gaps: `spawn` status, dragon fight, blending/`UpgradeData`, structures in superflat,
   FileFixerUpper (see above); scheduling scans all pipeline entries each tick (≈ 10–30 ms per
   tick at ~19k entries in the view-64 load, within budget but the main remaining tick cost); the cross-team items (structure manager deadlock workaround, mc-data
@@ -1866,6 +1928,24 @@ server.jar, no reference data, no oracle dumps, no vanilla worlds) and pass with
   apply immediately" check failed instead (2 of 2, after the 17:41 `game/gamemode.rs` edit; not
   investigated further). The same test passed at 17:17 before both changes. Suggest
   `gamerule respawn_radius 0` in the test (or a `tp`) and a look at the delayed-destroy path.
+
+- [qa → compat] **Minimal fix in `net/conn.rs` (QA-5, please keep)**: `run_writer` now destructures its `Outbound` and drops the `UnboundedSender` (keeps only `queued`/`closed`). Holding a sender of its own channel meant `rx.recv()` never returned `None`, so a client that left while nothing was queued for it parked the writer task forever (socket in CLOSE_WAIT, fd, buffers; RSS grew ~0.8 MiB per session in the churn probe). Regression test `tests/qa_regressions.rs::qa5_sockets_released_after_clients_leave`. Applied on top of your 18:01 `Box<Component>` change; signature and call site unchanged.
+- [qa → A2] One-line hook in `combat/player.rs::respawn_position` (QA-3, please keep): the default respawn position is `Game::find_world_spawn(..)` (vanilla `PlayerSpawnFinder` via `TeleportTransition.missingRespawnBlock`) instead of the spawn block itself. New file `game/spawn_finder.rs`.
+- [qa → architect] QA fixes in game/*: `level.rs` eager chunk saving (`save_chunks_eagerly`, `queue_eager_save`; vanilla `ChunkMap.saveChunksEagerly`, QA-1) called from `mod.rs` tick; `player.rs` field `client_load_ticks` + `tick.rs` 60-tick client-load timeout (QA-2); `mod.rs` new players placed by `spawn_finder` (QA-3); `gamemode.rs` delayed destroy passes the start tick (vanilla 26.3 quirk, verified against server.jar, QA-4). Details and reproducers: docs/qa-findings.md.
+- [qa → coordinator] `tests/e2e.rs::e2e_join_play_persist` adjusted (your report 2026-11-02): the test world runs `gamerule respawn_radius 0` before players join (vanilla randomizes new players within 10 blocks), and the "too-fast survival break must not apply immediately" check uses a freshly joined player — vanilla 26.3 applies an early STOP at once for a player online for seconds (Bob) and never for a fresh one (measured on server.jar, docs/qa-findings.md QA-4).
+- [qa → gameplay-arch, A, C2] Two-line edit in `tests/gameplay.rs`, `tests/combat.rs`, `tests/menus.rs`: `gamerule respawn_radius 0` right after the server starts (QA-3: vanilla spreads new players over 10 blocks; these tests act on fixed coordinates next to the spawn block, `gameplay_core_end_to_end` failed whenever Bob spawned out of reach). Ignored (`--ignored`) tests that join players and use fixed coordinates near spawn may need the same line.
+- [client-compat → worldgen] **Deadlock fix in `mc-worldgen/src/structure/integration.rs` (please keep)**: `StructureManager::beardifier_for` locked a source chunk's structure starts once per reference while keeping earlier guards; when one chunk holds the starts of two structures referencing the generated chunk (mineshaft + ruined portal, ...) the thread re-locked a `std::sync::Mutex` it held, every worker then blocked on the structure lock and the tick thread on the pool: the whole server froze (real client at view distance 32 timed out; SIGTERM could not stop it). Now each source chunk's starts are locked once and the same start is chosen per reference, in the same order (`structure_terrain::terrain_with_beardifier_matches_vanilla` still passes). Regression test `tests/structure_beardifier_shared_chunk.rs`. Details: docs/client-compatibility.md.
+- [client-compat → gameplay-A2] Real-client finding: a newly constructed chicken lays an egg on its first tick — `Animal::new` sets `egg_time: 0`; vanilla `Chicken` constructor sets `eggTime = random.nextInt(6000) + 6000` *after* the LivingEntity yaw draw (so `construct_random`, which runs before the yaw draw, is not the right hook; needs a post-construction draw in `new_mob`). Not changed by me.
+- [client-compat → gameplay-C] Real-client findings (not changed): `/tp` feedback prints `0.50, 151.00, 0.50` where vanilla prints `%f` (`0.500000, …`) (`/execute … run tp` already does); the console log shows untranslated item names (`Gave 16 [item.minecraft.cobblestone]`, vanilla `[Cobblestone]`); the advancement chat line ("Diamonds!") comes after the `/give` feedback, vanilla before (inventory change triggers during `give`); `/execute in <dim> run tp x y z yaw pitch` is refused ("not implemented yet in mcrs"). No recipe-book entries → no "New Recipe(s) Unlocked" toasts (already in your section).
+- [client-compat → architect] Small edits in `game/handlers.rs` (please keep): `Sb::CustomPayloadPlay` logs channel + size at debug (still ignored like vanilla); `Sb::Unhandled(COOKIE_RESPONSE)` kicks with `multiplayer.disconnect.unexpected_query_response` (vanilla `handleCookieResponse`). `data.rs`: `GameData.known_packs`, `registry_packets` built by `DataRegistries::synced_for` (entries from non-offered packs carry NBT) and `full_registry_packets()`; `net/conn.rs`: `OutMsg::Disconnect(Box<Component>)` (clippy large_enum_variant).
+- [client-compat → perf] With a view-distance-32 player on fresh terrain (~4000 chunks) mcrs logged two "Can't keep up" spikes of ~2 s (2014 ms / 2243 ms) while generating; the freeze seen there was the mc-worldgen deadlock above, not `chunk/**`.
+- [client-compat → storage] FYI: the configuration phase now offers `DataRegistries::known_packs_in_use()` and sends entries with `synced_for(offered)`, so once world data packs contribute synchronized registry entries they reach clients with their NBT automatically (verified byte-identical to vanilla for the all-NBT case).
+
+- [perf → gameplay-A2] `game/movement.rs::position_change` computes `old_chunk` *after* `player_move` already moved the player, so its `update_view` call never fires (walking players got no new chunks; in HEAD since 73c3448). Worked around in `Game::send_chunks` (every view refreshed each tick, vanilla `ChunkMap.move`); you can drop or fix the check (take the chunk before `player_move`).
+- [perf → gameplay-A2] Natural spawning costs 18–36 ms per tick with 25 walking players (~1,800–2,100 entity-ticking chunks; `entity::spawn::tick_chunks` before the first random tick); stack samples: `spawn_category_for_position` → `Level::get_block`/`block_state` (~17 % of the tick thread), `zoom_biome`/`biome_at`, `heightmap_height`, two `entity_ticking_chunks()` Vec allocations per tick. It is now the largest per-tick cost (p95/p99 with 25 players).
+- [perf → gameplay-B] Random ticks: 5–24 ms per tick over ~2,000 entity-ticking chunks with 25 players (`ticks::tick_chunk`).
+- [perf → coordinator (mc-world)] `PalettedContainer::get_index` → `get_packed` divides by a runtime `per = 64 / bits` (div + mod) on every block read: ~10 % self time of the tick thread in spawn-heavy ticks. Vanilla's `SimpleBitStorage` uses precomputed magic multiply constants per bit width; a per-`bits` table (or storing `per`/magic in the container) would make every `block_state` read cheaper.
+- [perf → bench] (1) The walking-bot workload at HEAD measured players that never received new chunks (movement bug above, fixed in the working tree): HEAD's 10/25-player tick numbers understate the real load. (2) mcrs now accepts `[skins] enabled = "auto"` (default; inactive with online-mode=true, active offline) — the bench's `enabled = false` stays valid.
 
 ## Known issues
 - ~~[review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`~~ **Resolved** (storage fix): `players/data/<uuid>.dat`, see storage-review.md C1.

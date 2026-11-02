@@ -25,6 +25,7 @@ pub mod hash;
 pub mod json_nbt;
 pub mod maps;
 pub mod packets;
+pub mod potion;
 pub mod resources;
 pub mod tool;
 pub mod use_item;

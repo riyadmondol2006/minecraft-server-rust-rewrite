@@ -19,6 +19,7 @@ pub mod damage;
 pub mod data;
 pub mod difficulty;
 pub mod dismount;
+pub mod free_position;
 pub mod effects;
 pub mod generated;
 pub mod living;

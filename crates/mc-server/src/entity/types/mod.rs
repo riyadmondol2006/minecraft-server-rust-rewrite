@@ -2,12 +2,15 @@
 //!
 //! OWNERSHIP: agent A. Add a type = a file here + one arm in [`create`].
 
+pub mod area_effect_cloud;
 pub mod arrow;
 pub mod experience_orb;
 pub mod falling_block;
 pub mod item;
 pub mod minecart;
 pub mod primed_tnt;
+pub mod projectile;
+pub mod thrown;
 pub mod unknown;
 
 use mc_data::EntityKind;
@@ -25,7 +28,13 @@ pub fn create(kind: EntityKind, seed: i64) -> Option<Box<dyn EntityLogic>> {
         "minecraft:experience_orb" => Box::new(experience_orb::ExperienceOrb::new(seed)),
         "minecraft:falling_block" => Box::new(falling_block::FallingBlockEntity::default()),
         "minecraft:minecart" => Box::new(minecart::Minecart::default()),
-        other => return crate::entity::mobs::create(other, seed),
+        "minecraft:area_effect_cloud" => Box::new(area_effect_cloud::AreaEffectCloud::default()),
+        other => {
+            if let Some(k) = thrown::ThrownKind::from_entity(other) {
+                return Some(Box::new(thrown::Thrown::new(k, seed)));
+            }
+            return crate::entity::mobs::create(other, seed);
+        }
     })
 }
 
