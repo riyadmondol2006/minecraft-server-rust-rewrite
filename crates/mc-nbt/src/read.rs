@@ -149,18 +149,16 @@ impl<'a> NbtReader<'a> {
         let n = self.len()?;
         self.account(24 + 4 * n)?;
         let b = self.take(n.checked_mul(4).ok_or(NbtError::Eof)?)?;
-        Ok(b.chunks_exact(4)
-            .map(|c| i32::from_be_bytes(c.try_into().unwrap()))
-            .collect())
+        let (words, _) = b.as_chunks::<4>();
+        Ok(words.iter().map(|c| i32::from_be_bytes(*c)).collect())
     }
 
     fn long_array(&mut self) -> Result<Vec<i64>> {
         let n = self.len()?;
         self.account(24 + 8 * n)?;
         let b = self.take(n.checked_mul(8).ok_or(NbtError::Eof)?)?;
-        Ok(b.chunks_exact(8)
-            .map(|c| i64::from_be_bytes(c.try_into().unwrap()))
-            .collect())
+        let (words, _) = b.as_chunks::<8>();
+        Ok(words.iter().map(|c| i64::from_be_bytes(*c)).collect())
     }
 
     pub fn compound(&mut self, depth: usize) -> Result<Compound> {

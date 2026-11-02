@@ -12,6 +12,17 @@ use mc_light::LightLayer;
 use mc_world::ChunkPos;
 use support::*;
 
+/// The user's Mojang data (`reference/generated`, from tools/extract-data.sh) is never shipped, so
+/// CI machines do not have it: skip there. Where it exists, missing light dumps are a FAILURE
+/// (see `reference`), never a vacuous pass.
+fn have_vanilla() -> bool {
+    let ok = repo_root().join("reference/generated").exists();
+    if !ok {
+        eprintln!("skipping: no Mojang reference data (reference/generated) on this machine");
+    }
+    ok
+}
+
 fn reference(rel: &str) -> PathBuf {
     let p = repo_root().join("run/light").join(rel);
     assert!(
@@ -35,6 +46,9 @@ fn assert_exact(name: &str, st: &Stats, min_chunks: usize) {
 /// occlusion shapes and `Shapes.faceShapeOccludes` for every pair of faces vanilla can meet.
 #[test]
 fn light_properties_match_vanilla_oracle() {
+    if !have_vanilla() {
+        return;
+    }
     let dir = reference("props");
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).expect(f);
     let t = table();
@@ -132,6 +146,9 @@ fn face_equal(t: &mc_light::props::LightTable, a: u16, b: u16) -> bool {
 /// after `--eraseCache` (values and saved form, every lit chunk incl. the loaded border).
 #[test]
 fn relight_matches_vanilla_relit_worlds() {
+    if !have_vanilla() {
+        return;
+    }
     for (world, dims, min) in [
         ("vanilla/normal-a-relit", vec![OVERWORLD, NETHER, END], [1400, 380, 600]),
         ("vanilla/amplified-relit", vec![OVERWORLD, NETHER], [780, 140, 0]),
@@ -150,6 +167,9 @@ fn relight_matches_vanilla_relit_worlds() {
 #[cfg(feature = "parallel")]
 #[test]
 fn parallel_relight_matches_vanilla() {
+    if !have_vanilla() {
+        return;
+    }
     let w = reference("vanilla/normal-a-relit");
     let chunks = load_dimension(&w, OVERWORLD);
     let getter = Getter(&chunks);
@@ -177,6 +197,9 @@ fn parallel_relight_matches_vanilla() {
 /// replayed through the vanilla load path + `block_changed`: identical light.
 #[test]
 fn incremental_updates_match_vanilla() {
+    if !have_vanilla() {
+        return;
+    }
     let base_dir = reference("vanilla/normal-a-relit");
     for post in ["vanilla/normal-a-cmds", "vanilla/normal-a-sky", "vanilla/normal-a-quirk"] {
         let post_dir = reference(post);
@@ -199,6 +222,9 @@ fn incremental_updates_match_vanilla() {
 /// `fillFrom` (fresh lighting) skips it. mcrs reproduces both paths.
 #[test]
 fn slab_over_empty_section_matches_both_vanilla_paths() {
+    if !have_vanilla() {
+        return;
+    }
     let (x, y, z) = (100, 159, -100);
     let base_dir = reference("vanilla/normal-a-relit");
     let incremental = load_dimension(&reference("vanilla/normal-a-quirk"), OVERWORLD);

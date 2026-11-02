@@ -168,15 +168,22 @@ pub fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
     None
 }
 
-/// Reject cross-origin state-changing requests: if Origin is present it must match Host.
-pub fn same_origin(headers: &HeaderMap) -> bool {
+/// Reject cross-origin state-changing requests: if Origin is present its host[:port] must match the
+/// request's authority. HTTP/1.1 carries it in `Host`; HTTP/2 and HTTP/3 carry it in the `:authority`
+/// pseudo-header, which axum exposes as the request URI's authority (there is no `Host` header).
+pub fn same_origin(headers: &HeaderMap, uri: &axum::http::Uri) -> bool {
     let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
         // No Origin (non-browser clients, same-origin GETs): rely on CSRF token + SameSite.
         return headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()).is_none_or(|s| s == "same-origin" || s == "none");
     };
-    let Some(host) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) else { return false };
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned)
+        .or_else(|| uri.authority().map(|a| a.as_str().to_owned()));
+    let Some(host) = host else { return false };
     let o = origin.strip_prefix("https://").or_else(|| origin.strip_prefix("http://")).unwrap_or("");
-    o == host
+    !o.is_empty() && o.eq_ignore_ascii_case(&host)
 }
 
 fn is_mutating(m: &Method) -> bool {
@@ -218,7 +225,7 @@ impl FromRequestParts<Arc<App>> for Actor {
             if !auth::ct_eq(sent, &s.csrf) {
                 return Err(ApiError::new(StatusCode::FORBIDDEN, "csrf", "missing or invalid CSRF token"));
             }
-            if !same_origin(&parts.headers) {
+            if !same_origin(&parts.headers, &parts.uri) {
                 return Err(ApiError::new(StatusCode::FORBIDDEN, "csrf", "cross-origin request rejected"));
             }
         }
@@ -453,4 +460,40 @@ pub fn json_body(v: &axum::body::Bytes) -> ApiResult<Value> {
 
 pub fn str_field<'a>(v: &'a Value, k: &str) -> ApiResult<&'a str> {
     v[k].as_str().ok_or_else(|| bad(format!("{k} is required")))
+}
+
+#[cfg(test)]
+mod origin_tests {
+    use super::same_origin;
+    use axum::http::{HeaderMap, HeaderValue, Uri, header};
+
+    fn h(pairs: &[(header::HeaderName, &str)]) -> HeaderMap {
+        let mut m = HeaderMap::new();
+        for (k, v) in pairs {
+            m.insert(k.clone(), HeaderValue::from_str(v).unwrap());
+        }
+        m
+    }
+
+    #[test]
+    fn http1_host_header() {
+        let uri: Uri = "/api/v1/x".parse().unwrap();
+        assert!(same_origin(&h(&[(header::ORIGIN, "https://panel.example:8443"), (header::HOST, "panel.example:8443")]), &uri));
+        assert!(!same_origin(&h(&[(header::ORIGIN, "https://evil.example"), (header::HOST, "panel.example:8443")]), &uri));
+    }
+
+    #[test]
+    fn http2_authority_without_host_header() {
+        // HTTP/2: no Host header; the authority is in the request URI.
+        let uri: Uri = "https://panel.example:8443/api/v1/x".parse().unwrap();
+        assert!(same_origin(&h(&[(header::ORIGIN, "https://panel.example:8443")]), &uri));
+        assert!(!same_origin(&h(&[(header::ORIGIN, "https://evil.example:8443")]), &uri));
+    }
+
+    #[test]
+    fn missing_authority_or_bad_origin_rejected() {
+        let uri: Uri = "/api/v1/x".parse().unwrap();
+        assert!(!same_origin(&h(&[(header::ORIGIN, "https://panel.example")]), &uri));
+        assert!(!same_origin(&h(&[(header::ORIGIN, "null"), (header::HOST, "panel.example")]), &uri));
+    }
 }
