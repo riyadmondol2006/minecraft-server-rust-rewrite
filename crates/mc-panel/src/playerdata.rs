@@ -144,7 +144,9 @@ fn slot_items(c: &Compound, key: &str, legacy_equipment: bool) -> Option<Vec<Val
 /// add_multiplied_total) clamped to the max_health range [1, 1024].
 fn max_health(c: &Compound) -> Option<f64> {
     let Tag::List(l) = c.get("attributes")? else { return None };
-    let a = l.as_compounds().iter().find(|a| a.get_str("id") == Some("minecraft:max_health"))?;
+    // vanilla AttributeMap.pack only saves instances that were created; an absent max_health
+    // has the player default (Player.createAttributes → Attributes.MAX_HEALTH = 20).
+    let Some(a) = l.as_compounds().iter().find(|a| a.get_str("id") == Some("minecraft:max_health")) else { return Some(20.0) };
     let base = f64_of(a, "base")?;
     let mods = match a.get("modifiers") {
         Some(Tag::List(m)) => m.as_compounds().to_vec(),
@@ -230,6 +232,16 @@ pub fn details_from_nbt(c: &Compound) -> Value {
     })
 }
 
+/// World spawn from `level.dat` (26.3 `Data.spawn`, else legacy `SpawnX/Y/Z`).
+pub fn world_spawn(world: &Path) -> Option<(String, [i32; 3])> {
+    let root = crate::world::read_nbt_file(&world.join("level.dat"), 64 << 20).ok()?;
+    let data = root.get_compound("Data")?;
+    if let Some(s) = data.get_compound("spawn").and_then(|c| mc_anvil::RespawnData::from_nbt(c).ok()) {
+        return Some((s.dimension, s.pos));
+    }
+    Some(("minecraft:overworld".into(), [data.get_i32("SpawnX")?, data.get_i32("SpawnY")?, data.get_i32("SpawnZ")?]))
+}
+
 /// usercache.json: uuid → name.
 pub fn usercache(dir: &Path) -> std::collections::HashMap<String, String> {
     let mut m = std::collections::HashMap::new();
@@ -288,7 +300,7 @@ pub fn list_offline(world: &Path, names: &std::collections::HashMap<String, Stri
         }
         files.push((uuid.to_ascii_lowercase(), mtime));
     }
-    files.sort_by(|a, b| b.1.cmp(&a.1));
+    files.sort_by_key(|f| std::cmp::Reverse(f.1));
     let out = files
         .into_iter()
         .map(|(uuid, mtime)| {
@@ -350,6 +362,8 @@ mod tests {
     #[test]
     fn missing_values_are_null_not_invented() {
         let d = details_from_nbt(&Compound::new());
+        let Tag::Compound(only_speed) = mc_nbt::parse_snbt(r#"{attributes: [{id: "minecraft:movement_speed", base: 0.1d}]}"#).unwrap() else { panic!() };
+        assert_eq!(details_from_nbt(&only_speed)["max_health"], 20.0, "absent attribute = player default");
         for k in ["pos", "health", "food", "game_mode", "max_health", "spawn", "ender_chest"] {
             assert!(d[k].is_null(), "{k}");
         }

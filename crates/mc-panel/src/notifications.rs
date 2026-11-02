@@ -60,6 +60,18 @@ pub async fn handle(app: &Arc<App>, inst: &Arc<Instance>, n: Notification) {
         }
         _ => {}
     }
+    if n.method == "mcrs:notification/players/updated" {
+        // params: {players: [...]} (older builds: the array itself)
+        let players = match &n.params {
+            serde_json::Value::Array(_) => n.params.clone(),
+            v => v.get("players").cloned().unwrap_or(serde_json::Value::Null),
+        };
+        if players.is_array() {
+            app.emit(Some(&id), "players", json!({"source": "mcrs", "players": players}));
+        }
+        // Not re-broadcast as a raw notification: it can arrive every second.
+        return;
+    }
     if n.method == "mcrs:notification/pregen/progress" {
         app.emit(Some(&id), "pregen", n.params.clone());
     }

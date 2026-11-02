@@ -123,3 +123,88 @@ pub async fn java_instance(p: &Panel, c: &mut Client, id: &str) -> Value {
     assert_eq!(s, 200, "{v}");
     v
 }
+
+/// Poll `path` until `pred` holds (panics after `secs`).
+pub async fn wait_for(c: &mut Client, path: &str, secs: u64, mut pred: impl FnMut(&Value) -> bool) -> Value {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    loop {
+        let (_, v) = c.get(path).await;
+        if pred(&v) {
+            return v;
+        }
+        assert!(std::time::Instant::now() < deadline, "timed out waiting on {path}: {v}");
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+}
+
+pub mod bot {
+    //! A protocol-level bot (mc_protocol::client, offline mode) kept online in a thread.
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    use mc_protocol::client::{Client, SessionLog};
+
+    pub struct Bot {
+        pub name: String,
+        stop: Arc<AtomicBool>,
+        handle: Option<std::thread::JoinHandle<()>>,
+        pub messages: Arc<Mutex<Vec<String>>>,
+        pub disconnect: Arc<Mutex<Option<String>>>,
+    }
+
+    impl Bot {
+        pub fn join(port: u16, name: &str) -> Bot {
+            let stop = Arc::new(AtomicBool::new(false));
+            let messages = Arc::new(Mutex::new(Vec::new()));
+            let disconnect = Arc::new(Mutex::new(None));
+            let (s2, m2, d2, n2) = (stop.clone(), messages.clone(), disconnect.clone(), name.to_string());
+            let (tx, rx) = std::sync::mpsc::channel();
+            let handle = std::thread::spawn(move || {
+                let mut log = SessionLog::default();
+                let deadline = Instant::now() + Duration::from_secs(60);
+                let mut c = loop {
+                    match Client::join("127.0.0.1", port, &n2, &mut log) {
+                        Ok(c) => break c,
+                        Err(e) if Instant::now() < deadline => {
+                            eprintln!("[bot {n2}] join failed ({e}); retrying");
+                            std::thread::sleep(Duration::from_secs(1));
+                        }
+                        Err(e) => panic!("bot {n2} could not join: {e}"),
+                    }
+                };
+                let _ = tx.send(());
+                while !s2.load(Ordering::SeqCst) {
+                    if let Err(e) = c.play_for(Duration::from_millis(250), &mut log) {
+                        *d2.lock().unwrap() = Some(format!("connection error: {e}"));
+                        break;
+                    }
+                    m2.lock().unwrap().append(&mut log.system_messages);
+                    if let Some(d) = log.disconnect.take() {
+                        *d2.lock().unwrap() = Some(d);
+                        break;
+                    }
+                }
+            });
+            rx.recv_timeout(Duration::from_secs(70)).expect("bot joined");
+            Bot { name: name.to_string(), stop, handle: Some(handle), messages, disconnect }
+        }
+
+        pub fn saw(&self, needle: &str) -> bool {
+            self.messages.lock().unwrap().iter().any(|m| m.contains(needle))
+        }
+
+        pub fn disconnected(&self) -> Option<String> {
+            self.disconnect.lock().unwrap().clone()
+        }
+    }
+
+    impl Drop for Bot {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
+            if let Some(h) = self.handle.take() {
+                let _ = h.join();
+            }
+        }
+    }
+}

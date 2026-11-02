@@ -5,6 +5,7 @@ import { Button, Confirm, KindBadge, Notice, StatusPill, Tabs, navigate, useActi
 import { Overview } from "./instance/Overview";
 import { ConsoleTab } from "./instance/Console";
 import { PlayersTab } from "./instance/Players";
+import { SkinsTab } from "./instance/Skins";
 import { WorldsTab } from "./instance/Worlds";
 import { BackupsTab } from "./instance/Backups";
 import { SettingsTab } from "./instance/Settings";
@@ -24,6 +25,7 @@ const TABS = [
   { id: "overview", label: "Overview" },
   { id: "console", label: "Console" },
   { id: "players", label: "Players" },
+  { id: "skins", label: "Skins" },
   { id: "worlds", label: "Worlds" },
   { id: "pregen", label: "Pre-generation" },
   { id: "backups", label: "Backups" },
@@ -145,6 +147,7 @@ export function InstancePage({ id, tab }: { id: string; tab: string }) {
         {tab === "overview" && <Overview />}
         {tab === "console" && <ConsoleTab />}
         {tab === "players" && <PlayersTab />}
+        {tab === "skins" && <SkinsTab />}
         {tab === "worlds" && <WorldsTab />}
         {tab === "pregen" && <PregenTab />}
         {tab === "backups" && <BackupsTab />}

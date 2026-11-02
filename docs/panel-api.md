@@ -2,7 +2,8 @@
 
 JSON in, JSON out. Errors: HTTP status + `{"error": "<code>", "message": "..."}` (codes include
 `unauthorized`, `mfa_required`, `csrf`, `forbidden`, `not_found`, `conflict`, `bad_request`,
-`validation` (422), `unsupported` (501, feature not available for this instance type),
+`validation` (422; may carry `"fields": [{field, message}]`), `unsupported` (501, feature not available
+for this instance type, or mcrs answered `not implemented yet: …`),
 `unavailable` (503, e.g. server not running), `rpc_error`/`server_error` (502), `rate_limited`/`locked` (429)).
 
 **Authentication**: session cookie `mcrs_session` (from `/auth/login`) plus header
@@ -51,6 +52,7 @@ docs/panel.md), **P** panel admin (global admin/owner).
 | GET | `/host`, `/host/metrics?range|from&to&tier&points` | any user |
 | GET | `/bench`, `/bench/{file}` | any user; see bench-results-schema.md |
 | GET | `/meta/properties`, `/meta/gamerules`, `/meta/mcrs-toml` | schemas |
+| GET | `/meta/items`, `/meta/effects` | any user; `{items: [{id, name, max_stack}]}` / `{effects: [{id, name}]}` from the mc-data registries (names derived from ids) |
 | GET | `/jobs` | all visible jobs |
 
 ## Instances
@@ -87,6 +89,18 @@ docs/panel.md), **P** panel admin (global admin/owner).
 | POST | `/instances/{id}/backups/{bid}/restore` | A | `{confirm: true}` → 202 |
 | GET | `/instances/{id}/players`, `/players/sessions` | V | |
 | POST | `/instances/{id}/players/kick` | O | `{name, id?, message?}` |
+| GET | `/instances/{id}/players/live` | V | `{running, source: "mcrs"\|"java", players: [details…], note?, at}`; details shape = `mcrs:players/details` (Java: from `data get entity`, `ping_ms`/`skin` null and listed in `unsupported`) |
+| GET | `/instances/{id}/players/online/{player}` | V | one online player's details (`player` = name or UUID) |
+| GET | `/instances/{id}/players/offline` | V | `{players: [{uuid, name, last_saved, game_mode, dimension, pos, health, xp_level, error?}], truncated, read_only: true}` from `players/data/*.dat` (≤ 5000) |
+| GET | `/instances/{id}/players/offline/{uuid}` | V | details from the player file (`read_only: true`) |
+| POST | `/instances/{id}/players/action` | O | `{action, players: [name…] (1-100), params, confirm?}` → `{action, ok, failed, results: [{player, ok, status: confirmed\|no_reply\|failed\|unsupported, message, fields?}]}`; 422 on invalid input (nothing is sent), 400 without `confirm: true` for kill/clear/kick/ban/ip_ban/deop, 503 when stopped. Actions/params: `teleport {mode: coords\|player\|spawn, x,y,z, dimension?, yaw?+pitch?, target}`, `heal`, `feed`, `gamemode {mode}`, `give {item, count}`, `clear {item?, max_count?}`, `effect_give {effect, seconds \| infinite, amplifier, particles}`, `effect_clear`, `xp {mode: set\|add, amount, unit: levels\|points}`, `spawnpoint {x,y,z, dimension?}`, `kill`, `message {text}`, `kick {message?}`, `ban {reason?, expires? (ISO-8601)}`, `ip_ban {reason?}`, `pardon`, `op {level 1-4, bypass_player_limit?}`, `deop`, `allowlist_add`, `allowlist_remove`. Audited per player as `player.<action>` |
+| GET | `/instances/{id}/skins` | V | mcrs only (501 on Java: "Built-in skin restoring is only available on the mcrs server"); `{source: live\|file, running, config (API key as `********`), warnings, skins: [SkinDetails + name]}` |
+| PUT | `/instances/{id}/skins/config` | A | `{config}` (full JSON config; `********` keeps the stored key) → live `mcrs:skins/config/set` or the `[skins]` table of mcrs.toml; 422 with `fields`; audited (`skins.config`, changed field names only) |
+| POST | `/instances/{id}/skins/enabled` | O | `{enabled}` master switch → `{source, enabled, config, warnings}`; audited (`skins.enabled`) |
+| POST | `/instances/{id}/skins/players/{player}/set` | O | `{source: mojang\|url, value, variant?: classic\|slim}`; running server only (409 otherwise) |
+| POST | `/instances/{id}/skins/players/{player}/upload?variant=` | O | raw PNG body (64×64/64×32, ≤ 1 MiB; 422/413) → `mcrs:skins/upload` |
+| POST | `/instances/{id}/skins/players/{player}/reset`, `/clear` | O | own skin back / empty skin |
+| GET | `/instances/{id}/skins/face?url=` | V | 8×8 head PNG; `url` must be `http(s)://textures.minecraft.net/texture/<hex>` (400 otherwise, no connection made) |
 | GET / POST | `/instances/{id}/lists/{allowlist|operators|bans|ip_bans}` | V / O | POST `{name}` / `{name, level}` / `{name, reason, expires}` / `{ip, reason}`; response `source: live|file` |
 | POST | `/instances/{id}/lists/{list}/remove` | O | `{name|id|ip}` |
 | GET / POST | `/instances/{id}/worlds` | V / A | POST `{name, seed, level_type, generator_settings, difficulty, gamemode, hardcore, generate_structures}` |
@@ -111,4 +125,6 @@ Cookie or bearer auth; Origin must match for cookie sessions. Send
 `{"subscribe": ["<instance>", ...]}` (`"*"` = all visible instances; console lines are only sent for
 explicitly listed instances, with a `console_backlog` event on subscribe). Events:
 `{instance, kind, ts, data}` with `kind` ∈ `console`, `status`, `metrics`, `host`, `alert`,
-`notification` (raw management notifications), `pregen`, `backup`, `job`.
+`notification` (raw management notifications), `pregen`, `backup`, `job`, `players` (mcrs:
+`{source: "mcrs", players: [{uuid, name, op_level, game_mode, dimension, pos, health, max_health, food,
+ping_ms}]}` from `mcrs:notification/players/updated`, which is not re-sent as a raw `notification`).

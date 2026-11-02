@@ -3,10 +3,13 @@
 export class ApiError extends Error {
   status: number;
   code: string;
-  constructor(status: number, code: string, message: string) {
+  /** `[{field, message}]` for validation errors. */
+  fields?: { field: string; message: string }[];
+  constructor(status: number, code: string, message: string, fields?: { field: string; message: string }[]) {
     super(message);
     this.status = status;
     this.code = code;
+    this.fields = fields;
   }
 }
 
@@ -45,7 +48,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
     }
   }
   if (!res.ok) {
-    const err = new ApiError(res.status, data?.error ?? "error", data?.message ?? res.statusText);
+    const err = new ApiError(res.status, data?.error ?? "error", data?.message ?? res.statusText, Array.isArray(data?.fields) ? data.fields : undefined);
     if (res.status === 401 && err.code !== "invalid_credentials" && err.code !== "invalid_code") {
       authListeners.forEach((l) => l(err));
     }

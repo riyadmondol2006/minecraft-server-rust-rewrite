@@ -46,6 +46,8 @@ pub struct App {
     pub tls_enabled: bool,
     pub host: Mutex<Value>,
     pub shutting_down: std::sync::atomic::AtomicBool,
+    /// Skin head previews (allow-listed texture fetches).
+    pub textures: crate::skins::TextureCache,
 }
 
 impl App {
@@ -69,6 +71,7 @@ impl App {
             tls_enabled,
             host: Default::default(),
             shutting_down: Default::default(),
+            textures: Default::default(),
         })
     }
 

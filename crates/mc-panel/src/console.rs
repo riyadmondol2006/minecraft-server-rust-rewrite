@@ -14,6 +14,8 @@ use crate::db::now_ms;
 
 pub const RING_LINES: usize = 5000;
 pub const MAX_LINE: usize = 16 * 1024;
+/// Longest stdout line read at all (entity-data replies of players with full inventories).
+pub const MAX_RAW_LINE: usize = 1 << 20;
 const ROTATE_BYTES: u64 = 16 << 20;
 const KEEP_ROTATED: usize = 10;
 

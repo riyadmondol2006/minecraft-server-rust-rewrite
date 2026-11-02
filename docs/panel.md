@@ -11,6 +11,11 @@ instance is a directory running either **mcrs** (the Rust server) or the **offic
 |---|---|---|
 | ![Console](screenshots/panel-console.png) | ![Diff](screenshots/panel-properties-diff.png) | ![Mobile](screenshots/panel-mobile.png) |
 
+| Players (live, real skin heads) | Player drawer + item grids | Skins page (master switch, options) |
+|---|---|---|
+| ![Players](screenshots/panel-players.png) | ![Drawer](screenshots/panel-player-drawer.png) | ![Skins](screenshots/panel-skins.png) |
+| ![Players dark](screenshots/panel-players-dark.png) | ![Bulk result with mcrs "not implemented yet"](screenshots/panel-player-bulk-unsupported.png) | ![Skins on Java](screenshots/panel-skins-java.png) |
+
 ## Build and run
 
 ```sh
@@ -77,7 +82,8 @@ The certificate's SHA-256 fingerprint is logged at startup so you can verify it 
 - **RBAC**: global roles owner › admin › operator › viewer. Owners/admins see every instance;
   operators/viewers see only instances granted to them, with effective role
   `min(global role, grant)`. Viewer: status, console output, logs, metrics. Operator: + console
-  commands, start/stop/restart/kill, kick, allowlist/bans/ops, backups, pre-generation. Admin: +
+  commands, start/stop/restart/kill, kick, allowlist/bans/ops, player actions, the skins on/off switch
+  and per-player skins, backups, pre-generation. Admin: + skins options (incl. the MineSkin API key),
   settings, game rules, worlds, files, schedules, restore, instance creation/deletion, users (not
   owners/admins). Owner: everything. The last owner cannot be demoted, disabled or deleted.
 - **Audit log** of every mutating action, login (success and failure), job run and webhook test, with
@@ -136,10 +142,60 @@ output; players via `minecraft:players`. Stored in SQLite: raw samples 6 h, 1-mi
 15-minute means 400 days (`*_max` fields aggregate by max); sampling gaps show as breaks. Charts
 (uPlot) with 1 h…1 y ranges and drag-to-zoom.
 
-**Players** — online list with kick; allowlist, operators (level), bans (reason), IP bans: through the
-management protocol while running, by editing the vanilla JSON files while stopped (names resolved via
-`usercache.json`, offline UUIDs when `online-mode=false`, otherwise the Mojang profile API). Player
-session history from join/leave notifications.
+**Players** (docs/panel-players.md) — live online table (head avatar, name/UUID, op level, game mode,
+dimension, position, health bar, food, XP level, ping, session time; search, sort, multi-select). mcrs:
+`mcrs:players/details` plus push updates from `mcrs:notification/players/updated` (WebSocket `players`
+events, merged into the rows; a join/leave triggers a full reload). Official server: the management
+protocol list plus one `data get entity <name>` per player, parsed as SNBT (polled every 5 s while the
+page is open, snapshots shared for 3 s between viewers; the replies are tagged as probe output and hidden
+in the panel console, but they appear in the server's own `logs/latest.log`; ping and skins are shown as
+"not available"). Detail drawer: all stats, effects with remaining time, spawn point, last death, skin
+head, and item grids for armor/offhand/inventory/hotbar and the ender chest (names derived from the
+`mc-data` item registry ids; damage, enchantments and custom names in tooltips; no Mojang textures are
+shipped, so slots show abbreviations). Offline players: every `players/data/*.dat` (name from
+`usercache.json`) with a read-only detail drawer (never written, corrupted files are reported, not
+copied). Actions, single or bulk (≤ 100 players), operator role, each audited per player as
+`player.<action>`: teleport (coordinates + dimension + optional rotation / to a player / to world
+spawn), heal, feed, game mode, give item (searchable picker, vanilla count limit `maxStack × 100`),
+clear (item, max count), give/clear effects, XP set/add levels/points, spawn point, kill, private
+message, kick, ban (reason, expiry), IP ban, pardon, op (level) / deop, allowlist add/remove.
+Destructive actions (kill, clear, kick, ban, IP ban, deop) are confirmed in the UI and need
+`confirm: true` in the API. mcrs → `mcrs:players/*`; its JSON-RPC errors are shown per player
+(`not implemented yet: …` → status `unsupported`, e.g. cross-dimension teleport or a give that does not
+fit). Official server → validated console commands (heal = `effect give <p> minecraft:instant_health 1
+10 true`, feed = `… saturation 1 20 true`, …) and the vanilla feedback line is matched to report
+"done"/"failed" honestly ("sent" if the server prints nothing, e.g. `gamemode` to the current mode).
+Kick/ban/op/allowlist use the management protocol on both server types. **Injection safety**: names must
+match `^[A-Za-z0-9_]{1,16}$` (and be online for console commands), item/effect ids must exist in the
+registries, dimensions are resource locations, coordinates are finite numbers within the vanilla
+teleport bounds, text has no control characters/`§`/line separators, console messages refuse target
+selectors (`@a`…, `tell` would expand them); replies are accepted only when the log message *starts*
+with the expected text, so chat (`<name> …`), `/say` (`[name] …`) or other players' command feedback
+cannot spoof results. Lists (allowlist, operators, bans, IP bans): through the management protocol while
+running, by editing the vanilla JSON files while stopped (names resolved via `usercache.json`, offline
+UUIDs when `online-mode=false`, otherwise the Mojang profile API). Player session history from
+join/leave notifications.
+
+**Skins** (mcrs only, docs/skins.md) — built-in skin restoring (native SkinRestorer equivalent, on by
+default). Master **on/off switch** (operator; confirmation before turning off; applied live by the
+server, which restores everyone's own textures when off and re-applies saved skins when on, and
+persists it to `mcrs.toml`). All `[skins]` options (admin): command, join/auto-fetch, storage, request,
+and the mojang/mineskin/ely.by/collection providers; validation errors from `mcrs:skins/config/set`
+(`error.data` = `[{field, message}]`) are shown inline under the fields; server warnings are listed.
+The **MineSkin API key** is write-only: the panel only ever sees `********`, posting the placeholder back
+keeps the stored key, and the audit log records only *which* fields changed. Per-player skins (online
+players + saved skins): set from a Mojang username, set from an image URL (classic/slim/auto; the
+*server* downloads it with its own SSRF guard), upload a PNG (checked in the browser and by the panel:
+PNG structure + CRCs + 64×64/64×32 + ≤ 1 MiB; then `mcrs:skins/upload`, which sends it to MineSkin),
+reset (back to the own skin), clear (empty skin). Heads are rendered **by the panel**: the texture URL
+must be `http(s)://textures.minecraft.net/texture/<hex>` (no credentials, port, query; anything else is
+refused before any connection), the panel fetches the canonical https URL with no redirects, ≤ 256 KiB,
+decodes the PNG itself and returns an 8×8 face + hat overlay (vanilla legacy-skin rules), cached 24 h.
+While the server is stopped the switch and options edit only the `[skins]` table of `mcrs.toml` with
+`mc-skins` validation (other tables, keys and comments byte-for-byte preserved; the result must read
+back identically or nothing is written); per-player changes need the running server (the server fetches,
+signs and applies skins). Java instances show "Built-in skin restoring is only available on the mcrs
+server" (no toggle).
 
 **Worlds** — list with version/DataVersion, seed, dimensions (26.3 `dimensions/<ns>/<id>` layout and
 legacy `region`/`DIM-1`/`DIM1`) and size. Create (vanilla way: sets `level-name` and the creation keys;
@@ -210,9 +266,35 @@ nothing — no placeholder numbers.
   `minecraft:players`, allowlist and operators (live), game rule update, live server-settings changes,
   `tick query` TPS, `/proc` metrics, hot backup with save-off/flush/save-on, graceful stop via the
   management protocol (exit code 0), offline lists and game rules, deep world validation.
+- `cargo test -p mc-panel --test players_skins` (always run): RBAC (viewer read-only, operator actions
+  and switch, admin-only options, no-grant 404), CSRF/Origin, 18 injection/validation cases (newlines,
+  spaces, selectors, `§`, NaN/huge coordinates, dimension/item/effect smuggling, counts, levels), bulk
+  limit, confirm requirement, `/meta/items|effects`, path validation, `mcrs.toml` `[skins]` edits while
+  stopped (other content preserved, secret kept and never returned, field errors, nothing written on
+  error), audit entries (and no secret in them), and the texture allow-list over HTTP with a local
+  listener that must never be contacted (127.0.0.1, `user@host`, localhost, ports, `[::ffff:127.0.0.1]`,
+  metadata IP, `file:`).
+- `cargo build -p mc-server && cargo test -p mc-panel --test e2e_mcrs -- --ignored` — a **real mcrs**
+  started by the panel with two protocol bots online: skins switch live (mcrs.toml rewritten, comments
+  kept), field errors, write-only API key; every player action incl. bulk, with state checked through
+  `details` (game mode, position, inventory, effects, XP, spawn point, op level, health after kill),
+  mcrs "not implemented yet" shown as `unsupported` (cross-dimension teleport, oversized give), whisper
+  delivered to the bot, kick disconnects it, ≥ 25 audit entries; after stop: offline player data and the
+  switch via mcrs.toml. With `MCRS_E2E_NETWORK=1` also sets Notch's real Mojang skin and renders his
+  head through the allow-listed fetch.
+- `cargo test -p mc-panel --test e2e_java_players -- --ignored` — the **official server** with a bot:
+  live table from parsed `data get entity` replies, injection attempts rejected, every console action
+  confirmed by its vanilla feedback (incl. a vanilla failure for `effect clear` with nothing to remove,
+  nether teleport, tp to spawn from level.dat), probe lines hidden in the console, offline data after
+  stop, Skins → 501 with the exact label.
 - Manual checks (Playwright): login, live console streaming and commands, settings diff/save, dark
   and light themes, mobile layout; crash detection (external `kill -9` → crash alert → restart after
   5 s), panel SIGTERM stopping servers gracefully, restore, world export → import round trip.
+  Players/Skins pages against a real mcrs with three bots (screenshots above): live table with heads
+  rendered from real Mojang textures, drawer + item grids, give item through the dialog (item appeared),
+  bulk teleport showing per-player `unsupported` results, inline field error from the server, switch off
+  (heads revert to default) and on again (saved skins back), light/dark themes, 390 px mobile width, Java
+  "unsupported" card.
 
 ## mcrs extension contract (what the panel calls on Rust instances)
 
@@ -223,6 +305,10 @@ nothing — no placeholder numbers.
 - `mcrs:pregen/start {dimension, center_x, center_z, radius_chunks}`, `mcrs:pregen/status` (array or
   single task), `mcrs:pregen/pause|resume|cancel {id}` → `{id, state, done, total, chunks_per_sec, eta_s}`;
   notification `mcrs:notification/pregen/progress` with the same object.
+- `mcrs:players/details|teleport|heal|feed|gamemode|give|clear|effects/give|effects/clear|xp|spawnpoint|kill|message`
+  and notification `mcrs:notification/players/updated` (docs/panel-players.md); `mcrs:skins/config|config/set|get|set|upload|reset|list`
+  (crates/mc-skins/README.md). Human-readable error text is read from `error.data` (string); a
+  `[{field, message}]` array there becomes a 422 `validation` error with `fields`.
 - Everything else is the vanilla protocol and console, exactly as for the official server.
 
 ## Limitations

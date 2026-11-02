@@ -1,58 +1,218 @@
-import { useState } from "react";
-import { fmtAgo, fmtDuration, fmtTime, get, post } from "../../api";
-import { Badge, Button, Card, Empty, Field, Modal, Notice, Seg, useAction, useLoad } from "../../components/ui";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fmtAgo, fmtDuration, fmtNum, fmtTime, get, live, post } from "../../api";
+import { Badge, Button, Card, Empty, Notice, Seg, useAction, useLoad, useToast } from "../../components/ui";
 import { useInst } from "../Instance";
+import { ACTIONS, ActionButtons, ActionDialog, Drawer, Head, HealthBar, PlayerDetails, runAction, type ActionId } from "./playerui";
 
 type ListId = "allowlist" | "operators" | "bans" | "ip_bans";
+type Row = any;
+
+/** Live online players: mcrs pushes `players` events; the official server is polled. */
+function useLivePlayers(id: string, running: boolean, kind: string) {
+  const [data, setData] = useState<{ players: Row[]; source?: string; note?: string; at?: number } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [n, setN] = useState(0);
+  const reload = useCallback(() => setN((x) => x + 1), []);
+  const ref = useRef(data);
+  ref.current = data;
+  useEffect(() => {
+    if (!running) {
+      setData({ players: [] });
+      return;
+    }
+    let alive = true;
+    const load = () => {
+      if (document.visibilityState === "hidden") return;
+      get(`/instances/${id}/players/live`)
+        .then((d) => {
+          if (alive) {
+            setData(d);
+            setErr(null);
+          }
+        })
+        .catch((e) => alive && setErr(e?.message ?? String(e)));
+    };
+    load();
+    // mcrs: push + slow safety refresh; Java: console-based snapshot every 5 s
+    const t = window.setInterval(load, kind === "rust" ? 15000 : 5000);
+    const off = live.on((e) => {
+      if (e.instance !== id) return;
+      if (e.kind === "players") {
+        const cur = ref.current;
+        if (!cur) return;
+        const incoming: Row[] = e.data?.players ?? [];
+        const known = new Set(cur.players.map((p) => p.uuid));
+        if (incoming.length !== cur.players.length || incoming.some((p) => !known.has(p.uuid))) {
+          load(); // joined/left: fetch full details
+          return;
+        }
+        // positions, health, food, ping… merged into the full rows
+        setData({ ...cur, players: cur.players.map((p) => ({ ...p, ...(incoming.find((q) => q.uuid === p.uuid) ?? {}) })), at: Date.now() });
+      }
+      if (e.kind === "notification" && /players\/(joined|left)$/.test(e.data?.method ?? "")) load();
+    });
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+      off();
+    };
+  }, [id, running, kind, n]);
+  return { data, err, reload };
+}
 
 export function PlayersTab() {
   const { d, id, can } = useInst();
   const running = d.status === "running";
-  const [online, reloadOnline, onlineErr] = useLoad<any[]>(() => (running ? get(`/instances/${id}/players`) : Promise.resolve([])), [id, running], 10000);
+  const kind: "rust" | "java" = d.kind;
+  const { data, err, reload } = useLivePlayers(id, running, kind);
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState<"name" | "health" | "session">("name");
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [open, setOpen] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<{ action: ActionId; players: string[] } | null>(null);
   const [list, setList] = useState<ListId>("allowlist");
   const [sessions] = useLoad<any>(() => get(`/instances/${id}/players/sessions?limit=100`), [id], 30000);
-  const [kick, setKick] = useState<any>(null);
+  const toast = useToast();
+  const players: Row[] = data?.players ?? [];
+  const names = players.map((p) => p.name as string);
+  const shown = useMemo(() => {
+    const f = players.filter((p) => !q || p.name?.toLowerCase().includes(q.toLowerCase()) || p.uuid?.includes(q.toLowerCase()));
+    const key = (p: Row) => (sort === "health" ? p.health ?? 0 : sort === "session" ? -(p.session_seconds ?? 0) : (p.name ?? "").toLowerCase());
+    return [...f].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+  }, [players, q, sort]);
+  useEffect(() => setSel((s) => new Set([...s].filter((n) => names.includes(n)))), [names.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openRow = players.find((p) => p.name === open);
+  const canAct = can("operator") && running;
+
+  const pick = async (action: ActionId, targets: string[]) => {
+    const meta = ACTIONS.find((a) => a.id === action)!;
+    if (meta.instant) {
+      try {
+        const r = await runAction(id, action, targets);
+        const bad = r.results.filter((x) => !x.ok);
+        if (bad.length) toast("bad", bad.map((x) => `${x.player}: ${x.message}`).join("; "));
+        else toast("ok", `${meta.label}: ${targets.length === 1 ? r.results[0].message : `${targets.length} players`}`);
+        reload();
+      } catch (e: any) {
+        toast("bad", e?.message ?? String(e));
+      }
+      return;
+    }
+    setDialog({ action, players: targets });
+  };
+  const allSel = shown.length > 0 && shown.every((p) => sel.has(p.name));
 
   return (
     <div className="stack">
-      <Card title={`Online players${running && online ? ` (${online.length})` : ""}`} pad={false}>
+      <Card
+        title={
+          <div className="row">
+            <h2>Online players{running ? ` (${players.length})` : ""}</h2>
+            {running && data?.source ? (
+              <Badge kind={data.source === "mcrs" ? "ok" : "info"} title={data.note}>
+                {data.source === "mcrs" ? "live · server push" : "polled · console"}
+              </Badge>
+            ) : null}
+          </div>
+        }
+        actions={
+          running && players.length ? (
+            <div className="row">
+              <input className="input" style={{ width: 180 }} placeholder="Search name or UUID" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search players" />
+              <Seg value={sort} onChange={setSort} label="Sort" options={[{ value: "name", label: "Name" }, { value: "health", label: "Health" }, { value: "session", label: "Session" }]} />
+            </div>
+          ) : null
+        }
+        pad={false}
+      >
         {!running ? (
-          <Empty title="Server is not running" />
-        ) : onlineErr ? (
+          <Empty title="Server is not running">Offline player data is listed below.</Empty>
+        ) : err ? (
           <div className="card-body">
-            <Notice kind="warn">{onlineErr}</Notice>
+            <Notice kind="warn">{err}</Notice>
           </div>
-        ) : online?.length ? (
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>UUID</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {online.map((p) => (
-                  <tr key={p.id}>
-                    <td>{p.name}</td>
-                    <td className="mono small muted">{p.id}</td>
-                    <td className="actions">
-                      {can("operator") ? (
-                        <Button size="sm" variant="danger" onClick={() => setKick(p)}>
-                          Kick
-                        </Button>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        ) : !players.length ? (
+          <Empty title={data ? "Nobody online" : "Loading…"} />
         ) : (
-          <Empty title="Nobody online" />
+          <>
+            {canAct && sel.size ? (
+              <div className="bulk-bar">
+                <strong>{sel.size} selected</strong>
+                <ActionButtons compact onPick={(a) => pick(a, [...sel])} />
+                <Button size="sm" variant="ghost" onClick={() => setSel(new Set())}>
+                  Clear selection
+                </Button>
+              </div>
+            ) : null}
+            <div className="table-wrap">
+              <table className="table players">
+                <thead>
+                  <tr>
+                    {canAct ? (
+                      <th className="cb">
+                        <input type="checkbox" aria-label="Select all" checked={allSel} onChange={(e) => setSel(e.target.checked ? new Set(shown.map((p) => p.name)) : new Set())} />
+                      </th>
+                    ) : null}
+                    <th>Player</th>
+                    <th>Mode</th>
+                    <th>Dimension</th>
+                    <th>Position</th>
+                    <th>Health</th>
+                    <th className="num">Food</th>
+                    <th className="num">XP</th>
+                    <th className="num">Ping</th>
+                    <th className="num">Session</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((p) => (
+                    <tr key={p.uuid ?? p.name} className="clickable" onClick={() => setOpen(p.name)}>
+                      {canAct ? (
+                        <td className="cb" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${p.name}`}
+                            checked={sel.has(p.name)}
+                            onChange={(e) => setSel((s) => { const n = new Set(s); if (e.target.checked) n.add(p.name); else n.delete(p.name); return n; })}
+                          />
+                        </td>
+                      ) : null}
+                      <td>
+                        <div className="row nowrap">
+                          <Head inst={id} url={p.skin?.url} name={p.name} />
+                          <div>
+                            <div>
+                              {p.name} {p.op_level ? <Badge kind="accent" title="operator permission level">op {p.op_level}</Badge> : null}
+                            </div>
+                            <div className="mono small muted ellipsis" style={{ maxWidth: 160 }}>{p.uuid}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td>{p.error ? <span className="muted" title={p.error}>unavailable</span> : p.game_mode ?? "—"}</td>
+                      <td className="small">{p.dimension?.replace("minecraft:", "") ?? "—"}</td>
+                      <td className="mono small nowrap">{p.pos ? `${fmtNum(p.pos.x, 1)}, ${fmtNum(p.pos.y, 1)}, ${fmtNum(p.pos.z, 1)}` : "—"}</td>
+                      <td><HealthBar health={p.health} max={p.max_health} /></td>
+                      <td className="num">{p.food ?? "—"}</td>
+                      <td className="num">{p.xp_level ?? "—"}</td>
+                      <td className="num">{p.ping_ms != null ? `${p.ping_ms} ms` : <span className="muted" title={kind === "java" ? "not available from the official server" : undefined}>—</span>}</td>
+                      <td className="num small">{fmtDuration(p.session_seconds)}</td>
+                      <td className="actions">
+                        <Button size="sm" onClick={(e) => (e.stopPropagation(), setOpen(p.name))}>
+                          Manage
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {data?.note ? <div className="card-foot muted small" style={{ justifyContent: "flex-start" }}>{data.note}</div> : null}
+          </>
         )}
       </Card>
+
+      <OfflinePlayers online={names} />
 
       <Card
         title="Access lists"
@@ -102,43 +262,112 @@ export function PlayersTab() {
           <Empty title="No sessions recorded">{sessions?.note}</Empty>
         )}
       </Card>
-      {kick ? <KickModal player={kick} onClose={() => setKick(null)} onDone={reloadOnline} /> : null}
+
+      {open ? (
+        <Drawer
+          title={
+            <div className="row">
+              <Head inst={id} url={openRow?.skin?.url} name={open} size={36} />
+              <div>
+                <h2 style={{ margin: 0 }}>{open}</h2>
+                <div className="small muted">{openRow ? "online" : "left the server"}</div>
+              </div>
+            </div>
+          }
+          onClose={() => setOpen(null)}
+          actions={canAct && openRow ? <ActionButtons onPick={(a) => pick(a, [open])} /> : !can("operator") ? <div className="muted small">Actions need the operator role.</div> : null}
+        >
+          {openRow ? <PlayerDetails inst={id} p={openRow} /> : <Empty title="Player is no longer online" />}
+        </Drawer>
+      ) : null}
+      {dialog ? (
+        <ActionDialog
+          inst={id}
+          action={dialog.action}
+          players={dialog.players}
+          online={names}
+          kind={kind}
+          current={dialog.players.length === 1 ? players.find((p) => p.name === dialog.players[0]) : undefined}
+          onClose={() => setDialog(null)}
+          onDone={reload}
+        />
+      ) : null}
     </div>
   );
 }
 
-function KickModal({ player, onClose, onDone }: { player: any; onClose: () => void; onDone: () => void }) {
-  const { id } = useInst();
-  const [msg, setMsg] = useState("Kicked by an operator");
-  const { busy, run } = useAction();
+function OfflinePlayers({ online }: { online: string[] }) {
+  const { id, d } = useInst();
+  const [data, reload, err] = useLoad<any>(() => get(`/instances/${id}/players/offline`), [id, d.status]);
+  const [open, setOpen] = useState<any>(null);
+  const [detail, setDetail] = useState<any>(null);
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    setDetail(null);
+    if (open) get(`/instances/${id}/players/offline/${open.uuid}`).then(setDetail).catch((e) => setDetail({ error: e.message, uuid: open.uuid }));
+  }, [open, id]);
+  const rows: any[] = (data?.players ?? []).filter((p: any) => !q || (p.name ?? "").toLowerCase().includes(q.toLowerCase()) || p.uuid.includes(q.toLowerCase()));
   return (
-    <Modal
-      title={`Kick ${player.name}?`}
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
+    <Card
+      title={`Player data${data ? ` (${data.players.length}${data.truncated ? "+" : ""})` : ""}`}
+      actions={
+        <div className="row">
+          <input className="input" style={{ width: 180 }} placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search player data" />
+          <Button size="sm" variant="ghost" onClick={reload}>
+            Refresh
           </Button>
-          <Button
-            variant="danger"
-            busy={busy}
-            onClick={async () => {
-              if (await run(() => post(`/instances/${id}/players/kick`, { name: player.name, id: player.id, message: msg }), `Kicked ${player.name}`)) {
-                onDone();
-                onClose();
-              }
-            }}
-          >
-            Kick
-          </Button>
-        </>
+        </div>
       }
+      pad={false}
     >
-      <Field label="Message shown to the player">
-        <input className="input" value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={256} />
-      </Field>
-    </Modal>
+      {err ? (
+        <div className="card-body">
+          <Notice kind="bad">{err}</Notice>
+        </div>
+      ) : rows.length ? (
+        <div className="table-wrap" style={{ maxHeight: 360, overflowY: "auto" }}>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Player</th>
+                <th>Last saved</th>
+                <th>Mode</th>
+                <th>Dimension</th>
+                <th>Position</th>
+                <th className="num">Health</th>
+                <th className="num">XP</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((p) => (
+                <tr key={p.uuid} className="clickable" onClick={() => setOpen(p)}>
+                  <td>
+                    {p.name ?? <span className="muted">unknown name</span>} {online.includes(p.name) ? <Badge kind="ok">online</Badge> : null}
+                    <div className="mono small muted">{p.uuid}</div>
+                  </td>
+                  <td className="small">{fmtAgo(p.last_saved)}</td>
+                  <td>{p.error ? <span className="muted" title={p.error}>unreadable</span> : p.game_mode ?? "—"}</td>
+                  <td className="small">{p.dimension?.replace("minecraft:", "") ?? "—"}</td>
+                  <td className="mono small">{p.pos ? `${fmtNum(p.pos.x, 0)}, ${fmtNum(p.pos.y, 0)}, ${fmtNum(p.pos.z, 0)}` : "—"}</td>
+                  <td className="num">{fmtNum(p.health, 1)}</td>
+                  <td className="num">{p.xp_level ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <Empty title="No player data">Players appear here after they joined once (players/data/*.dat).</Empty>
+      )}
+      <div className="card-foot muted small" style={{ justifyContent: "flex-start" }}>
+        Read-only{data?.server_running ? " while the server runs (values are as last saved)" : ""}. Editing offline player files is not supported yet.
+      </div>
+      {open ? (
+        <Drawer title={<h2 style={{ margin: 0 }}>{open.name ?? open.uuid}</h2>} onClose={() => setOpen(null)}>
+          {detail ? detail.error && !detail.inventory ? <Notice kind="bad">{detail.error}</Notice> : <PlayerDetails inst={id} p={detail} readOnly /> : <div className="muted">Loading…</div>}
+        </Drawer>
+      ) : null}
+    </Card>
   );
 }
 

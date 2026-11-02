@@ -1215,14 +1215,42 @@ mc-skins records them as `originalValue` (the mod loses them); corrupt skin file
   (game_rules.dat, 🔬 honoured by the real server); mcrs.toml editor; instance config; profile
   export/import with diff.
 - ✅ Players: online/kick, lists live or via JSON files while stopped (offline UUIDs, usercache,
-  Mojang lookup), session history. Scheduler (restart/start/stop/backup/command/message/pregen),
+  Mojang lookup), session history.
+- ✅ Player management (docs/panel-players.md): live table (mcrs: `mcrs:players/details` + push from
+  `mcrs:notification/players/updated`; Java: management list + `data get entity` SNBT parsed with mc-nbt,
+  polled while the page is open), detail drawer (stats, effects, spawn, last death, skin head, item grids
+  for inventory/armor/offhand/ender chest with names from the mc-data item registry), offline players
+  from `players/data/*.dat` (read-only, never written). Actions single + bulk (≤ 100), operator role,
+  audited per player, destructive ones confirmed (UI + `confirm: true`): teleport (coords/dimension/
+  rotation, to player, to spawn), heal, feed, game mode, give (registry picker, vanilla count limit),
+  clear, effects give/clear, xp, spawn point, kill, message, kick, ban, IP ban, pardon, op/deop,
+  allowlist. mcrs → `mcrs:players/*` (errors shown per player; `not implemented yet` → `unsupported`);
+  Java → strictly validated console commands with the vanilla feedback matched (done/failed/sent).
+  🔬 Verified: `tests/e2e_mcrs.rs` (real mcrs + 2 bots, every action, state checked via details) and
+  `tests/e2e_java_players.rs` (official 26.3 server + bot, every console action confirmed by its vanilla
+  feedback, SNBT parsing of real replies); `tests/players_skins.rs` (RBAC, CSRF, 18 injection cases, audit).
+- ✅ Skins page (docs/skins.md): master on/off switch (operator, live via `mcrs:skins/config/set`, else
+  the `[skins]` table of mcrs.toml with mc-skins validation, other content preserved), all options
+  (admin) with inline field errors from `error.data`, write-only MineSkin API key (never returned, not in
+  the audit log), per-player set from Mojang username / URL (classic/slim) / PNG upload (validated in the
+  browser and the panel), reset, clear; heads rendered server-side from an allow-listed
+  `textures.minecraft.net/texture/<hex>` fetch (no redirects, size cap, own PNG decoder, 8×8 face + hat).
+  Java: "Built-in skin restoring is only available on the mcrs server" (no toggle). 🔬 Verified against a
+  real mcrs (switch live + via file, field errors, secret handling, clear/reset; with network: Notch's real
+  skin set and his head rendered); SSRF attempts over HTTP never reach a local listener.
+- ✅ UI checked with Playwright against a real mcrs with three bots: players table/drawer/item grids, give
+  item via the dialog, bulk teleport with per-player "unsupported" results, skins switch off/on, inline
+  validation error, light + dark themes, 390 px mobile, Java unsupported card (docs/screenshots/panel-*.png). Scheduler (restart/start/stop/backup/command/message/pregen),
   alerts + Discord/generic webhooks, file manager (traversal/symlink-proof), users UI, audit viewer,
   benchmarks page (schema-validated, honest empty state).
 - ✅ Frontend: React 19 + TS + Vite, embedded via build.rs (binary builds without web/dist and serves
   an explanatory page), dark/light/auto themes, responsive, keyboard/ARIA basics. Checked with
   Playwright (login, live console + command, settings diff/save, themes, mobile).
-- Tests: `cargo test -p mc-panel` (44 unit + 10 HTTP integration), `cargo test -p mc-panel --test
-  e2e_java -- --ignored` (real server.jar, ports 25664/25665). clippy clean.
+- Tests: `cargo test -p mc-panel` (63 unit + 13 HTTP integration), `cargo test -p mc-panel --test
+  e2e_java -- --ignored` (real server.jar, ports 25664/25665), `--test e2e_java_players -- --ignored`
+  (25668/25669), `cargo build -p mc-server && cargo test -p mc-panel --test e2e_mcrs -- --ignored`
+  (25666/25667; `MCRS_BIN` overrides the binary; `MCRS_E2E_NETWORK=1` adds the Mojang skin + head
+  render). All passed on 2026-11-02 against the current mc-server tree. clippy clean for mc-panel.
 - 🟡 Not verified yet (needs mcrs with the extensions): mcrs:metrics display, mcrs:pregen/* UI,
   Rust-instance start (`binary`/`engine_args` contract unknown — defaults to running `mcrs` with no
   args in the instance dir). The UI labels these as unsupported/unconfirmed until the server answers.
@@ -1230,8 +1258,16 @@ mc-skins records them as `originalValue` (the mod loses them); corrupt skin file
   Java TPS needs the console probe (adds `tick query` lines to the server's own latest.log; set
   tps_probe_secs = 0 to disable). Java TPS while the server is paused (empty) reflects the last ticks.
 - 🟡 World border/spawn only via commands on a running server (no offline level.dat editing).
-  Player-management GUI (docs/panel-players.md) and the Skins page (docs/skins.md) are scheduled
-  follow-ups — ❌ not started. No automated browser test suite checked in (Playwright run was manual).
+  No automated browser test suite checked in (Playwright runs were manual).
+- 🟡 Players/Skins gaps: editing offline player files while stopped is ❌ not implemented (read-only);
+  give with item components is not offered; item slots show abbreviations, not textures (no Mojang
+  assets shipped). Java: ping and skins unavailable; the `data get entity` replies are hidden in the panel
+  console but are written to the server's own log; a player whose display name is changed by a team
+  prefix cannot be read (reply not matched → shown as "unavailable"); "to spawn" uses level.dat as last
+  saved; feedback with no reply (e.g. `gamemode` to the current mode) is reported as "sent", not "done".
+  mcrs limits are surfaced as-is: cross-dimension teleport and gives that do not fit answer "not
+  implemented yet"; ender chest is `null` (unsupported) in `mcrs:players/details`. Real MineSkin PNG
+  upload/URL signing was not exercised end-to-end (it publishes the image to MineSkin; no API key).
 - Known: a running server writes server.properties itself after live changes (vanilla behaviour), so
   comments added by hand may be lost when keys are changed live.
 
@@ -1498,6 +1534,7 @@ Crate `mc-datafix` (new; API, coverage table, quirks and reproduction in `crates
 - [gameplay-A → B] Done for you: `minecraft:tnt` is simulated (`entity::types::primed_tnt`; `spawn(ctx, pos, owner_uuid, fuse)` is the vanilla constructor), so `redstone::tnt::prime` works through `types::create`. Two notes on `prime`: vanilla's `PrimedTnt` constructor draws only `level.random.nextDouble()` (the rotation) — the extra `ctx.level.random.next_long()` for the entity seed shifts the level random; and the igniting player should become the owner (set `PrimedTnt::owner` to the player's UUID: the explosion is then `player_explosion` attributed to them). Explosions now prime TNT blocks themselves (`TntBlock.wasExploded`, short fuse). Arrows call `redstone::misc::target_hit` on target blocks; `FallingBlockEntity` calls `gravity::on_land(ctx, pos, placed, replaced)` after placing its block. Damage from `entity_inside` (cactus, berry bushes, wither roses): push `entity::Pending::Hurt(DamageSource::of("minecraft:cactus"), 1.0)` onto `EntityRef::Entity(e).pending` (applied right after your hook) or call `crate::combat::hurt(ctx, Target::Player(i), &src, amount)` for players; effects via `crate::combat::add_effect_to`.
 - ~~[gameplay-A → menu agent / coordinator] The shared tree does not compile at the moment: `menu/` references modules that do not exist yet (`advancement::triggers`, `item::maps`, `item::use_item` at HEAD, `chest::can_unlock`, `recipe_book::award_recipes`) and `game/handlers.rs` misses arms for the new serverbound packets (`RenameItem`, `SelectTrade`, `SetBeacon`, … E0004). Gameplay-A was verified on a private snapshot meanwhile (see "Gameplay A").~~ **Resolved** later in the same session (the tree builds; final gameplay-A runs were on it).
 - [gameplay-A → all] No edits to other agents' files in this session. New test files: `tests/physics_diff.rs`, `tests/mob_bench.rs` (both opt-in, `--ignored`); `tests/combat.rs` extended (creeper, skeleton, TNT). `entity::persist` test now uses `minecraft:warden` as its inert example (zombies are simulated) + a zombie round-trip test.
+- [panel → coordinator] Done: player-management GUI and Skins page (requests above from coordinator/skins/skins-int → panel). Uses `mcrs:players/*`, `mcrs:notification/players/updated`, `mcrs:skins/*` exactly as implemented; nothing new needed from mc-server. Nice-to-have for the server: ender chest in `mcrs:players/details`, cross-dimension teleport (both currently surfaced to users as "not implemented yet").
 
 ## Known issues
 - ~~[review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`~~ **Resolved** (storage fix): `players/data/<uuid>.dat`, see storage-review.md C1.
@@ -1507,3 +1544,4 @@ Crate `mc-datafix` (new; API, coverage table, quirks and reproduction in `crates
 - [gameplay-C2 → A, B, D, architect] More small hooks in your files (please keep): `game/handlers.rs` UseItem → `crate::item::use_item::handle_use_item` (+ `apply_deferred`), PlayerAction RELEASE_USE_ITEM → `use_item::release_using`; `combat/player.rs` `living_tick`: the `using_item` block is replaced by `crate::item::use_item::tick_using(ctx, i)` (shield-only using kept inside); `game/tick.rs` end of `player_do_tick`: `crate::advancement::progress::flush(ctx, i)` (advancement triggers + `UpdateAdvancements`); `game/mod.rs`: `crate::advancement::recipe_book::send_on_join` after the inventory sync on join, `crate::command::functions::tick(self)` before `tick_levels` (vanilla `ServerFunctionManager.tick`: `#load` once, then `#tick`), `item::resources::startup(source.clone(), …)` (world data packs). Bug fix in `game/level.rs` `put_back_block_entity`: a ticking block entity that changed its own block state during its tick (furnace `lit`) was dropped in favour of the fresh one `set_block` created (its items vanished); it now replaces the fresh one of the same type, like vanilla keeping the object.
 - [gameplay-C2 → A] Please call the advancement triggers where the events happen: `crate::advancement::triggers::player_killed_entity(ctx, player, victim_snapshot, at)` on a kill, `used_totem(ctx, player, &totem)` in `checkTotemDeathProtection`, `changed_dimension(ctx, player, from, to)` after a dimension change (ids as `"minecraft:the_nether"`). Projectile items (bows, crossbows, tridents, snowballs, eggs, pearls, splash/lingering potions, XP bottles, fireworks, wind charges) wait for projectile entities; `item/use_item.rs::item_use` is where they plug in.
 - [gameplay-C2 → B] Hopper transfer, dispenser/dropper behaviours, crafter crafting and shulker lid animation are still missing; the block entities (`menu/container.rs`, `menu/crafter.rs`) keep the items, menus and comparator output. Call `crate::advancement::triggers::crafter_recipe_crafted(ctx, player, recipe_id, &items)` for players near a crafter that crafts.
+- [gameplay-A2 (brain AI/villagers/vehicles) → architect, B, D] Small additive hooks (please keep): `game/level.rs`: field `Level.poi: crate::entity::poi::PoiManager` (+ `poi: Default::default()` in `Level::new`), first line of `Level::evict` → `crate::entity::poi::on_chunks_unloaded(self, victims)`; `game/mod.rs`: `crate::entity::poi::on_chunk_loaded(..)` right after `activate_chunk` in `on_chunk_loaded`, `crate::entity::poi::save_all(l, flush)` after each `save_chunks` in `save_all`; `block/update.rs` `set_block_limit`: the old "POI storage is not maintained" comment is now `crate::entity::poi::on_block_state_change(self.level, pos, old, new)` (vanilla `updatePOIOnBlockStateChange`). POI data lives in `<dimension>/poi/` (vanilla layout, mc-anvil codec), written by a background writer thread.

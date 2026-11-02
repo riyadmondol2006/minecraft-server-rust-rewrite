@@ -289,6 +289,15 @@ pub struct Instance {
     pub op: tokio::sync::Mutex<()>,
     pub probe_until: Mutex<i64>,
     pub last_sample: Mutex<Value>,
+    /// Untruncated stdout lines (up to `console::MAX_RAW_LINE`) for `/data get entity`
+    /// queries; only fed while someone listens.
+    pub raw_lines: tokio::sync::broadcast::Sender<Arc<str>>,
+    /// Serialises panel-issued player commands / entity queries on the console.
+    pub player_cmd: tokio::sync::Mutex<()>,
+    /// Lines that answer a panel entity query until this time are tagged as probe output.
+    pub data_probe_until: Mutex<i64>,
+    /// Last Java player snapshot (ms timestamp, value) to coalesce concurrent viewers.
+    pub players_cache: Mutex<Option<(i64, Value)>>,
 }
 
 impl Instance {
@@ -317,6 +326,10 @@ impl Instance {
             op: tokio::sync::Mutex::new(()),
             probe_until: Mutex::new(0),
             last_sample: Mutex::new(Value::Null),
+            raw_lines: tokio::sync::broadcast::channel(64).0,
+            player_cmd: tokio::sync::Mutex::new(()),
+            data_probe_until: Mutex::new(0),
+            players_cache: Mutex::new(None),
         }
     }
 
@@ -627,8 +640,9 @@ pub async fn start(app: &Arc<App>, inst: &Arc<Instance>) -> Result<(), String> {
             let mut buf = Vec::with_capacity(1024);
             loop {
                 buf.clear();
-                // Bounded line read: stop at newline or MAX_LINE bytes.
-                match read_line_bounded(&mut r, &mut buf, crate::console::MAX_LINE).await {
+                // Bounded line read: stop at newline or MAX_RAW_LINE bytes (the console keeps
+                // at most MAX_LINE of it; entity-data replies need the whole line).
+                match read_line_bounded(&mut r, &mut buf, crate::console::MAX_RAW_LINE).await {
                     Ok(0) => break,
                     Ok(_) => {
                         let text = String::from_utf8_lossy(&buf).into_owned();
@@ -762,6 +776,12 @@ fn handle_output_line(app: &Arc<App>, inst: &Arc<Instance>, stream: &'static str
     } else if in_probe
         && (msg.starts_with("The game is running") || msg.starts_with("The game is frozen") || msg.starts_with("The game is sprinting"))
     {
+        probe = true;
+    }
+    if stream == "out" && inst.raw_lines.receiver_count() > 0 {
+        let _ = inst.raw_lines.send(Arc::from(text));
+    }
+    if now_ms() < *inst.data_probe_until.lock() && crate::java_console::is_entity_query_reply(msg) {
         probe = true;
     }
     let line = inst.console.push(stream, text, probe);

@@ -19,7 +19,9 @@ use crate::rbac::{self, Perm, Role};
 mod account;
 mod files;
 mod instances;
+mod player_mgmt;
 mod players;
+mod skins;
 mod system;
 mod worlds;
 mod ws;
@@ -39,14 +41,25 @@ pub struct ApiError {
     pub status: StatusCode,
     pub code: &'static str,
     pub message: String,
+    /// Field errors (`[{field, message}]`) for `validation` errors.
+    pub fields: Option<Value>,
 }
 
 pub type ApiResult<T> = Result<T, ApiError>;
 
 impl ApiError {
     pub fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
-        ApiError { status, code, message: message.into() }
+        ApiError { status, code, message: message.into(), fields: None }
     }
+
+    pub fn with_fields(mut self, fields: Value) -> Self {
+        self.fields = Some(fields);
+        self
+    }
+}
+
+pub fn validation(m: impl Into<String>) -> ApiError {
+    ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "validation", m)
 }
 
 pub fn bad(m: impl Into<String>) -> ApiError {
@@ -74,7 +87,11 @@ pub fn internal(m: impl std::fmt::Display) -> ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.status, Json(json!({"error": self.code, "message": self.message}))).into_response()
+        let mut body = json!({"error": self.code, "message": self.message});
+        if let Some(f) = self.fields {
+            body["fields"] = f;
+        }
+        (self.status, Json(body)).into_response()
     }
 }
 
@@ -94,7 +111,24 @@ impl From<crate::rpc::RpcError> for ApiError {
     fn from(e: crate::rpc::RpcError) -> Self {
         match e {
             crate::rpc::RpcError::Remote { code: -32601, .. } => unsupported("the server does not implement this management method"),
-            crate::rpc::RpcError::Remote { message, .. } => ApiError::new(StatusCode::BAD_GATEWAY, "server_error", message),
+            crate::rpc::RpcError::Remote { code, message, data } => {
+                // mcrs puts the human-readable reason (or field errors) into `error.data`.
+                let human = match &data {
+                    Some(Value::String(s)) if !s.is_empty() => s.clone(),
+                    _ => message,
+                };
+                let fields = data.filter(|d| d.as_array().is_some_and(|a| a.iter().all(|f| f["field"].is_string() && f["message"].is_string())));
+                if let Some(f) = fields {
+                    let summary = f.as_array().map(|a| a.iter().filter_map(|x| Some(format!("{}: {}", x["field"].as_str()?, x["message"].as_str()?))).collect::<Vec<_>>().join("; ")).unwrap_or_default();
+                    validation(summary).with_fields(f)
+                } else if human.starts_with("not implemented yet") {
+                    unsupported(format!("mcrs: {human}"))
+                } else if code == -32602 {
+                    validation(human)
+                } else {
+                    ApiError::new(StatusCode::BAD_GATEWAY, "server_error", human)
+                }
+            }
             other => ApiError::new(StatusCode::BAD_GATEWAY, "rpc_error", other.to_string()),
         }
     }
@@ -315,6 +349,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/meta/properties", get(system::meta_properties))
         .route("/meta/gamerules", get(system::meta_gamerules))
         .route("/meta/mcrs-toml", get(system::meta_mcrs_toml))
+        .route("/meta/items", get(player_mgmt::meta_items))
+        .route("/meta/effects", get(player_mgmt::meta_effects))
         .route("/jobs", get(system::all_jobs))
         // instances
         .route("/instances", get(instances::list).post(instances::create))
@@ -355,6 +391,20 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/instances/{id}/players", get(players::online))
         .route("/instances/{id}/players/kick", post(players::kick))
         .route("/instances/{id}/players/sessions", get(players::sessions))
+        .route("/instances/{id}/players/live", get(player_mgmt::live))
+        .route("/instances/{id}/players/online/{player}", get(player_mgmt::detail))
+        .route("/instances/{id}/players/offline", get(player_mgmt::offline))
+        .route("/instances/{id}/players/offline/{uuid}", get(player_mgmt::offline_detail))
+        .route("/instances/{id}/players/action", post(player_mgmt::action))
+        // skins (mcrs built-in skin restoring)
+        .route("/instances/{id}/skins", get(skins::overview))
+        .route("/instances/{id}/skins/config", put(skins::set_config))
+        .route("/instances/{id}/skins/enabled", post(skins::set_enabled))
+        .route("/instances/{id}/skins/face", get(skins::face))
+        .route("/instances/{id}/skins/players/{player}/set", post(skins::set_skin))
+        .route("/instances/{id}/skins/players/{player}/upload", post(skins::upload_skin))
+        .route("/instances/{id}/skins/players/{player}/reset", post(skins::reset_skin))
+        .route("/instances/{id}/skins/players/{player}/clear", post(skins::clear_skin))
         .route("/instances/{id}/lists/{list}", get(players::list).post(players::add))
         .route("/instances/{id}/lists/{list}/remove", post(players::remove))
         // worlds
