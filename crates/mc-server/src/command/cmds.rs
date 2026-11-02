@@ -131,38 +131,55 @@ fn message_component(g: &mut Game, c: &ParsedContext, s: &CmdSource, name: &str)
     Ok(out)
 }
 
-fn broadcast(g: &Game, c: Component) {
-    tracing::info!("{}", c.to_plain());
-    for p in &g.players {
-        p.system_message(c.clone());
-    }
+/// vanilla `ChatType.bind(type, source)` (+ `withTargetName`)
+fn chat_bound(g: &Game, kind: &str, s: &CmdSource, target: Option<Component>) -> mc_protocol::packets::play::ChatTypeBound {
+    let chat_type = g.shared.data.id("minecraft:chat_type", kind).unwrap_or(0);
+    mc_protocol::packets::play::ChatTypeBound { chat_type, name: s.display.clone(), target }
 }
 
-/// vanilla `SayCommand` (`chat.type.announcement`, as a system message: mcrs has no signed
-/// command chat)
+/// vanilla `PlayerList.broadcastChatMessage` for an unsigned message (mcrs has no signed chat,
+/// like player chat in `game/handlers.rs`): the server log gets the decorated text
+fn broadcast_chat(g: &Game, s: &CmdSource, kind: &str, decorated: Component, m: Component) {
+    tracing::info!("{}", decorated.to_plain());
+    let pkt = mc_protocol::packets::play::DisguisedChat { message: m, chat_type: chat_bound(g, kind, s, None) };
+    g.broadcast(&pkt);
+}
+
+/// vanilla `SayCommand` (`say_command` chat type)
 fn say(g: &mut Game, c: &ParsedContext, s: &CmdSource) -> Res {
     let m = message_component(g, c, s, "message")?;
-    broadcast(g, Component::translatable("chat.type.announcement", vec![s.display.clone(), m]));
+    let decorated = Component::translatable("chat.type.announcement", vec![s.display.clone(), m.clone()]);
+    broadcast_chat(g, s, "minecraft:say_command", decorated, m);
     Ok(1)
 }
 
-/// vanilla `EmoteCommands` (`chat.type.emote`)
+/// vanilla `EmoteCommands` (`emote_command` chat type)
 fn me(g: &mut Game, c: &ParsedContext, s: &CmdSource) -> Res {
     let m = message_component(g, c, s, "action")?;
-    broadcast(g, Component::translatable("chat.type.emote", vec![s.display.clone(), m]));
+    let decorated = Component::translatable("chat.type.emote", vec![s.display.clone(), m.clone()]);
+    broadcast_chat(g, s, "minecraft:emote_command", decorated, m);
     Ok(1)
 }
 
-/// vanilla `MsgCommand`
+/// vanilla `MsgCommand.sendMessage`: the source gets `msg_command_outgoing` (a console or other
+/// non-player source sees the decorated text), each target `msg_command_incoming`
 fn msg(g: &mut Game, c: &ParsedContext, s: &CmdSource) -> Res {
     let targets = players(g, c, s, "targets")?;
     let m = message_component(g, c, s, "message")?;
+    let incoming = chat_bound(g, "minecraft:msg_command_incoming", s, None);
     for &i in &targets {
-        let to = t(g.players[i].profile.name.clone());
-        let incoming = Component::translatable("commands.message.display.incoming", vec![s.display.clone(), m.clone()]).color("gray").italic(true);
-        g.players[i].system_message(incoming);
-        let outgoing = Component::translatable("commands.message.display.outgoing", vec![to, m.clone()]).color("gray").italic(true);
-        crate::game::commands::reply(g, s.output, outgoing);
+        let to = exec::display_name(g, Target::Player(i));
+        match s.entity {
+            Some(Target::Player(me)) => g.players[me].send(&mc_protocol::packets::play::DisguisedChat {
+                message: m.clone(),
+                chat_type: chat_bound(g, "minecraft:msg_command_outgoing", s, Some(to)),
+            }),
+            _ => {
+                let outgoing = Component::translatable("commands.message.display.outgoing", vec![to, m.clone()]).color("gray").italic(true);
+                crate::game::commands::reply(g, s.output, outgoing);
+            }
+        }
+        g.players[i].send(&mc_protocol::packets::play::DisguisedChat { message: m.clone(), chat_type: incoming.clone() });
     }
     Ok(targets.len() as i32)
 }

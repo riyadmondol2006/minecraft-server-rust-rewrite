@@ -408,7 +408,12 @@ fn menus_end_to_end() {
     a.clear();
     a.cmd("function mcrs:greet {who:\"Alice\"}");
     a.tick(300);
-    assert!(a.said("Hello Alice from a macro"), "macro function output: {:?}", a.log.system_messages);
+    // vanilla SayCommand: a `say_command` chat message (unsigned → disguised chat)
+    assert!(
+        a.has(|p| matches!(p, Cb::DisguisedChat(c) if c.message.to_plain() == "Hello Alice from a macro")),
+        "macro function output: {:?}",
+        a.log.system_messages
+    );
     a.clear();
     a.cmd("function mcrs:greet");
     assert!(a.said("commands.function.error.missing_arguments") || a.log.system_messages.iter().any(|m| m.contains("Missing arguments")), "a macro needs arguments: {:?}", a.log.system_messages);

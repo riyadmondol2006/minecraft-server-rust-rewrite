@@ -23,6 +23,8 @@ futures-util = "0.3.34"
 hex = "0.4.3"
 libc = "0.2.191"
 mc-anvil = { version = "0.1.0", path = "../mc-anvil" }
+mc-data = { version = "0.1.0", path = "../mc-data" }
+mc-skins = { version = "0.1.0", path = "../mc-skins" }
 md-5 = "0.10"
 mc-nbt = { version = "0.1.0", path = "../mc-nbt" }
 mime_guess = "2.0.5"
@@ -46,6 +48,7 @@ tokio-util = { version = "0.7.20", features = ["io"] }
 toml = "1.1.8"
 toml_edit = "0.25"
 totp-rs = "6.0.0"
+url = "2.5.8"
 tracing.workspace = true
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
 uuid = { workspace = true, features = ["v3", "v4", "serde"] }
@@ -54,4 +57,5 @@ zip = { version = "9.2.1", default-features = false, features = ["deflate"] }
 zstd = "0.14.3"
 
 [dev-dependencies]
+mc-protocol = { version = "0.1.0", path = "../mc-protocol" }
 tempfile = "3.27.0"
