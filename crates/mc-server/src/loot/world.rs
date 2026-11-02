@@ -315,6 +315,24 @@ pub fn block_drops_with(
     run_table(ctx, &table, &params, 0)
 }
 
+/// vanilla `Block.dropFromBlockInteractLootTable` (`BLOCK_INTERACT` params: block state, origin
+/// at the block centre, optional block entity, interacting entity and tool) → the items (the
+/// caller pops them).
+pub fn block_interact_drops(ctx: &mut Ctx, table_id: &str, pos: BlockPos, state: BlockState, tool: &ItemStack, player: Option<usize>) -> Vec<ItemStack> {
+    let res = crate::item::resources::get();
+    let Some(table) = res.loot.tables.get(&mc_registry::qualified(table_id)).cloned() else { return Vec::new() };
+    let be = ctx.level.block_entity(pos).map(|b| (b.type_name().to_owned(), b.save_full()));
+    let params = LootParams {
+        origin: Some(Vec3::new(pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5)),
+        tool: (!tool.is_empty()).then(|| tool.clone()),
+        block_state: Some(state),
+        block_entity: be,
+        interacting_entity: player.map(|i| Arc::new(player_snapshot(&ctx.players[i], &ctx.level.name))),
+        ..Default::default()
+    };
+    run_table(ctx, &table, &params, 0)
+}
+
 /// vanilla `DecoratedPotBlock.getDrops` dynamic `minecraft:sherds`: the present sides of the
 /// `sherds` `PotDecorations` ({back, left, right, front} item templates), in the order left,
 /// back, front, right.

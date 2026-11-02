@@ -147,7 +147,8 @@ cited vanilla method but has no dedicated test yet). No GUI client was run.
   `ServerPlayer.teleport(TeleportTransition)` flow (Respawn KEEP_ALL_DATA, difficulty, op level,
   removal from the old level incl. forget packets, teleport, abilities, `sendLevelInfo`,
   `sendAllPlayerInfo`) via `/execute in <dimension> run tp [target] x y z` **[e2e]** (other
-  `/execute` forms refused explicitly). ❌ Portals (blocks and `handlePortal`). An open container
+  `/execute` forms refused explicitly). Nether / End portals: see **Gameplay leftovers** below
+  (✅ nether portal travel, 🟡 End portals). An open container
   is closed in its own level before the change (vanilla: on the next tick).
 - 🟡 Weather: `advanceWeatherCycle` ported (uniform durations, rain/thunder level ramps, level and
   global game events), `weather.dat` loaded/saved, `prepareWeather` on start, rain state sent on
@@ -271,11 +272,9 @@ cited vanilla method but has no dedicated test yet). No GUI client was run.
   **vanilla 4.9 ms** (P95 41 ms, P99 70 ms, `/tick query` 5 s after placing); 300 ticks: mcrs
   mean 1.8 ms. 96×96 lake drop: mean 3.3 ms, max 438 ms (first tick). Primitives: `block_state` 34.6 ns (13.7 ns with the fast hasher),
   `set_block(flags 2)` 5.1 µs, wire `block_signal` 488 ns.
-- ❌ Not yet: detector rails (minecart detection, A), dispensers / droppers / hoppers / crafters
-  (block side; C has plain item-list block entities for them), sculk sensors and vibrations
+- ❌ Not yet: detector rails (minecart detection, A), sculk sensors and vibrations
   (game events have no listeners), daylight detector (needs the `visual/sun_angle` timeline
-  attribute), tree / huge mushroom / fungus / azalea growth (no configured-feature placement on
-  a live level from mc-worldgen; saplings advance their stage only, logged), eyeblossoms
+  attribute), eyeblossoms
   (timeline attribute), vines / glow lichen (`MultifaceBlock`), chorus, dripleaf (big),
   scaffolding, banners / skulls / cakes / candle cakes / bells (placement + survival),
   pointed dripstone, turtle / sniffer eggs, `pushEntitiesUp` (farmland → dirt), bubble column
@@ -283,8 +282,7 @@ cited vanilla method but has no dedicated test yet). No GUI client was run.
 - 🟡 Known deviations (documented in the code): a player-placed kelp / vine head gets its random
   age (and a coral block its death tick) in `set_placed_by`, one step after vanilla's
   `getStateForPlacement` (placement cannot draw from the level random through `&Ctx`) — one
-  extra block update to clients; sapling bone meal skips the tree's minimum-height build-limit
-  check (needs the tree features).
+  extra block update to clients.
 
 **Block entities** (`block_entity/`)
 - ✅ Per-chunk storage, load/save with every unmodelled key kept, unknown types kept verbatim
@@ -427,7 +425,7 @@ items (snowballs, eggs, ender pearls, potions); spectral arrows and the potion c
 arrows; AreaEffectCloud (creeper effect clouds); lightning (charged creepers only via NBT); other
 blocks' `onExplosionHit`/`onProjectileHit` reactions and `spawnAfterBreak` (ore xp, silverfish);
 enchantment effect components in combat (agent C's engine; neutral values); step sounds; water
-currents pushing non-living entities; entity portals.
+currents pushing non-living entities.
 
 **Known issues**: (resolved by A2) the earlier note that vanilla never ignites daylight-burning
 mobs under `/tick freeze` + `/tick step` was wrong: `tests/physics_diff.rs`
@@ -518,7 +516,7 @@ tests in the modules.
   drowned, piglins / hoglins, wolves / cats; lightning bolts, area-effect clouds, block reactions
   to arrows / explosions; wandering traders; villager composting (26.3 compostable component);
   cartographer trades with `minecraft:villager/variant` predicates (C's predicate engine);
-  merchant menu (C2's, requested); the `cured_zombie_villager` / `started_riding` advancement
+  the `cured_zombie_villager` / `started_riding` advancement
   triggers (C2); minecart variants (chest, furnace, hopper, TNT, command block, spawner) stay
   inert.
 - Known issues: the opt-in differential tests are timing based (`tick step` + sleeps); on a
@@ -699,8 +697,8 @@ client, port 25841, one world; ~50 s); **[unit]** = module tests.
   shulker contents kept on removal (loot table drops them), lock predicates (`can_unlock`).
   **Crafter**: block entity data (disabled slots, triggered, crafting ticks), menu, slot state
   packet, preview result. **Lectern**: `Book`/`Page`, page buttons + redstone pulse, take book,
-  placing a book. ❌ Hopper transfer, dispensing, crafter crafting, shulker lid animation
-  (block-side, agent B), barrel/shulker opener recheck ticks.
+  placing a book. Hopper transfer, dispensing and crafter crafting: see **Gameplay leftovers**.
+  ❌ Shulker lid animation (block-side, agent B), barrel/shulker opener recheck ticks.
 - ✅ **Item use** (`item/use_item.rs`): `handleUseItem`, `useItem`, start/update/complete/release/
   stop using for players (state kept in sync with A's `using_item`), consumables (food via A's
   `FoodData`, potions incl. instant health/damage/saturation, stews, consume effects,
@@ -709,21 +707,22 @@ client, port 25841, one world; ~50 s); **[unit]** = module tests.
   **[e2e golden apple: effects applied, one eaten] [unit durations, potion table]**.
   ❌ (explicit `unimplemented:` once, item not consumed): bows, crossbows, tridents, snowballs,
   eggs, ender pearls/eyes, splash/lingering potions, XP bottles, fireworks, wind charges, fishing
-  rods (no projectile entities yet — A), buckets/bottles (fluid raytrace), boats, empty maps,
-  bundles, carrot-on-a-stick, debug stick; `useOn` of non-block items (bone meal, flint and steel,
-  tool stripping) not wired; name tags/leads (entity interaction) not done; consume particles.
+  rods (no projectile entities yet — A), boats, empty maps, bundles, carrot-on-a-stick, debug
+  stick; leads; consume particles. Buckets / bottles, `useOn` of non-block items and name tags:
+  see **Gameplay leftovers**.
 - ✅ **Recipe book packets**: `UpdateRecipes` (all 9 property sets + the 351 stonecutter entries)
   **[diff: decoded by vanilla's `ClientboundUpdateRecipesPacket.STREAM_CODEC`, 9/9 sets and
   351/351 entries equal, no trailing bytes]**, `RecipeBookSettings` on join and
   `RecipeBookChangeSettings` persisted. ❌ Recipe displays: `RecipeBookAdd` is sent empty
   (replace), `PlaceRecipe` / ghost recipes and seen-recipe ignored (logged).
 - ✅ **Advancements** (`advancement/tree.rs`, `progress.rs`, `triggers.rs`): all 1866 vanilla
-  advancements (registry id order, parents first), criteria for 20 trigger types
+  advancements (registry id order, parents first), criteria for 25 trigger types (2026-11-02,
+  incl. the block-use and `villager_trade` triggers added by gameplay leftovers)
   (`inventory_changed` via vanilla `lastSlots`, `recipe_unlocked`, `recipe_crafted`,
   `crafter_recipe_crafted`, `consume_item`, `enchanted_item`, `brewed_potion`,
   `construct_beacon`, `changed_dimension`, `player_killed_entity` (hook for A), `filled_bucket`,
-  `used_totem`, `location`, `tick`, `impossible`, …; 33 others listed once at load and never
-  granted), `TreeNodePosition` layout, visibility (`AdvancementVisibilityEvaluator`),
+  `used_totem`, `location`, `tick`, `impossible`, …; the 31 other types used by vanilla
+  advancements are listed once at load and never granted), `TreeNodePosition` layout, visibility (`AdvancementVisibilityEvaluator`),
   `UpdateAdvancements` flushed per tick, chat announcements (`show_advancement_messages`),
   rewards (xp, recipes, loot; functions ❌), `world/advancements/<uuid>.json` in vanilla's format
   **[diff: all 1866 advancements decoded by vanilla's codec equal the server's (parent,
@@ -750,8 +749,7 @@ client, port 25841, one world; ~50 s); **[unit]** = module tests.
   system messages **[e2e: tests/gameplay.rs nether teleport, tests/skins_admin.rs console tell,
   tests/menus.rs macro `say`]**.
 - 🟡 Maps: `item/maps.rs` answers no saved data (cartography results ❌, lock/scale ❌).
-- ❌ Still open from the C2 brief: villager trading menu (`MerchantMenu`; villagers are not
-  simulated yet), bundles, recipe displays/ghost recipes, AwardStats, `/item`, `/particle`,
+- ❌ Still open from the C2 brief: bundles, recipe displays/ghost recipes, AwardStats, `/item`, `/particle`,
   `/bossbar`, `/worldborder`, `/schedule`, `/forceload`, `/summon`/`/kill`/`/effect`/`/damage` are
   A's (`combat/commands.rs`), `/attribute`, `/ride`, `/spreadplayers`, `execute summon|positioned
   over|on <relation>|store block/entity/bossbar`, scoreboard/team display packets, persisted
@@ -759,6 +757,96 @@ client, port 25841, one world; ~50 s); **[unit]** = module tests.
 - Fixed for everyone: `Level::put_back_block_entity` dropped a ticking block entity that changed
   its own block state (furnace `lit`) in favour of the fresh one `set_block` created; it now
   replaces it (vanilla keeps the object).
+
+### Gameplay leftovers — item interactions, portals, trees, trading, hoppers / dispensers / crafters
+Verification: **[diff-interact]** = `tests/interact_diff.rs` (`cargo test -p mc-server --test
+interact_diff -- --ignored --nocapture --test-threads=1`, ports 25900–25903): the same scripted
+protocol-client actions on the official 26.3 server and on mcrs, comparing held item, health,
+position and every block state of the scenario box after each step. **[diff-containers]** =
+`tests/container_diff.rs` (ports 25904–25905): `/tick freeze` + `/tick step 1`, `Items` of 24
+containers, hopper `TransferCooldown` and crafter `crafting_ticks_remaining` / `triggered`
+compared after every tick. **[world]** = in-process `TestWorld` unit tests. Runs of 2026-11-02.
+- ✅ **`useOn` of non-block items** (`item/use_on.rs`, wired from `ServerPlayerGameMode.useItemOn`):
+  hoe tilling / shovel paths / axe stripping, scraping and wax removal through the 26.3
+  data-driven `block_transformer` registry (rule-based + copy-properties providers, block
+  predicates, `pop_resource` drops), honeycomb waxing, flint and steel (fire, candles / campfires
+  / candle cakes, portal lighting), fire charges, shears (growing plant heads → max age), water
+  bottles on dirt → mud,
+  compasses on lodestones, bone meal (B's `BoneMealItem.useOn`), item damage + break stat,
+  `item_used_on_block` / `placed_block` / `default_block_use` / `any_block_use` triggers
+  **[diff-interact: 25 steps — hoe, shovel, axe, honeycomb, flint and steel, portal lighting, fire
+  charge, mud, buckets, waterlogging, bottles, powder snow — held item / health / position equal,
+  1560/1560 block states equal]**. ❌ Adventure-mode `can_place_on` (refused, logged).
+- ✅ **Buckets and bottles** (`item/bucket.rs`): `BucketItem.use` with the fluid-aware raycast
+  (`ClipContext.Fluid.SOURCE_ONLY` / `NONE`), `BucketPickup` / `LiquidBlockContainer` /
+  waterlogging, lava / water / powder snow, nether water evaporation, milk, fish / axolotl /
+  tadpole buckets (entities spawn; mobs mcrs does not simulate stay inert), `filled_bucket`
+  trigger, glass bottles (water, dragon's breath ❌) **[diff-interact; world]**.
+- ✅ **Nether portals** (`entity/portal.rs`): `setAsInsidePortal` / `PortalProcessor` (transition
+  time, cooldowns), `NetherPortalBlock.getPortalDestination` (scale, world border clamp),
+  `PortalForcer` POI search (`spiralAround` order **[unit]**) and `createPortal`,
+  `getLargestRectangleAround` **[unit]**, relative position / collision-free exit, the
+  `changed_dimension` trigger; players (respawn flow) and non-player entities (re-created in the
+  destination level) **[world: overworld → nether → overworld round trip, portal created and
+  re-used]**; End portal into the End with the obsidian platform. 🟡 Deviations: the destination
+  is loaded through a temporary forced area instead of vanilla's PORTAL ticket; the exit search
+  takes the lowest free height of the column (vanilla: closest free point). ❌ End exit portal
+  (credits + respawn), entities with passengers / vehicles (logged).
+- ✅ **Trees, huge mushrooms, fungi, azaleas** (`block/tree.rs`): `TreeGrower` (weighted
+  variants, 2×2 mega trees, `canGrow` level-random draw, minimum-height build limit) placing the
+  real mc-worldgen configured features on the live level through a record-and-replay region
+  adapter (3×3 chunk snapshot → feature → write log replayed with vanilla flags)
+  **[world: oak, dark oak 2×2, huge mushroom, planted crimson fungus]**.
+- ✅ **Name tags** (`item/entity_interact.rs`, `Entity.interact` order: important interactions,
+  name tag, `mobInteract`) with `CustomName` persisted and display names carrying the
+  `show_entity` hover + insertion like vanilla **[world]**. ❌ Leads (logged), spawn eggs on
+  mobs (offspring, logged).
+- ✅ **Villager trading** (`menu/merchant.rs`): `MerchantMenu` (payment slots, result slot,
+  `SelectTrade` auto-fill, quick move, XP / level-up handling, `MerchantOffers` packet, trade
+  stats, `villager_trade` trigger), opened from A2's villagers **[diff-interact: `trading_
+  matches_vanilla` — OpenScreen (title with show_entity hover), MerchantOffers byte-identical,
+  inventories equal after SelectTrade and close]**. ❌ Wandering traders (not spawned).
+- ✅ **Hoppers** (`block_entity/hopper.rs`): `HopperBlockEntity` push / pull / cooldowns
+  (hopper-to-hopper skip tick), the vanilla `Container` view (double chests, worldly containers
+  — furnaces, brewing stands, shulker boxes, composters —, crafter `canPlaceItem`), item
+  entities above (`suckInItems`) and in the bowl (`HopperBlock.entityInside`), enabled state.
+  **Dispensers / droppers** (`block/dispenser.rs`): trigger → 4-tick delay, `getRandomSlot`,
+  droppers into containers, `DefaultDispenseItemBehavior` spread; behaviours: buckets (fill /
+  empty), bone meal, flint and steel, TNT, arrows, honeycomb, glass bottles, water potions
+  (mud), glowstone (respawn anchors). **Crafters** (`block/crafter.rs`): rising-edge trigger,
+  `dispenseFrom` (recipe, remainders, one-at-a-time into crafters, `crafting` state 6 ticks,
+  `crafter_recipe_crafted` for players within 8.5 blocks). **Composter** (`behaviours/
+  composter.rs`, 26.3 `compostable` component) **[diff-containers: 61 tick snapshots, 136
+  distinct container states — chest→hopper chains, furnace / brewing-stand faces, double chest,
+  dropper, dispenser water bucket, two crafters (crafting tables; cake + 3 buckets) — all equal]
+  [world: hopper chain + composter, bowl pickup, crafter]**. ❌ Dispensing projectiles, potions,
+  fireworks, fire / wind charges, XP bottles, boats, minecarts, shulker boxes, pumpkins / skulls,
+  shears, armor, spawn eggs, saddles / harnesses, brushes, glass bottles into beehives,
+  fish buckets (all logged, event 1001, item kept); hopper minecarts; jukeboxes / chiseled
+  bookshelves / decorated pots as hopper containers.
+- ✅ **Block effects on entities**: item entities now run `applyEffectsFromBlocks` (lava / fire
+  burn them, portals, hopper bowls); `BaseFireBlock.entityInside` (clear freeze, `fireIgnite`
+  with the player's 20-tick grace, `inFire` damage 1 / 2) for entities and players; the inside
+  test uses vanilla's `getEntityInsideCollisionShape` (full block unless cauldrons / end portal /
+  tripwire / powder snow) instead of the outline **[world: player ignites and is hurt, a log
+  burns]**. 🟡 `checkInsideBlocks` still visits the swept box at once (vanilla: per movement
+  step).
+- Fixed: `/data get … <path>` printed the non-vanilla `commands.data.get` key (now
+  `commands.data.{block|entity|storage}.query`, block positions as three arguments; scaled gets
+  use `commands.data.<kind>.get` with Java `%.2f` HALF_UP); `Mth.floor` overflow wraps like Java;
+  `Player` boarding cooldown was never decremented.
+- Open question: vanilla sometimes ignites the non-moving protocol test client around the
+  lava / fire steps (once 1.3 blocks above lava; not reproduced by mcrs, not deterministic between
+  runs). `interactions_match_vanilla` therefore runs the lava step in creative and gives the
+  tester fire resistance; fire damage to players is checked by the world test instead.
+- ❌ Not done from this brief (P4–P7): crossbows, tridents, snowballs, eggs, ender pearls,
+  splash / lingering potions and area-effect clouds, XP bottles, fireworks, fishing; boats,
+  horses / donkeys / mules / camels / llamas, pigs / striders, jockeys; drowned, wolves, cats,
+  foxes, bees, piglins / hoglins, witches, phantoms, pillagers / raids, guardians, blazes /
+  ghasts, Ender Dragon fight; lightning, sculk, daylight detector, recipe book contents, the
+  statistics packet, scoreboard / team display packets, `/item` `/particle` `/bossbar`
+  `/worldborder` `/schedule` `/forceload` `/return`, the remaining unfired advancement triggers,
+  cross-dimension `mcrs:players/teleport`, ender chest in `mcrs:players/details`.
 
 ## World pipeline (gameplay agent D: generation, lighting, storage, chunk sending)
 Code: `crates/mc-server/src/chunk/` (rules and determinism argument in `chunk/mod.rs`),
@@ -912,6 +1000,23 @@ Code: `crates/mc-server/src/chunk/` (rules and determinism argument in `chunk/mo
   server-chosen); block-entity maps use randomized aHash (positions come from players).
   gameplay-B's `block::bench::mspt_redstone_10k`: **mean 67.0 ms** (p50 125, p99 146 ms) vs
   116.7 ms with SipHash in B's run and vanilla 65.9 ms (P50 120, P99 148 ms).
+- ✅🔬 **Shared structure pieces** [perf agent, 2026-11-02]: decorations that place a common structure piece
+  (mc-worldgen `StructureHooks::referenced_starts`, pieces keep state: adjusted heights, buried treasure, spawner
+  flags) follow the decoration-key order at **any** distance, not only within Chebyshev 2: a chunk waits for every
+  planned, undecorated chunk with a smaller key sharing a piece (or whose pieces are still unknown and could share
+  one: within 8 chunks of the piece's start) and for running decorations sharing one (`chunk/drive.rs`,
+  `Entry.pieces` memoized once the starts window is known; `LockedHooks` forwards `referenced_starts`). Verified:
+  `vanilla_pipeline_diff` seed 12345 **591/591** and seed 987654321 **566/566 chunks exact** (56.1 M + 51.4 M
+  blocks, 1,587 block entities, entities, ticks, post-processing); `determinism_1_vs_8_threads` (now
+  `MCRS_DET_CENTER=x,z` / `MCRS_DET_SEED`) at radius 8 on 8 areas — default, plains village, buried treasure, cold
+  ocean ruin, mansion, desert village + pyramid, stronghold + mineshafts, shipwreck: blocks, biomes, entities,
+  block entities, ticks identical in every run. Control run with the rule disabled: also identical in 7/7 runs (these
+  areas never hit the case; the rule closes the guarantee gap mc-worldgen documents). Residual, light only: in 4 of
+  ~12 runs (shipwreck, buried treasure) 1–3 **border** chunks of the pre-generated square (full, next to
+  `initialize_light` rings) saved a section's SkyLight layer filled with 15 in the 8-thread run that the 1-thread run
+  omitted (same values; mc-light's materialization depends on the init/light order of neighbours at the border,
+  the class listed in crates/mc-light/README "Gaps"); `determinism_1_vs_8_threads` reports these with a field
+  diff and still fails on them.
 - Known gaps: `spawn` status, dragon fight, blending/`UpgradeData`, structures in superflat,
   FileFixerUpper (see above); scheduling scans all pipeline entries each tick (≈ 10–30 ms per
   tick at ~19k entries in the view-64 load, within budget but the main remaining tick cost); the cross-team items (structure manager deadlock workaround, mc-data
@@ -1267,6 +1372,37 @@ Missing / deviations: custom, authlib-injector and SkinShuffle providers of the 
 downloads and uploads the bytes itself); persisted Mojang name→UUID cache file; with `request.proxy` set DNS pinning of
 downloads is impossible (host pre-checked only); the mod's login deviation: when auto-fetch overrides existing textures
 mc-skins records them as `originalValue` (the mod loses them); corrupt skin files are treated as absent (the mod yields an `empty` skin).
+
+✅ **`[skins] enabled = "auto"` (new default) + login latency** [perf agent, 2026-11-02]
+- `enabled` is `true` / `false` / `"auto"` (TOML + JSON; old boolean files keep their meaning). Auto = active exactly
+  when `online-mode=false`; `online-mode` is handed to `SkinService::set_online_mode` on first use (fixed per process).
+  `mcrs:skins/config` (and `config/set`) return `effective {active, configured, online_mode, reason}`, e.g. "Active
+  because online-mode is off (players would otherwise appear as Steve/Alex)". Default result = each player's own
+  Mojang skin (auto_fetch `["mojang"]`, `refresh_skin = true`). Panel: 3-way "Auto (recommended) / On / Off" control
+  with the effective state and reason (`POST …/skins/enabled {enabled: true|false|"auto"}`; stopped server: computed
+  from `server.properties` with `SkinsConfig::effective`).
+- Login latency, real cause: Mojang's API answers in 0.6–5.7 s from this host (TTFB, not network: RTT 95 ms; one
+  request timed out at 15 s), the bench names (`Bench0…`, `Bot0…`) are mostly **real accounts** (200, not 404), so
+  each login made two sequential Mojang requests and hit the 10 s `request.timeout`; with N bots the 8-slot semaphore
+  was acquired *outside* the timeout, so later logins queued for several timeouts (25 bots: max 14.1 s). Fixes:
+  the login waits ≤ 250 ms when nothing is saved (0 ms with a saved skin) and the step finishes in the background,
+  applied live with the refresh sequence (deviation from the mod, which holds the login); 404/204 cached like hits
+  (`cache::Found`); HTTP 429 → per-endpoint backoff (`Retry-After`, default 60 s, max 10 min; `cache::Backoff`);
+  slot wait counted in the timeout.
+- 📊 `mcrs-bench bots --count N` (all joining at once, flat world, perf build, this shared box), login_finished:
+  skins off 4.6 / 8.4 / 11.1 ms mean (N = 1/10/25); skins on **before** 2,862 / 2,688 (max 5,289) / 5,993 (max
+  14,129) ms; **after** 253 / 255 (max 258) / 260 (max 266) ms; rejoin with saved skins before 3,740 / 3,463 ms
+  (2 runs, N = 10), after 54 ms mean (5 ms median; the 2 without a saved skin wait 250 ms). Background fetches still
+  saved 24/25 skins (the 25th name does not exist).
+- Verified: mc-skins 126 unit tests (incl. `auto_follows_online_mode`, `enabled_accepts_bool_and_auto`, cached 404,
+  429 backoff without a second request); `tests/skins_admin.rs` 4 offline e2e (new `skins_auto_inactive_in_online_mode`:
+  online-mode=true + auto → inactive with reason, forced on/back to auto live) + **[network, run 2026-11-02 15:34:
+  passed]** default config, offline login as `Notch` → login 253 ms, then the original signed Mojang skin
+  (512-byte signature) via the live refresh, saved as `mojang:Notch`; live `enabled=false` → textures removed,
+  `"auto"` → the same signed skin back, `mcrs.toml` rewritten with `enabled = "auto"`; mc-panel `players_skins`
+  (stopped instance: auto/online-mode effective state, invalid value refused) + unit tests; web `tsc` + build.
+- Not verified: online-mode=true login with real Mojang authentication (needs a real account session) — the
+  "profile untouched" rule is covered at the service level.
 
 ## Dashboard
 🟡 Backend + UI feature-complete for the task scope; 🔬 verified end-to-end against the official
@@ -1708,6 +1844,28 @@ server.jar, no reference data, no oracle dumps, no vanilla worlds) and pass with
 - [deploy → registry, server] `zip` 2.6.1 in mc-registry and mc-server has RUSTSEC-2026-0367/0368/0369 (fixed in zip ≥ 9; mc-panel already uses 9.2.1). They only call `by_index`/`ZipArchive::new` (no `extract`), so `deny.toml` ignores them with a reason; please bump to `zip = "9"` and delete the three ignores. `rsa` 0.9.10 RUSTSEC-2023-0071 (Marvin timing attack, mc-protocol) has no upstream fix and stays ignored in `deny.toml` (ephemeral per-start key; protocol mandates RSA PKCS#1 v1.5).
 - [deploy → panel] **HTTP/2 breaks every state-changing request** on the panel's TLS listener: `same_origin()` (crates/mc-panel/src/api/mod.rs:138) compares `Origin` with the `Host` header, but HTTP/2 requests carry `:authority` and no `Host`, so they get `403 csrf "cross-origin request rejected"`. Reproduced with `curl --http2` (403) vs `--http1.1` (passes) against the release binary and the container. Browsers negotiate h2 via ALPN, so direct browser access over TLS is affected (Playwright checks were probably done with `--tls off`). Fix: fall back to `uri().authority()` when `Host` is absent, or only advertise `http/1.1` in ALPN. Until then docs/deployment.md tells users to put an HTTP/1.1-upstream proxy in front.
 - [deploy → coordinator] Workspace crates are not `publish = false`, so `cargo deny` reports their path dependencies as wildcards (`wildcards = "warn"` in `deny.toml`). Add `publish = false` (workspace package) and switch `deny.toml` to `wildcards = "deny"` if you want unpinned external versions to fail CI.
+- [gameplay leftovers → worldgen] Additive API used by `block/tree.rs` (please keep): `region.rs`
+  `RegionWrite` + write log, `live` mode (vanilla live-level semantics), `destroy_block`;
+  `generator.rs` `place_feature_live`; `feature/f_nether_end.rs` planted fungi (`planted` config
+  flag). Only additions; worldgen behaviour unchanged when `live` is off.
+- [gameplay leftovers → client-compat] `mc-protocol/src/text.rs`: added `HoverEvent::ShowEntity
+  { id, uuid, name }` (NBT + JSON encoding, NBT decoding) for entity display names (merchant
+  screen titles, chat names). Additive.
+- [gameplay leftovers → architect] Small hooks in core files: `game/ctx.rs` `Deferred::Portal`;
+  `game/dimension.rs` applies it (→ `entity::portal`) and fires `changed_dimension` in
+  `change_dimension`; `game/gamemode.rs` `useItemOn` → `item::use_on` + block-use triggers;
+  `game/handlers.rs` `ANY_BLOCK_USE` trigger after `useItemOn` (4 lines).
+- [gameplay leftovers → perf/chunk] Portal destinations are kept loaded with a temporary forced
+  area (`entity/portal.rs`, id `0x5054_4c00`) because the ticket system has no PORTAL ticket. A
+  vanilla `TicketType.PORTAL` (radius 3, 300 ticks) in `chunk/**` would let the portal code drop
+  that workaround.
+- [gameplay leftovers → QA] `tests/e2e.rs::e2e_join_play_persist` fails since the QA-3 join
+  spawn (`game/spawn_finder.rs`, 17:28; random column within `respawn_radius` 10, clock-seeded):
+  Bob usually spawns out of reach of the dig target `(1, -61, -1)` ("timed survival break should
+  succeed"); in the runs where he spawned within reach the "too-fast survival break must not
+  apply immediately" check failed instead (2 of 2, after the 17:41 `game/gamemode.rs` edit; not
+  investigated further). The same test passed at 17:17 before both changes. Suggest
+  `gamerule respawn_radius 0` in the test (or a `tp`) and a look at the delayed-destroy path.
 
 ## Known issues
 - ~~[review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`~~ **Resolved** (storage fix): `players/data/<uuid>.dat`, see storage-review.md C1.

@@ -102,3 +102,69 @@ Metric definitions:
   the worldgen oracle); JIT warm-up is excluded by one discarded warm-up repetition.
 - Host noise detection uses `/proc/stat` minus the server's own CPU, so bot CPU counts as
   background.
+
+## Realistic personas (survival bots) — `bench/realistic.toml`
+
+`[realistic]` scenarios replace the straight-line walking bots with seeded survival personas
+(crates/mc-bench `pbot.rs` engine + `persona.rs` behaviours). Every bot speaks the protocol like
+a vanilla 26.3 client at 20 Hz: one position packet per client tick with `client_tick_end`,
+`player_input`/sprint commands, vanilla client movement physics (`LivingEntity.travel`, jump,
+step-up, `Shapes.collide` with mc-data collision shapes; walking speed 4.317 m/s verified in a
+unit test), `player_loaded` after the loading screen and after respawn, chunk batch acks, and a
+client world model built from `level_chunk_with_light` + block updates (full sections near its
+site, a 1 KiB/chunk surface summary elsewhere, so view 32 stays affordable).
+
+| Persona | Does |
+|---|---|
+| explorer | sprints in a random heading, jumps steps, turns at walls/water/cliffs, eats; drives chunk generation |
+| miner | staircases down to a random depth with survival dig timing (vanilla `getDestroyProgress` with the held tool's `minecraft:tool` rules and the server's block tags), strip-mines, places torches, picks up drops |
+| builder | builds a 5×5 plank hut, digs a door, places chest/crafting table/furnace, chest round-trip, crafts sticks (container clicks with predicted hashed stacks), smelts raw iron, tears the hut down, moves on |
+| fighter | summons zombies/skeletons/spiders/creepers/husks near its site every 25–55 s, fights with sword cooldown, eats, dies, respawns |
+| redstoner | builds a lever→wire→lamp line and a button→wire→piston with `/fill`/`/setblock`, toggles them, checks the lamp/piston follow |
+| chatter | strolls near spawn, chats, runs `/time query`, `/list`, `/msg`, `/give`, `/tp @s <player>`, `/me`, `/seed`, `/help` |
+| afk | stands, looks around now and then |
+| churn | plays 15–90 s, quits, comes back 2–10 s later (player data save/load every time) |
+| storm (soak only) | 20 bots log in at the same moment, stay 30–60 s |
+
+Bots are level-2 operators (ops.json, both servers) and fetch their starting kit with `/give`
+(survival otherwise). Sites are placed deterministically around the world spawn (identical on
+both servers when the world generation is identical), keep 20 blocks from other personas' sites,
+and every decision comes from a per-bot SplitMix64 seeded by (scenario seed, bot name).
+Natural mob spawning stays on (both servers simulate it; it is not deterministic).
+
+Metrics per (view distance, player count, repetition): TPS (Δgametime), MSPT avg/P95/P99 and the
+worst 100-tick P99 from vanilla `tick query` (mcrs implements the same command and window),
+CPU avg/peak cores and core-seconds per minute, RSS avg/peak, RSS per player and per
+player-view chunk (union of the bots' tracked views), chunk delivery latency (client side: from
+the bot entering a chunk to each newly-in-view chunk arriving), downstream KiB/s per player,
+login latency, rubber-band corrections, bots kicked, startup / `save-all flush` / stop times and
+world size. A side stops scaling after a count where every repetition had mean TPS below
+`degrade_tps` or lost more than half its bots (recorded as N/A with the reason).
+
+```sh
+# build the working tree (records HEAD + diff) and run; ~3–5 h on 8 server cores
+MCRS_SOURCE=worktree BENCH_CPUS=10-15 tools/bench/run.sh bench/realistic.toml
+```
+
+## Real-user QA soak — `mcrs-bench soak` / `qa-compare`
+
+```sh
+B=$CARGO_TARGET_DIR/release
+MIX=explorer=5,miner=5,builder=4,fighter=4,redstoner=3,chatter=3,afk=3,churn=3
+taskset -c 10-12 $B/mcrs-bench soak --impl java --minutes 60 --mix $MIX --storm-every 600 --storm-size 20 \
+  --restart-at 0.5 --kill-at 0.75 --port 25720 --mgmt-port 25721 --cpus 0-4 --memory-max 6G
+taskset -c 13-15 $B/mcrs-bench soak --impl rust --minutes 60 --mix $MIX --storm-every 600 --storm-size 20 \
+  --restart-at 0.5 --kill-at 0.75 --port 25722 --mgmt-port 25723 --cpus 5-9 --memory-max 4G --mcrs $B/mcrs
+$B/mcrs-bench qa-compare bench-results/raw/qa-java-*/summary.json bench-results/raw/qa-rust-*/summary.json
+```
+
+Per bot it records kicks and lost connections (with reasons), rubber-band corrections,
+command errors/no reply, chat echo, digs/placements confirmed or rejected, items picked up,
+inventory resyncs, attacks/hits, damage, deaths (with death messages), container opens, crafts,
+smelts, lever/button toggles, chunk latency, login time, bandwidth and — after every planned
+restart, kill -9 and churn rejoin — persistence checks: confirmed block changes (a ledger),
+inventory and position compared with what the server restored (losses after kill -9 are labelled
+as such). The server side: TPS/MSPT every 15 s, players online, /proc CPU/RSS per server
+instance, RSS slope after 10 minutes (leak indicator), restart/stop times, world size, and a scan
+of the console log (moved wrongly/too quickly, can't keep up, panics/exceptions, unimplemented,
+chunk/save errors, other WARN/ERROR). Findings go to docs/qa-findings.md.

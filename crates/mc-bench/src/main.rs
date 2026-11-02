@@ -1,9 +1,15 @@
 //! `mcrs-bench`: Java-vs-Rust benchmark harness for mcrs. See docs/benchmarks.md.
+#![recursion_limit = "512"]
 
 mod bot;
 mod kernel;
 mod mgmt;
+mod pbot;
+mod persona;
+mod physics;
 mod procmon;
+mod qa;
+mod realistic;
 mod regiondump;
 mod report;
 mod results;
@@ -13,6 +19,7 @@ mod stats;
 mod svg;
 mod sysinfo;
 mod workloads;
+mod world;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -33,6 +40,10 @@ mcrs-bench — Java-vs-Rust benchmark harness for mcrs (docs/benchmarks.md)
   mcrs-bench region-dump REGION_DIR X0 Z0 X1 Z1 OUT_DIR [HEIGHTMAP,...]
   mcrs-bench rpc --port P --secret S METHOD [JSON_PARAMS]
   mcrs-bench sysinfo
+  mcrs-bench soak --impl java|rust [--minutes M] [--mix explorer=4,miner=4,...] [--storm-every S] [--storm-size N]
+                  [--restart-at F] [--kill-at F] [--view V] [--sim S] [--seed SEED] [--port P] [--mgmt-port P]
+                  [--cpus LIST] [--memory-max 6G] [--java-args ARGS] [--sample-every S] [--out DIR] [--keep-world]
+  mcrs-bench qa-compare JAVA_SUMMARY.json RUST_SUMMARY.json
 ";
 
 struct Args(Vec<String>);
@@ -124,6 +135,14 @@ fn main() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&s)?);
             Ok(())
         }
+        "soak" => tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(soak(a)),
+        "qa-compare" => {
+            if a.0.len() < 2 {
+                bail!("usage: qa-compare JAVA_SUMMARY.json RUST_SUMMARY.json");
+            }
+            print!("{}", qa::compare(Path::new(&a.0[0]), Path::new(&a.0[1]))?);
+            Ok(())
+        }
         "sysinfo" => {
             let root = repo_root();
             println!("{}", serde_json::to_string_pretty(&sysinfo::collect(&root, &root, "java"))?);
@@ -165,6 +184,50 @@ async fn bots(mut a: Args) -> Result<()> {
         reps.push(h.await?);
     }
     println!("{}", serde_json::to_string_pretty(&reps)?);
+    Ok(())
+}
+
+async fn soak(mut a: Args) -> Result<()> {
+    let root = repo_root();
+    let imp = match a.opt("--impl").as_deref() {
+        Some("java") => Impl::Java,
+        Some("rust") => Impl::Rust,
+        _ => bail!("--impl java|rust is required"),
+    };
+    let self_exe = std::env::current_exe()?;
+    let bin_dir = self_exe.parent().ok_or_else(|| anyhow!("no exe dir"))?.to_path_buf();
+    let mix = qa::parse_mix(&a.opt("--mix").unwrap_or_else(|| {
+        "explorer=4,miner=4,builder=4,fighter=4,redstoner=2,chatter=3,afk=2,churn=3".into()
+    }))?;
+    let opts = qa::SoakOpts {
+        imp,
+        minutes: a.num("--minutes", 60.0)?,
+        mix,
+        storm_every_s: a.num("--storm-every", 600)?,
+        storm_size: a.num("--storm-size", 20)?,
+        restart_at: a.opt("--restart-at").map(|v| v.parse()).transpose().map_err(|_| anyhow!("bad --restart-at"))?,
+        kill_at: a.opt("--kill-at").map(|v| v.parse()).transpose().map_err(|_| anyhow!("bad --kill-at"))?,
+        view: a.num("--view", 10)?,
+        sim: a.num("--sim", 10)?,
+        seed: a.opt("--seed").unwrap_or_else(|| "12345".into()),
+        port: a.num("--port", 25720)?,
+        mgmt_port: a.num("--mgmt-port", 25721)?,
+        cpus: a.opt("--cpus"),
+        memory_max: a.opt("--memory-max"),
+        java: a.opt("--java").unwrap_or_else(|| "/usr/bin/java".into()),
+        java_args: a.opt("--java-args").unwrap_or_else(|| "-Xmx4G".into()).split_whitespace().map(str::to_owned).collect(),
+        server_jar: std::fs::canonicalize(a.opt("--server-jar").unwrap_or_else(|| root.join("server.jar").to_string_lossy().into_owned()))
+            .context("server.jar not found")?,
+        mcrs_bin: PathBuf::from(a.opt("--mcrs").unwrap_or_else(|| bin_dir.join("mcrs").to_string_lossy().into_owned())),
+        out: PathBuf::from(a.opt("--out").unwrap_or_else(|| root.join("bench-results/raw").to_string_lossy().into_owned())),
+        work: root.join("run/bench-qa"),
+        sample_s: a.num("--sample-every", 15)?,
+        keep_world: a.flag("--keep-world"),
+        label: a.opt("--label").unwrap_or_else(|| "qa soak — shared machine".into()),
+    };
+    std::fs::create_dir_all(&opts.work)?;
+    let p = qa::soak(opts).await?;
+    println!("{}", p.display());
     Ok(())
 }
 
@@ -286,6 +349,7 @@ mcrs:metrics 1200-tick window). The machine was shared with other agents' builds
         ("tick", "TPS / MSPT idle and with players", &["tick-idle", "players"]),
         ("network", "Network bandwidth", &["network"]),
         ("lifecycle", "Startup, save and stop", &["lifecycle"]),
+        ("realistic", "Realistic persona workloads", &["realistic-v10", "realistic-v32", "realistic-v8", "realistic-v12", "realistic-v16", "realistic-lifecycle"]),
     ];
     let all = ctx.rec.metrics();
     std::fs::create_dir_all(&out_dir)?;
@@ -302,7 +366,7 @@ mcrs:metrics 1200-tick window). The machine was shared with other agents' builds
             timestamp: Some(finished.to_rfc3339()),
             conditions: conditions.clone(),
             metrics: ms,
-            series: vec![],
+            series: if *suite == "realistic" { ctx.series.clone() } else { vec![] },
             notes: Some(caveats.into()),
         };
         let path = out_dir.join(format!("{}-{suite}.json", sc.name));

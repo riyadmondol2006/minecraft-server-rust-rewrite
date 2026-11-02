@@ -76,7 +76,7 @@ impl BlockBehaviour for Leaves {
             ctx.remove_block(pos, false);
         }
     }
-    fn is_valid_bonemeal_target(&self, state: BlockState, ctx: &Ctx, pos: BlockPos, _source: Source) -> bool {
+    fn is_valid_bonemeal_target(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, _source: Source) -> bool {
         // MangroveLeavesBlock
         state.block() == B::MANGROVE_LEAVES && ctx.block_state(pos.below()).is_air()
     }

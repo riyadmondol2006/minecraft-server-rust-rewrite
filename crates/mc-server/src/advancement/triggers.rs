@@ -141,3 +141,70 @@ pub fn player_killed_entity(ctx: &mut Ctx, player: usize, victim: std::sync::Arc
         cond.is_some_and(|c| crate::loot::world::test_condition(ctx, &c, &params))
     });
 }
+
+/// vanilla `TradeTrigger.trigger(player, villager, result)` (`EntityPredicate.createContext`:
+/// the villager as `this`, the player's position as origin)
+pub fn villager_trade(ctx: &mut Ctx, player: usize, villager: std::sync::Arc<crate::predicate::entity::EntitySnapshot>, result: &ItemStack) {
+    let res = crate::item::resources::get();
+    let at = ctx.players[player].pos;
+    trigger(ctx, player, "minecraft:villager_trade", |ctx, c| {
+        let Spec::Trade { villager: cond, item } = &c.spec else { return false };
+        if let Some(h) = cond {
+            let cond = match h {
+                crate::loot::Holder::Direct(c) => Some(c.clone()),
+                crate::loot::Holder::Ref(id) => res.loot.predicates.get(id).cloned(),
+            };
+            let params = crate::loot::LootParams { origin: Some(at), this_entity: Some(villager.clone()), ..Default::default() };
+            if !cond.is_some_and(|c| crate::loot::world::test_condition(ctx, &c, &params)) {
+                return false;
+            }
+        }
+        item.as_ref().is_none_or(|p| p.test(result))
+    });
+}
+
+/// vanilla `ItemUsedOnLocationTrigger.trigger(player, pos, tool)` with `ADVANCEMENT_LOCATION`
+/// params (origin = block centre, this = player, block state, tool).
+fn item_used_on_location(ctx: &mut Ctx, player: usize, kind: &str, pos: mc_protocol::types::BlockPos, tool: &ItemStack) {
+    let res = crate::item::resources::get();
+    let state = ctx.block_state(pos);
+    let me = std::sync::Arc::new(crate::loot::world::player_snapshot(&ctx.players[player], &ctx.level.name));
+    let params = crate::loot::LootParams {
+        origin: Some(mc_protocol::types::Vec3::new(pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5)),
+        this_entity: Some(me),
+        block_state: Some(state),
+        tool: Some(tool.clone()),
+        ..Default::default()
+    };
+    trigger(ctx, player, kind, |ctx, c| {
+        let Spec::ItemUsedOnLocation(loc) = &c.spec else { return false };
+        let Some(h) = loc else { return true };
+        let cond = match h {
+            crate::loot::Holder::Direct(c) => Some(c.clone()),
+            crate::loot::Holder::Ref(id) => res.loot.predicates.get(id).cloned(),
+        };
+        cond.is_some_and(|c| crate::loot::world::test_condition(ctx, &c, &params))
+    });
+}
+
+/// vanilla `CriteriaTriggers.ITEM_USED_ON_BLOCK.trigger(player, pos, tool)`
+pub fn item_used_on_block(ctx: &mut Ctx, player: usize, pos: mc_protocol::types::BlockPos, tool: &ItemStack) {
+    item_used_on_location(ctx, player, "minecraft:item_used_on_block", pos, tool);
+}
+
+/// vanilla `CriteriaTriggers.PLACED_BLOCK.trigger(player, pos, tool)`
+pub fn placed_block(ctx: &mut Ctx, player: usize, pos: mc_protocol::types::BlockPos, tool: &ItemStack) {
+    item_used_on_location(ctx, player, "minecraft:placed_block", pos, tool);
+}
+
+/// vanilla `CriteriaTriggers.DEFAULT_BLOCK_USE.trigger(player, pos)` (location only).
+/// vanilla `CriteriaTriggers.ANY_BLOCK_USE` (`handleUseItemOn` when the use consumed the action;
+/// the tool is the hand's stack after the use — vanilla's local stack object, which differs when
+/// the use replaced the stack in hand, e.g. a filled bucket)
+pub fn any_block_use(ctx: &mut Ctx, player: usize, pos: mc_protocol::types::BlockPos, tool: &ItemStack) {
+    item_used_on_location(ctx, player, "minecraft:any_block_use", pos, tool);
+}
+
+pub fn default_block_use(ctx: &mut Ctx, player: usize, pos: mc_protocol::types::BlockPos) {
+    item_used_on_location(ctx, player, "minecraft:default_block_use", pos, &ItemStack::EMPTY);
+}

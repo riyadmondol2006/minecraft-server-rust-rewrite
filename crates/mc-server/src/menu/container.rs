@@ -220,6 +220,9 @@ pub fn logic_for(type_name: &str) -> Option<Box<dyn BlockEntityLogic>> {
     if let Some(kind) = crate::recipe::furnace::FurnaceBlockEntity::kind_of(type_name) {
         return Some(Box::new(crate::recipe::furnace::FurnaceBlockEntity::new(kind)));
     }
+    if type_name == "minecraft:hopper" {
+        return Some(Box::new(crate::block_entity::hopper::HopperBlockEntity::default()));
+    }
     if let Some(n) = ItemsBlockEntity::size_of(type_name) {
         return Some(Box::new(ItemsBlockEntity::with_size(n)));
     }

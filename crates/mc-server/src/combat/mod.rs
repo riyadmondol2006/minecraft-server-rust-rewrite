@@ -87,6 +87,9 @@ pub struct PlayerCombat {
     pub last_input: u8,
     /// vanilla Entity.boardingCooldown
     pub boarding_cooldown: i32,
+    /// vanilla Entity.portalProcess / portalCooldown (`entity::portal`)
+    pub portal: Option<crate::entity::portal::PortalProcess>,
+    pub portal_cooldown: i32,
 }
 
 /// vanilla ServerPlayer.RespawnConfig
@@ -135,6 +138,8 @@ impl PlayerCombat {
             vehicle: None,
             last_input: 0,
             boarding_cooldown: 0,
+            portal: None,
+            portal_cooldown: 0,
         }
     }
 }
@@ -192,6 +197,20 @@ pub fn is_alive_id(ctx: &Ctx, id: i32) -> bool {
 
 /// vanilla getDisplayName of an entity (custom name, else the type's translated name)
 pub fn display_name_of(e: &EntityBase) -> Component {
+    let type_id = mc_data::registries::ENTITY_TYPE.name_of(e.kind.0 as u32).unwrap_or("minecraft:pig");
+    let name = name_of(e);
+    // vanilla getDisplayName: getName() styled with the show_entity hover event and the UUID
+    // as insertion (team formatting: scoreboard teams are not applied to entities yet)
+    let u = e.uuid.as_u128();
+    let uuid = [(u >> 96) as i32, (u >> 64) as i32, (u >> 32) as i32, u as i32];
+    let mut c = name.clone();
+    c.style.hover_event = Some(mc_protocol::text::HoverEvent::ShowEntity { id: type_id.to_owned(), uuid, name: Some(Box::new(name)) });
+    c.style.insertion = Some(e.uuid.hyphenated().to_string());
+    c
+}
+
+/// vanilla `Entity.getName`: the custom name, else the type name (villagers: profession name).
+pub fn name_of(e: &EntityBase) -> Component {
     if let Some(crate::entity::DataValue::OptComponent(Some(c))) = e.data.get(crate::entity::data::base::CUSTOM_NAME) {
         return c.clone();
     }

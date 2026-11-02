@@ -223,7 +223,7 @@ impl BlockBehaviour for DoublePlant {
             ctx.destroy_block(pos, true, None, flags::UPDATE_LIMIT);
         }
     }
-    fn is_valid_bonemeal_target(&self, state: BlockState, ctx: &Ctx, pos: BlockPos, _source: Source) -> bool {
+    fn is_valid_bonemeal_target(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, _source: Source) -> bool {
         match vegetation::kind(state.block()) {
             Kind::PitcherCrop => pitcher_lower_half(ctx, pos, state).is_some_and(|(lp, ls)| pitcher_can_grow(ctx, lp, ls, props::AGE.int(ls) + 1)),
             Kind::SmallDripleaf => true,

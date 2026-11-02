@@ -320,9 +320,19 @@ fn tick_keys(list: Option<&Tag>) -> Vec<String> {
 }
 
 fn read_dump(path: &Path) -> Dump {
-    let bytes = std::fs::read(path).unwrap();
-    let (_, root, _) = mc_nbt::read_named(&bytes, mc_nbt::ReadLimits::UNLIMITED).unwrap();
-    let Tag::Compound(root) = root else { panic!("dump root") };
+    // dumps may be stored gzipped (`c.x.z.nbt.gz`)
+    let root = match std::fs::read(path) {
+        Ok(bytes) => {
+            let (_, root, _) = mc_nbt::read_named(&bytes, mc_nbt::ReadLimits::UNLIMITED).unwrap();
+            let Tag::Compound(root) = root else { panic!("dump root") };
+            root
+        }
+        Err(_) => {
+            let gz = path.with_extension("nbt.gz");
+            let limits = mc_anvil::Limits { max_bytes: 1 << 30, max_accounted: 1 << 30, ..mc_anvil::Limits::default() };
+            mc_anvil::read_gzip_nbt_with(&gz, &limits).unwrap_or_else(|e| panic!("{}: {e}", gz.display()))
+        }
+    };
     let names: Vec<String> =
         root.get("biome_names").and_then(|t| t.as_list()).map(|l| l.iter().filter_map(|t| t.as_str().map(str::to_string)).collect()).unwrap_or_default();
     let mut d = Dump {

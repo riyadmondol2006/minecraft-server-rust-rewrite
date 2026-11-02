@@ -52,6 +52,9 @@ pub enum Deferred {
     ChangeDimension { player: uuid::Uuid, to_level: usize, pos: Vec3, y_rot: f32, x_rot: f32 },
     /// Disconnect a player (vanilla `connection.disconnect`).
     Kick { player: uuid::Uuid, reason: mc_protocol::Component },
+    /// vanilla `Entity.handlePortal` → `teleportToPortalDestination` (`entity::portal`): a player
+    /// or an entity (by UUID) of level `level` went through a portal entered at `entry`.
+    Portal { player: Option<uuid::Uuid>, entity: Option<uuid::Uuid>, level: usize, kind: crate::entity::portal::PortalKind, entry: mc_protocol::types::BlockPos },
 }
 
 /// vanilla `SoundSource` ordinals (network enum).

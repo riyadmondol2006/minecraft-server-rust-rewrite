@@ -332,7 +332,7 @@ fn finish_using(ctx: &mut Ctx, player: usize, main_hand: bool, stack: ItemStack)
 }
 
 /// vanilla `ItemStack.applyAfterUseComponentSideEffects` (`use_remainder`, `use_cooldown`)
-fn after_use_side_effects(ctx: &mut Ctx, player: usize, used: ItemStack, before: &ItemStack) -> ItemStack {
+pub(crate) fn after_use_side_effects(ctx: &mut Ctx, player: usize, used: ItemStack, before: &ItemStack) -> ItemStack {
     let mut result = used;
     if let Some(rem) = before.component("minecraft:use_remainder").map(|t| crate::item::json_nbt::nbt_to_json(&t)) {
         let infinite = ctx.players[player].has_infinite_materials();
@@ -624,6 +624,13 @@ fn item_use(ctx: &mut Ctx, player: usize, main_hand: bool, stack: &ItemStack) ->
     if class(stack, "BowItem") {
         return (crate::entity::projectiles::bow_use(ctx, player, main_hand), None);
     }
+    // buckets and glass bottles (item::bucket)
+    if class(stack, "BucketItem") {
+        return crate::item::bucket::use_bucket(ctx, player, main_hand, stack);
+    }
+    if class(stack, "BottleItem") {
+        return crate::item::bucket::use_bottle(ctx, player, main_hand, stack);
+    }
     // projectile items: their entities are not implemented yet
     for (c, what) in [
         ("CrossbowItem", "crossbows (arrow entities)"),
@@ -637,8 +644,6 @@ fn item_use(ctx: &mut Ctx, player: usize, main_hand: bool, stack: &ItemStack) ->
         ("FireworkRocketItem", "fireworks (rocket entities)"),
         ("WindChargeItem", "wind charges (projectile entities)"),
         ("FishingRodItem", "fishing rods (bobber entities)"),
-        ("BucketItem", "buckets (fluid raytrace pickup/placement)"),
-        ("BottleItem", "glass bottles (water raytrace)"),
         ("BoatItem", "boats (vehicle entities)"),
         ("EmptyMapItem", "empty maps (map data)"),
         ("BundleItem", "bundles (drop contents)"),

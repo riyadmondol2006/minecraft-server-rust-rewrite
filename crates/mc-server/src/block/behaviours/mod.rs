@@ -9,6 +9,7 @@ pub mod campfire;
 pub mod candle;
 pub mod cauldron;
 pub mod chest;
+pub mod composter;
 pub mod connect;
 pub mod copper;
 pub mod coral;
@@ -110,6 +111,8 @@ pub fn bindings() -> Vec<(&'static str, &'static dyn BlockBehaviour)> {
         ("FireBlock", &fire::FIRE),
         ("SoulFireBlock", &fire::SOUL_FIRE),
         ("NetherPortalBlock", &portal::NETHER_PORTAL),
+        ("ComposterBlock", &composter::COMPOSTER),
+        ("EndPortalBlock", &portal::END_PORTAL),
         ("AbstractCauldronBlock", &cauldron::CAULDRON),
         // redstone (crate::redstone)
         ("TntBlock", &crate::redstone::tnt::TNT),

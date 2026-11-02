@@ -30,12 +30,18 @@ let current = first_textures(&profile.properties);               // Option<&Prop
 let saved = svc.on_login(profile.id, &profile.name, current).await; // Option<SkinValue>
 ```
 
-* Run it in a task and keep the connection in "logging in" state until it resolves (the mod does
-  the same: it cancels the login step until its future is done). It waits at most
-  `request.timeout` (10 s) and **never fails** — provider errors are logged and the login goes on.
+* Run it in a task. It waits at most `request.timeout` (10 s, *including* the wait for one of the 8
+  fetch slots) and **never fails** — provider errors are logged and the login goes on.
+* The mod keeps the connection in "logging in" until the future is done (a Mojang round trip on every
+  join). mc-server instead waits at most 250 ms (nothing when a skin is saved already), lets the task
+  finish in the background and applies the result live (`on_join` + refresh sequence) — see
+  `crates/mc-server/src/game/skins.rs::login`.
+* Fast negative answers: the `mojang` and `ely.by` providers cache "no such profile" (404/204) like
+  a hit for their cache TTL, and after HTTP 429 an endpoint fails at once with `RateLimited` for the
+  `Retry-After` time (default 60 s, capped at 10 min) — `cache::Backoff`.
 * It does the fetching and saving; it does **not** change the profile. The profile is changed at join.
 * If the connection drops while waiting: call `svc.on_disconnect(uuid)` (drops cached state).
-* `enabled = false` → returns `None` immediately.
+* Inactive service (see §6) → returns `None` immediately.
 
 ### 2. Join (`PlayerList.placeNewPlayer`, before the player info is broadcast)
 
@@ -116,9 +122,18 @@ Make every client re-read the changed profile of a *connected* player `P` in dim
       `sendAllPlayerInfo(P)` (inventory/containers, health, food, selected slot…);
    7. for every active effect: `ClientboundUpdateMobEffectPacket(P.id, effect, false)`.
 
-### 6. Master switch (`enabled`)
+### 6. Master switch (`enabled`: `true` / `false` / `"auto"`)
 
-`svc.reload(cfg_with_enabled_false)`: no more fetching/applying. For every online player call
+`enabled` is `Enabled::{Auto, On, Off}` (serialized `"auto"` / `true` / `false`; booleans of older
+files keep their meaning). The default `Auto` is active exactly when the server runs with
+`online-mode=false`. Tell the service the server's mode once at startup:
+`svc.set_online_mode(props.online_mode)`; `svc.is_enabled()` is the *effective* state and
+`svc.effective()` returns `EffectiveState {active, configured, online_mode, reason}` for the UI
+(`SkinsConfig::effective(online_mode)` computes the same without a service, e.g. in the panel while
+the server is stopped).
+
+Becoming inactive (`svc.reload(cfg)` with `Off`, or `Auto` on an online-mode server): no more
+fetching/applying. For every online player call
 `svc.on_disable(uuid, current)` and, on `Change`, replace the textures + refresh sequence
 (restores their own textures; the saved files stay). Turning it on again: `svc.on_join(uuid, current)`
 for each online player (+ refresh sequence on `Change`).
@@ -129,7 +144,7 @@ All helpers exist in this crate; `player` is resolved to a UUID by the server (o
 
 | Method | Params | Result |
 |---|---|---|
-| `mcrs:skins/config` | – | `{"config": svc.config().redacted().to_json(), "warnings": [FieldError]}` (API key shown as `********`) |
+| `mcrs:skins/config` | – | `{"config": svc.config().redacted().to_json(), "warnings": [FieldError], "effective": svc.effective()}` (API key shown as `********`; `effective` = `{active, configured, online_mode, reason}`) |
 | `mcrs:skins/config/set` | `{"config": <SkinsConfig JSON>}` | validate+apply: `let mut c = SkinsConfig::from_json(v)?; c.keep_secrets_from(&old); svc.reload(c)` → persist `c.to_toml_section()` into `mcrs.toml`, return as above. `ReloadError::Invalid(Vec<FieldError>)` → JSON-RPC error with the list as `data` |
 | `mcrs:skins/get` | `{"player": "<name or uuid>"}` | `SkinDetails` (`uuid, provider, argument?, variant?, value?, originalValue?, textures?{skin_url, model, cape_url?, …}, original_textures?`) or `null` |
 | `mcrs:skins/set` | `{"player", "provider", "argument", "variant"?: "classic"\|"slim"}` | `{"changed": bool, "skin": SkinDetails}`; use `fetch` then `apply_online` / `save_offline` |
@@ -148,7 +163,7 @@ Defaults are the mod's, except where noted. Unknown keys are ignored. `SkinsConf
 
 ```toml
 [skins]
-enabled = true                      # NEW master switch
+enabled = "auto"                    # NEW master switch: "auto" (active iff online-mode=false) | true | false
 
 [skins.command]
 enabled = true

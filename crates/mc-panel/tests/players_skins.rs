@@ -164,8 +164,32 @@ async fn skins_stopped_instance_edits_mcrs_toml() {
     assert!(text.starts_with("# tuning\n[threads]\nio-threads = 3 # three\n"), "{text}");
     assert!(text.contains("[limits]\nview-distance-cap = 20"), "{text}");
     let cfg = mc_skins::SkinsConfig::from_toml_document(&text).unwrap();
-    assert!(!cfg.enabled);
+    assert_eq!(cfg.enabled, mc_skins::config::Enabled::Off);
     assert_eq!(cfg.command.permission_level, 1, "other skins options kept");
+    assert_eq!(v["effective"]["active"], false);
+
+    // "auto" (the default): active exactly when server.properties has online-mode=false
+    let props_path = dir.join("server.properties");
+    let set_online = |on: bool| {
+        let t = std::fs::read_to_string(&props_path).unwrap_or_default();
+        let mut lines: Vec<String> = t.lines().filter(|l| !l.starts_with("online-mode=")).map(str::to_owned).collect();
+        lines.push(format!("online-mode={on}"));
+        std::fs::write(&props_path, lines.join("\n") + "\n").unwrap();
+    };
+    set_online(false);
+    let (s, v) = op.post("/instances/rs/skins/enabled", json!({"enabled": "auto"})).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["enabled"], "auto");
+    assert_eq!(v["effective"]["active"], true, "{v}");
+    assert!(v["effective"]["reason"].as_str().unwrap().contains("online-mode is off"), "{v}");
+    let text = std::fs::read_to_string(dir.join("mcrs.toml")).unwrap();
+    assert!(text.contains("enabled = \"auto\""), "{text}");
+    set_online(true);
+    let (_, v) = vi.get("/instances/rs/skins").await;
+    assert_eq!(v["config"]["enabled"], "auto");
+    assert_eq!((v["effective"]["active"].clone(), v["effective"]["online_mode"].clone()), (json!(false), json!(true)), "{v}");
+    let (s, _) = op.post("/instances/rs/skins/enabled", json!({"enabled": "yes"})).await;
+    assert_ne!(s, 200);
 
     // full options: admin only; field errors inline; secret never echoed
     let (_, v) = op.get("/instances/rs/skins").await;
@@ -208,7 +232,7 @@ async fn skins_stopped_instance_edits_mcrs_toml() {
 
     // audit: who changed what, without the secret
     let rows = audit_rows(&p, "skins.enabled");
-    assert_eq!(rows.len(), 1);
+    assert_eq!(rows.len(), 2, "{rows:?}");
     assert_eq!((rows[0].0.as_str(), rows[0].2), ("olly", true));
     let rows = audit_rows(&p, "skins.config");
     assert_eq!(rows.len(), 2, "{rows:?}");

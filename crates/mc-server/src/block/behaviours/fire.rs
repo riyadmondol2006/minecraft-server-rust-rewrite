@@ -53,6 +53,41 @@ pub fn base_fire_state(ctx: &Ctx, pos: BlockPos) -> BlockState {
     fire_state_for_placement(ctx, pos)
 }
 
+/// vanilla `BaseFireBlock.canBePlacedAt(level, pos, forwardDirection)` (flint and steel, fire
+/// charges, dispensers).
+pub fn can_be_placed_at(ctx: &mut Ctx, pos: BlockPos, forward: Direction) -> bool {
+    if !ctx.block_state(pos).is_air() {
+        return false;
+    }
+    let fire = base_fire_state(ctx, pos);
+    crate::block::behaviour(fire.block()).can_survive(fire, ctx, pos) || is_portal(ctx, pos, forward)
+}
+
+/// vanilla `BaseFireBlock.isPortal`
+fn is_portal(ctx: &mut Ctx, pos: BlockPos, forward: Direction) -> bool {
+    use crate::block::shapes::DirExt;
+    use crate::physics::Axis;
+    let dim = ctx.level.dim.name.as_str();
+    if dim != "minecraft:overworld" && dim != "minecraft:the_nether" {
+        return false;
+    }
+    for face in Direction::ALL {
+        // PortalShape.FRAME: obsidian
+        if ctx.block_state(pos.relative(face)).block() == B::OBSIDIAN {
+            let axis = if forward.is_horizontal() {
+                forward.counter_clock_wise().axis()
+            } else if ctx.level.random.next_int_bound(2) == 0 {
+                // Direction.Plane.HORIZONTAL.getRandomAxis: {X, Z}[nextInt(2)]
+                Axis::X
+            } else {
+                Axis::Z
+            };
+            return crate::block::behaviours::portal::PortalShape::find_empty(ctx, pos, axis).is_some();
+        }
+    }
+    false
+}
+
 /// vanilla `FireBlock.getStateForPlacement(level, pos)`
 pub fn fire_state_for_placement(ctx: &Ctx, pos: BlockPos) -> BlockState {
     let below = pos.below();
@@ -338,5 +373,72 @@ impl Ctx<'_> {
             let (dx, dy, dz) = (p.pos.x - x, p.pos.y - y, p.pos.z - z);
             (dx * dx + dy * dy + dz * dz).sqrt() < radius as f64
         })
+    }
+}
+
+/// vanilla `BaseFireBlock.fireDamage` (`FireBlock` 1.0, `SoulFireBlock` 2.0); `None` for other
+/// blocks. Its `entityInside` (CLEAR_FREEZE, FIRE_IGNITE, then `inFire` damage) is applied by
+/// the inside-block passes of entities and players.
+pub fn fire_damage(s: BlockState) -> Option<f32> {
+    match s.block().name() {
+        "minecraft:fire" => Some(1.0),
+        "minecraft:soul_fire" => Some(2.0),
+        _ => None,
+    }
+}
+
+/// vanilla `BaseFireBlock.fireIgnite` on an entity's remaining fire ticks (`player` adds the
+/// `ServerPlayer` 1..2 random ticks); returns the new value.
+pub fn fire_ignite(remaining: i32, fire_immune: bool, player: bool, ctx: &mut Ctx) -> i32 {
+    if fire_immune {
+        return remaining;
+    }
+    let mut r = remaining;
+    if r < 0 {
+        r += 1;
+    } else if player {
+        r += 1 + ctx.level.random.next_int_bound(2);
+    }
+    // igniteForSeconds(8) → igniteForTicks(160)
+    if (0..160).contains(&r) {
+        r = 160;
+    }
+    r
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::block::testkit::TestWorld;
+    use mc_protocol::types::Vec3;
+
+    /// A survival player standing in fire ignites after the 20 fire-immune ticks and takes
+    /// `inFire` damage; an item dropped into fire burns up.
+    #[test]
+    fn fire_burns_players_and_items() {
+        let Some(mut w) = TestWorld::flat(1) else { return };
+        let y = -60;
+        let p = w.add_player("Burner", (0.5, y as f64, 0.5), "survival");
+        w.run(&format!("setblock 0 {y} 0 minecraft:fire"));
+        w.run(&format!("summon minecraft:item 4.5 {y} 4.5 {{Item:{{id:\"minecraft:oak_log\",count:1}},PickupDelay:32767s}}"));
+        w.run(&format!("setblock 4 {y} 4 minecraft:fire"));
+        for _ in 0..30 {
+            w.g.players[p].pos = Vec3::new(0.5, y as f64, 0.5);
+            w.tick();
+            let mut ctx = w.g.ctx(w.g.players[p].level);
+            crate::game::tick::player_do_tick(&mut ctx, p);
+        }
+        let pl = &w.g.players[p];
+        assert!(pl.combat.remaining_fire_ticks > 0, "player ignited: {}", pl.combat.remaining_fire_ticks);
+        assert!(pl.health < 20.0, "player hurt by fire: {}", pl.health);
+        let item_kind = crate::entity::types::kind("minecraft:item");
+        let area = crate::physics::Aabb::new(3.0, (y - 1) as f64, 3.0, 6.0, (y + 2) as f64, 6.0);
+        let mut items = 0;
+        w.g.levels[0].entities.query(&area, |_, e| {
+            if e.base.kind == item_kind && e.base.removed.is_none() {
+                items += 1;
+            }
+            true
+        });
+        assert_eq!(items, 0, "the log burned in the fire");
     }
 }

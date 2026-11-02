@@ -18,6 +18,8 @@ pub struct TestWorld {
     pub g: Game,
     _dir: tempfile::TempDir,
     radius: i32,
+    /// Outbound queues of the fake players (kept open; tests may inspect them).
+    pub outboxes: Vec<tokio::sync::mpsc::UnboundedReceiver<crate::net::conn::OutMsg>>,
 }
 
 /// The official server jar at the repository root (tests skip without it).
@@ -70,7 +72,7 @@ impl TestWorld {
             g.light_tick();
             std::thread::sleep(Duration::from_millis(2));
         }
-        let mut w = TestWorld { g, _dir: dir, radius: r };
+        let mut w = TestWorld { g, _dir: dir, radius: r, outboxes: Vec::new() };
         w.run("gamerule random_tick_speed 0");
         w.run("gamerule spawn_mobs false");
         w.run("gamerule advance_weather false");
@@ -123,6 +125,64 @@ impl TestWorld {
     /// `/setblock x y z state`
     pub fn set(&mut self, x: i32, y: i32, z: i32, state: &str) {
         self.run(&format!("setblock {x} {y} {z} {state}"));
+    }
+
+    /// Join a fake player (vanilla join flow; packets go to [`TestWorld::outboxes`]) and put it
+    /// at `pos` in `mode` (`"survival"`, `"creative"`, ...). Returns its index in `g.players`.
+    pub fn add_player(&mut self, name: &str, pos: (f64, f64, f64), mode: &str) -> usize {
+        let (out, rx) = crate::net::conn::Outbound::new();
+        self.outboxes.push(rx);
+        let conn = 1_000_000 + self.outboxes.len() as u64;
+        let profile = mc_protocol::profile::GameProfile { id: uuid::Uuid::new_v4(), name: name.to_owned(), properties: Vec::new() };
+        let req = crate::shared::JoinRequest {
+            conn,
+            profile,
+            info: Default::default(),
+            out,
+            addr: "127.0.0.1:1".parse().unwrap(),
+            transferred: false,
+        };
+        self.g.handle_msg(crate::shared::GameMsg::Join(Box::new(req)));
+        let i = self.g.players.iter().position(|p| p.conn == conn).expect("fake player joined");
+        self.run(&format!("gamemode {mode} {name}"));
+        let p = &mut self.g.players[i];
+        p.pos = mc_protocol::types::Vec3::new(pos.0, pos.1, pos.2);
+        p.awaiting_teleport = None;
+        i
+    }
+
+    /// Give player `i` a stack in its main hand (hotbar slot 0).
+    pub fn give_main_hand(&mut self, i: usize, stack: crate::item::ItemStack) {
+        let p = &mut self.g.players[i];
+        p.selected = 0;
+        let slot = p.selected_storage_slot();
+        p.inventory[slot] = stack;
+    }
+
+    /// vanilla `ServerPlayerGameMode.useItemOn` for player `i` clicking `face` of `pos` with
+    /// the main hand (hit at the face centre).
+    pub fn use_item_on(&mut self, i: usize, pos: BlockPos, face: mc_protocol::types::Direction) -> crate::block::InteractionResult {
+        let (dx, dy, dz) = face.offset();
+        let location = mc_protocol::types::Vec3::new(pos.x as f64 + 0.5 + dx as f64 * 0.5, pos.y as f64 + 0.5 + dy as f64 * 0.5, pos.z as f64 + 0.5 + dz as f64 * 0.5);
+        let hit = crate::block::BlockHit { pos, face, location, inside: false };
+        let li = self.g.players[i].level;
+        let mut ctx = self.g.ctx(li);
+        crate::game::gamemode::use_item_on(&mut ctx, i, true, hit)
+    }
+
+    /// vanilla `ServerPlayerGameMode.useItem` (right click in the air) for player `i`'s main
+    /// hand, looking with `x_rot` / `y_rot`.
+    pub fn use_item(&mut self, i: usize, x_rot: f32, y_rot: f32) -> crate::block::InteractionResult {
+        self.g.players[i].x_rot = x_rot;
+        self.g.players[i].y_rot = y_rot;
+        let li = self.g.players[i].level;
+        let mut ctx = self.g.ctx(li);
+        crate::item::use_item::use_item(&mut ctx, i, true)
+    }
+
+    /// The stack in player `i`'s main hand.
+    pub fn main_hand(&self, i: usize) -> crate::item::ItemStack {
+        self.g.players[i].held_item().clone()
     }
 
     pub fn pos(x: i32, y: i32, z: i32) -> BlockPos {

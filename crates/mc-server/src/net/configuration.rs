@@ -27,15 +27,39 @@ enum Task {
 
 pub async fn configuration_phase(
     shared: Arc<Shared>,
-    mut conn: Conn,
+    conn: Conn,
     profile: GameProfile,
     transferred: bool,
 ) -> Result<(), ProtoError> {
+    let (name, id) = (profile.name.clone(), profile.id);
+    let r = configure(shared, conn, profile, transferred).await;
+    if let Err(e) = &r {
+        // vanilla: ServerConfigurationPacketListenerImpl.onDisconnect
+        info!("{name} ({id}) lost connection: {}", disconnect_reason(e));
+    }
+    r
+}
+
+/// The reason vanilla logs for a connection that ended with `e`: a connection closed by the
+/// client has no disconnection details → `multiplayer.disconnect.generic` ("Disconnected").
+fn disconnect_reason(e: &ProtoError) -> String {
+    match e {
+        ProtoError::Other(m) if m == "connection closed" => "Disconnected".into(),
+        e => e.to_string(),
+    }
+}
+
+async fn configure(shared: Arc<Shared>, mut conn: Conn, profile: GameProfile, transferred: bool) -> Result<(), ProtoError> {
     let mut info = ClientInformation::default();
     // vanilla: startConfiguration
     conn.send(&cp::CustomPayload { channel: "minecraft:brand".into(), data: cp::brand_payload("mcrs") }).await?;
+    let links = server_links(&shared.props.read().bug_report_link);
+    if !links.is_empty() {
+        conn.send(&cp::ServerLinks { links }).await?;
+    }
     conn.send(&cp::UpdateEnabledFeatures { features: vec!["minecraft:vanilla".into()] }).await?;
-    let requested = vec![KnownPack::vanilla_core()];
+    let mut requested = shared.data.known_packs.clone();
+    requested.extend(test_extra_known_pack());
 
     let mut tasks = vec![Task::KnownPacks];
     let (coc_enabled, pack) = {
@@ -84,9 +108,13 @@ pub async fn configuration_phase(
         match packet {
             cp::Serverbound::ClientInformationS(c) => info = c.info,
             cp::Serverbound::CustomPayloadS(p) => {
+                // vanilla: handleCustomPayload ignores every payload (DiscardedPayload), incl. the
+                // `minecraft:register` / `c:*` / `fabric:*` channels of modded clients
                 if p.channel == "minecraft:brand" {
                     let brand = mc_protocol::Reader::new(&p.data).string(32767).unwrap_or_default();
                     debug!("{} client brand: {brand}", profile.name);
+                } else {
+                    debug!("{} custom payload {} ({} bytes) ignored", profile.name, p.channel, p.data.len());
                 }
             }
             cp::Serverbound::KeepAliveS(k) => {
@@ -101,20 +129,26 @@ pub async fn configuration_phase(
                 if !matches!(current, Some(Task::KnownPacks)) {
                     return Err(ProtoError::Other("Unexpected response from client: received pack selection".into()));
                 }
-                // vanilla: SynchronizeRegistriesTask.handleResponse — contents may be omitted only
-                // if the client knows exactly the requested packs.
-                if sel.packs != requested {
-                    warn!(
-                        "{} does not have the vanilla core pack {:?}; full registry data is unimplemented",
-                        profile.name, sel.packs
-                    );
-                    let reason = Component::text(
-                        "mcrs: this server requires an unmodified Minecraft 26.3 client (vanilla core data pack)",
-                    );
-                    conn.send(&cp::Disconnect { reason }).await?;
-                    return Ok(());
-                }
-                for r in &shared.data.registry_packets {
+                // vanilla: SynchronizeRegistriesTask.handleResponse — entries of known packs may be
+                // sent without data only if the client accepted exactly the requested packs;
+                // otherwise every entry carries its network NBT.
+                let packets = if sel.packs == requested {
+                    &shared.data.registry_packets[..]
+                } else {
+                    debug!("{} accepted known packs {:?} of {:?}: sending full registry data", profile.name, sel.packs, requested);
+                    match shared.data.full_registry_packets() {
+                        Ok(p) => p,
+                        Err(e) => {
+                            warn!("cannot send full registry data to {}: {e}", profile.name);
+                            let reason = Component::text(format!(
+                                "mcrs cannot encode the registry data your client needs ({e}); join with a Minecraft 26.3 client that has the vanilla data pack"
+                            ));
+                            conn.send(&cp::Disconnect { reason }).await?;
+                            return Ok(());
+                        }
+                    }
+                };
+                for r in packets {
                     conn.w.queue_payload(&encode_packet(r))?;
                 }
                 conn.w.queue_payload(&encode_packet(&shared.data.tags_packet))?;
@@ -150,7 +184,10 @@ pub async fn configuration_phase(
                 break;
             }
             cp::Serverbound::CookieResponse(_) => {
-                return Err(ProtoError::Other("multiplayer.disconnect.unexpected_query_response".into()));
+                // vanilla: ServerCommonPacketListenerImpl.handleCookieResponse (mcrs sends no requests)
+                let reason = Component::translatable("multiplayer.disconnect.unexpected_query_response", vec![]);
+                conn.send(&cp::Disconnect { reason }).await?;
+                return Ok(());
             }
             cp::Serverbound::Pong(_) | cp::Serverbound::Unhandled(_) => {}
         }
@@ -206,6 +243,48 @@ async fn start_task(
         Some(Task::JoinWorld) => conn.send(&cp::FinishConfiguration {}).await,
         None => Ok(()),
     }
+}
+
+/// vanilla: DedicatedServer.createServerLinks — `bug-report-link` as a BUG_REPORT link when it
+/// parses as an http(s) URI (`Util.parseAndValidateUntrustedUri`), else no links (logged).
+fn server_links(bug_report_link: &str) -> Vec<cp::ServerLink> {
+    if bug_report_link.is_empty() {
+        return Vec::new();
+    }
+    if !is_untrusted_link_allowed(bug_report_link) {
+        warn!("Failed to parse bug link {bug_report_link}");
+        return Vec::new();
+    }
+    // ServerLinks.KnownLinkType.BUG_REPORT = id 0; the link string is `URI.toString()`, i.e. the input
+    vec![cp::ServerLink { kind: Ok(0), link: bug_report_link.to_owned() }]
+}
+
+/// `new URI(s)` (approximation: a scheme and no characters java.net.URI rejects) with an
+/// `http`/`https` scheme (vanilla `Util.ALLOWED_UNTRUSTED_LINK_PROTOCOLS`).
+fn is_untrusted_link_allowed(s: &str) -> bool {
+    let Some((scheme, rest)) = s.split_once(':') else { return false };
+    let scheme_ok = scheme.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+    let illegal = |c: char| c.is_control() || c.is_whitespace() || matches!(c, '<' | '>' | '"' | '{' | '}' | '|' | '\\' | '^' | '`');
+    scheme_ok
+        && !rest.is_empty()
+        && !s.chars().any(illegal)
+        && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+}
+
+/// Test hook (`MCRS_TEST_EXTRA_KNOWN_PACK=namespace:id:version`): also offer this known pack, so
+/// a real client that lacks it answers with fewer packs and receives full registry NBT — the path
+/// a client without the vanilla core pack takes. Never set it in production.
+fn test_extra_known_pack() -> Option<KnownPack> {
+    static PACK: std::sync::OnceLock<Option<KnownPack>> = std::sync::OnceLock::new();
+    PACK.get_or_init(|| {
+        let v = std::env::var("MCRS_TEST_EXTRA_KNOWN_PACK").ok()?;
+        let mut it = v.splitn(3, ':');
+        let (namespace, id, version) = (it.next()?.to_owned(), it.next()?.to_owned(), it.next()?.to_owned());
+        warn!("test hook MCRS_TEST_EXTRA_KNOWN_PACK: also offering known pack {namespace}:{id}:{version}");
+        Some(KnownPack { namespace, id, version })
+    })
+    .clone()
 }
 
 /// vanilla: UUID.nameUUIDFromBytes(url) when resource-pack-id is missing.
@@ -283,7 +362,7 @@ async fn enter_play(
     let reason = loop {
         let payload = match r.read_payload().await {
             Ok(p) => p,
-            Err(e) => break e.to_string(),
+            Err(e) => break disconnect_reason(&e),
         };
         if rate_limit > 0 {
             if window_start.elapsed() >= Duration::from_secs(1) {
@@ -321,4 +400,20 @@ async fn enter_play(
     };
     let _ = shared.to_game.send(GameMsg::Disconnected { conn: conn_id, reason });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bug_report_link_validation() {
+        // vanilla: Util.parseAndValidateUntrustedUri — http(s) only, a valid URI
+        assert_eq!(server_links("https://example.com/bugs?a=1#x").len(), 1);
+        assert_eq!(server_links("HTTP://Example.com").len(), 1);
+        assert_eq!(server_links("https://example.com/bugs")[0], cp::ServerLink { kind: Ok(0), link: "https://example.com/bugs".into() });
+        for bad in ["", "example.com", "ftp://example.com", "javascript:alert(1)", "file:///etc/passwd", "https://exa mple.com", "https://a.b/<x>", "1http://a"] {
+            assert!(server_links(bad).is_empty(), "{bad:?}");
+        }
+    }
 }

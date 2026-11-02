@@ -309,11 +309,17 @@ pub fn place_block_item(ctx: &mut Ctx, place: PlaceContext) -> InteractionResult
         {
             super::behaviours::sign::open_text_edit(ctx, p, pos, true);
         }
+        if let Some(p) = place.player {
+            crate::advancement::triggers::placed_block(ctx, p, pos, &place.item);
+        }
     }
-    // vanilla: place sound (SoundType of the placed state) to everyone near but the placer
+    // vanilla: getPlaceSound(state) with the SoundType's volume/pitch, to everyone near but the
+    // placer (SolidBucketItem: its own place sound)
     if let Some(&(sound, volume, pitch)) = super::classes::BLOCK_PLACE_SOUND.get(placed.block().0 as usize) {
+        let sound = if registry::item_is_instance(place.item.item, "SolidBucketItem") { "minecraft:item.bucket.empty_powder_snow" } else { sound };
         ctx.play_block_sound(place.player, pos, sound, sound_source::BLOCKS, (volume + 1.0) / 2.0, pitch * 0.8);
     }
+    ctx.game_event(super::game_event::BLOCK_PLACE, pos, place.player.map(super::game_event::EventSource::Player));
     // vanilla itemStack.consume(1, player)
     if let Some(p) = place.player
         && !ctx.players[p].has_infinite_materials()

@@ -214,6 +214,11 @@ pub fn reload() -> usize {
     n
 }
 
+/// The vanilla resource source given at startup (configured features, structures, …).
+pub fn source() -> Option<Arc<dyn mc_registry::ResourceSource>> {
+    SOURCE.lock().as_ref().map(|(s, _)| s.clone())
+}
+
 pub fn startup(source: Arc<dyn mc_registry::ResourceSource>, regs: &mc_registry::DataRegistries, world_dir: &std::path::Path, seed: i64) {
     *SOURCE.lock() = Some((source.clone(), world_dir.to_path_buf()));
     let source = with_world_packs(source, world_dir);

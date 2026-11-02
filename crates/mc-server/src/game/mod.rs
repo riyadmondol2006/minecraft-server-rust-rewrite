@@ -13,6 +13,7 @@ pub mod player;
 pub mod pregen;
 pub mod rpc;
 pub mod skins;
+pub mod spawn_finder;
 pub mod tick;
 pub mod tracking;
 pub mod world;
@@ -113,7 +114,14 @@ impl Game {
             rayon::ThreadPoolBuilder::new()
                 .num_threads(threads.max(1))
                 .thread_name(|i| format!("mcrs-worker-{i}"))
+                .start_handler(|_| lower_thread_priority(WORKER_NICE))
                 .build()?,
+        );
+        // parallel work the tick thread waits for (chunk packets): its own small pool at normal
+        // priority, so it is never queued behind (niced) generation jobs
+        let tick_threads = (std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) / 2).clamp(1, 4);
+        let tick_pool = Arc::new(
+            rayon::ThreadPoolBuilder::new().num_threads(tick_threads).thread_name(|i| format!("mcrs-tickpool-{i}")).build()?,
         );
         let io_threads = shared.engine.threads.io_threads.clamp(1, 64);
         let io_pool = Arc::new(
@@ -230,6 +238,7 @@ impl Game {
                 entity_storage,
                 biomes.clone(),
                 pool.clone(),
+                tick_pool.clone(),
                 io_pool.clone(),
                 shared.metrics.clone(),
                 props.max_chained_neighbor_updates,
@@ -458,6 +467,15 @@ impl Game {
                 self.autosave_countdown = AUTOSAVE_TICKS;
                 self.save_all(false, false);
             }
+            // vanilla ChunkMap.processUnloads → saveChunksEagerly (skipped while save-off, like
+            // vanilla's `noSave`); haveTime = the tick has not used its 50 ms budget
+            static T0: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+            let now_ms = T0.get_or_init(Instant::now).elapsed().as_millis() as u64;
+            let have_time = || t_start.elapsed() < std::time::Duration::from_millis(50);
+            let gt = self.world.game_time;
+            for l in &mut self.levels {
+                l.save_chunks_eagerly(gt, now_ms, &have_time);
+            }
         }
         if self.tick.is_multiple_of(20) {
             let mut queued = 0;
@@ -630,6 +648,7 @@ impl Game {
             awaiting_teleport: None,
             awaiting_teleport_tick: 0,
             client_loaded: false,
+            client_load_ticks: 0,
             received_position_this_tick: false,
             move_packets: 0,
             known_move_packets: 0,
@@ -690,7 +709,10 @@ impl Game {
                 }
                 p.saved_raw = saved;
             }
-            Ok(None) => {}
+            Ok(None) => {
+                // vanilla PrepareSpawnTask: a new player appears at PlayerSpawnFinder.findSpawn
+                p.pos = self.find_world_spawn(entity_id as u64);
+            }
             Err(e) => {
                 error!("Refusing login of {}: player data is unreadable and will not be overwritten: {e}", p.profile.name);
                 p.out.disconnect(Component::translatable("multiplayer.disconnect.invalid_player_data", vec![]));
@@ -1008,6 +1030,15 @@ impl Game {
 
     /// vanilla: PlayerChunkSender.sendNextChunks for every player (encoding in parallel).
     fn send_chunks(&mut self) {
+        // vanilla ChunkMap.move (from handleMovePlayer): the tracking view follows the player's
+        // chunk. The move handler's own check compares positions taken after the server-side
+        // `Entity.move`, so it never saw a chunk change; this keeps every view current (no-op
+        // when the chunk and view distance are unchanged).
+        for i in 0..self.players.len() {
+            if !self.players[i].removed {
+                self.update_view(i);
+            }
+        }
         let mut plans: Vec<(usize, Vec<ChunkPos>)> = Vec::new();
         for (i, p) in self.players.iter_mut().enumerate() {
             let quota = p.sender.begin_batch();
@@ -1285,4 +1316,36 @@ pub fn entity_data(t: &Player) -> Vec<(u8, play::EntityDataValue)> {
         (15, play::EntityDataValue::Arm(t.info.main_hand)),
         (16, play::EntityDataValue::Byte(t.info.model_customisation as i8)),
     ]
+}
+
+/// Niceness of the generation/serialization workers: the tick thread (nice 0) wins a CPU it shares
+/// with them, so a busy pool does not stretch ticks (the work itself is unchanged).
+const WORKER_NICE: i32 = 10;
+
+/// Raise the calling thread's nice value (Linux: per thread). Best effort.
+fn lower_thread_priority(nice: i32) {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: plain syscall on the calling thread (`who = 0`), no memory is passed.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, nice);
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    let _ = nice;
+}
+
+impl Game {
+    /// vanilla `PlayerSpawnFinder.findSpawn(overworld, respawnData.pos())` (QA-3): a safe
+    /// column within the `respawn_radius` game rule of the world spawn.
+    pub fn find_world_spawn(&self, seed: u64) -> Vec3 {
+        let s = self.world.spawn;
+        let radius = match self.world.rules.get("minecraft:respawn_radius") {
+            Some(world::RuleValue::Int(i)) => *i,
+            _ => 10,
+        };
+        let adventure = self.world.default_game_mode == crate::config::properties::GameMode::Adventure;
+        // vanilla uses a thread-local random offset; mix the caller's seed with the clock
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as u64).unwrap_or(0);
+        let seed = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ nanos;
+        spawn_finder::find_spawn(&self.levels[0], mc_protocol::types::BlockPos::new(s.0, s.1, s.2), radius, adventure, seed)
+    }
 }

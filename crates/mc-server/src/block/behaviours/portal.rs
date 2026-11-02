@@ -192,4 +192,33 @@ impl BlockBehaviour for NetherPortal {
     fn drops(&self, _s: BlockState, _ctx: &mut Ctx, _p: BlockPos, _t: &crate::item::ItemStack) -> Vec<crate::item::ItemStack> {
         Vec::new()
     }
+    /// vanilla NetherPortalBlock.entityInside → Entity.setAsInsidePortal
+    fn entity_inside(&self, _state: BlockState, ctx: &mut Ctx, pos: BlockPos, entity: crate::block::EntityRef<'_>) {
+        use crate::entity::portal::{PortalKind, entity_inside_portal, player_inside_portal};
+        match entity {
+            crate::block::EntityRef::Player(i) => player_inside_portal(ctx, i, PortalKind::Nether, pos),
+            crate::block::EntityRef::Entity(e) => entity_inside_portal(e, PortalKind::Nether, pos),
+        }
+    }
+}
+
+/// vanilla `EndPortalBlock` (entering the End; the way back from the End is not implemented).
+pub struct EndPortal;
+pub static END_PORTAL: EndPortal = EndPortal;
+
+impl BlockBehaviour for EndPortal {
+    fn class_name(&self) -> &'static str {
+        "EndPortalBlock"
+    }
+    /// vanilla EndPortalBlock.entityInside
+    fn entity_inside(&self, _state: BlockState, ctx: &mut Ctx, pos: BlockPos, entity: crate::block::EntityRef<'_>) {
+        use crate::entity::portal::{PortalKind, entity_inside_portal, player_inside_portal};
+        match entity {
+            crate::block::EntityRef::Player(i) => player_inside_portal(ctx, i, PortalKind::End, pos),
+            crate::block::EntityRef::Entity(e) => entity_inside_portal(e, PortalKind::End, pos),
+        }
+    }
+    fn drops(&self, _s: BlockState, _ctx: &mut Ctx, _p: BlockPos, _t: &crate::item::ItemStack) -> Vec<crate::item::ItemStack> {
+        Vec::new()
+    }
 }

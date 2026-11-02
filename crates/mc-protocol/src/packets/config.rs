@@ -139,6 +139,42 @@ packet! {
     CodeOfConduct = cb::CODE_OF_CONDUCT, "code_of_conduct" { text: String }
 }
 
+/// vanilla: ServerLinks.UntrustedEntry — `Either<KnownLinkType, Component>` + link string.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ServerLink {
+    /// `Ok(KnownLinkType id)` (0 = report_bug, 1 = community_guidelines, ...) or a custom label.
+    pub kind: std::result::Result<i32, Component>,
+    pub link: String,
+}
+
+impl Encode for ServerLink {
+    fn encode(&self, w: &mut Vec<u8>) {
+        // vanilla: ByteBufCodecs.either (true = left = KnownLinkType.STREAM_CODEC, a VarInt id)
+        match &self.kind {
+            Ok(id) => {
+                w.put_bool(true);
+                w.put_varint(*id);
+            }
+            Err(c) => {
+                w.put_bool(false);
+                c.encode(w);
+            }
+        }
+        w.put_str(&self.link);
+    }
+}
+impl Decode for ServerLink {
+    fn decode(r: &mut Reader<'_>) -> Result<Self> {
+        let kind = if r.bool()? { Ok(r.varint()?) } else { Err(Component::decode(r)?) };
+        Ok(ServerLink { kind, link: r.string(32767)? })
+    }
+}
+
+packet! {
+    /// vanilla: ClientboundServerLinksPacket (sent by `startConfiguration` when the server has links)
+    ServerLinks = cb::SERVER_LINKS, "server_links" { links: Vec<ServerLink> }
+}
+
 // ---- serverbound --------------------------------------------------------------------------
 
 packet! { ClientInformationS = sb::CLIENT_INFORMATION, "client_information" { info: ClientInformation } }
@@ -181,7 +217,7 @@ crate::packet_enum!(Serverbound, "configuration", sb::NAMES {
 crate::packet_enum!(Clientbound, "configuration", cb::NAMES {
     CookieRequest, CustomPayload, Disconnect, FinishConfiguration, KeepAlive, Ping, ResetChat,
     RegistryData, UpdateEnabledFeatures, UpdateTags, SelectKnownPacksC, Transfer, CodeOfConduct,
-    ResourcePackPush
+    ResourcePackPush, ServerLinks
 });
 
 /// Encode a `minecraft:brand` payload body (a string).
@@ -189,4 +225,48 @@ pub fn brand_payload(brand: &str) -> Vec<u8> {
     let mut w = Vec::new();
     w.put_str(brand);
     w
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::packets::{decode_body, encode_packet, split_id};
+
+    #[test]
+    fn server_links_wire_format() {
+        // vanilla: one BUG_REPORT entry = list size 1, `true` (Either.left), VarInt 0, utf link
+        let p = ServerLinks { links: vec![ServerLink { kind: Ok(0), link: "https://a.b/c".into() }] };
+        let payload = encode_packet(&p);
+        let mut want = vec![cb::SERVER_LINKS as u8, 1, 1, 0, 13];
+        want.extend_from_slice(b"https://a.b/c");
+        assert_eq!(payload, want);
+        let (id, body) = split_id(&payload).unwrap();
+        assert_eq!(id, cb::SERVER_LINKS);
+        assert_eq!(decode_body::<ServerLinks>(body).unwrap(), p);
+        // custom label (Either.right: a text component)
+        let p = ServerLinks { links: vec![ServerLink { kind: Err(Component::text("Wiki")), link: "http://x".into() }] };
+        let payload = encode_packet(&p);
+        let (_, body) = split_id(&payload).unwrap();
+        assert_eq!(decode_body::<ServerLinks>(body).unwrap(), p);
+        assert_eq!(body[1], 0, "custom labels are Either.right");
+    }
+
+    #[test]
+    fn unknown_serverbound_packets_are_tolerated() {
+        // custom_click_action (id 8) is valid in configuration: decoded as Unhandled, never an error
+        assert!(matches!(Serverbound::decode(sb::CUSTOM_CLICK_ACTION, &[1, 2, 3]), Ok(Serverbound::Unhandled(_))));
+        // any channel, including Fabric's, decodes as a discarded custom payload
+        let mut body = Vec::new();
+        body.put_str("fabric:registry/sync/direct");
+        body.extend_from_slice(&[0u8; 100]);
+        match Serverbound::decode(sb::CUSTOM_PAYLOAD, &body).unwrap() {
+            Serverbound::CustomPayloadS(p) => assert_eq!(p.data.len(), 100),
+            other => panic!("{other:?}"),
+        }
+        // vanilla DiscardedPayload limit: 32767 bytes of payload
+        let mut big = Vec::new();
+        big.put_str("c:register");
+        big.extend_from_slice(&vec![0u8; 32768]);
+        assert!(Serverbound::decode(sb::CUSTOM_PAYLOAD, &big).is_err());
+    }
 }

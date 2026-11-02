@@ -356,6 +356,25 @@ impl BlockBehaviour for Hopper {
         open_items_container(ctx, player, pos, ContainerType::Hopper, "container.hopper", "minecraft:inspect_hopper");
         InteractionResult::Success
     }
+    /// vanilla HopperBlock.onPlace: checkPoweredState
+    fn on_place(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, old: BlockState, _moved: bool) {
+        if old.block() != state.block() {
+            hopper_check_powered(ctx, pos, state);
+        }
+    }
+    /// vanilla HopperBlock.entityInside → HopperBlockEntity.entityInside (item entities only;
+    /// runs from the entity's pending queue with access to its stack)
+    fn entity_inside(&self, _state: BlockState, _ctx: &mut Ctx, pos: BlockPos, entity: crate::block::EntityRef<'_>) {
+        if let crate::block::EntityRef::Entity(e) = entity
+            && e.kind == crate::entity::types::kind("minecraft:item")
+        {
+            e.pending.push(crate::entity::Pending::HopperInside(pos));
+        }
+    }
+    /// vanilla HopperBlock.neighborChanged: checkPoweredState
+    fn neighbor_changed(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, _changed: Block, _o: Option<crate::block::Orientation>, _moved: bool) {
+        hopper_check_powered(ctx, pos, state);
+    }
     fn affect_neighbors_after_removal(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, _moved: bool) {
         ctx.update_neighbour_for_output_signal(pos, state.block());
     }
@@ -364,6 +383,14 @@ impl BlockBehaviour for Hopper {
     }
     fn analog_output_signal(&self, _state: BlockState, ctx: &Ctx, pos: BlockPos, _dir: Direction) -> i32 {
         analog_container(ctx, pos)
+    }
+}
+
+/// vanilla `HopperBlock.checkPoweredState`: enabled unless powered.
+fn hopper_check_powered(ctx: &mut Ctx, pos: BlockPos, state: BlockState) {
+    let on = !ctx.has_neighbor_signal(pos);
+    if on != crate::block::props::ENABLED.bool(state) {
+        ctx.set_block(pos, crate::block::props::ENABLED.with_bool(state, on), crate::block::flags::UPDATE_CLIENTS);
     }
 }
 
@@ -386,6 +413,14 @@ impl BlockBehaviour for Dispenser {
         open_items_container(ctx, player, pos, ContainerType::Dispenser, key, s);
         InteractionResult::Success
     }
+    /// vanilla DispenserBlock.neighborChanged (trigger → 4-tick scheduled tick)
+    fn neighbor_changed(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, _changed: Block, _o: Option<crate::block::Orientation>, _moved: bool) {
+        crate::block::dispenser::neighbor_changed(ctx, pos, state);
+    }
+    /// vanilla DispenserBlock.tick → dispenseFrom (DropperBlock.dispenseFrom for droppers)
+    fn tick(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos) {
+        crate::block::dispenser::tick(ctx, pos, state);
+    }
     fn affect_neighbors_after_removal(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, _moved: bool) {
         ctx.update_neighbour_for_output_signal(pos, state.block());
     }
@@ -404,8 +439,8 @@ impl BlockBehaviour for Crafter {
     fn class_name(&self) -> &'static str {
         "CrafterBlock"
     }
-    fn state_for_placement(&self, _ctx: &Ctx, place: &PlaceContext, b: Block) -> Option<BlockState> {
-        // vanilla CrafterBlock.getStateForPlacement: FrontAndTop orientation
+    fn state_for_placement(&self, ctx: &Ctx, place: &PlaceContext, b: Block) -> Option<BlockState> {
+        // vanilla CrafterBlock.getStateForPlacement: FrontAndTop orientation, TRIGGERED from power
         let front = place.nearest_looking_direction().opposite();
         let top = match front {
             Direction::Down => place.horizontal_direction().opposite(),
@@ -414,7 +449,18 @@ impl BlockBehaviour for Crafter {
         };
         let s = b.default_state();
         let name = format!("{}_{}", front.name(), top.name());
-        Some(s.with("orientation", &name).unwrap_or(s))
+        let s = s.with("orientation", &name).unwrap_or(s);
+        let triggered = ctx.has_neighbor_signal(place.clicked_pos());
+        Some(crate::block::props::TRIGGERED.with_bool(s, triggered))
+    }
+    fn set_placed_by(&self, ctx: &mut Ctx, pos: BlockPos, state: BlockState, _player: Option<usize>, _item: &crate::item::ItemStack) {
+        crate::block::crafter::set_placed_by(ctx, pos, state);
+    }
+    fn neighbor_changed(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, _changed: Block, _o: Option<crate::block::Orientation>, _moved: bool) {
+        crate::block::crafter::neighbor_changed(ctx, pos, state);
+    }
+    fn tick(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos) {
+        crate::block::crafter::dispense_from(ctx, pos, state);
     }
     fn use_without_item(&self, _state: BlockState, ctx: &mut Ctx, pos: BlockPos, player: usize, _hit: &BlockHit) -> InteractionResult {
         if ctx.level.block_entity(pos).and_then(|be| be.logic_as::<super::crafter::CrafterBlockEntity>()).is_some() {

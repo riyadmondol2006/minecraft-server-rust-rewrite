@@ -32,12 +32,15 @@ struct Server {
 
 impl Server {
     fn start(dir: &Path, port: u16, mgmt: u16, jar: &Path, mcrs_toml: &str) -> Server {
+        Self::start_with(dir, port, mgmt, jar, mcrs_toml, false)
+    }
+    fn start_with(dir: &Path, port: u16, mgmt: u16, jar: &Path, mcrs_toml: &str, online_mode: bool) -> Server {
         std::fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
         std::fs::write(dir.join("mcrs.toml"), mcrs_toml).unwrap();
         std::fs::write(
             dir.join("server.properties"),
             format!(
-                "online-mode=false\nserver-port={port}\nwhite-list=false\nview-distance=4\nsimulation-distance=4\n\
+                "online-mode={online_mode}\nserver-port={port}\nwhite-list=false\nview-distance=4\nsimulation-distance=4\n\
                  level-seed=42\nlevel-type=minecraft\\:flat\nspawn-protection=0\nmanagement-server-enabled=true\n\
                  management-server-host=127.0.0.1\nmanagement-server-port={mgmt}\nmanagement-server-tls-enabled=false\n\
                  management-server-secret={SECRET}\nenforce-secure-profile=false\n"
@@ -326,7 +329,7 @@ fn skins_join_set_refresh_and_master_switch() {
     // disabled: /skin set refuses, re-enabling via console reload re-applies the saved skin
     alice.command("skin set collection knight").unwrap();
     until(&mut [(&mut alice, &mut la)], 10, "disabled message", |l| {
-        has(l[0], |p| matches!(p, Cb::SystemChat(s) if s.content.to_plain().contains("skin restoring is disabled")))
+        has(l[0], |p| matches!(p, Cb::SystemChat(s) if s.content.to_plain().contains("skin restoring is inactive")))
     });
     std::fs::write(dir.path().join("mcrs.toml"), collection_toml(true)).unwrap();
     let mut srv = srv;
@@ -364,7 +367,7 @@ fn skins_disabled_join_has_no_textures() {
     // /skin is hidden from a level-0 player while... still listed (command config enabled) but refuses
     dave.command("skin set collection Dave").unwrap();
     tick(&mut dave, &mut ld, 500);
-    assert!(has(&ld, |p| matches!(p, Cb::SystemChat(s) if s.content.to_plain().contains("skin restoring is disabled"))));
+    assert!(has(&ld, |p| matches!(p, Cb::SystemChat(s) if s.content.to_plain().contains("skin restoring is inactive"))));
     drop(dave);
     srv.stop();
 }
@@ -533,15 +536,25 @@ fn players_rpc_methods() {
     srv.stop();
 }
 
-/// Needs network: offline-mode login of a real account name fetches the Mojang skin.
+/// Needs network: with the default config (`enabled = "auto"`) an offline-mode login of a real
+/// account name gets that player's original signed Mojang skin; switching the master control live
+/// restores the own (no) textures and brings the skin back.
 #[test]
 #[ignore]
 fn skins_login_fetches_real_mojang_skin() {
     let Some(jar) = vanilla_jar() else { return };
     let dir = tempfile::tempdir().unwrap();
     let (port, mgmt) = (25786, 25787);
-    let srv = Server::start(dir.path(), port, mgmt, &jar, "[skins]\nenabled = true\n");
+    let srv = Server::start(dir.path(), port, mgmt, &jar, "");
+    let cfg = ok(&ws_call(mgmt, "mcrs:skins/config", json!({}))).clone();
+    assert_eq!(cfg["config"]["enabled"], "auto", "{cfg}");
+    assert_eq!(cfg["config"]["join"]["auto_fetch"]["providers"], json!(["mojang"]));
+    assert_eq!(cfg["config"]["join"]["refresh_skin"], true);
+    assert_eq!((cfg["effective"]["active"].clone(), cfg["effective"]["online_mode"].clone()), (json!(true), json!(false)), "{cfg}");
+    assert!(cfg["effective"]["reason"].as_str().unwrap().contains("online-mode is off"), "{cfg}");
+    let t = Instant::now();
     let (mut c, mut log) = join(port, "Notch");
+    let login = t.elapsed();
     // The login waits only briefly for Mojang; a slower answer arrives as a live refresh
     // (PlayerInfoUpdate with ADD_PLAYER again).
     until(&mut [(&mut c, &mut log)], 25, "Notch's textures", |l| textures_seen(l[0], "Notch").is_some_and(|t| t.is_some()));
@@ -553,6 +566,49 @@ fn skins_login_fetches_real_mojang_skin() {
     assert!(decoded.contains("\"profileName\" : \"Notch\"") || decoded.contains("\"profileName\":\"Notch\""), "{decoded}");
     let got = ws_call(mgmt, "mcrs:skins/get", json!({ "player": "Notch" }));
     assert_eq!(ok(&got)["provider"], "mojang");
+    assert_eq!(ok(&got)["argument"], "Notch");
+    eprintln!("login (connect -> play) took {login:?}");
+    assert!(login < Duration::from_secs(3), "the login must not wait for Mojang: {login:?}");
+
+    // live: Off -> own (offline: no) textures back at once, saved skin kept
+    let mut c2 = cfg["config"].clone();
+    c2["enabled"] = json!(false);
+    let r = ok(&ws_call(mgmt, "mcrs:skins/config/set", json!({ "config": c2 }))).clone();
+    assert_eq!(r["effective"]["active"], false, "{r}");
+    until(&mut [(&mut c, &mut log)], 10, "textures removed", |l| textures_seen(l[0], "Notch") == Some(None));
+    // live: back to Auto -> active again, the saved skin is re-applied
+    c2["enabled"] = json!("auto");
+    let r = ok(&ws_call(mgmt, "mcrs:skins/config/set", json!({ "config": c2 }))).clone();
+    assert_eq!(r["effective"]["active"], true, "{r}");
+    until(&mut [(&mut c, &mut log)], 10, "textures back", |l| textures_seen(l[0], "Notch") == Some(Some((value.clone(), Some(sig.clone())))));
+    let toml = std::fs::read_to_string(dir.path().join("mcrs.toml")).unwrap();
+    assert!(toml.contains("enabled = \"auto\""), "{toml}");
     drop(c);
+    srv.stop();
+}
+
+/// `online-mode=true` + `enabled = "auto"`: skin restoring is inactive (Mojang provides the skins);
+/// the effective state and its reason are reported, and forcing it on works live. (A login needs
+/// Mojang authentication and cannot be tested here; the untouched-profile rule is covered by
+/// mc-skins' `auto_follows_online_mode`.)
+#[test]
+fn skins_auto_inactive_in_online_mode() {
+    let Some(jar) = vanilla_jar() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let (port, mgmt) = (25788, 25789);
+    let srv = Server::start_with(dir.path(), port, mgmt, &jar, "# engine\n", true);
+    let cfg = ok(&ws_call(mgmt, "mcrs:skins/config", json!({}))).clone();
+    assert_eq!(cfg["config"]["enabled"], "auto", "{cfg}");
+    assert_eq!(cfg["effective"], json!({
+        "active": false, "configured": "auto", "online_mode": true,
+        "reason": "Inactive because online-mode is on (Mojang already provides the players' skins)"
+    }));
+    let mut c = cfg["config"].clone();
+    c["enabled"] = json!(true);
+    let r = ok(&ws_call(mgmt, "mcrs:skins/config/set", json!({ "config": c.clone() }))).clone();
+    assert_eq!((r["config"]["enabled"].clone(), r["effective"]["active"].clone()), (json!(true), json!(true)), "{r}");
+    c["enabled"] = json!("auto");
+    let r = ok(&ws_call(mgmt, "mcrs:skins/config/set", json!({ "config": c }))).clone();
+    assert_eq!(r["effective"]["active"], false, "{r}");
     srv.stop();
 }

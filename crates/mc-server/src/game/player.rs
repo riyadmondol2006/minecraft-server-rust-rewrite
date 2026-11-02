@@ -208,6 +208,8 @@ pub struct Player {
     pub awaiting_teleport: Option<Vec3>,
     pub awaiting_teleport_tick: u64,
     pub client_loaded: bool,
+    /// Ticks spent not loaded (vanilla clientLoadedTimeoutTimer counts 60 down; QA-2).
+    pub client_load_ticks: u32,
     pub received_position_this_tick: bool,
     pub move_packets: u32,
     pub known_move_packets: u32,

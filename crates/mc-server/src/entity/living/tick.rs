@@ -37,6 +37,7 @@ pub fn apply_pending(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx: &mut 
                 cause_fall_damage(e, logic, ctx, distance, multiplier, &source);
             }
             Pending::LavaHurt => lava_hurt(e, logic, ctx),
+            Pending::HopperInside(pos) => crate::block_entity::hopper::entity_inside(ctx, pos, e, logic),
         }
     }
     e.pending.clear();
@@ -259,9 +260,8 @@ pub fn living_base_tick(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx: &m
     if e.boarding_cooldown > 0 {
         e.boarding_cooldown -= 1;
     }
-    if e.portal_cooldown > 0 {
-        e.portal_cooldown -= 1;
-    }
+    // vanilla handlePortal (processPortalCooldown + the portal process)
+    crate::entity::portal::handle_entity_portal(ctx, e);
     e.was_in_powder_snow = e.in_powder_snow;
     e.in_powder_snow = false;
     let eye_in_water = liv(e).fluid.eye_in(Fluid::Water);

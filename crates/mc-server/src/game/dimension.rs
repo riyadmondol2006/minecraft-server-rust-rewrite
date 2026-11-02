@@ -78,6 +78,10 @@ impl Game {
         p.last_sent_exp = -1;
         p.entity_data_dirty = true;
         tracing::info!("{} moved to {}", p.profile.name, self.levels[to].name);
+        // vanilla ServerPlayer.triggerDimensionChangeTriggers
+        let (from_name, to_name) = (self.levels[from].name.clone(), self.levels[to].name.clone());
+        let mut ctx = self.ctx(to);
+        crate::advancement::triggers::changed_dimension(&mut ctx, i, &from_name, &to_name);
     }
 
     /// The level-side half of vanilla `removePlayerImmediately`: other players and entities stop
@@ -157,6 +161,13 @@ impl Game {
                     super::ctx::Deferred::ChangeDimension { player, to_level, pos, y_rot, x_rot } => {
                         if let Some(i) = self.players.iter().position(|p| p.profile.id == player) {
                             self.change_dimension(i, to_level, pos, y_rot, x_rot);
+                        }
+                    }
+                    super::ctx::Deferred::Portal { player, entity, level, kind, entry } => {
+                        if let Some(p) = player {
+                            crate::entity::portal::travel_player(self, p, level, kind, entry);
+                        } else if let Some(e) = entity {
+                            crate::entity::portal::travel_entity(self, e, level, kind, entry);
                         }
                     }
                     super::ctx::Deferred::Kick { player, reason } => {

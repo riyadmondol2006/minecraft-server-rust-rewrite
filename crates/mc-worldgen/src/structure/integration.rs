@@ -143,19 +143,31 @@ impl StructureManager {
     /// The beardifier of `pos` (vanilla `Beardifier.forStructuresInChunk`).
     pub fn beardifier_for(&self, pos: ChunkPos) -> Option<Beardifier> {
         let refs = self.references_at(pos);
+        // One chunk can hold the starts of several referenced structures (a mineshaft and a
+        // ruined portal, ...): lock each source chunk's starts once — re-locking a start this
+        // thread already holds deadlocked the whole server — then take, per reference and in
+        // reference order, the first valid start of that structure (unchanged selection).
+        let mut chunks_in_order: Vec<ChunkPos> = Vec::new();
         let mut holders = Vec::new();
-        for (structure, chunks) in refs.iter() {
+        for (_, chunks) in refs.iter() {
             for c in chunks {
-                holders.push((*structure, self.starts_at(*c)));
+                if !chunks_in_order.contains(c) {
+                    chunks_in_order.push(*c);
+                    holders.push(self.starts_at(*c));
+                }
             }
         }
-        let guards: Vec<std::sync::MutexGuard<'_, StructureStart>> = holders
-            .iter()
-            .filter_map(|(structure, h)| {
-                h.iter().map(|m| m.lock().unwrap_or_else(|e| e.into_inner())).find(|s| s.structure == *structure && s.is_valid())
+        let locked: Vec<Vec<std::sync::MutexGuard<'_, StructureStart>>> =
+            holders.iter().map(|h| h.iter().map(|m| m.lock().unwrap_or_else(|e| e.into_inner())).collect()).collect();
+        let starts = refs.iter().flat_map(|(structure, chunks)| {
+            let locked = &locked;
+            let chunks_in_order = &chunks_in_order;
+            chunks.iter().filter_map(move |c| {
+                let i = chunks_in_order.iter().position(|x| x == c)?;
+                locked[i].iter().map(|g| &**g).find(|s| s.structure == *structure && s.is_valid())
             })
-            .collect();
-        Beardifier::for_structures_in_chunk(&self.g, guards.iter().map(|g| &**g), pos.x, pos.z)
+        });
+        Beardifier::for_structures_in_chunk(&self.g, starts, pos.x, pos.z)
     }
 
     fn placed_feature(&self, name: &str) -> Option<Arc<PlacedFeature>> {

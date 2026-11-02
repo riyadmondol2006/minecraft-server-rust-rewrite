@@ -22,6 +22,8 @@ const STARTS_BATCH: usize = 64;
 /// (mc-light: ≈ 0.25 ms per new overworld chunk).
 const LIGHT_BATCH: usize = 16;
 const LIGHT_BUDGET: std::time::Duration = std::time::Duration::from_millis(8);
+/// Light budget per tick while no player is online (pre-generation): the tick has slack.
+const LIGHT_BUDGET_NO_PLAYERS: std::time::Duration = std::time::Duration::from_millis(30);
 /// Game-thread time spent on `initialize_light` per tick (a burst of finished conversions
 /// otherwise lit hundreds at once: 130 ms ticks at view distance 64).
 const INIT_LIGHT_BUDGET: std::time::Duration = std::time::Duration::from_millis(6);
@@ -429,7 +431,7 @@ impl Level {
         let starts_cap = self.io_budget() * STARTS_BATCH;
         // structure pieces: claimed by earlier planned chunks / placed by running decorations;
         // `unknown_pieces` = earlier planned chunks whose pieces are not known yet
-        let structures = !direct && self.wg.structures.is_some() && std::env::var_os("MCRS_TMP_NO_PIECE_RULE").is_none(); // TEMP control experiment
+        let structures = !direct && self.wg.structures.is_some();
         let mut claimed: std::collections::HashSet<PieceKey> = Default::default();
         let mut unknown_pieces = PosSet::default();
         let running: std::collections::HashSet<PieceKey> = if structures {
@@ -668,6 +670,7 @@ impl Level {
         let fulls: Vec<(ChunkPos, bool)> =
             std::mem::take(&mut self.pipeline.full_light_pending).into_iter().filter(|(p, _)| self.chunks.contains_key(p)).collect();
         let started = std::time::Instant::now();
+        let step_started = started;
         let (mut ei, mut fi) = (0, 0);
         while (ei < ents.len() || fi < fulls.len()) && (ei + fi == 0 || started.elapsed() < INIT_LIGHT_BUDGET) {
             let f_end = (fi + LIGHT_BATCH).min(fulls.len());
@@ -675,6 +678,7 @@ impl Level {
             self.initialize_batch(&ents[ei..e_end], &fulls[fi..f_end]);
             (ei, fi) = (e_end, f_end);
         }
+        let (init_n, init_t) = (ei + fi, started.elapsed());
         self.pipeline.to_init_light.extend(ents[ei..].iter().copied());
         self.pipeline.full_light_pending.splice(0..0, fulls[fi..].iter().copied());
         // light: chunks whose 8 neighbours are initialized
@@ -696,18 +700,37 @@ impl Level {
             return;
         }
         batch.sort_unstable_by_key(|p| (p.z, p.x));
-        // bounded work per tick: sub-batches until the time budget is used (the rest waits for
-        // the next tick; light values do not depend on how chunks are batched)
+        // bounded work per tick: sub-batches sized from the measured cost per chunk so the step
+        // ends within its budget (a 16-chunk batch is ≈ 100k queue entries ≈ 15 ms in the
+        // overworld); the rest waits for the next tick. Light values do not depend on how chunks
+        // are batched. At least one chunk per tick (progress).
+        let players = self.pipeline.tickets.tickets().iter().any(|t| matches!(t.owner, super::tickets::Owner::Player(_)));
+        let budget = if players { LIGHT_BUDGET } else { LIGHT_BUDGET_NO_PLAYERS };
         let started = std::time::Instant::now();
-        for part in batch.chunks(LIGHT_BATCH) {
-            if started.elapsed() >= LIGHT_BUDGET {
+        let (mut lit_n, mut entries_n, mut worst) = (0usize, 0usize, std::time::Duration::ZERO);
+        let mut next = 0;
+        while next < batch.len() {
+            let left = budget.saturating_sub(started.elapsed()).as_nanos() as u64;
+            let per = self.pipeline.light_ns_per_chunk.max(1);
+            if lit_n > 0 && left < per {
                 break;
             }
+            // smaller sub-batches while players are online: the cost per chunk varies 2-3x
+            let cap = if players { LIGHT_BATCH / 4 } else { LIGHT_BATCH };
+            let n = ((left / per) as usize).clamp(1, cap).min(batch.len() - next);
+            let part = &batch[next..next + n];
+            next += n;
             let list: Vec<(ChunkPos, bool)> = part.iter().map(|p| (*p, false)).collect();
+            let b = std::time::Instant::now();
             {
                 let view = LightView { full: &self.chunks, entries: &self.pipeline.entries };
-                self.light.light_chunks(&list, &view);
+                entries_n += self.light.light_chunks(&list, &view);
             }
+            let took = b.elapsed();
+            worst = worst.max(took);
+            let measured = took.as_nanos() as u64 / n as u64;
+            self.pipeline.light_ns_per_chunk = (self.pipeline.light_ns_per_chunk * 3 + measured) / 4;
+            lit_n += part.len();
             self.pipeline.stats.lit += part.len() as u64;
             for p in part {
                 if let Some(c) = self.chunks.get_mut(p) {
@@ -717,6 +740,17 @@ impl Level {
                     e.status = Status::Light;
                 }
             }
+        }
+        if step_started.elapsed() > std::time::Duration::from_millis(15) {
+            tracing::debug!(
+                "light step {}: {:.1} ms: init {init_n} chunks {:.1} ms; lit {lit_n}/{} chunks {:.1} ms (worst batch {:.1} ms, {entries_n} queue entries)",
+                self.name,
+                step_started.elapsed().as_secs_f64() * 1000.0,
+                init_t.as_secs_f64() * 1000.0,
+                batch.len(),
+                started.elapsed().as_secs_f64() * 1000.0,
+                worst.as_secs_f64() * 1000.0
+            );
         }
     }
 

@@ -141,8 +141,11 @@ impl FeatureImpl for HugeFungus {
                         continue;
                     }
                     if self.planted {
-                        crate::feature::unimplemented_once("HugeFungusFeature planted (destroyBlock)");
-                        set(r, p, self.stem);
+                        // vanilla: destroyBlock(pos, true) when not air, then setBlock(stem, 3)
+                        if !st(r, p).is_air() {
+                            r.destroy_block(p.0, p.1, p.2);
+                        }
+                        r.set_block(p.0, p.1, p.2, self.stem, 3);
                     } else if corner {
                         if rnd.next_float() < 0.1 {
                             set(r, p, self.stem);

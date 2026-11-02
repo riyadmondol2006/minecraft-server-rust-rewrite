@@ -490,13 +490,13 @@ mod tests {
                    [[skins.providers.collection.sources]]\npath = \"a.png\"\n\n[limits]\nview-distance-cap = 16\n";
         std::fs::write(dir.path().join(MCRS_TOML), src).unwrap();
         let cfg = read_config(dir.path()).unwrap();
-        assert!(cfg.enabled);
+        assert_eq!(cfg.enabled, mc_skins::config::Enabled::On);
         assert!(!cfg.command.enabled);
         let mut j = cfg.redacted().to_json();
         j["enabled"] = serde_json::json!(false);
         j["providers"]["mineskin"]["api_key"] = serde_json::json!("secret-key-1");
         let back = write_config(dir.path(), j).unwrap();
-        assert!(!back.enabled);
+        assert_eq!(back.enabled, mc_skins::config::Enabled::Off);
         let out = std::fs::read_to_string(dir.path().join(MCRS_TOML)).unwrap();
         assert!(out.starts_with("# engine tuning\n[threads]\nio-threads = 3 # keep\n"), "{out}");
         assert!(out.contains("[limits]\nview-distance-cap = 16\n"));
@@ -504,9 +504,11 @@ mod tests {
         // posting the redacted placeholder keeps the stored secret
         let mut j = read_config(dir.path()).unwrap().redacted().to_json();
         assert_eq!(j["providers"]["mineskin"]["api_key"], "********");
-        j["enabled"] = serde_json::json!(true);
+        j["enabled"] = serde_json::json!("auto");
         write_config(dir.path(), j).unwrap();
         assert_eq!(read_config(dir.path()).unwrap().providers.mineskin.api_key, "secret-key-1");
+        assert_eq!(read_config(dir.path()).unwrap().enabled, mc_skins::config::Enabled::Auto);
+        assert!(std::fs::read_to_string(dir.path().join(MCRS_TOML)).unwrap().contains("enabled = \"auto\""));
         // invalid values come back as field errors and nothing is written
         let before = std::fs::read_to_string(dir.path().join(MCRS_TOML)).unwrap();
         let mut j = read_config(dir.path()).unwrap().redacted().to_json();
@@ -525,12 +527,12 @@ mod tests {
     #[test]
     fn missing_file_and_dotted_keys() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(read_config(dir.path()).unwrap().enabled, "absent file = defaults (enabled)");
-        let j = SkinsConfig { enabled: false, ..Default::default() }.to_json();
+        assert_eq!(read_config(dir.path()).unwrap().enabled, mc_skins::config::Enabled::Auto, "absent file = defaults (auto)");
+        let j = SkinsConfig { enabled: mc_skins::config::Enabled::Off, ..Default::default() }.to_json();
         write_config(dir.path(), j).unwrap();
-        assert!(!read_config(dir.path()).unwrap().enabled);
+        assert_eq!(read_config(dir.path()).unwrap().enabled, mc_skins::config::Enabled::Off);
         let out = replace_skins_section("skins.enabled = false\n[metrics]\nenabled = true\n", "[skins]\nenabled = true\n").unwrap();
-        assert!(SkinsConfig::from_toml_document(&out).unwrap().enabled);
+        assert_eq!(SkinsConfig::from_toml_document(&out).unwrap().enabled, mc_skins::config::Enabled::On);
         assert!(out.contains("[metrics]\nenabled = true"));
         assert!(replace_skins_section("[[[broken", "[skins]\n").is_err());
     }

@@ -176,10 +176,15 @@ running, by editing the vanilla JSON files while stopped (names resolved via `us
 UUIDs when `online-mode=false`, otherwise the Mojang profile API). Player session history from
 join/leave notifications.
 
-**Skins** (mcrs only, docs/skins.md) — built-in skin restoring (native SkinRestorer equivalent, on by
-default). Master **on/off switch** (operator; confirmation before turning off; applied live by the
-server, which restores everyone's own textures when off and re-applies saved skins when on, and
-persists it to `mcrs.toml`). All `[skins]` options (admin): command, join/auto-fetch, storage, request,
+**Skins** (mcrs only, docs/skins.md) — built-in skin restoring (native SkinRestorer equivalent,
+default `auto`). Master **3-way control "Auto (recommended) / On / Off"** (operator; `POST
+/instances/{id}/skins/enabled {enabled: true|false|"auto"}`), shown with the effective state and why,
+e.g. "Active because online-mode is off": auto = active exactly when `online-mode=false`. The live
+server reports it in `mcrs:skins/config` → `effective {active, configured, online_mode, reason}`; with
+the server stopped the panel computes the same from `server.properties` (`online-mode`, default true)
+with `mc_skins::SkinsConfig::effective`. A change that makes it inactive asks for confirmation; it is
+applied live by the server (which restores everyone's own textures when it becomes inactive and
+re-applies saved skins when it becomes active) and persisted to `mcrs.toml`. All `[skins]` options (admin): command, join/auto-fetch, storage, request,
 and the mojang/mineskin/ely.by/collection providers; validation errors from `mcrs:skins/config/set`
 (`error.data` = `[{field, message}]`) are shown inline under the fields; server warnings are listed.
 The **MineSkin API key** is write-only: the panel only ever sees `********`, posting the placeholder back
@@ -191,7 +196,7 @@ reset (back to the own skin), clear (empty skin). Heads are rendered **by the pa
 must be `http(s)://textures.minecraft.net/texture/<hex>` (no credentials, port, query; anything else is
 refused before any connection), the panel fetches the canonical https URL with no redirects, ≤ 256 KiB,
 decodes the PNG itself and returns an 8×8 face + hat overlay (vanilla legacy-skin rules), cached 24 h.
-While the server is stopped the switch and options edit only the `[skins]` table of `mcrs.toml` with
+While the server is stopped the master control and options edit only the `[skins]` table of `mcrs.toml` with
 `mc-skins` validation (other tables, keys and comments byte-for-byte preserved; the result must read
 back identically or nothing is written); per-player changes need the running server (the server fetches,
 signs and applies skins). Java instances show "Built-in skin restoring is only available on the mcrs

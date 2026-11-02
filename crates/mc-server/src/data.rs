@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, anyhow};
-use mc_protocol::packets::config::{RegistryData, RegistryEntry, RegistryTags, TagEntry, UpdateTags};
+use mc_protocol::packets::config::{KnownPack, RegistryData, RegistryEntry, RegistryTags, TagEntry, UpdateTags};
 use mc_registry::{DataRegistries, ResourceSource};
 
 /// Geometry and properties of one dimension type (vanilla `DimensionType`).
@@ -23,8 +23,15 @@ pub struct DimensionType {
 
 pub struct GameData {
     pub registries: DataRegistries,
-    /// Pre-built configuration packets (known-pack form, no element data).
+    /// Packs offered in `select_known_packs` (vanilla: the known-pack info of the server's packs;
+    /// mcrs loads synchronized registries from the vanilla pack only, so `minecraft:core`).
+    pub known_packs: Vec<KnownPack>,
+    /// `registry_data` for clients that accept `known_packs`: entries provided by those packs carry
+    /// no data, all others their network NBT (vanilla `RegistrySynchronization.packRegistries`).
     pub registry_packets: Vec<RegistryData>,
+    /// `registry_data` with every entry's network NBT, for clients that do not accept the known
+    /// packs (vanilla `SynchronizeRegistriesTask.handleResponse` → `Set.of()`); built on first use.
+    full_registry_packets: std::sync::OnceLock<Result<Vec<RegistryData>, String>>,
     pub tags_packet: UpdateTags,
     pub dimension_types: HashMap<String, DimensionType>,
     pub biome_names: Vec<String>,
@@ -69,18 +76,19 @@ impl GameData {
     pub fn from_source(source: &dyn ResourceSource, desc: String) -> anyhow::Result<Arc<GameData>> {
         let registries = DataRegistries::load(source).map_err(|e| anyhow!("{e}"))?;
         let mut ids: HashMap<String, HashMap<String, i32>> = HashMap::new();
-        let mut registry_packets = Vec::new();
         for synced in registries.synced() {
             let mut m = HashMap::new();
             for (i, e) in synced.entries.iter().enumerate() {
                 m.insert(e.id.clone(), i as i32);
             }
             ids.insert(synced.id.clone(), m);
-            registry_packets.push(RegistryData {
-                registry: synced.id.clone(),
-                entries: synced.entries.iter().map(|e| RegistryEntry { id: e.id.clone(), data: None }).collect(),
-            });
         }
+        let in_use = registries.known_packs_in_use();
+        let known_packs = in_use.iter().map(protocol_pack).collect();
+        let registry_packets = registries
+            .synced_for(&in_use)
+            .map(registry_data)
+            .map_err(|e| anyhow!("encoding synchronized registries: {}", e.0))?;
         for (reg, entries) in &registries.registries {
             if ids.contains_key(reg) {
                 continue;
@@ -141,7 +149,9 @@ impl GameData {
             .map(str::to_owned)
             .collect();
         Ok(Arc::new(GameData {
+            known_packs,
             registry_packets,
+            full_registry_packets: std::sync::OnceLock::new(),
             tags_packet: UpdateTags { registries: tag_regs },
             dimension_types,
             biome_names,
@@ -150,6 +160,16 @@ impl GameData {
             registries,
             source_desc: desc,
         }))
+    }
+
+    /// `registry_data` packets with the network NBT of every entry (clients without the offered
+    /// known packs). An entry the network codecs cannot encode fails the whole set, with its id.
+    pub fn full_registry_packets(&self) -> Result<&[RegistryData], &str> {
+        self.full_registry_packets
+            .get_or_init(|| self.registries.synced_for(&[]).map(registry_data).map_err(|e| e.0))
+            .as_ref()
+            .map(Vec::as_slice)
+            .map_err(String::as_str)
     }
 
     /// Read `assets/minecraft/lang/en_us.json` from the vanilla jar (or its nested
@@ -228,4 +248,18 @@ pub fn install(d: Arc<GameData>) {
 /// The data installed by [`install`] (`None` in unit tests that never start a server).
 pub fn installed() -> Option<&'static GameData> {
     INSTALLED.get().map(|a| &**a)
+}
+
+fn protocol_pack(k: &mc_registry::KnownPack) -> KnownPack {
+    KnownPack { namespace: k.namespace.into(), id: k.id.into(), version: k.version.into() }
+}
+
+fn registry_data(synced: Vec<mc_registry::SyncedRegistry>) -> Vec<RegistryData> {
+    synced
+        .into_iter()
+        .map(|r| RegistryData {
+            registry: r.id,
+            entries: r.entries.into_iter().map(|e| RegistryEntry { id: e.id, data: e.data }).collect(),
+        })
+        .collect()
 }

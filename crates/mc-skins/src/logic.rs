@@ -15,6 +15,8 @@ use crate::value::{SkinContext, SkinValue, UPLOAD_PROVIDER};
 
 /// What [`on_login`] needs.
 pub struct LoginEnv<'a> {
+    /// Effective master switch (`config.enabled` resolved against the server's `online-mode`).
+    pub active: bool,
     pub config: &'a SkinsConfig,
     pub store: &'a SkinStore,
     pub providers: &'a ProviderRegistry,
@@ -52,7 +54,7 @@ pub async fn on_login(
     current_textures: Option<&Property>,
 ) -> Result<Option<SkinValue>, SkinError> {
     let cfg = env.config;
-    if !cfg.enabled {
+    if !env.active {
         return Err(SkinError::Disabled);
     }
     let store = env.store;
@@ -278,7 +280,7 @@ pub(crate) mod tests {
         }
 
         async fn login(&self, id: Uuid, name: &str, current: Option<&Property>) -> Result<Option<SkinValue>, SkinError> {
-            let env = LoginEnv { config: &self.cfg, store: &self.store, providers: &self.registry };
+            let env = LoginEnv { active: self.cfg.enabled.is_active(false), config: &self.cfg, store: &self.store, providers: &self.registry };
             on_login(&env, id, name, current).await
         }
     }
@@ -498,7 +500,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn disabled_service_does_not_touch_anything() {
         let mut f = Fixture::new();
-        f.cfg.enabled = false;
+        f.cfg.enabled = crate::config::Enabled::Off;
         f.mojang.ok("Steve", Some(tex("m")));
         assert!(matches!(f.login(ID, "Steve", None).await, Err(SkinError::Disabled)));
         assert_eq!(f.mojang.call_count(), 0);

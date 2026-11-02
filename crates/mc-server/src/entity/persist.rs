@@ -31,7 +31,7 @@ pub fn uuid_from_tag(t: &Tag) -> Option<Uuid> {
 /// Keys of vanilla `Entity` (base) handled here.
 const BASE_KEYS: &[&str] = &[
     "id", "Pos", "Motion", "Rotation", "fall_distance", "Fire", "Air", "OnGround", "Invulnerable", "PortalCooldown",
-    "InvulnerableTime", "UUID", "Silent", "NoGravity", "Tags",
+    "InvulnerableTime", "UUID", "Silent", "NoGravity", "Tags", "CustomNameVisible",
 ];
 
 /// vanilla Entity.saveWithId (`id` + base + type-specific + preserved raw keys).
@@ -62,6 +62,23 @@ pub fn save_parts<L: super::EntityLogic + ?Sized>(b: &super::EntityBase, logic: 
         c.shift_remove("InvulnerableTime");
     }
     c.insert("UUID".into(), uuid_tag(&b.uuid));
+    // vanilla CustomName (text component; the stored tag is kept when the name is unchanged)
+    match b.data.get(super::data::base::CUSTOM_NAME) {
+        Some(super::DataValue::OptComponent(Some(name))) => {
+            let unchanged = c.get("CustomName").and_then(|t| mc_protocol::Component::from_nbt(t).ok()).is_some_and(|old| old == *name);
+            if !unchanged {
+                c.insert("CustomName".into(), name.to_nbt());
+            }
+        }
+        _ => {
+            c.shift_remove("CustomName");
+        }
+    }
+    if b.data.bool(super::data::base::CUSTOM_NAME_VISIBLE) {
+        c.insert("CustomNameVisible".into(), Tag::Byte(1));
+    } else {
+        c.shift_remove("CustomNameVisible");
+    }
     if b.data.bool(super::data::base::SILENT) {
         c.insert("Silent".into(), Tag::Byte(1));
     } else {
@@ -131,6 +148,12 @@ pub fn load(c: &Compound, id: i32, seed: i64) -> Option<Entity> {
     base.permanently_invulnerable = c.get("Invulnerable").and_then(|v| v.as_bool()).unwrap_or(false);
     base.invulnerable_time = c.get("InvulnerableTime").and_then(|v| v.as_i32()).unwrap_or(0);
     base.portal_cooldown = c.get("PortalCooldown").and_then(|v| v.as_i32()).unwrap_or(0);
+    if let Some(name) = c.get("CustomName").and_then(|t| mc_protocol::Component::from_nbt(t).ok()) {
+        base.data.set(super::data::base::CUSTOM_NAME, super::DataValue::OptComponent(Some(name)));
+    }
+    if c.get("CustomNameVisible").and_then(|v| v.as_bool()).unwrap_or(false) {
+        base.data.set(super::data::base::CUSTOM_NAME_VISIBLE, super::DataValue::Bool(true));
+    }
     if c.get("Silent").and_then(|v| v.as_bool()).unwrap_or(false) {
         base.data.set(super::data::base::SILENT, super::DataValue::Bool(true));
     }

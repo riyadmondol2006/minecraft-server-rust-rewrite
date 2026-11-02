@@ -45,6 +45,24 @@ fn skins_rpc_error(e: crate::rpc::RpcError) -> ApiError {
     e.into()
 }
 
+/// `online-mode` of a stopped instance (`server.properties`, vanilla default true).
+fn online_mode(dir: &std::path::Path) -> bool {
+    let props = std::fs::read(dir.join("server.properties"))
+        .map(|b| crate::properties::PropertiesFile::parse(&crate::instance::decode_properties(&b)))
+        .unwrap_or_default();
+    !props.get("online-mode").is_some_and(|v| v.trim().eq_ignore_ascii_case("false"))
+}
+
+/// The effective state of `[skins] enabled` reported by the server, or computed like the server
+/// does (`SkinsConfig::effective`) from the instance's files (older mcrs builds, stopped server).
+fn effective_of(reported: &Value, cfg: &Value, dir: &std::path::Path) -> Value {
+    if reported.is_object() {
+        return reported.clone();
+    }
+    let parsed = mc_skins::SkinsConfig::from_json(cfg.clone()).unwrap_or_default();
+    serde_json::to_value(parsed.effective(online_mode(dir))).unwrap_or(Value::Null)
+}
+
 fn with_names(mut skins: Vec<Value>, names: &std::collections::HashMap<String, String>) -> Vec<Value> {
     for s in &mut skins {
         if let Some(u) = s["uuid"].as_str().map(str::to_ascii_lowercase) {
@@ -65,11 +83,14 @@ pub async fn overview(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<
         let cfg = c.call("mcrs:skins/config", Value::Null).await.map_err(skins_rpc_error)?;
         let list = c.call("mcrs:skins/list", Value::Null).await.map_err(skins_rpc_error)?;
         let skins = with_names(list["skins"].as_array().cloned().unwrap_or_default(), &names);
-        return Ok(Json(json!({"source": "live", "running": true, "config": cfg["config"], "warnings": cfg["warnings"], "skins": skins})));
+        let effective = effective_of(&cfg["effective"], &cfg["config"], &dir);
+        return Ok(Json(json!({"source": "live", "running": true, "config": cfg["config"], "warnings": cfg["warnings"],
+            "effective": effective, "skins": skins})));
     }
     let world = super::player_mgmt::world_dir(&inst);
-    let (cfg, skins) = tokio::task::spawn_blocking(move || -> Result<(mc_skins::SkinsConfig, Vec<Value>), String> {
+    let (cfg, skins, online) = tokio::task::spawn_blocking(move || -> Result<(mc_skins::SkinsConfig, Vec<Value>, bool), String> {
         let cfg = skins::read_config(&dir)?;
+        let online = online_mode(&dir);
         let io = mc_skins::SkinIo::new(cfg.storage_dir(&world, &dir));
         let skins = io
             .list()
@@ -77,13 +98,13 @@ pub async fn overview(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<
             .take(MAX_LIST)
             .map(|(u, v)| serde_json::to_value(mc_skins::SkinDetails::new(u, v)).unwrap_or(Value::Null))
             .collect();
-        Ok((cfg, skins))
+        Ok((cfg, skins, online))
     })
     .await
     .map_err(internal)?
     .map_err(bad)?;
     Ok(Json(json!({"source": "file", "running": false, "file": skins::MCRS_TOML, "config": cfg.redacted().to_json(),
-        "warnings": cfg.warnings(), "skins": with_names(skins, &names)})))
+        "warnings": cfg.warnings(), "effective": cfg.effective(online), "skins": with_names(skins, &names)})))
 }
 
 /// Dotted paths whose values differ (for the audit log; values are not recorded).
@@ -145,15 +166,22 @@ pub async fn set_config(State(app): State<Arc<App>>, actor: Actor, Path(id): Pat
     };
     actor.audit(&app, "skins.config", Some(&id), "[skins]", details, ok);
     let (_, new, how) = r?;
-    Ok(Json(json!({"source": how, "config": new["config"], "warnings": new["warnings"]})))
+    let dir = inst.cfg.read().dir.clone();
+    let effective = effective_of(&new["effective"], &new["config"], &dir);
+    Ok(Json(json!({"source": how, "config": new["config"], "warnings": new["warnings"], "effective": effective})))
 }
 
-/// `POST /instances/{id}/skins/enabled` `{enabled}` — the master switch (operator).
+/// `POST /instances/{id}/skins/enabled` `{enabled: true|false|"auto"}` — the master switch
+/// (operator). `auto` (the default) = active exactly when `online-mode=false`.
 pub async fn set_enabled(State(app): State<Arc<App>>, actor: Actor, Path(id): Path<String>, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
     let inst = access(&app, &actor, &id, Perm::Players)?;
     rust_only(&inst)?;
     not_transitional(&inst)?;
-    let enabled = b["enabled"].as_bool().ok_or_else(|| bad("enabled (true/false) is required"))?;
+    let enabled = match &b["enabled"] {
+        Value::Bool(v) => json!(v),
+        Value::String(v) if v.trim().eq_ignore_ascii_case("auto") => json!("auto"),
+        _ => return Err(bad("enabled (true, false or \"auto\") is required")),
+    };
     let current = match live_client(&inst) {
         Some(c) => c.call("mcrs:skins/config", Value::Null).await.map_err(skins_rpc_error)?["config"].clone(),
         None => {
@@ -166,7 +194,9 @@ pub async fn set_enabled(State(app): State<Arc<App>>, actor: Actor, Path(id): Pa
     let r = apply_config(&inst, cfg).await;
     actor.audit(&app, "skins.enabled", Some(&id), "[skins] enabled", json!({"enabled": enabled, "via": r.as_ref().ok().map(|x| x.2)}), r.is_ok());
     let (_, new, how) = r?;
-    Ok(Json(json!({"source": how, "enabled": new["config"]["enabled"], "config": new["config"], "warnings": new["warnings"]})))
+    let dir = inst.cfg.read().dir.clone();
+    let effective = effective_of(&new["effective"], &new["config"], &dir);
+    Ok(Json(json!({"source": how, "enabled": new["config"]["enabled"], "effective": effective, "config": new["config"], "warnings": new["warnings"]})))
 }
 
 fn player_param(p: &str) -> ApiResult<String> {

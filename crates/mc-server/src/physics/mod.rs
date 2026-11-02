@@ -187,7 +187,8 @@ pub mod vec {
 #[inline]
 pub fn floor(v: f64) -> i32 {
     let i = mc_protocol::codec::java_f64_to_int(v);
-    if v < i as f64 { i - 1 } else { i }
+    // Java int arithmetic: Mth.floor(-1e20) wraps to Integer.MAX_VALUE
+    if v < i as f64 { i.wrapping_sub(1) } else { i }
 }
 
 /// vanilla: Mth.equal(double, double) — |a - b| < 1.0E-5
@@ -219,6 +220,15 @@ pub fn mth_sin(i: f64) -> f32 {
 pub fn mth_cos(i: f64) -> f32 {
     let k = (i * 10430.378350470453 + 16384.0) as i64;
     sin_table()[(k & 65535) as usize]
+}
+
+/// vanilla `Entity.calculateViewVector(xRot, yRot)` (float math, `Mth` tables).
+pub fn view_vector(x_rot: f32, y_rot: f32) -> mc_protocol::types::Vec3 {
+    let xr = x_rot * 0.017453292;
+    let yr = -y_rot * 0.017453292;
+    let (yc, ys) = (mth_cos(yr as f64), mth_sin(yr as f64));
+    let (xc, xs) = (mth_cos(xr as f64), mth_sin(xr as f64));
+    mc_protocol::types::Vec3::new((ys * xc) as f64, (-xs) as f64, (yc * xc) as f64)
 }
 
 /// vanilla: Mth.fastInvSqrt(double)

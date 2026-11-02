@@ -174,6 +174,77 @@ pub fn java_double(v: f64) -> String {
     if s.contains('.') { s } else { format!("{s}.0") }
 }
 
+/// Java `String.format(Locale.ROOT, "%.<prec>f", v)`: the shortest decimal digits of `v`
+/// rounded HALF_UP at `prec` fraction digits (vanilla: `FormattedFloatingDecimal.applyPrecision`).
+pub fn java_format_fixed(v: f64, prec: usize) -> String {
+    if v.is_nan() {
+        return "NaN".into();
+    }
+    if v.is_infinite() {
+        return if v > 0.0 { "Infinity".into() } else { "-Infinity".into() };
+    }
+    let sign = if v.is_sign_negative() { "-" } else { "" };
+    // shortest digits d1 d2 ... with value 0.d1d2... * 10^dec_exp
+    let sci = format!("{:e}", v.abs());
+    let (m, e) = sci.split_once('e').unwrap_or((&sci, "0"));
+    let mut digits: Vec<u8> = m.bytes().filter(|b| b.is_ascii_digit()).map(|b| b - b'0').collect();
+    let mut dec_exp = e.parse::<i32>().unwrap_or(0) + 1;
+    if v == 0.0 {
+        digits = vec![0];
+        dec_exp = 1;
+    }
+    let keep = dec_exp + prec as i32;
+    if keep >= 0 && (keep as usize) < digits.len() {
+        let k = keep as usize;
+        if k == 0 {
+            if digits[0] >= 5 {
+                digits = vec![1];
+                dec_exp += 1;
+            } else {
+                digits = vec![0];
+            }
+        } else if digits[k] >= 5 {
+            digits.truncate(k);
+            let mut i = k;
+            loop {
+                if i == 0 {
+                    digits.insert(0, 1);
+                    dec_exp += 1;
+                    break;
+                }
+                i -= 1;
+                if digits[i] == 9 {
+                    digits[i] = 0;
+                } else {
+                    digits[i] += 1;
+                    break;
+                }
+            }
+        } else {
+            digits.truncate(k);
+        }
+    }
+    // lay the digits out around the decimal point
+    let digit_at = |i: i32| -> char {
+        if i >= 0 && (i as usize) < digits.len() { (b'0' + digits[i as usize]) as char } else { '0' }
+    };
+    let mut out = String::from(sign);
+    if dec_exp <= 0 {
+        out.push('0');
+    } else {
+        for i in 0..dec_exp {
+            out.push(digit_at(i));
+        }
+    }
+    if prec > 0 {
+        out.push('.');
+        for f in 0..prec as i32 {
+            out.push(digit_at(dec_exp + f));
+        }
+    }
+    out
+}
+
 /// Java `Float.toString` (shortest representation of the f32).
 pub fn java_float(v: f32) -> String {
     if v.is_nan() {
@@ -400,6 +471,24 @@ pub fn java_parse_double(s: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn java_fixed_formatting_rounds_half_up() {
+        use super::java_format_fixed as f;
+        assert_eq!(f(1.0, 2), "1.00");
+        assert_eq!(f(0.125, 2), "0.13");
+        assert_eq!(f(1.005, 2), "1.01");
+        assert_eq!(f(0.005, 2), "0.01");
+        assert_eq!(f(0.0049, 2), "0.00");
+        assert_eq!(f(0.0005, 2), "0.00");
+        assert_eq!(f(9.999, 2), "10.00");
+        assert_eq!(f(-2.5, 2), "-2.50");
+        assert_eq!(f(-0.001, 2), "-0.00");
+        assert_eq!(f(123456.0, 2), "123456.00");
+        assert_eq!(f(1e20, 2), "100000000000000000000.00");
+        assert_eq!(f(0.0, 2), "0.00");
+        assert_eq!(f(2.675, 0), "3");
+    }
+
     use super::*;
 
     #[test]

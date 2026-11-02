@@ -21,6 +21,12 @@ pub const GROUPS: &[(&str, &str)] = &[
     ("players", "Player scaling (walking bots)"),
     ("network", "Network"),
     ("lifecycle", "Startup, save and shutdown"),
+    ("realistic-v10", "Realistic survival personas — view & simulation distance 10"),
+    ("realistic-v32", "Realistic survival personas — view & simulation distance 32"),
+    ("realistic-v8", "Realistic survival personas — view & simulation distance 8"),
+    ("realistic-v12", "Realistic survival personas — view & simulation distance 12"),
+    ("realistic-v16", "Realistic survival personas — view & simulation distance 16"),
+    ("realistic-lifecycle", "Realistic runs — startup, save and stop"),
 ];
 
 pub fn load_results(dir: &Path, prefix: &str) -> Result<Vec<ResultFile>> {
@@ -225,6 +231,54 @@ pub fn generate(dir: &Path, prefix: &str) -> Result<PathBuf> {
     }
 
     // ------------------------------------------------------------- markdown
+    // realistic personas: X vs players per view distance, and resource use over time
+    let views: std::collections::BTreeSet<u32> = metrics
+        .iter()
+        .filter_map(|m| rx(r"^real_v(\d+)_p\d+_").captures(&m.name).and_then(|k| k[1].parse().ok()))
+        .collect();
+    for v in &views {
+        for (stat, title, unit, file) in [
+            ("mspt_avg", "MSPT vs players", "ms per tick (lower is better)", "mspt-vs-players"),
+            ("cpu_cores", "Server CPU vs players", "average cores (lower is better)", "cpu-vs-players"),
+            ("rss_avg_mb", "Server RAM vs players", "RSS MiB (lower is better)", "ram-vs-players"),
+            ("tps", "TPS vs players", "ticks/s (higher is better, 20 = target)", "tps-vs-players"),
+        ] {
+            let re = rx(&format!(r"^real_v{v}_p(\d+)_{stat}$"));
+            let (mut jp, mut rp) = (vec![], vec![]);
+            for m in &metrics {
+                if let Some(k) = re.captures(&m.name) {
+                    let x: f64 = k[1].parse().unwrap_or(0.0);
+                    jp.extend(pts(&m.java, x));
+                    rp.extend(pts(&m.rust, x));
+                }
+            }
+            jp.sort_by(|a, b| a.0.total_cmp(&b.0));
+            rp.sort_by(|a, b| a.0.total_cmp(&b.0));
+            if jp.is_empty() && rp.is_empty() {
+                continue;
+            }
+            let series: Vec<svg::LineSeries<'_>> = vec![("Java".into(), JAVA, false, jp), ("mcrs".into(), RUST, false, rp)];
+            chart(&format!("{file}-v{v}"), &format!("{title} (view {v})"), svg::lines(&format!("{title} — realistic personas, view/simulation {v}"), "players", unit, &sub, &series))?;
+        }
+        // over time: the largest player count for which both sides have a first-repetition series
+        let all_series: Vec<&crate::results::Series> = files.iter().flat_map(|f| f.series.iter()).collect();
+        for (metric, title, unit, file) in [("rss_over_time", "RAM over time", "RSS MiB", "ram-over-time"), ("cpu_over_time", "CPU over time", "cores (0.5 s samples, 2 s steps)", "cpu-over-time")] {
+            let re = rx(&format!(r"^{metric}_v{v}_p(\d+)$"));
+            let best = all_series
+                .iter()
+                .filter_map(|s| re.captures(&s.name).and_then(|k| k[1].parse::<usize>().ok()).map(|n| (n, *s)))
+                .filter(|(_, s)| !s.java.is_empty() && !s.rust.is_empty())
+                .max_by_key(|(n, _)| *n);
+            if let Some((n, s)) = best {
+                let pj: Vec<(f64, f64, f64, f64)> = s.java.iter().map(|p| (p[0], p[1], p[1], p[1])).collect();
+                let pr: Vec<(f64, f64, f64, f64)> = s.rust.iter().map(|p| (p[0], p[1], p[1], p[1])).collect();
+                let series: Vec<svg::LineSeries<'_>> = vec![("Java".into(), JAVA, false, pj), ("mcrs".into(), RUST, false, pr)];
+                let subt = format!("{label} · first repetition, {n} players, view {v}; x = seconds since the server process started (startup, joins, warm-up, window, save)");
+                chart(&format!("{file}-v{v}"), &format!("{title} ({n} players, view {v})"), svg::lines(&format!("{title} — {n} players, view {v}"), "seconds since server start", unit, &subt, &series))?;
+            }
+        }
+    }
+
     let mut md = String::new();
     let _ = writeln!(md, "# mcrs vs. official Minecraft 26.3 server — benchmark report\n");
     if !label.is_empty() {

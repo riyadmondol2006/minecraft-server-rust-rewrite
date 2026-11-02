@@ -32,6 +32,7 @@ pub mod enchanting;
 pub mod furnace;
 pub mod inventory;
 pub mod lectern;
+pub mod merchant;
 pub mod packets;
 pub mod station;
 
@@ -191,6 +192,8 @@ pub enum MenuKind {
     Cartography { pos: BlockPos },
     Crafter { pos: BlockPos },
     Lectern { pos: BlockPos },
+    /// vanilla MerchantMenu (the villager's network id; payment / result slots are menu-local)
+    Merchant { villager: i32 },
 }
 
 impl MenuKind {
@@ -225,6 +228,7 @@ impl MenuKind {
             MenuKind::Enchanting { .. } => "minecraft:enchantment",
             MenuKind::Grindstone { .. } => "minecraft:grindstone",
             MenuKind::Stonecutter { .. } => "minecraft:stonecutter",
+            MenuKind::Merchant { .. } => "minecraft:merchant",
             MenuKind::Loom { .. } => "minecraft:loom",
             MenuKind::Cartography { .. } => "minecraft:cartography_table",
             MenuKind::Crafter { .. } => "minecraft:crafter_3x3",
@@ -270,6 +274,10 @@ pub struct MenuState {
     pub patterns: Vec<String>,
     // SmithingMenu
     pub has_recipe_error: i32,
+    // MerchantMenu / MerchantContainer: active offer index, selection hint, future xp
+    pub merchant_active: Option<usize>,
+    pub merchant_hint: i32,
+    pub merchant_future_xp: i32,
     // ResultContainer.recipeUsed of combiner/stonecutter menus
     pub result_recipe: Option<String>,
     // CrafterMenu: disabled slots
@@ -400,6 +408,7 @@ impl Menu {
             | MenuKind::Cartography { pos }
             | MenuKind::Crafter { pos }
             | MenuKind::Lectern { pos } => Some(pos),
+            MenuKind::Merchant { .. } => None,
         }
     }
 
@@ -463,6 +472,8 @@ impl Menu {
             MenuKind::Stonecutter { .. } if slot == 0 => station::stonecutter_slots_changed(self, ctx, player),
             MenuKind::Loom { .. } if slot < 3 => station::loom_slots_changed(self, ctx, player),
             MenuKind::Cartography { .. } => station::cartography_slots_changed(self, ctx, player),
+            // MerchantContainer.setItem (payment slots) / setChanged → updateSellItem
+            MenuKind::Merchant { .. } if slot < 3 => merchant::update_sell_item(self, ctx, player),
             _ => {}
         }
     }
@@ -531,6 +542,7 @@ impl Menu {
             SlotKind::Display => false,
             SlotKind::Result => match self.kind {
                 MenuKind::Anvil { .. } => combiner::anvil_may_pickup(self, ctx, player),
+                MenuKind::Merchant { .. } => merchant::may_pickup(self, ctx),
                 _ => true,
             },
             _ => true,
@@ -779,6 +791,11 @@ impl Menu {
             // vanilla BeaconMenu.removed: the payment item is dropped
             MenuKind::Beacon { .. } => beacon::removed(self, ctx, player),
             MenuKind::Furnace { .. } | MenuKind::Brewing { .. } | MenuKind::Crafter { .. } | MenuKind::Lectern { .. } => {}
+            // MerchantMenu.removed: trading player cleared, payment items back to the inventory
+            MenuKind::Merchant { .. } => {
+                merchant::removed(self, ctx, player);
+                self.clear_local(ctx, player, 0..2);
+            }
         }
     }
 
@@ -823,6 +840,7 @@ impl Menu {
             MenuKind::Stonecutter { pos } => block_is(pos, "minecraft:stonecutter"),
             MenuKind::Loom { pos } => block_is(pos, "minecraft:loom"),
             MenuKind::Cartography { pos } => block_is(pos, "minecraft:cartography_table"),
+            MenuKind::Merchant { .. } => merchant::still_valid(self, ctx, player),
         }
     }
 

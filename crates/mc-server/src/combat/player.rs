@@ -586,6 +586,10 @@ pub fn living_tick(ctx: &mut Ctx, i: usize) {
     let dead = ctx.players[i].health <= 0.0;
     ctx.players[i].combat.tick_count = ctx.players[i].combat.tick_count.wrapping_add(1);
     // ---- Entity.baseTick
+    if ctx.players[i].combat.boarding_cooldown > 0 {
+        ctx.players[i].combat.boarding_cooldown -= 1;
+    }
+    crate::entity::portal::handle_player_portal(ctx, i);
     update_fluids(ctx, i);
     update_swimming(ctx, i);
     {
@@ -887,6 +891,7 @@ fn player_block_effects(ctx: &mut Ctx, i: usize) {
     let bb = p.bounding_box().deflate(9.999999747378752E-6);
     let mut lava = false;
     let mut water = false;
+    let mut fires: Vec<f32> = Vec::new();
     for x in floor(bb.min[0])..=floor(bb.max[0]) {
         for y in floor(bb.min[1])..=floor(bb.max[1]) {
             for z in floor(bb.min[2])..=floor(bb.max[2]) {
@@ -895,7 +900,10 @@ fn player_block_effects(ctx: &mut Ctx, i: usize) {
                 if s.is_air() {
                     continue;
                 }
-                if crate::block::shapes::outline_shape(s, pos).intersects(&bb) {
+                if crate::entity::living::travel::inside_shape_intersects(s, pos, &bb) {
+                    if let Some(d) = crate::block::behaviours::fire::fire_damage(s) {
+                        fires.push(d);
+                    }
                     crate::block::behaviour(s.block()).entity_inside(s, ctx, pos, crate::block::EntityRef::Player(i));
                 }
                 if !s.fluid().is_empty() {
@@ -922,6 +930,21 @@ fn player_block_effects(ctx: &mut Ctx, i: usize) {
     }
     let was_on_fire = ctx.players[i].combat.remaining_fire_ticks > 0;
     let prev_fire = ctx.players[i].combat.remaining_fire_ticks;
+    // BaseFireBlock.entityInside: CLEAR_FREEZE, FIRE_IGNITE, then inFire damage per fire block
+    if !fires.is_empty() {
+        ctx.players[i].combat.ticks_frozen = 0;
+        let r = ctx.players[i].combat.remaining_fire_ticks;
+        ctx.players[i].combat.remaining_fire_ticks = crate::block::behaviours::fire::fire_ignite(r, false, true, ctx);
+        for d in fires {
+            if i >= ctx.players.len() || ctx.players[i].health <= 0.0 {
+                break;
+            }
+            hurt_player(ctx, i, &DamageSource::of("minecraft:in_fire"), d);
+        }
+        if i >= ctx.players.len() {
+            return;
+        }
+    }
     if lava {
         ctx.players[i].combat.ticks_frozen = 0;
         // vanilla lavaIgnite: igniteForSeconds(15)
@@ -1062,8 +1085,9 @@ pub fn handle_client_command(g: &mut Game, i: usize, action: i32) {
 
 /// vanilla findRespawnPositionAndUseSpawnBlock: (level, pos, yaw, pitch, missing block)
 fn respawn_position(g: &Game, i: usize) -> (usize, Vec3, f32, f32, bool) {
-    let s = g.world.spawn;
-    let default = (0usize, Vec3::new(s.0 as f64 + 0.5, s.1 as f64, s.2 as f64 + 0.5), g.world.spawn_yaw, g.world.spawn_pitch);
+    // vanilla TeleportTransition.missingRespawnBlock → adjustSpawnLocation → PlayerSpawnFinder
+    // (QA-3, qa agent: a random safe column within respawn_radius, not the spawn block)
+    let default = (0usize, g.find_world_spawn(g.players[i].entity_id as u64), g.world.spawn_yaw, g.world.spawn_pitch);
     let Some(cfg) = g.players[i].combat.respawn.clone() else {
         return (default.0, default.1, default.2, default.3, false);
     };

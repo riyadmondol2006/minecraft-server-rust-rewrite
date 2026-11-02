@@ -63,6 +63,13 @@ known gaps are in `docs/STATUS.md` → "Gameplay core".
 | `block/place.rs` | `BlockPlaceContext`, `BlockItem.place`, standing/wall and double-high items | B (+C for item use) |
 | `block/behaviours/` | class behaviours: falling + concrete powder, snowy/spreading, fences/panes/walls/stairs, doors/trapdoors/gates, lever, chest, signs, fire, portals, cauldrons, copper weathering, candles/campfires, vegetation (`vegetation.rs`: every `VegetationBlock` subclass), double plants, growing plants (cactus, sugar cane, cocoa, kelp/vines, bamboo), leaves, farmland, ice/snow, corals, sponges, redstone ore, carpets/ladders/lanterns | B |
 | `block/bonemeal.rs` | `BonemealableBlock` dispatch, `BoneMealItem.growCrop/growWaterPlant/useOn` (block side) | B |
+| `block/tree.rs` | `TreeGrower` (+ mushrooms, fungi, azaleas): mc-worldgen configured features placed on the live level via a record-and-replay region adapter | gameplay leftovers |
+| `block/dispenser.rs`, `block/crafter.rs` | `DispenserBlock` / `DropperBlock` (`dispenseFrom`, registered behaviours), `CrafterBlock` redstone crafting | gameplay leftovers |
+| `block/behaviours/composter.rs` | `ComposterBlock` (26.3 `compostable` component, hopper containers) | gameplay leftovers |
+| `block_entity/hopper.rs` | `HopperBlockEntity` + the vanilla `Container` view used by hoppers, droppers and crafters (`getContainerAt`, `addItem`, worldly faces, double chests) | gameplay leftovers |
+| `entity/portal.rs` | `PortalProcessor`, `NetherPortalBlock`/`EndPortalBlock` destinations, `PortalForcer`, `BlockUtil.getLargestRectangleAround`, cross-level travel of players and entities | gameplay leftovers |
+| `item/use_on.rs`, `item/bucket.rs`, `item/entity_interact.rs` | `Item.useOn` of non-block items (tools via `block_transformer`, flint and steel, fire charges, honeycomb, shears, compasses, water bottles), `BucketItem` / `BottleItem` (fluid raycast), `Entity.interact` + name tags | gameplay leftovers |
+| `menu/merchant.rs` | `MerchantMenu` / `MerchantResultSlot` over A2's villagers | gameplay leftovers |
 | `block/commands.rs` | `/setblock`, `/fill`, `/tick` (`BlockInput`, `TickRateManager` front end) | B |
 | `block/weather.rs` | `Level.getBiome` zoom, precipitation, `isRainingAt`, light accessors, `tickPrecipitation` | B |
 | `block/props.rs`, `ids.rs`, `vanilla.rs`, `pos.rs` | fast property access, block id constants, generated per-block vanilla data (interfaces, fire odds, buttons, plates, sounds, coral/concrete/stem tables) | B / generated |
@@ -271,6 +278,32 @@ by join order (mcrs ticks players first); chunk loading completes asynchronously
 - Levels: overworld + nether + end (noise generators for the nether/end even in flat worlds, as
   vanilla's presets). `Game::change_dimension` implements the respawn-packet flow; gameplay code
   requests it with `Deferred::ChangeDimension`.
+
+### Item interactions, portals, trees, trading, hoppers (gameplay leftovers)
+- `ServerPlayerGameMode.useItemOn` (`game/gamemode.rs`) calls the block's `use_item_on` /
+  `use_without_item` first, then `item::use_on::use_on` (vanilla `ItemStack.useOn`); buckets and
+  bottles are routed from `item/use_item.rs` to `item/bucket.rs`. Tool conversions are data
+  driven: the 26.3 `minecraft:block_transformer` registry (hoe / shovel / axe / scraping /
+  wax-off) is evaluated by `use_on::transform_block`.
+- Portals: block hooks only mark the entity (`EntityBase.portal` / `PlayerCombat.portal`); the
+  portal time is counted in the entity's / player's tick and the travel itself is a
+  `Deferred::Portal` applied with the whole `Game` (`entity::portal::travel_player` /
+  `travel_entity`), which loads the destination chunks synchronously, searches / creates the
+  exit portal through the destination level's POI manager and teleports.
+- Feature placement on the live level (`block/tree.rs`): the 3×3 chunks around the origin are
+  snapshotted into mc-worldgen `ProtoChunk`s, the configured feature runs with live semantics
+  (`place_feature_live`, write log, `destroy_block` with drops), and the write log is replayed
+  on the level in order with the vanilla flags; nothing is written if the feature fails.
+- Hopper transfers run on a `hopper::Io` view: the ticking hopper is taken out of the level
+  (`Io.me`), every other container is read and written in place, and `Loc` models vanilla's
+  container kinds (single block entity, `CompoundContainer`, composter in / out / empty).
+  Droppers and crafters reuse `hopper::add_item`.
+- Inside-block effects: `entity::living::travel::check_inside_blocks` (entities, now also item
+  entities after their move) and `combat::player::player_block_effects` (players) test vanilla's
+  `getEntityInsideCollisionShape` (`inside_shape_intersects`), call `entity_inside`, and apply
+  fire / lava / water effects in `InsideBlockEffectType` order. Effects that need the entity's
+  logic (e.g. the hopper picking up an item entity) are queued as `Pending` and run right after
+  the hook (`apply_pending`).
 
 ## 5. How to …
 

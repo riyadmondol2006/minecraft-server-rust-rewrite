@@ -195,6 +195,19 @@ macro_rules! impl_mob_logic {
                 <$t as $crate::entity::ai::MobLike>::pushed_by_fluid(self, e)
             }
             fn interact(&mut self, e: &mut $crate::entity::EntityBase, ctx: &mut $crate::game::ctx::Ctx, player: usize, main_hand: bool) -> $crate::block::InteractionResult {
+                // vanilla Mob.interact: alive, checkAndHandleImportantInteractions, Entity.interact
+                // (leashes), mobInteract
+                if !e.is_alive() {
+                    return $crate::block::InteractionResult::Pass;
+                }
+                let r = $crate::item::entity_interact::important_interactions(ctx, player, main_hand, e, self);
+                if r.consumes_action() {
+                    return r;
+                }
+                let r = $crate::item::entity_interact::entity_interact(ctx, player, main_hand, e);
+                if r != $crate::block::InteractionResult::Pass {
+                    return r;
+                }
                 <$t as $crate::entity::ai::MobLike>::mob_interact(self, e, ctx, player, main_hand)
             }
             fn finalize_spawn(&mut self, e: &mut $crate::entity::EntityBase, ctx: &mut $crate::game::ctx::Ctx, reason: $crate::entity::mobs::SpawnReason, group: &mut $crate::entity::mobs::GroupData) {

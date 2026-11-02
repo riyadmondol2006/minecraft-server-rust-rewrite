@@ -1,7 +1,8 @@
 //! Configuration (`[skins]` in `mcrs.toml`, the same shape as JSON over RPC).
 //!
 //! Every option of the SkinRestorer mod is present with the same default, except:
-//! * `enabled` (new): master switch, on by default;
+//! * `enabled` (new): master switch `true` / `false` / `"auto"` (default): auto = active exactly
+//!   when the server runs with `online-mode=false` (see [`Enabled`]);
 //! * `providers.ely_by.enabled` defaults to **false** (see the caveat on [`ElyByConfig`]);
 //! * `providers.mineskin.proxy_url_upload` does not exist: mcrs always downloads the
 //!   image itself (SSRF-guarded, size-capped, PNG-validated) and uploads the bytes;
@@ -370,12 +371,96 @@ impl ProvidersConfig {
     }
 }
 
+/// `[skins] enabled`: `true` / `false` / `"auto"` (TOML and JSON; plain booleans of older files
+/// keep their meaning). The default `auto` is active exactly when the server runs with
+/// `online-mode=false`: offline (cracked) servers get no textures from Mojang, so players would
+/// all be Steve/Alex, while online-mode servers already receive the player's own signed skin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Enabled {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+impl Enabled {
+    /// Whether skin restoring runs on a server with this `online-mode`.
+    pub fn is_active(self, online_mode: bool) -> bool {
+        match self {
+            Enabled::On => true,
+            Enabled::Off => false,
+            Enabled::Auto => !online_mode,
+        }
+    }
+    /// `"auto"` / `"on"` / `"off"` (labels; the stored form is `"auto"` / `true` / `false`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Enabled::Auto => "auto",
+            Enabled::On => "on",
+            Enabled::Off => "off",
+        }
+    }
+}
+
+impl From<bool> for Enabled {
+    fn from(b: bool) -> Self {
+        if b { Enabled::On } else { Enabled::Off }
+    }
+}
+
+impl Serialize for Enabled {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Enabled::Auto => s.serialize_str("auto"),
+            Enabled::On => s.serialize_bool(true),
+            Enabled::Off => s.serialize_bool(false),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Enabled {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl serde::de::Visitor<'_> for V {
+            type Value = Enabled;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("true, false or \"auto\"")
+            }
+            fn visit_bool<E: serde::de::Error>(self, b: bool) -> Result<Enabled, E> {
+                Ok(b.into())
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Enabled, E> {
+                if v.trim().eq_ignore_ascii_case("auto") {
+                    Ok(Enabled::Auto)
+                } else {
+                    Err(E::invalid_value(serde::de::Unexpected::Str(v), &self))
+                }
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
+/// What `enabled` means on a given server (`mcrs:skins/config` → `effective`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EffectiveState {
+    /// Skin restoring runs (fetches at login, applies at join, `/skin set`).
+    pub active: bool,
+    /// The configured value (`true` / `false` / `"auto"`).
+    pub configured: Enabled,
+    /// The server's `online-mode`.
+    pub online_mode: bool,
+    /// Why, for people: e.g. "Active because online-mode is off ...".
+    pub reason: String,
+}
+
 /// The whole `[skins]` section.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SkinsConfig {
-    /// Master switch. Off: no fetching, no applying; original textures are restored.
-    pub enabled: bool,
+    /// Master switch (`true` / `false` / `"auto"`, see [`Enabled`]). Inactive: no fetching, no
+    /// applying; original textures are restored.
+    pub enabled: Enabled,
     pub command: CommandConfig,
     pub storage: StorageConfig,
     pub join: JoinConfig,
@@ -386,7 +471,7 @@ pub struct SkinsConfig {
 impl Default for SkinsConfig {
     fn default() -> Self {
         Self {
-            enabled: true,
+            enabled: Enabled::Auto,
             command: CommandConfig::default(),
             storage: StorageConfig::default(),
             join: JoinConfig::default(),
@@ -433,6 +518,19 @@ impl SkinsConfig {
     /// JSON form used over RPC (**includes the API key**; use [`Self::redacted`] for display).
     pub fn to_json(&self) -> serde_json::Value {
         serde_json::to_value(self).unwrap_or(serde_json::Value::Null)
+    }
+
+    /// The effective state of `enabled` on a server with this `online-mode`.
+    pub fn effective(&self, online_mode: bool) -> EffectiveState {
+        let active = self.enabled.is_active(online_mode);
+        let reason = match (self.enabled, online_mode) {
+            (Enabled::Auto, false) => "Active because online-mode is off (players would otherwise appear as Steve/Alex)",
+            (Enabled::Auto, true) => "Inactive because online-mode is on (Mojang already provides the players' skins)",
+            (Enabled::On, false) => "Active (forced on)",
+            (Enabled::On, true) => "Active (forced on although online-mode is on)",
+            (Enabled::Off, _) => "Inactive (forced off)",
+        };
+        EffectiveState { active, configured: self.enabled, online_mode, reason: reason.into() }
     }
 
     /// Copy safe to show in the panel: the API key is replaced by [`REDACTED_SECRET`].
@@ -749,7 +847,7 @@ mod tests {
     #[test]
     fn defaults_match_skinrestorer() {
         let c = SkinsConfig::default();
-        assert!(c.enabled);
+        assert_eq!(c.enabled, Enabled::Auto, "auto: active exactly on offline-mode servers");
         assert!(c.command.enabled);
         assert_eq!((c.command.permission_level, c.command.targets_permission_level), (0, 2));
         assert_eq!(c.storage.location, StorageLocation::World);
@@ -777,7 +875,7 @@ mod tests {
     fn missing_table_and_partial_tables_use_defaults() {
         assert_eq!(SkinsConfig::from_toml_document("[server]\nport = 1\n").unwrap(), SkinsConfig::default());
         let c = SkinsConfig::from_toml_document("[skins]\nenabled = false\n[skins.join]\napply_delay = 5\n").unwrap();
-        assert!(!c.enabled);
+        assert_eq!(c.enabled, Enabled::Off);
         assert_eq!(c.join.apply_delay, 5);
         assert!(c.join.refresh_skin);
         assert_eq!(c.command, CommandConfig::default());
@@ -804,7 +902,7 @@ mod tests {
         let back = SkinsConfig::from_json(c.to_json()).unwrap();
         assert_eq!(back, c);
         let with_extra = serde_json::json!({"enabled": false, "future_option": 1});
-        assert!(!SkinsConfig::from_json(with_extra).unwrap().enabled);
+        assert_eq!(SkinsConfig::from_json(with_extra).unwrap().enabled, Enabled::Off);
         assert!(SkinsConfig::from_json(serde_json::json!({"enabled": "yes"})).is_err());
     }
 

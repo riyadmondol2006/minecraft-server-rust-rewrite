@@ -71,7 +71,8 @@ pub fn are_mergable(a: &ItemStack, b: &ItemStack) -> bool {
 /// Create an item entity (vanilla `new ItemEntity(level, x, y, z, stack)`): random yaw and the
 /// default toss velocity from the entity's own random.
 pub fn new_item_entity(ctx: &mut Ctx, pos: Vec3, stack: ItemStack) -> Entity {
-    let seed = ctx.level.random.next_long();
+    // vanilla Entity.random = RandomSource.create(): a fresh unique seed (no level-random draw)
+    let seed: i64 = rand::random();
     let mut logic = ItemEntity::new(seed);
     let kind = crate::entity::types::kind("minecraft:item");
     let mut e = Entity::new(kind, ctx.ids.allocate(), pos, Box::new(ItemEntity::new(0)));
@@ -84,17 +85,25 @@ pub fn new_item_entity(ctx: &mut Ctx, pos: Vec3, stack: ItemStack) -> Entity {
     e
 }
 
+/// vanilla `new ItemEntity(level, x, y, z, stack, deltaX, deltaY, deltaZ)`.
+pub fn new_item_entity_with_delta(ctx: &mut Ctx, pos: Vec3, stack: ItemStack, delta: Vec3) -> Entity {
+    let mut e = new_item_entity(ctx, pos, stack);
+    e.base.delta = delta;
+    e
+}
+
 /// vanilla `Block.popResource(level, pos, stack)` (respects `block_drops`).
 pub fn pop_resource(ctx: &mut Ctx, pos: BlockPos, stack: ItemStack) {
-    if stack.is_empty() || !ctx.rule_bool("minecraft:block_drops") {
-        return;
-    }
-    // vanilla: halfHeight = ITEM height / 2; Mth.nextDouble(level random, -0.25, 0.25)
+    // vanilla: halfHeight = ITEM height / 2; Mth.nextDouble(level random, -0.25, 0.25), drawn
+    // before the empty / `block_drops` check of the inner popResource
     let half = crate::entity::types::kind("minecraft:item").dimensions()[1] as f64 / 2.0;
     let r = &mut ctx.level.random;
     let x = pos.x as f64 + 0.5 + (-0.25 + r.next_double() * 0.5);
     let y = pos.y as f64 + 0.5 + (-0.25 + r.next_double() * 0.5) - half;
     let z = pos.z as f64 + 0.5 + (-0.25 + r.next_double() * 0.5);
+    if stack.is_empty() || !ctx.rule_bool("minecraft:block_drops") {
+        return;
+    }
     let mut e = new_item_entity(ctx, Vec3::new(x, y, z), stack);
     if let Some(it) = e.logic_as_mut::<ItemEntity>() {
         it.pickup_delay = 10; // setDefaultPickUpDelay
@@ -205,7 +214,10 @@ impl EntityLogic for ItemEntity {
         if !e.on_ground || vec::horizontal_distance_sqr(e.delta) > 9.999999747378752E-6 || (e.tick_count.wrapping_add(e.id)) % 4 == 0 {
             let d = e.delta;
             motion::move_self(e, self, ctx, d, 0.999999);
-            // applyEffectsFromBlocks: entityInside hooks are agent B/A follow-ups
+            crate::entity::living::travel::apply_effects_from_blocks(e, self, ctx);
+            if e.removed.is_some() {
+                return;
+            }
             let air_drag = self.air_drag();
             let mut ground_friction = air_drag;
             if e.on_ground {

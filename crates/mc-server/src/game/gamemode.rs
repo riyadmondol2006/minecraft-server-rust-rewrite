@@ -107,8 +107,11 @@ pub fn tick(ctx: &mut Ctx, i: usize) {
             ctx.players[i].game_mode_state.has_delayed_destroy = false;
             return;
         }
-        let ticks = ctx.players[i].game_mode_state.game_ticks - start;
-        let p = increment_destroy_progress(ctx, i, state, pos, ticks);
+        // vanilla quirk (26.3): the delayed branch passes `delayedTickStart` itself where
+        // `incrementDestroyProgress` now expects the ticks spent, so the progress is
+        // speed × (start tick + 1): early STOPs complete at once for players with many game-mode
+        // ticks and never for freshly (re)spawned ones (QA-4, docs/qa-findings.md)
+        let p = increment_destroy_progress(ctx, i, state, pos, start);
         if p >= 1.0 {
             ctx.players[i].game_mode_state.has_delayed_destroy = false;
             destroy_block(ctx, i, pos);
@@ -333,27 +336,39 @@ pub fn use_item_on(ctx: &mut Ctx, i: usize, main_hand: bool, hit: BlockHit) -> I
     if !suppress {
         let r = behaviour(state.block()).use_item_on(&item, state, ctx, pos, i, main_hand, &hit);
         if r.consumes_action() {
+            crate::advancement::triggers::item_used_on_block(ctx, i, pos, &item);
             return r;
         }
         if r == InteractionResult::TryEmptyHandInteraction && main_hand {
             let state = ctx.block_state(pos);
             let r2 = behaviour(state.block()).use_without_item(state, ctx, pos, i, &hit);
             if r2.consumes_action() {
+                crate::advancement::triggers::default_block_use(ctx, i, pos);
                 return r2;
             }
         }
     }
-    if item.is_empty() {
+    if item.is_empty() || crate::item::use_item::is_on_cooldown(ctx, i, &item) {
         return InteractionResult::Pass;
     }
-    // vanilla itemStack.useOn(context): block items place; other items are agent C's
+    // vanilla itemStack.useOn(context): block items place (BlockItem.useOn), other items run
+    // their Item.useOn (item::use_on)
     let count = item.count;
     let infinite = ctx.players[i].has_infinite_materials();
-    let place = PlaceContext::new(ctx, Some(i), main_hand, item.clone(), hit);
     let r = if crate::block::place::item_block(&item).is_some() {
-        crate::block::place::place_block_item(ctx, place)
+        let place = PlaceContext::new(ctx, Some(i), main_hand, item.clone(), hit);
+        let r = if ctx.players[i].abilities.may_build { crate::block::place::place_block_item(ctx, place) } else { InteractionResult::Pass };
+        // vanilla SolidBucketItem.useOn: the hand becomes BucketItem.getEmptySuccessItem
+        if r.consumes_action() && crate::block::registry::item_is_instance(item.item, "SolidBucketItem") && !infinite {
+            let bucket = crate::item::ItemStack::of("minecraft:bucket", 1).unwrap_or(crate::item::ItemStack::EMPTY);
+            crate::item::use_on::set_held(ctx, i, main_hand, bucket);
+        }
+        if matches!(r, InteractionResult::Success | InteractionResult::SuccessServer | InteractionResult::Consume) {
+            crate::advancement::stats::award(ctx, i, "minecraft:used", item.item_name(), 1);
+        }
+        r
     } else {
-        InteractionResult::Pass
+        crate::item::use_on::use_on(ctx, i, main_hand, &hit)
     };
     if infinite {
         // vanilla: creative keeps the count
@@ -362,8 +377,11 @@ pub fn use_item_on(ctx: &mut Ctx, i: usize, main_hand: bool, hit: BlockHit) -> I
         if it.item == item.item && !it.is_empty() {
             it.count = count;
         } else if it.is_empty() {
-            *it = item;
+            *it = item.clone();
         }
+    }
+    if r.consumes_action() {
+        crate::advancement::triggers::item_used_on_block(ctx, i, pos, &item);
     }
     r
 }

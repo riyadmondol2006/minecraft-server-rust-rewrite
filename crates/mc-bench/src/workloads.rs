@@ -39,7 +39,9 @@ pub struct Ctx {
     pub loads: Vec<Value>,
     pub noisy_workloads: Vec<String>,
     pub started: Instant,
-    counter: usize,
+    pub(crate) counter: usize,
+    /// Time series attached to the realistic suite file (RSS/CPU over time, MSPT vs players).
+    pub series: Vec<crate::results::Series>,
 }
 
 const MB: f64 = 1024.0 * 1024.0;
@@ -91,6 +93,7 @@ impl Ctx {
             noisy_workloads: Vec::new(),
             started: Instant::now(),
             counter: 0,
+            series: Vec::new(),
         })
     }
 
@@ -101,7 +104,7 @@ impl Ctx {
     }
 
     /// Record machine load before a workload; returns background busy cores.
-    fn load_check(&mut self, workload: &str, phase: &str) -> f64 {
+    pub(crate) fn load_check(&mut self, workload: &str, phase: &str) -> f64 {
         let busy = crate::sysinfo::host_busy_over(3.0).unwrap_or(f64::NAN);
         let mut snap = crate::sysinfo::load_snapshot();
         snap["workload"] = json!(workload);
@@ -119,7 +122,7 @@ impl Ctx {
         self.load_check(workload, phase)
     }
 
-    fn note_noise(&mut self, workload: &str, u: &Usage) {
+    pub(crate) fn note_noise(&mut self, workload: &str, u: &Usage) {
         if u.background_cores_avg > self.sc.noisy_background_cores && !self.noisy_workloads.iter().any(|w| w == workload) {
             self.noisy_workloads.push(workload.to_owned());
         }
@@ -204,13 +207,13 @@ impl Ctx {
         t.saturating_duration_since(sampler_started).as_secs_f64()
     }
 
-    fn save_raw(&self, name: &str, v: &impl serde::Serialize) {
+    pub(crate) fn save_raw(&self, name: &str, v: &impl serde::Serialize) {
         if let Ok(s) = serde_json::to_string_pretty(v) {
             let _ = std::fs::write(self.raw.join(format!("{name}.json")), s);
         }
     }
 
-    fn order(&self, rep: usize) -> Vec<Impl> {
+    pub(crate) fn order(&self, rep: usize) -> Vec<Impl> {
         let mut v = self.sc.implementations.clone();
         if rep % 2 == 1 {
             v.reverse();
@@ -398,6 +401,10 @@ pub async fn run_all(ctx: &mut Ctx) -> Result<()> {
     if let Some(c) = &sc.correctness {
         let r = correctness(ctx, c).await;
         guard(ctx, "correctness", r);
+    }
+    if let Some(r) = &sc.realistic {
+        let res = crate::realistic::run(ctx, r).await;
+        guard(ctx, "realistic", res);
     }
     Ok(())
 }

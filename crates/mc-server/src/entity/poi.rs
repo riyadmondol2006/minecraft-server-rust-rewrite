@@ -414,6 +414,27 @@ impl PoiManager {
         out
     }
 
+    /// vanilla getInSquare (chunks z-outer / x-inner like `ChunkPos.rangeClosed`, sections bottom
+    /// to top, then the square filter).
+    #[allow(clippy::too_many_arguments)]
+    pub fn in_square(&mut self, ls: Option<&Arc<mc_anvil::RegionStorage>>, min_sy: i32, max_sy: i32, pred: &mut dyn FnMut(u8) -> bool, center: BlockPos, radius: i32, occ: Occupancy) -> Vec<Poi> {
+        let cr = radius.div_euclid(16) + 1;
+        let (ccx, ccz) = (center.x >> 4, center.z >> 4);
+        let mut out = Vec::new();
+        for cz in (ccz - cr)..=(ccz + cr) {
+            for cx in (ccx - cr)..=(ccx + cr) {
+                self.load_column(ls, cx, cz);
+                for sy in min_sy..=max_sy {
+                    let Some(s) = self.section(cx, sy, cz) else { continue };
+                    let mut v = Vec::new();
+                    s.records(pred, occ, &mut v);
+                    out.extend(v.into_iter().filter(|p| (p.pos.x - center.x).abs() <= radius && (p.pos.z - center.z).abs() <= radius));
+                }
+            }
+        }
+        out
+    }
+
     /// vanilla checkConsistencyWithBlocks for every section of a chunk that became full.
     pub fn check_chunk(&mut self, ls: Option<&Arc<mc_anvil::RegionStorage>>, chunk: &mc_world::Chunk) {
         let (cx, cz) = (chunk.pos.x, chunk.pos.z);
@@ -687,7 +708,7 @@ pub fn on_chunks_unloaded(level: &mut Level, chunks: &[mc_world::ChunkPos]) {
     level.poi.save(ls.as_ref(), min, max, Some(chunks), true);
 }
 
-fn section_range(level: &Level) -> (i32, i32) {
+pub fn section_range(level: &Level) -> (i32, i32) {
     let min = level.dim.min_y >> 4;
     let max = ((level.dim.min_y + level.dim.height as i32) >> 4) - 1;
     (min, max)

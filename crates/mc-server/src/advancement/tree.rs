@@ -59,6 +59,8 @@ pub enum Spec {
     ChangedDimension { from: Option<String>, to: Option<String> },
     /// `player_killed_entity` / `entity_killed_player` (entity condition only; killing_blow kept raw)
     Killed { entity: Option<Holder<Condition>>, killing_blow: Option<Value> },
+    /// `villager_trade` (`TradeTrigger`: villager entity conditions + result item predicate)
+    Trade { villager: Option<Holder<Condition>>, item: Option<ItemPredicate> },
     /// `placed_block` / `item_used_on_block` (location conditions)
     ItemUsedOnLocation(Option<Holder<Condition>>),
     /// `location`, `tick`, `slept_in_bed`, `hero_of_the_village`, `avoid_vibration` (player only)
@@ -143,7 +145,8 @@ fn parse_spec(trigger: &str, c: &serde_json::Map<String, Value>, tags: &Tags) ->
             entity: c.get("entity").map(|v| condition_holder(v, tags)).transpose()?,
             killing_blow: c.get("killing_blow").cloned(),
         },
-        "placed_block" | "item_used_on_block" => Spec::ItemUsedOnLocation(c.get("location").map(|v| condition_holder(v, tags)).transpose()?),
+        "villager_trade" => Spec::Trade { villager: c.get("villager").map(|v| condition_holder(v, tags)).transpose()?, item: opt_item(c, "item", tags)? },
+        "placed_block" | "item_used_on_block" | "default_block_use" | "any_block_use" => Spec::ItemUsedOnLocation(c.get("location").map(|v| condition_holder(v, tags)).transpose()?),
         "location" | "tick" | "slept_in_bed" | "hero_of_the_village" | "avoid_vibration" => Spec::Player,
         "impossible" => Spec::Impossible,
         _ => Spec::Unsupported,

@@ -47,6 +47,34 @@ pub struct Scenario {
     pub pregen: Option<Pregen>,
     pub kernel: Option<Kernel>,
     pub correctness: Option<Correctness>,
+    pub realistic: Option<Realistic>,
+}
+
+/// Persona-driven survival workload (docs/benchmarks.md "Realistic"): N bots with a weighted
+/// persona mix per run, fresh world, warm-up, measurement window.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Realistic {
+    pub counts: Vec<usize>,
+    /// Server view distance = simulation distance = bots' requested view distance.
+    pub view_distances: Vec<u32>,
+    #[serde(default = "d_real_warm")]
+    pub warmup_s: u64,
+    #[serde(default = "d_real_window")]
+    pub window_s: u64,
+    #[serde(default = "d_real_stagger")]
+    pub stagger_ms: u64,
+    #[serde(default = "d_sample5")]
+    pub sample_every_s: u64,
+    /// Persona weights (explorer, miner, builder, fighter, redstoner, chatter, afk, churn).
+    pub weights: std::collections::BTreeMap<String, f64>,
+    /// A side stops at the next larger count once every repetition of a count had a mean TPS
+    /// below this (or lost more than half of its bots).
+    #[serde(default = "d_degrade")]
+    pub degrade_tps: f64,
+    /// Features removed from both sides for comparability (e.g. a persona mcrs cannot play).
+    #[serde(default)]
+    pub exclude: Vec<String>,
 }
 
 /// Startup (fresh + existing world), idle tick metrics, save-all flush and stop timing.
@@ -215,6 +243,21 @@ fn d_pregen_timeout() -> u64 {
 }
 fn d_origin() -> [i32; 2] {
     [500, 500]
+}
+fn d_real_warm() -> u64 {
+    45
+}
+fn d_real_window() -> u64 {
+    90
+}
+fn d_real_stagger() -> u64 {
+    250
+}
+fn d_sample5() -> u64 {
+    5
+}
+fn d_degrade() -> f64 {
+    15.0
 }
 fn d_one() -> usize {
     1

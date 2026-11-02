@@ -26,6 +26,7 @@ pub mod mobs;
 pub mod motion;
 pub mod persist;
 pub mod poi;
+pub mod portal;
 pub mod projectiles;
 pub mod riding;
 pub mod spawn;
@@ -90,6 +91,8 @@ pub struct EntityBase {
     pub invulnerable_time: i32,
     pub remaining_fire_ticks: i32,
     pub portal_cooldown: i32,
+    /// vanilla Entity.portalProcess (`entity::portal`)
+    pub portal: Option<portal::PortalProcess>,
     pub permanently_invulnerable: bool,
     pub removed: Option<RemovalReason>,
     /// vanilla needsSync (send a position/velocity update with the next sync)
@@ -138,6 +141,9 @@ pub enum Pending {
     Fall { distance: f64, multiplier: f32, source: damage::DamageSource },
     /// vanilla `entity.lavaHurt()`
     LavaHurt,
+    /// vanilla `HopperBlock.entityInside` → `HopperBlockEntity.entityInside` (needs the item
+    /// entity's logic, so it runs once the hook returns)
+    HopperInside(mc_protocol::types::BlockPos),
 }
 
 impl EntityBase {
@@ -166,6 +172,7 @@ impl EntityBase {
             invulnerable_time: 0,
             remaining_fire_ticks: 0,
             portal_cooldown: 0,
+            portal: None,
             permanently_invulnerable: false,
             removed: None,
             needs_sync: false,
@@ -457,9 +464,8 @@ impl Entity {
 /// vanilla Entity.baseTick (the parts mcrs models; portals, fluids, freezing and fire damage are
 /// hooks for agent A — see STATUS.md).
 pub fn base_tick(e: &mut EntityBase, ctx: &mut Ctx) {
-    if e.portal_cooldown > 0 {
-        e.portal_cooldown -= 1;
-    }
+    // vanilla handlePortal (processPortalCooldown + the portal process)
+    portal::handle_entity_portal(ctx, e);
     if e.remaining_fire_ticks > 0 {
         // fire damage needs the damage system (agent A); ticks still count down like vanilla
         e.remaining_fire_ticks -= 1;

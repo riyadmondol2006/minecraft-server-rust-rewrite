@@ -140,7 +140,9 @@ pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
         Sb::CommandSuggestion(c) => crate::command::suggest::handle(g, i, c.id, &c.command),
         Sb::PingRequestPlay(p) => g.players[i].send(&play::PongResponsePlay { time: p.time }),
         Sb::PongPlay(_) => {}
-        Sb::CustomPayloadPlay(_) => {}
+        // vanilla: handleCustomPayload ignores every payload (modded clients' `minecraft:register`,
+        // `c:*`, `fabric:*` channels included)
+        Sb::CustomPayloadPlay(p) => debug!("{} custom payload {} ({} bytes) ignored", g.players[i].profile.name, p.channel, p.data.len()),
         Sb::ConfigurationAcknowledged(_) => {
             // We never send start_configuration, so this is a protocol violation.
             kick(g, i, Component::translatable("multiplayer.disconnect.invalid_packet", vec![]));
@@ -148,6 +150,10 @@ pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
         Sb::Attack(a) => crate::combat::attack::handle_attack(g, i, a.entity_id),
         Sb::Interact(it) => crate::combat::attack::handle_interact(g, i, it.entity_id, it.hand == mc_protocol::types::Hand::Main, it.sneaking),
         Sb::ChangeGameModeS(_) => {}
+        // vanilla: handleCookieResponse — mcrs never sends cookie requests
+        Sb::Unhandled(id) if id == mc_data::packets::play::serverbound::COOKIE_RESPONSE => {
+            kick(g, i, Component::translatable("multiplayer.disconnect.unexpected_query_response", vec![]));
+        }
         Sb::Unhandled(id) => {
             let name = mc_data::packets::play::serverbound::NAMES.get(id as usize).copied().unwrap_or("?");
             debug!("unhandled packet {name} from {}", g.players[i].profile.name);
@@ -302,6 +308,11 @@ fn use_item_on(g: &mut Game, i: usize, u: play::UseItemOn) {
             let r = {
                 let mut ctx = g.ctx(li);
                 let r = super::gamemode::use_item_on(&mut ctx, i, main_hand, hit);
+                if r.consumes_action() && i < ctx.players.len() {
+                    // vanilla: CriteriaTriggers.ANY_BLOCK_USE with the hand's stack after the use
+                    let after = ctx.players[i].item_in_hand(main_hand).clone();
+                    crate::advancement::triggers::any_block_use(&mut ctx, i, pos, &after);
+                }
                 if matches!(r, crate::block::InteractionResult::Success | crate::block::InteractionResult::SuccessServer) {
                     // vanilla: Success swings (SUCCESS_SERVER also tells the swinging client)
                     let to_self = r == crate::block::InteractionResult::SuccessServer;

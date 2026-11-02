@@ -106,7 +106,20 @@ pub fn handle_interact(g: &mut Game, i: usize, entity_id: i32, main_hand: bool, 
         }
         let Target::Entity(h) = target else { return };
         let Some(mut e) = ctx.level.entities.take(h) else { return };
-        let r = e.logic.interact(&mut e.base, &mut ctx, i, main_hand);
+        // vanilla Player.interactOn: the entity first, then the held item's interactLivingEntity
+        let before = crate::item::use_on::held(&ctx, i, main_hand);
+        let mut r = e.logic.interact(&mut e.base, &mut ctx, i, main_hand);
+        if r.consumes_action() {
+            if ctx.players[i].has_infinite_materials() {
+                restore_creative_count(&mut ctx, i, main_hand, &before);
+            }
+        } else if !before.is_empty() && e.base.living.is_some() {
+            let crate::entity::Entity { base, logic } = &mut *e;
+            r = crate::item::entity_interact::interact_living_entity(&mut ctx, i, main_hand, base, logic.as_mut());
+            if r.consumes_action() && ctx.players[i].has_infinite_materials() {
+                restore_creative_count(&mut ctx, i, main_hand, &before);
+            }
+        }
         let removed = e.base.removed.is_some();
         ctx.level.entities.put_back(h, e);
         if removed {
@@ -119,6 +132,19 @@ pub fn handle_interact(g: &mut Game, i: usize, entity_id: i32, main_hand: bool, 
         }
     }
     g.apply_deferred();
+}
+
+/// vanilla `Player.interactOn`: players with infinite materials keep the count of the stack.
+fn restore_creative_count(ctx: &mut crate::game::ctx::Ctx, i: usize, main_hand: bool, before: &crate::item::ItemStack) {
+    let slot = crate::item::use_on::hand_slot(ctx, i, main_hand);
+    let p = &mut ctx.players[i];
+    let it = &mut p.inventory[slot];
+    if it.item == before.item && it.count < before.count {
+        it.count = before.count;
+    } else if it.is_empty() {
+        *it = before.clone();
+    }
+    crate::game::inventory::send_slot(p, slot);
 }
 
 /// vanilla Player.getCurrentItemAttackStrengthDelay

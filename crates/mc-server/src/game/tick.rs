@@ -46,12 +46,23 @@ impl Game {
                 .filter(|p| p.level == li && !p.removed && (spectators_generate || !p.is_spectator()))
                 .map(|p| p.chunk_pos())
                 .collect();
+            let t0 = std::time::Instant::now();
             self.levels[li].update_ticking(&chunks, sim);
+            let ticking = t0.elapsed();
             {
                 let mut ctx = self.ctx(li);
                 tick_level(&mut ctx);
             }
             self.apply_deferred();
+            if t0.elapsed() > std::time::Duration::from_millis(30) {
+                tracing::debug!(
+                    "slow level tick {} {}: {:.1} ms (update_ticking {:.1} ms)",
+                    self.tick,
+                    self.levels[li].name,
+                    t0.elapsed().as_secs_f64() * 1000.0,
+                    ticking.as_secs_f64() * 1000.0
+                );
+            }
         }
     }
 }
@@ -61,6 +72,8 @@ pub fn tick_level(ctx: &mut Ctx) {
     // vanilla TickRateManager.runsNormally (/tick freeze): frozen levels skip weather, block /
     // fluid ticks, random ticks, block events and block entities (agent B hook)
     let runs = ctx.world.tick_rate.runs_normally();
+    let t = std::time::Instant::now();
+    let mut marks = [std::time::Duration::ZERO; 9];
     crate::ticks::set_handling_tick(true); // vanilla ServerLevel.handlingTick (agent B hook)
     // world border: static extent (lerping borders are not implemented)
     if runs {
@@ -70,22 +83,41 @@ pub fn tick_level(ctx: &mut Ctx) {
     let now = ctx.game_time();
     if runs {
         run_block_ticks(ctx, now);
+        marks[0] = t.elapsed();
         run_fluid_ticks(ctx, now);
+        marks[1] = t.elapsed();
         // chunk source: tickChunks (random ticks) → broadcastChangedChunks → chunkMap.tick
         tick_chunks(ctx);
     }
+    marks[2] = t.elapsed();
     ctx.broadcast_changed_chunks();
+    marks[3] = t.elapsed();
     ctx.track_entities();
+    marks[4] = t.elapsed();
     ctx.track_players();
+    marks[5] = t.elapsed();
     if runs {
         run_block_events(ctx);
     }
     crate::ticks::set_handling_tick(false);
+    marks[6] = t.elapsed();
     tick_entities(ctx);
+    marks[7] = t.elapsed();
     if runs {
         crate::block_entity::tick_block_entities(ctx);
     }
+    marks[8] = t.elapsed();
     // changes made by entities/block entities go out with the next broadcast (vanilla: same)
+    if marks[8] > std::time::Duration::from_millis(25) {
+        let d: Vec<String> = (0..9).map(|i| format!("{:.1}", (marks[i].saturating_sub(if i == 0 { std::time::Duration::ZERO } else { marks[i - 1] })).as_secs_f64() * 1000.0)).collect();
+        tracing::debug!(
+            "level tick {}: {:.1} ms [block ticks, fluid ticks, chunks (spawn + random), broadcast, track entities, track players, block events, entities, block entities] = {:?}; {} entities",
+            ctx.level.name,
+            marks[8].as_secs_f64() * 1000.0,
+            d,
+            ctx.level.entities.len()
+        );
+    }
 }
 
 // ---- weather -------------------------------------------------------------------------------
@@ -187,8 +219,26 @@ fn run_fluid_ticks(ctx: &mut Ctx, now: i64) {
 /// Mob spawning (`tickSpawningChunk`) and lightning are agent A's hooks.
 fn tick_chunks(ctx: &mut Ctx) {
     let speed = ctx.rule_int("minecraft:random_tick_speed");
+    let t = std::time::Instant::now();
+    let (mut random, mut n) = (std::time::Duration::ZERO, 0usize);
+    let mut first: Option<std::time::Duration> = None;
     // agent A: natural spawning (spawn state, shuffled spawning chunks) before the random ticks
-    crate::entity::spawn::tick_chunks(ctx, |ctx, cp| tick_chunk(ctx, cp, speed));
+    crate::entity::spawn::tick_chunks(ctx, |ctx, cp| {
+        first.get_or_insert_with(|| t.elapsed());
+        let r = std::time::Instant::now();
+        tick_chunk(ctx, cp, speed);
+        random += r.elapsed();
+        n += 1;
+    });
+    if t.elapsed() > std::time::Duration::from_millis(20) {
+        tracing::debug!(
+            "tick_chunks {}: {:.1} ms = spawning part {:.1} ms (until the first random tick) + random ticks {:.1} ms in {n} chunks",
+            ctx.level.name,
+            t.elapsed().as_secs_f64() * 1000.0,
+            first.unwrap_or_default().as_secs_f64() * 1000.0,
+            random.as_secs_f64() * 1000.0
+        );
+    }
 }
 
 /// vanilla `ServerLevel.tickChunk(chunk, tickSpeed)` (agent B: `ticks.rs` — precipitation,
@@ -275,8 +325,24 @@ fn tick_entities(ctx: &mut Ctx) {
     }
 }
 
+/// vanilla ServerGamePacketListenerImpl.restartClientLoadTimerAfterRespawn (60 ticks).
+pub const CLIENT_LOAD_TIMEOUT_TICKS: u32 = 60;
+
 /// vanilla `ServerPlayer.tick` (the level-phase part): menu sync and validity.
 fn server_player_tick(ctx: &mut Ctx, i: usize) {
+    // vanilla ServerGamePacketListenerImpl.tickClientLoadTimeout: 60 ticks after joining or
+    // respawning the client counts as loaded even without `player_loaded` (QA-2)
+    {
+        let p = &mut ctx.players[i];
+        if p.client_loaded {
+            p.client_load_ticks = 0;
+        } else {
+            p.client_load_ticks += 1;
+            if p.client_load_ticks >= CLIENT_LOAD_TIMEOUT_TICKS {
+                p.client_loaded = true;
+            }
+        }
+    }
     super::gamemode::tick(ctx, i);
     crate::combat::player::server_tick(ctx, i); // agent A: damage cooldown, creative ranges
     let mut m = ctx.players[i].take_menu();

@@ -681,9 +681,9 @@ pub fn with_villager<R>(ctx: &mut Ctx, id: i32, f: impl FnOnce(&mut Villager, &m
 /// vanilla `Merchant.openTradingScreen(player, title, level)`: the merchant menu is agent C2's;
 /// until it exists the trade is refused (logged once) and the trading player is cleared again.
 pub fn open_trading_screen(m: &mut Villager, e: &mut EntityBase, ctx: &mut Ctx, player: usize) -> bool {
-    let _ = player;
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| tracing::warn!("unimplemented: merchant menu (villager trading screen, agent C2); offers are generated and saved"));
+    if crate::menu::merchant::open_trading_screen(m, e, ctx, player) {
+        return true;
+    }
     m.set_trading_player(e, ctx, None);
     false
 }

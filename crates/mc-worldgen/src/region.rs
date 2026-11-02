@@ -32,6 +32,18 @@ pub struct RegionStats {
     pub template_features: u32,
 }
 
+/// A world change made by a feature, recorded when [`WorldGenRegion::write_log`] is enabled
+/// (gameplay placement on a live level replays them in order, see
+/// `NoiseChunkGenerator::place_feature_live`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum RegionWrite {
+    Block { pos: (i32, i32, i32), state: BlockState, flags: i32 },
+    BlockTick { pos: (i32, i32, i32), block: Block },
+    FluidTick { pos: (i32, i32, i32), fluid: &'static str },
+    /// `level.destroyBlock(pos, true)` (live placement only)
+    Destroy { pos: (i32, i32, i32) },
+}
+
 pub struct WorldGenRegion<'a> {
     pub core: &'a GeneratorCore,
     chunks: [&'a mut ProtoChunk; 9],
@@ -45,6 +57,11 @@ pub struct WorldGenRegion<'a> {
     pub template_features: u32,
     /// Placed feature currently being decorated (debug tracing only).
     pub current_feature: Option<String>,
+    /// Record every write (live-level placement); `None` during world generation.
+    pub write_log: Option<Vec<RegionWrite>>,
+    /// Live-level semantics: blocks with a block entity get a real one (vanilla `ServerLevel`)
+    /// instead of the `DUMMY` placeholder of proto chunks.
+    pub live: bool,
 }
 
 /// Debug aid: `MCRS_WG_TRACE="x,y,z;x,y,z"` logs every region write to those positions.
@@ -70,7 +87,7 @@ impl<'a> WorldGenRegion<'a> {
     pub fn new(core: &'a GeneratorCore, chunks: [&'a mut ProtoChunk; 9]) -> Self {
         let center = chunks[4].pos;
         let random = core.state.random.from_hash_of("minecraft:worldgen_region_random").fork_positional().at(center.x * 16, 0, center.z * 16);
-        WorldGenRegion { core, chunks, center, random, far_reads: std::cell::Cell::new(0), far_writes: 0, unimplemented_attempts: 0, template_features: 0, current_feature: None }
+        WorldGenRegion { core, chunks, center, random, far_reads: std::cell::Cell::new(0), far_writes: 0, unimplemented_attempts: 0, template_features: 0, current_feature: None, write_log: None, live: false }
     }
 
     pub fn stats(&self) -> RegionStats {
@@ -213,10 +230,20 @@ impl<'a> WorldGenRegion<'a> {
             return false;
         };
         let preds = &self.core.terrain.motion;
+        if let Some(log) = self.write_log.as_mut() {
+            log.push(RegionWrite::Block { pos: (x, y, z), state: s, flags });
+        }
+        let live = self.live;
         let chunk = &mut *self.chunks[i];
         let old = chunk.set_block_state(x, y, z, s, preds);
         let pos = (x, y, z);
-        if blocks::has_block_entity(s) {
+        if live && blocks::has_block_entity(s) {
+            // ServerLevel.setBlock: a fresh block entity of the state's type
+            chunk.remove_block_entity(pos);
+            let mut be = BlockEntity::dummy();
+            be.id = s.physical().block_entity_type;
+            chunk.set_block_entity(pos, be);
+        } else if blocks::has_block_entity(s) {
             // ChunkAccess.setBlockEntityNbt(DUMMY): ignored when a real block entity exists.
             if !chunk.block_entities.iter().any(|(p, be)| *p == pos && be.id.is_some()) {
                 chunk.set_block_entity(pos, BlockEntity::dummy());
@@ -257,9 +284,32 @@ impl<'a> WorldGenRegion<'a> {
 
     /// vanilla `scheduleTick(pos, block, delay)`.
     pub fn schedule_block_tick(&mut self, x: i32, y: i32, z: i32, block: Block) {
+        if let Some(log) = self.write_log.as_mut() {
+            log.push(RegionWrite::BlockTick { pos: (x, y, z), block });
+        }
         if let Some(c) = self.chunk_mut(x, z) {
             c.schedule_tick(false, ScheduledTick { pos: (x, y, z), kind: block.name(), priority: 0 });
         }
+    }
+
+    /// vanilla `LevelAccessor.destroyBlock(pos, dropBlock = true)` for live-level placement: the
+    /// block becomes its fluid's legacy block here and the destruction (drops, level event) is
+    /// recorded for the caller to replay.
+    pub fn destroy_block(&mut self, x: i32, y: i32, z: i32) {
+        if let Some(log) = self.write_log.as_mut() {
+            log.push(RegionWrite::Destroy { pos: (x, y, z) });
+        }
+        let old = self.block(x, y, z);
+        let fluid = old.fluid();
+        let after = if !fluid.is_empty() && fluid.source {
+            let name = if fluid.kind.contains("lava") { "minecraft:lava" } else { "minecraft:water" };
+            Block::from_name(name).map(|b| b.default_state()).unwrap_or(BlockState::AIR)
+        } else {
+            BlockState::AIR
+        };
+        let Some(i) = self.index(x >> 4, z >> 4) else { return };
+        let preds = &self.core.terrain.motion;
+        self.chunks[i].set_block_state(x, y, z, after, preds);
     }
 
     /// vanilla `getBlockTicks().hasScheduledTick(pos, block)` (`ProtoChunkTicks`).
@@ -270,6 +320,9 @@ impl<'a> WorldGenRegion<'a> {
 
     /// vanilla `scheduleTick(pos, fluid, delay)` (fluid by registry name).
     pub fn schedule_fluid_tick(&mut self, x: i32, y: i32, z: i32, fluid: &'static str) {
+        if let Some(log) = self.write_log.as_mut() {
+            log.push(RegionWrite::FluidTick { pos: (x, y, z), fluid });
+        }
         if let Some(c) = self.chunk_mut(x, z) {
             c.schedule_tick(true, ScheduledTick { pos: (x, y, z), kind: fluid, priority: 0 });
         }

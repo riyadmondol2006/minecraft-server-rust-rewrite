@@ -340,6 +340,8 @@ fn can_take_item_for_pick_all(m: &Menu, i: usize) -> bool {
     match m.kind {
         MenuKind::Inventory | MenuKind::Crafting { .. } => m.slots[i].kind != SlotKind::CraftResult,
         MenuKind::Smithing { .. } | MenuKind::Stonecutter { .. } | MenuKind::Cartography { .. } => m.slots[i].kind != SlotKind::Result,
+        // vanilla MerchantMenu.canTakeItemForPickAll: never
+        MenuKind::Merchant { .. } => false,
         _ => true,
     }
 }
@@ -361,6 +363,10 @@ fn try_remove(m: &Menu, ctx: &mut Ctx, player: usize, s: usize, amount: i32, max
         // the whole stack whatever the amount
         if m.slots[s].kind == SlotKind::CraftResult {
             super::crafting::on_result_remove(m, n, &c);
+        }
+        // vanilla MerchantResultSlot.remove: removeCount += min(amount, count)
+        if matches!(m.kind, MenuKind::Merchant { .. }) && !c.is_empty() {
+            m.result_remove_count.set(m.result_remove_count.get() + n.min(c.count));
         }
         std::mem::replace(&mut c, ItemStack::EMPTY)
     } else {
@@ -393,6 +399,7 @@ pub fn on_take(m: &Menu, ctx: &mut Ctx, player: usize, s: usize, taken: &ItemSta
             MenuKind::Stonecutter { .. } => super::station::stonecutter_on_take(m, ctx, player, taken),
             MenuKind::Loom { .. } => super::station::loom_on_take(m, ctx, player),
             MenuKind::Cartography { .. } => super::station::cartography_on_take(m, ctx, player, taken),
+            MenuKind::Merchant { .. } => super::merchant::on_take(m, ctx, player, taken),
             _ => {}
         },
         SlotKind::FurnaceResult => super::furnace::check_take_achievements(m, ctx, player, taken),
@@ -509,6 +516,7 @@ pub fn quick_move_stack(m: &mut Menu, ctx: &mut Ctx, player: usize, s: usize) ->
         MenuKind::Cartography { .. } => super::station::cartography_quick_move(m, ctx, player, s),
         MenuKind::Crafter { .. } => super::crafter::quick_move(m, ctx, player, s),
         MenuKind::Lectern { .. } => ItemStack::EMPTY,
+        MenuKind::Merchant { .. } => super::merchant::quick_move(m, ctx, player, s),
     }
 }
 

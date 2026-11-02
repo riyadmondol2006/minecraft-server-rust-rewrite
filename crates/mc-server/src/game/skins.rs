@@ -33,6 +33,8 @@ pub struct Skins {
     pending: Mutex<Vec<(u64, Uuid)>>,
     /// Serialises config changes (file write + live apply).
     config_lock: tokio::sync::Mutex<()>,
+    /// The server's `online-mode` was handed to the service (resolves `enabled = "auto"`).
+    mode_synced: std::sync::OnceLock<()>,
 }
 
 impl Skins {
@@ -49,12 +51,14 @@ impl Skins {
             ReloadError::Build(e) => anyhow::anyhow!("mcrs.toml [skins]: {e}"),
         })?;
         let c = svc.config();
-        info!(
-            "Built-in skin restoring {} (storage: {})",
-            if c.enabled { "enabled" } else { "disabled" },
-            svc.store().dir().display()
-        );
-        Ok(Skins { svc, toml_path, pending: Mutex::new(Vec::new()), config_lock: tokio::sync::Mutex::new(()) })
+        info!("Built-in skin restoring: enabled = {} (storage: {})", c.enabled.as_str(), svc.store().dir().display());
+        Ok(Skins {
+            svc,
+            toml_path,
+            pending: Mutex::new(Vec::new()),
+            config_lock: tokio::sync::Mutex::new(()),
+            mode_synced: std::sync::OnceLock::new(),
+        })
     }
 }
 
@@ -70,7 +74,14 @@ fn read_config(path: &Path) -> anyhow::Result<SkinsConfig> {
 }
 
 fn skins(shared: &Shared) -> Option<&Arc<Skins>> {
-    shared.ext.get().map(|e| &e.skins)
+    let sk = &shared.ext.get()?.skins;
+    // `online-mode` is fixed for the process: hand it to the service before first use
+    sk.mode_synced.get_or_init(|| {
+        sk.svc.set_online_mode(shared.props.read().online_mode);
+        let e = sk.svc.effective();
+        info!("Built-in skin restoring is {}: {}", if e.active { "active" } else { "inactive" }, e.reason);
+    });
+    Some(sk)
 }
 
 // ---- profile property helpers -------------------------------------------------------------------
@@ -377,8 +388,9 @@ pub fn execute(g: &mut Game, src: Source, level: i32, rest: &str) -> Result<(), 
             _ => Component::translatable("command.unknown.command", vec![]),
         });
     }
-    if !cfg.enabled && cmd != SkinCommand::ConfigReload {
-        return Err(Component::text("built-in skin restoring is disabled (mcrs.toml [skins] enabled = false)"));
+    if !sk.svc.is_enabled() && cmd != SkinCommand::ConfigReload {
+        let e = sk.svc.effective();
+        return Err(Component::text(format!("built-in skin restoring is inactive: {} (mcrs.toml [skins] enabled)", e.reason)));
     }
     let sender = Sender::of(g, src);
     let self_target = || match src {
@@ -676,7 +688,7 @@ fn persist_config(path: &Path, cfg: &SkinsConfig) -> Result<(), RpcError> {
 
 fn config_json(sk: &Skins) -> Value {
     let cfg = sk.svc.config();
-    json!({ "config": cfg.redacted().to_json(), "warnings": cfg.warnings() })
+    json!({ "config": cfg.redacted().to_json(), "warnings": cfg.warnings(), "effective": sk.svc.effective() })
 }
 
 /// A `player` param resolved to (uuid, name, online).
@@ -837,14 +849,14 @@ mod tests {
     fn replaces_only_the_skins_tables() {
         let doc = "# engine\n[threads]\nio-threads = 3\n\n[skins]\nenabled = true\n\n[skins.command]\nenabled = false\n\n\
                    [[skins.providers.collection.sources]]\npath = \"a.png\"\n\n[limits]\nview-distance-cap = 16\n";
-        let cfg = SkinsConfig { enabled: false, ..SkinsConfig::default() };
+        let cfg = SkinsConfig { enabled: mc_skins::config::Enabled::Off, ..SkinsConfig::default() };
         let out = replace_skins_section(doc, &cfg.to_toml_section().unwrap()).unwrap();
         assert!(out.starts_with("# engine\n[threads]\nio-threads = 3\n"));
         assert!(out.contains("[limits]\nview-distance-cap = 16\n"));
         assert!(!out.contains("a.png"));
         assert_eq!(out.matches("[skins]").count(), 1);
         let back = SkinsConfig::from_toml_document(&out).unwrap();
-        assert!(!back.enabled);
+        assert_eq!(back.enabled, mc_skins::config::Enabled::Off);
         assert!(back.command.enabled, "old [skins.command] dropped");
         // engine settings are untouched
         let t: toml::Table = toml::from_str(&out).unwrap();
@@ -856,7 +868,8 @@ mod tests {
         let cfg = SkinsConfig::default();
         let s = cfg.to_toml_section().unwrap();
         let out = replace_skins_section("", &s).unwrap();
-        assert!(SkinsConfig::from_toml_document(&out).unwrap().enabled);
+        assert_eq!(SkinsConfig::from_toml_document(&out).unwrap().enabled, mc_skins::config::Enabled::Auto);
+        assert!(out.contains("enabled = \"auto\""), "{out}");
         assert!(replace_skins_section("skins.enabled = false\n", &s).is_err());
         assert!(replace_skins_section("skins = { enabled = false }\n", &s).is_err());
     }

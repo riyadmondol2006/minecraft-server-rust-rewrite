@@ -136,18 +136,19 @@ fn java_hash_order(keys: Vec<&String>) -> Vec<&String> {
     v.into_iter().map(|(_, _, k)| k).collect()
 }
 
-/// The accessor of a `data` subcommand: (kind, description component, current NBT).
-fn accessor(g: &mut Game, c: &ParsedContext, kind: &str, s: &CmdSource, role: &str) -> CResult<(String, Component, Compound)> {
+/// The accessor of a `data` subcommand: (kind, the translation args describing it — the block
+/// accessor passes x, y and z separately like vanilla's `BlockDataAccessor` — current NBT).
+fn accessor(g: &mut Game, c: &ParsedContext, kind: &str, s: &CmdSource, role: &str) -> CResult<(String, Vec<Component>, Compound)> {
     match kind {
         "storage" => {
             let i = id(c, role)?;
             let nbt = super::storage::get(&i).unwrap_or_default();
-            Ok(("storage".into(), t(i), nbt))
+            Ok(("storage".into(), vec![t(i)], nbt))
         }
         "entity" => {
             let tg = exec::entity(g, c, s, role)?;
             let nbt = super::selector::target_nbt(g, tg).ok_or_else(|| not_implemented("NBT of this entity"))?;
-            Ok(("entity".into(), exec::display_name(g, tg), nbt))
+            Ok(("entity".into(), vec![exec::display_name(g, tg)], nbt))
         }
         "block" => {
             // 26.3 names the block position argument like the role (`target` / `source`);
@@ -155,7 +156,7 @@ fn accessor(g: &mut Game, c: &ParsedContext, kind: &str, s: &CmdSource, role: &s
             let pos_role = if c.has(role) { role.to_owned() } else { format!("{role}Pos") };
             let p = exec::loaded_block_pos(g, c, s, &pos_role)?;
             let nbt = exec::block_entity_nbt(g, s.level, p).ok_or_else(|| tr("commands.data.block.invalid", vec![]))?;
-            Ok(("block".into(), t(format!("{}, {}, {}", p.x, p.y, p.z)), nbt))
+            Ok(("block".into(), vec![t(p.x.to_string()), t(p.y.to_string()), t(p.z.to_string())], nbt))
         }
         _ => Err(not_implemented("data target")),
     }
@@ -190,9 +191,13 @@ pub fn data(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> Re
             if c.has("scale") {
                 let scale = exec::double(c, "scale")?;
                 let Some(v) = numeric(&tag) else { return Err(tr("commands.data.get.invalid", vec![t(p.as_string())])) };
-                let r = (v * scale).floor();
-                let r = crate::loot::java_d2i(r);
-                success(g, s, Component::translatable("commands.data.get.scaled", vec![t(p.as_string()), desc, t(java_double(scale)), t(r.to_string())]), false);
+                // vanilla: DataCommands.getNumeric → accessor.getPrintSuccess(path, scale, value)
+                let r = crate::physics::floor(v * scale);
+                let mut args = vec![t(p.as_string())];
+                args.extend(desc.iter().cloned());
+                args.push(t(super::reader::java_format_fixed(scale, 2)));
+                args.push(t(r.to_string()));
+                success(g, s, Component::translatable(format!("commands.data.{k}.get"), args), false);
                 return Ok(r);
             }
             let r = match &tag {
@@ -203,11 +208,12 @@ pub fn data(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> Re
                 Tag::IntArray(a) => a.len() as i32,
                 Tag::LongArray(a) => a.len() as i32,
                 other => match numeric(other) {
-                    Some(v) => crate::loot::java_d2i(v.floor()),
+                    Some(v) => crate::physics::floor(v),
                     None => return Err(tr("commands.data.get.unknown", vec![t(p.as_string())])),
                 },
             };
-            success(g, s, Component::translatable("commands.data.get", vec![t(p.as_string()), desc, t(pretty(&tag))]), false);
+            // vanilla: DataCommands.getData(source, accessor, path) → accessor.getPrintSuccess(tag)
+            success(g, s, Component::translatable(format!("commands.data.{k}.query"), query_args(&desc, &tag)), false);
             Ok(r)
         }
         "merge" => {
@@ -240,12 +246,14 @@ pub fn data(g: &mut Game, c: &ParsedContext, path: &[&str], s: &CmdSource) -> Re
     }
 }
 
-fn query_args(desc: &Component, root: &Tag) -> Vec<Component> {
-    vec![desc.clone(), t(pretty(root))]
+fn query_args(desc: &[Component], root: &Tag) -> Vec<Component> {
+    let mut v = desc.to_vec();
+    v.push(t(pretty(root)));
+    v
 }
 
-fn modified_args(desc: &Component) -> Vec<Component> {
-    vec![desc.clone()]
+fn modified_args(desc: &[Component]) -> Vec<Component> {
+    desc.to_vec()
 }
 
 fn numeric(t: &Tag) -> Option<f64> {

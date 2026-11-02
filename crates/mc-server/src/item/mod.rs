@@ -18,7 +18,9 @@
 //! Field names (`item`, `count`, `added`, `removed`) intentionally match the old
 //! `mc_protocol::types::ItemStack` so code reading those fields keeps working.
 
+pub mod bucket;
 pub mod components;
+pub mod entity_interact;
 pub mod hash;
 pub mod json_nbt;
 pub mod maps;
@@ -26,6 +28,7 @@ pub mod packets;
 pub mod resources;
 pub mod tool;
 pub mod use_item;
+pub mod use_on;
 
 use mc_nbt::{Compound, List, Tag};
 use mc_protocol::types::{ItemStack as NetStack, RawComponent};

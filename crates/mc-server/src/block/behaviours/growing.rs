@@ -206,7 +206,7 @@ impl BlockBehaviour for Cocoa {
             ctx.set_block(pos, props::AGE.with_int(state, age + 1), flags::UPDATE_CLIENTS);
         }
     }
-    fn is_valid_bonemeal_target(&self, state: BlockState, _ctx: &Ctx, _pos: BlockPos, _source: Source) -> bool {
+    fn is_valid_bonemeal_target(&self, state: BlockState, _ctx: &mut Ctx, _pos: BlockPos, _source: Source) -> bool {
         props::AGE.int(state) < 2
     }
     fn is_bonemeal_success(&self, _state: BlockState, _ctx: &mut Ctx, _pos: BlockPos, _source: Source) -> bool {
@@ -437,7 +437,7 @@ impl BlockBehaviour for GrowingPlant {
         ctx.game_event(super::super::game_event::BLOCK_CHANGE, pos, Some(super::super::game_event::EventSource::Player(player)));
         InteractionResult::Success
     }
-    fn is_valid_bonemeal_target(&self, state: BlockState, ctx: &Ctx, pos: BlockPos, _source: Source) -> bool {
+    fn is_valid_bonemeal_target(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, _source: Source) -> bool {
         let Some(g) = growing(state.block()) else { return false };
         if is_cave_vines(g) {
             return !props::BERRIES.bool(state);
@@ -572,7 +572,7 @@ impl BlockBehaviour for Bamboo {
             }
         }
     }
-    fn is_valid_bonemeal_target(&self, _state: BlockState, ctx: &Ctx, pos: BlockPos, _source: Source) -> bool {
+    fn is_valid_bonemeal_target(&self, _state: BlockState, ctx: &mut Ctx, pos: BlockPos, _source: Source) -> bool {
         let above = bamboo_height(ctx, pos, true);
         let below = bamboo_height(ctx, pos, false);
         let growth = pos.above_n(above + 1);
@@ -623,7 +623,7 @@ impl BlockBehaviour for BambooSapling {
             ctx.set_block_and_update(pos.above(), props::LEAVES.with_str(B::BAMBOO.default_state(), "small"));
         }
     }
-    fn is_valid_bonemeal_target(&self, _state: BlockState, ctx: &Ctx, pos: BlockPos, _source: Source) -> bool {
+    fn is_valid_bonemeal_target(&self, _state: BlockState, ctx: &mut Ctx, pos: BlockPos, _source: Source) -> bool {
         ctx.block_state(pos.above()).is_air() && ctx.inside_build_height(pos.y + 1)
     }
     fn is_bonemeal_success(&self, _state: BlockState, _ctx: &mut Ctx, _pos: BlockPos, _source: Source) -> bool {

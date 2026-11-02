@@ -365,8 +365,8 @@ fn advance_tree(ctx: &mut Ctx, state: BlockState, pos: BlockPos) {
     if props::STAGE.int(state) == 0 {
         // state.cycle(STAGE)
         ctx.set_block(pos, props::STAGE.with_int(state, 1), flags::UPDATE_NONE);
-    } else {
-        once("tree growth from saplings / propagules (TreeGrower.growTree: configured-feature placement on a live level)");
+    } else if let Some(g) = crate::block::tree::grower_of(state.block()) {
+        crate::block::tree::grow_tree(ctx, g, pos, state);
     }
 }
 
@@ -657,7 +657,7 @@ impl BlockBehaviour for Vegetation {
         }
     }
 
-    fn is_valid_bonemeal_target(&self, state: BlockState, ctx: &Ctx, pos: BlockPos, _source: Source) -> bool {
+    fn is_valid_bonemeal_target(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, _source: Source) -> bool {
         let b = state.block();
         match kind(b) {
             Kind::TallGrass => {
@@ -675,8 +675,12 @@ impl BlockBehaviour for Vegetation {
                 let foliage = if b == B::BROWN_MUSHROOM { 3 } else { 2 };
                 ctx.inside_build_height(pos.y + 4 + foliage)
             }
-            // the minimum tree height check (`getMinimumHeight`) needs the tree features (see docs)
-            Kind::Sapling => tree_can_grow(ctx, state, pos),
+            // SaplingBlock.isValidBonemealTarget: canGrow (draws from the level random), then the
+            // shortest tree's base height must fit in the world
+            Kind::Sapling => match crate::block::tree::grower_of(b) {
+                Some(g) => crate::block::tree::can_grow(ctx, g, pos, state) && ctx.inside_build_height(pos.y + crate::block::tree::minimum_height(ctx, g).unwrap_or(0)),
+                None => tree_can_grow(ctx, state, pos),
+            },
             Kind::Propagule => !(props::HANGING.bool(state) && props::AGE.int(state) == 4),
             k @ (Kind::Crop | Kind::Beetroot | Kind::Torchflower) => props::AGE.int(state) < crop_max_age(k),
             Kind::Stem => props::AGE.int(state) != 7,
@@ -685,7 +689,10 @@ impl BlockBehaviour for Vegetation {
                 let required = if b == B::WARPED_FUNGUS { B::WARPED_NYLIUM } else { B::CRIMSON_NYLIUM };
                 ctx.block_state(pos.below()).block() == required && ctx.inside_build_height(pos.y + 1)
             }
-            Kind::Azalea => ctx.fluid_state(pos.above()).is_empty(),
+            Kind::Azalea => {
+                let min = crate::block::tree::minimum_height(ctx, &crate::block::tree::AZALEA).unwrap_or(0);
+                ctx.inside_build_height(pos.y + min + 2) && ctx.fluid_state(pos.above()).is_empty()
+            }
             Kind::FlowerBed => true,
             Kind::Seagrass => ctx.block_state(pos.above()).block() == B::WATER,
             Kind::SeaPickle => props::WATERLOGGED.bool(state) && keys::CORAL_BLOCKS.state(ctx.block_state(pos.below())),
@@ -720,7 +727,9 @@ impl BlockBehaviour for Vegetation {
                 ctx.set_block_and_update(pos, B::TALL_DRY_GRASS.default_state());
             }
             Kind::TallDryGrass => spread_to_neighbour(ctx, pos, B::SHORT_DRY_GRASS.default_state()),
-            Kind::Mushroom => once("huge mushroom growth (configured-feature placement on a live level)"),
+            Kind::Mushroom => {
+                crate::block::tree::grow_mushroom(ctx, pos, state);
+            }
             Kind::Sapling => advance_tree(ctx, state, pos),
             Kind::Propagule => {
                 if props::HANGING.bool(state) && props::AGE.int(state) != 4 {
@@ -743,8 +752,10 @@ impl BlockBehaviour for Vegetation {
                 let age = 3.min(props::AGE.int(state) + 1);
                 ctx.set_block(pos, props::AGE.with_int(state, age), flags::UPDATE_CLIENTS);
             }
-            Kind::NetherFungus => once("huge fungus growth (configured-feature placement on a live level)"),
-            Kind::Azalea => once("azalea tree growth (configured-feature placement on a live level)"),
+            Kind::NetherFungus => crate::block::tree::grow_fungus(ctx, pos, state),
+            Kind::Azalea => {
+                crate::block::tree::grow_tree(ctx, &crate::block::tree::AZALEA, pos, state);
+            }
             Kind::FlowerBed => {
                 let amount = props::FLOWER_AMOUNT.int(state);
                 if amount < 4 {

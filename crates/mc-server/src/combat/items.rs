@@ -378,21 +378,30 @@ pub fn create_filled_result(ctx: &mut crate::game::ctx::Ctx, i: usize, main_hand
     }
 }
 
-/// vanilla ItemStack.hurtAndBreak(amount, player, hand slot) for a held tool.
+/// vanilla ItemStack.hurtAndBreak(amount, player, hand slot) for a held tool: unbreaking draws
+/// from the level random (`EnchantmentHelper.processDurabilityChange(serverLevel, ..)`); a
+/// broken item sends the 47/48 entity event and awards the `broken` stat
+/// (`ServerPlayer.onEquippedItemBroken`).
 pub fn hurt_held_item(ctx: &mut crate::game::ctx::Ctx, i: usize, main_hand: bool, amount: i32) {
-    let p = &mut ctx.players[i];
-    if p.abilities.instabuild {
+    if ctx.players[i].has_infinite_materials() {
         return;
     }
-    let slot = if main_hand { p.selected_storage_slot() } else { crate::game::player::OFFHAND_SLOT };
-    let mut stack = std::mem::take(&mut p.inventory[slot]);
-    let broke = crate::combat::equipment::hurt_and_break(&mut stack, amount, false, &mut p.random);
-    p.inventory[slot] = if broke { ItemStack::EMPTY } else { stack };
+    let slot = if main_hand { ctx.players[i].selected_storage_slot() } else { crate::game::player::OFFHAND_SLOT };
+    let mut stack = std::mem::take(&mut ctx.players[i].inventory[slot]);
+    if !stack.is_damageable_item() {
+        ctx.players[i].inventory[slot] = stack;
+        return;
+    }
+    let item_name = stack.item_name();
+    let broke = crate::combat::equipment::hurt_and_break(&mut stack, amount, false, &mut ctx.level.random);
+    let p = &mut ctx.players[i];
+    p.inventory[slot] = if broke || stack.is_empty() { ItemStack::EMPTY } else { stack };
     crate::game::inventory::send_slot(p, slot);
     if broke {
         let ev = if main_hand { 47 } else { 48 };
         let eid = ctx.players[i].entity_id;
         crate::combat::player::broadcast_and_send(ctx, i, &mc_protocol::packets::play::EntityEvent { entity_id: eid, event: ev });
+        crate::advancement::stats::award(ctx, i, "minecraft:broken", item_name, 1);
     }
 }
 

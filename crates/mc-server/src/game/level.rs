@@ -35,6 +35,10 @@ use crate::metrics::Metrics;
 use crate::physics::collide::{BlockView, BorderBox};
 use crate::ticks::{FluidType, LevelTicks};
 
+/// Chunks per region-file write batch (one data + one header fsync per batch with
+/// `sync-chunk-writes`; serialization of a batch runs as one worker-pool job).
+const SAVE_BATCH: usize = 128;
+
 /// Light state of a full chunk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ChunkLight {
@@ -107,6 +111,9 @@ pub struct Level {
     pub light: LevelLight,
     pub biomes: Arc<Vec<String>>,
     pub(crate) pool: Arc<rayon::ThreadPool>,
+    /// Small pool for parallel work the tick waits for (chunk packet encoding); never queued
+    /// behind generation jobs.
+    tick_pool: Arc<rayon::ThreadPool>,
     /// Dedicated region-write workers (`mcrs.toml` threads.io-threads).
     io_pool: Arc<rayon::ThreadPool>,
     pub(crate) metrics: Arc<Metrics>,
@@ -117,6 +124,8 @@ pub struct Level {
     /// Serializes "is this still the newest snapshot?" + write, so an older snapshot can never
     /// overwrite a newer one on a second I/O thread.
     write_lock: Arc<Mutex<()>>,
+    /// Orders the entity-record writes like `write_lock` does for chunks.
+    entity_write_lock: Arc<Mutex<()>>,
     pub(crate) replace: ReplaceSet,
     pub(crate) replace_entities: ReplaceSet,
     /// Chunks known to have no entity record on disk (vanilla EntityStorage.emptyChunks).
@@ -158,6 +167,11 @@ pub struct Level {
     pub o_thunder_level: f32,
     /// vanilla `ServerLevel.getPoiManager()` (agent A2: `crate::entity::poi`)
     pub poi: crate::entity::poi::PoiManager,
+    /// vanilla ChunkMap.chunksToEagerlySave (insertion order, no duplicates) and
+    /// nextChunkSaveTime (wall-clock ms) — see [`Level::save_chunks_eagerly`].
+    eager_save: std::collections::VecDeque<ChunkPos>,
+    eager_set: PosSet,
+    next_save_ms: PosMap<u64>,
 }
 
 impl Level {
@@ -171,6 +185,7 @@ impl Level {
         entity_storage: Option<Arc<RegionStorage>>,
         biomes: Arc<Vec<String>>,
         pool: Arc<rayon::ThreadPool>,
+        tick_pool: Arc<rayon::ThreadPool>,
         io_pool: Arc<rayon::ThreadPool>,
         metrics: Arc<Metrics>,
         max_chained_neighbor_updates: i32,
@@ -195,11 +210,13 @@ impl Level {
             light,
             biomes,
             pool,
+            tick_pool,
             io_pool,
             metrics,
             pending_saves: Arc::new(Mutex::new(HashMap::new())),
             pending_entity_saves: Arc::new(Mutex::new(HashMap::new())),
             write_lock: Arc::new(Mutex::new(())),
+            entity_write_lock: Arc::new(Mutex::new(())),
             replace: Arc::new(Mutex::new(HashSet::new())),
             replace_entities: Arc::new(Mutex::new(HashSet::new())),
             empty_entity_chunks: PosSet::default(),
@@ -227,7 +244,63 @@ impl Level {
             view_distance,
             // vanilla WorldBorder defaults: centre 0,0, size 5.9999968E7
             border: BorderBox { min_x: -29_999_984.0, min_z: -29_999_984.0, max_x: 29_999_984.0, max_z: 29_999_984.0 },
+            eager_save: std::collections::VecDeque::new(),
+            eager_set: PosSet::default(),
+            next_save_ms: PosMap::default(),
         }
+    }
+
+    /// vanilla LevelChunk.markUnsaved → ChunkMap.setChunkUnsaved (queue for eager saving).
+    fn queue_eager_save(&mut self, cp: ChunkPos) {
+        if self.eager_set.insert(cp) {
+            self.eager_save.push_back(cp);
+        }
+    }
+
+    /// vanilla ChunkMap.saveChunksEagerly: every tick, write up to 20 unsaved full chunks (at most
+    /// 128 writes in flight), each chunk at most once per 10 s, while the tick has time left.
+    /// Bounds what a crash (kill -9, power loss, OOM) loses to about 10 s of block changes,
+    /// instead of everything since the last 5-minute autosave. Returns the chunks written.
+    pub fn save_chunks_eagerly(&mut self, game_time: i64, now_ms: u64, have_time: &dyn Fn() -> bool) -> usize {
+        if self.storage.is_none() {
+            self.eager_save.clear();
+            self.eager_set.clear();
+            return 0;
+        }
+        let mut saved = 0;
+        let mut jobs = Vec::new();
+        // vanilla iterates the whole set; bound the scan per tick (cooldown entries rotate back)
+        let scan = self.eager_save.len().min(1024);
+        for _ in 0..scan {
+            if saved >= 20 || self.pending_saves.lock().len() + jobs.len() >= 128 || !have_time() {
+                break;
+            }
+            let Some(cp) = self.eager_save.pop_front() else { break };
+            let dirty = self.chunks.get(&cp).is_some_and(|c| c.dirty);
+            if !dirty {
+                self.eager_set.remove(&cp);
+                continue;
+            }
+            if self.next_save_ms.get(&cp).is_some_and(|&t| now_ms < t) {
+                self.eager_save.push_back(cp);
+                continue;
+            }
+            if let Some(d) = self.snapshot(cp, game_time) {
+                jobs.push((cp, PendingSave::Data(Arc::new(d))));
+            }
+            if let Some(c) = self.chunks.get_mut(&cp) {
+                c.dirty = false;
+            }
+            self.eager_set.remove(&cp);
+            self.next_save_ms.insert(cp, now_ms + 10_000);
+            saved += 1;
+        }
+        if self.next_save_ms.len() > 4 * self.chunks.len().max(1024) {
+            let chunks = &self.chunks;
+            self.next_save_ms.retain(|p, _| chunks.contains_key(p));
+        }
+        self.write_async(jobs);
+        saved
     }
 
     pub(crate) fn job_ctx(&self) -> JobCtx {
@@ -381,6 +454,7 @@ impl Level {
             if c.light != ChunkLight::None {
                 self.light.block_changed(&c.data.chunk, pos.x, pos.y, pos.z, old, s, section_was_empty);
             }
+            self.queue_eager_save(ChunkPos::new(pos.x >> 4, pos.z >> 4));
         }
         Some(old)
     }
@@ -389,6 +463,7 @@ impl Level {
         if let Some(c) = self.chunks.get_mut(&cp) {
             c.dirty = true;
             c.packet = None;
+            self.queue_eager_save(cp);
         }
     }
 
@@ -406,6 +481,7 @@ impl Level {
             c.dirty = true;
             c.packet = None;
             c.block_entities.insert(be.pos, be);
+            self.queue_eager_save(cp);
         }
     }
     pub fn remove_block_entity(&mut self, pos: BlockPos) -> Option<BlockEntity> {
@@ -414,6 +490,7 @@ impl Level {
         if r.is_some() {
             c.dirty = true;
             c.packet = None;
+            self.queue_eager_save(ChunkPos::new(pos.x >> 4, pos.z >> 4));
         }
         r
     }
@@ -595,7 +672,9 @@ impl Level {
         let lights: Vec<(ChunkPos, LightData)> =
             todo.iter().map(|p| (*p, crate::light::packet_light(self.light.packet_data(*p, None, None)))).collect();
         let chunks = &self.chunks;
-        let encoded: Vec<(ChunkPos, Vec<u8>)> = self.pool.install(|| {
+        // the tick waits for this: run it on the tick pool, not behind queued generation jobs
+        // (that cost 140-320 ms ticks with walking players)
+        let encoded: Vec<(ChunkPos, Vec<u8>)> = self.tick_pool.install(|| {
             use rayon::prelude::*;
             lights
                 .into_par_iter()
@@ -785,7 +864,7 @@ impl Level {
         if jobs.is_empty() {
             return;
         }
-        let jobs: Vec<(ChunkPos, PendingSave, bool)> = jobs.into_iter().map(|(p, j)| (p, j, self.wants_structures(p))).collect();
+        let mut jobs: Vec<(ChunkPos, PendingSave, bool)> = jobs.into_iter().map(|(p, j)| (p, j, self.wants_structures(p))).collect();
         if !self.save_allowed.load(std::sync::atomic::Ordering::Relaxed) {
             warn!("not saving {} chunks of {}: the world's session lock is no longer held", jobs.len(), self.name);
             return;
@@ -796,58 +875,90 @@ impl Level {
                 pending.insert(*p, d.clone());
             }
         }
+        // region by region: a batch then costs one data + one header fsync (`RegionStorage::
+        // write_batch`) instead of two per chunk
+        jobs.sort_unstable_by_key(|(p, _, _)| (p.x >> 5, p.z >> 5, p.z, p.x));
         let pending = self.pending_saves.clone();
         let biomes = self.biomes.clone();
         let wg = self.wg.clone();
         let name = self.name.clone();
         let lock = self.write_lock.clone();
         let replace = self.replace.clone();
-        for chunk_jobs in jobs.chunks(64) {
-            let chunk_jobs = chunk_jobs.to_vec();
+        let mut rest = jobs.as_slice();
+        while !rest.is_empty() {
+            let region = (rest[0].0.x >> 5, rest[0].0.z >> 5);
+            let n = rest.iter().take(SAVE_BATCH).take_while(|(p, _, _)| (p.x >> 5, p.z >> 5) == region).count();
+            let (batch, tail) = rest.split_at(n);
+            rest = tail;
+            let batch = batch.to_vec();
             let (storage, pending, biomes, wg, name, lock, replace) =
                 (storage.clone(), pending.clone(), biomes.clone(), wg.clone(), name.clone(), lock.clone(), replace.clone());
-            self.io_pool.spawn(move || {
-                for (pos, snap, structures) in chunk_jobs {
-                    let nbt = match &snap {
-                        PendingSave::Data(d) => d.to_nbt(biomes.as_ref()),
-                        PendingSave::Proto(g) => match &wg.biomes {
-                            Some(b) => crate::chunk::proto_io::gen_to_data(g, b).to_nbt(biomes.as_ref()),
-                            None => Err(mc_anvil::Error::Invalid("proto chunk without a biome map".into())),
-                        },
-                    };
-                    // the structure manager's `structures` (serialized here, not on the tick)
-                    let nbt = nbt.map(|mut n| {
-                        if structures && let Some(m) = &wg.structures {
-                            let s = {
-                                let _s = wg.structure_lock.lock();
-                                m.chunk_structures_nbt(pos)
-                            };
-                            n.insert("structures".into(), Tag::Compound(s));
-                        }
-                        n
-                    });
+            let io_pool = self.io_pool.clone();
+            // serialization + compression on the worker pool (CPU), the region write on the I/O pool
+            self.pool.spawn(move || {
+                let prepared: Vec<(ChunkPos, PendingSave, mc_anvil::Result<Vec<u8>>)> = batch
+                    .into_iter()
+                    .map(|(pos, snap, structures)| {
+                        let nbt = match &snap {
+                            PendingSave::Data(d) => d.to_nbt(biomes.as_ref()),
+                            PendingSave::Proto(g) => match &wg.biomes {
+                                Some(b) => crate::chunk::proto_io::gen_to_data(g, b).to_nbt(biomes.as_ref()),
+                                None => Err(mc_anvil::Error::Invalid("proto chunk without a biome map".into())),
+                            },
+                        };
+                        // the structure manager's `structures` (serialized here, not on the tick)
+                        let nbt = nbt.map(|mut n| {
+                            if structures && let Some(m) = &wg.structures {
+                                let s = {
+                                    let _s = wg.structure_lock.lock();
+                                    m.chunk_structures_nbt(pos)
+                                };
+                                n.insert("structures".into(), Tag::Compound(s));
+                            }
+                            n
+                        });
+                        let body = nbt.and_then(|n| storage.prepare(&n));
+                        (pos, snap, body)
+                    })
+                    .collect();
+                io_pool.spawn(move || {
                     let _g = lock.lock();
-                    let latest = pending.lock().get(&pos).is_some_and(|d| same_snapshot(d, &snap));
-                    if latest {
-                        match nbt {
-                            Ok(nbt) => {
+                    let mut ops = Vec::with_capacity(prepared.len());
+                    let mut meta = Vec::with_capacity(prepared.len());
+                    for (pos, snap, body) in prepared {
+                        // only the newest snapshot of a chunk is written
+                        if !pending.lock().get(&pos).is_some_and(|d| same_snapshot(d, &snap)) {
+                            continue;
+                        }
+                        match body {
+                            Ok(body) => {
                                 let replacing = replace.lock().remove(&pos);
-                                let r = if replacing { storage.write_replacing(pos.x, pos.z, &nbt) } else { storage.write(pos.x, pos.z, &nbt) };
-                                if let Err(e) = r {
-                                    warn!("failed to save chunk {pos} in {name}: {e}");
-                                    if replacing {
-                                        replace.lock().insert(pos);
-                                    }
+                                ops.push(mc_anvil::BatchOp { x: pos.x, z: pos.z, body: Some(body), replacing });
+                                meta.push((pos, snap, replacing));
+                            }
+                            Err(e) => {
+                                warn!("failed to serialize chunk {pos} in {name}: {e}");
+                                let mut p = pending.lock();
+                                if p.get(&pos).is_some_and(|d| same_snapshot(d, &snap)) {
+                                    p.remove(&pos);
                                 }
                             }
-                            Err(e) => warn!("failed to serialize chunk {pos} in {name}: {e}"),
+                        }
+                    }
+                    let results = storage.write_batch(&ops);
+                    for ((pos, snap, replacing), r) in meta.into_iter().zip(results) {
+                        if let Err(e) = r {
+                            warn!("failed to save chunk {pos} in {name}: {e}");
+                            if replacing {
+                                replace.lock().insert(pos);
+                            }
                         }
                         let mut p = pending.lock();
                         if p.get(&pos).is_some_and(|d| same_snapshot(d, &snap)) {
                             p.remove(&pos);
                         }
                     }
-                }
+                });
             });
         }
     }
@@ -880,36 +991,59 @@ impl Level {
         }
         let pending = self.pending_entity_saves.clone();
         let name = self.name.clone();
-        let lock = self.write_lock.clone();
+        let lock = self.entity_write_lock.clone();
         let replace = self.replace_entities.clone();
+        // region by region, one `write_batch` per region (see `write_async`)
+        work.sort_unstable_by_key(|(p, _)| (p.x >> 5, p.z >> 5, p.z, p.x));
         self.io_pool.spawn(move || {
-            for (pos, ents) in work {
+            let same = |p: &HashMap<ChunkPos, Option<Arc<Vec<Compound>>>>, pos: &ChunkPos, ents: &Option<Arc<Vec<Compound>>>| match (p.get(pos), ents) {
+                (Some(Some(a)), Some(b)) => Arc::ptr_eq(a, b),
+                (Some(None), None) => true,
+                _ => false,
+            };
+            let mut rest = work.as_slice();
+            while !rest.is_empty() {
+                let region = (rest[0].0.x >> 5, rest[0].0.z >> 5);
+                let n = rest.iter().take(SAVE_BATCH).take_while(|(p, _)| (p.x >> 5, p.z >> 5) == region).count();
+                let (batch, tail) = rest.split_at(n);
+                rest = tail;
                 let _g = lock.lock();
-                let same = |p: &HashMap<ChunkPos, Option<Arc<Vec<Compound>>>>| match (p.get(&pos), &ents) {
-                    (Some(Some(a)), Some(b)) => Arc::ptr_eq(a, b),
-                    (Some(None), None) => true,
-                    _ => false,
-                };
-                if !same(&pending.lock()) {
-                    continue; // a newer snapshot is pending
-                }
-                let replacing = replace.lock().remove(&pos);
-                let r = match &ents {
-                    Some(list) => {
-                        let rec = mc_anvil::entity_chunk(pos.x, pos.z, (**list).clone());
-                        if replacing { storage.write_replacing(pos.x, pos.z, &rec) } else { storage.write(pos.x, pos.z, &rec) }
+                let mut ops = Vec::with_capacity(batch.len());
+                let mut meta = Vec::with_capacity(batch.len());
+                for (pos, ents) in batch {
+                    if !same(&pending.lock(), pos, ents) {
+                        continue; // a newer snapshot is pending
                     }
-                    None => storage.clear(pos.x, pos.z),
-                };
-                if let Err(e) = r {
-                    warn!("failed to save entities of chunk {pos} in {name}: {e}");
-                    if replacing {
-                        replace.lock().insert(pos);
-                    }
+                    let body = match ents {
+                        Some(list) => match storage.prepare(&mc_anvil::entity_chunk(pos.x, pos.z, (**list).clone())) {
+                            Ok(b) => Some(b),
+                            Err(e) => {
+                                warn!("failed to serialize entities of chunk {pos} in {name}: {e}");
+                                let mut p = pending.lock();
+                                if same(&p, pos, ents) {
+                                    p.remove(pos);
+                                }
+                                continue;
+                            }
+                        },
+                        None => None,
+                    };
+                    let replacing = body.is_some() && replace.lock().remove(pos);
+                    ops.push(mc_anvil::BatchOp { x: pos.x, z: pos.z, body, replacing });
+                    meta.push((*pos, ents.clone(), replacing));
                 }
-                let mut p = pending.lock();
-                if same(&p) {
-                    p.remove(&pos);
+                let results = storage.write_batch(&ops);
+                for ((pos, ents, replacing), r) in meta.into_iter().zip(results) {
+                    if let Err(e) = r {
+                        warn!("failed to save entities of chunk {pos} in {name}: {e}");
+                        if replacing {
+                            replace.lock().insert(pos);
+                        }
+                    }
+                    let mut p = pending.lock();
+                    if same(&p, &pos, &ents) {
+                        p.remove(&pos);
+                    }
                 }
             }
         });
@@ -1021,6 +1155,10 @@ impl Level {
             },
         );
         self.not_ready.insert(pos);
+        if dirty {
+            // vanilla setUnsavedListener: a promoted chunk with unsaved changes is queued at once
+            self.queue_eager_save(pos);
+        }
     }
 }
 

@@ -82,19 +82,31 @@ pub struct SkinService {
     dirs: ServiceDirs,
     state: RwLock<Arc<State>>,
     permits: Arc<Semaphore>,
+    /// The server's `online-mode` (resolves `enabled = "auto"`); `false` until set.
+    online_mode: std::sync::atomic::AtomicBool,
 }
 
 impl SkinService {
     /// Build the service from a config (validated strictly, then normalised).
     pub fn new(config: SkinsConfig, dirs: ServiceDirs) -> Result<Self, ReloadError> {
         let state = Self::build_state(config, &dirs, None)?;
-        Ok(Self { dirs, state: RwLock::new(Arc::new(state)), permits: Arc::new(Semaphore::new(MAX_CONCURRENT_FETCHES)) })
+        Ok(Self {
+            dirs,
+            state: RwLock::new(Arc::new(state)),
+            permits: Arc::new(Semaphore::new(MAX_CONCURRENT_FETCHES)),
+            online_mode: Default::default(),
+        })
     }
 
     /// Assemble from ready parts (tests, custom providers).
     pub fn from_parts(config: SkinsConfig, providers: ProviderRegistry, store: SkinStore, dirs: ServiceDirs) -> Self {
         let state = State { config: Arc::new(config), providers: Arc::new(providers), store: Arc::new(store) };
-        Self { dirs, state: RwLock::new(Arc::new(state)), permits: Arc::new(Semaphore::new(MAX_CONCURRENT_FETCHES)) }
+        Self {
+            dirs,
+            state: RwLock::new(Arc::new(state)),
+            permits: Arc::new(Semaphore::new(MAX_CONCURRENT_FETCHES)),
+            online_mode: Default::default(),
+        }
     }
 
     fn build_state(config: SkinsConfig, dirs: &ServiceDirs, keep_store: Option<&Arc<SkinStore>>) -> Result<State, ReloadError> {
@@ -128,8 +140,28 @@ impl SkinService {
         self.state().config.clone()
     }
 
+    /// Effectively active: `enabled` resolved against the server's `online-mode`
+    /// ([`Self::set_online_mode`]; `"auto"` = active exactly when online-mode is off).
     pub fn is_enabled(&self) -> bool {
-        self.state().config.enabled
+        self.active(&self.state())
+    }
+
+    fn active(&self, st: &State) -> bool {
+        st.config.enabled.is_active(self.online_mode())
+    }
+
+    /// The server's `online-mode` (fixed for the life of a server process).
+    pub fn set_online_mode(&self, online_mode: bool) {
+        self.online_mode.store(online_mode, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn online_mode(&self) -> bool {
+        self.online_mode.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Configured value, effective state and the reason (`mcrs:skins/config`).
+    pub fn effective(&self) -> crate::config::EffectiveState {
+        self.state().config.effective(self.online_mode())
     }
 
     /// Replace the config (validated first; providers and caches are rebuilt, the store is
@@ -171,10 +203,10 @@ impl SkinService {
     /// `request.timeout`; on timeout the login continues with whatever is saved. Never fails.
     pub async fn on_login(&self, uuid: Uuid, name: &str, current: Option<&Property>) -> Option<SkinValue> {
         let st = self.state();
-        if !st.config.enabled {
+        if !self.active(&st) {
             return None;
         }
-        let env = LoginEnv { config: &st.config, store: &st.store, providers: &st.providers };
+        let env = LoginEnv { active: true, config: &st.config, store: &st.store, providers: &st.providers };
         // Waiting for a fetch permit counts towards `request.timeout` (a burst of logins must not
         // queue for several timeouts in a row).
         let work = async {
@@ -201,7 +233,7 @@ impl SkinService {
     /// connected yet); for a delayed apply on a connected player run the refresh sequence.
     pub fn on_join(&self, uuid: Uuid, current: Option<&Property>) -> Option<ApplyPlan> {
         let st = self.state();
-        if !st.config.enabled {
+        if !self.active(&st) {
             return None;
         }
         let saved = st.store.get(uuid)?;
@@ -231,7 +263,7 @@ impl SkinService {
     /// Ask a provider (bounded concurrency and total time).
     pub async fn fetch(&self, ctx: &SkinContext) -> Result<SkinValue, SkinError> {
         let st = self.state();
-        if !st.config.enabled {
+        if !self.active(&st) {
             return Err(SkinError::Disabled);
         }
         let _permit = self.permits.acquire().await.map_err(|_| SkinError::Disabled)?;
@@ -247,7 +279,7 @@ impl SkinService {
     /// `upload` provider, which is never refreshed on join (there is nothing to re-fetch).
     pub async fn sign_png(&self, png: Vec<u8>, variant: Option<SkinVariant>) -> Result<SkinValue, SkinError> {
         let st = self.state();
-        if !st.config.enabled {
+        if !self.active(&st) {
             return Err(SkinError::Disabled);
         }
         validate_skin_png(&png)?;
@@ -317,14 +349,19 @@ mod tests {
     use crate::provider::ParameterType;
 
     fn service() -> (SkinService, Arc<Mock>, tempfile::TempDir) {
+        service_cfg(SkinsConfig::default())
+    }
+
+    /// A service with mock providers (`reload` would replace them with real ones).
+    fn service_cfg(cfg: SkinsConfig) -> (SkinService, Arc<Mock>, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let mojang = Mock::new("mojang", ParameterType::Username);
         let mut reg = ProviderRegistry::new();
         reg.register("mojang", mojang.clone(), true);
         reg.register("empty", Arc::new(crate::provider::EmptyProvider), false);
         let dirs = ServiceDirs { server_dir: dir.path().into(), world_dir: dir.path().join("world") };
-        let store = SkinStore::new(SkinsConfig::default().storage_dir(&dirs.world_dir, &dirs.server_dir));
-        (SkinService::from_parts(SkinsConfig::default(), reg, store, dirs), mojang, dir)
+        let store = SkinStore::new(cfg.storage_dir(&dirs.world_dir, &dirs.server_dir));
+        (SkinService::from_parts(cfg, reg, store, dirs), mojang, dir)
     }
 
     const ID: Uuid = Uuid::from_u128(77);
@@ -351,6 +388,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn auto_follows_online_mode() {
+        use crate::config::Enabled;
+        let (svc, mojang, _d) = service();
+        mojang.ok("Notch", Some(tex("notch")));
+        assert_eq!(svc.config().enabled, Enabled::Auto, "default");
+        // online-mode server: Mojang already gave the profile its own skin; nothing is touched
+        svc.set_online_mode(true);
+        assert!(!svc.is_enabled());
+        let e = svc.effective();
+        assert!(!e.active && e.online_mode && e.reason.contains("online-mode is on"), "{e:?}");
+        let own = tex("own-from-mojang");
+        assert_eq!(svc.on_login(ID, "Notch", Some(&own)).await, None);
+        assert_eq!(svc.on_join(ID, Some(&own)), None);
+        assert_eq!(mojang.call_count(), 0, "no lookups on online-mode servers");
+        assert!(!svc.store().has_saved(ID));
+        assert!(matches!(svc.fetch(&SkinContext::new("mojang", Some("Notch".into()), None)).await, Err(SkinError::Disabled)));
+        // forced on: active even in online mode
+        let (on, _m, _d2) = service_cfg(SkinsConfig { enabled: Enabled::On, ..SkinsConfig::default() });
+        on.set_online_mode(true);
+        assert!(on.is_enabled());
+        assert_eq!(on.effective().reason, "Active (forced on although online-mode is on)");
+        // offline-mode server with auto: active, restores the player's own Mojang skin
+        svc.set_online_mode(false);
+        assert!(svc.is_enabled());
+        assert!(svc.effective().reason.contains("online-mode is off"));
+        assert_eq!(svc.on_login(ID, "Notch", None).await.unwrap().value, Some(tex("notch")));
+        assert!(matches!(svc.on_join(ID, None), Some(ApplyPlan::Change { .. })));
+    }
+
+    #[test]
+    fn enabled_accepts_bool_and_auto() {
+        use crate::config::Enabled;
+        for (j, want) in [(serde_json::json!(true), Enabled::On), (serde_json::json!(false), Enabled::Off), (serde_json::json!("auto"), Enabled::Auto), (serde_json::json!("AUTO"), Enabled::Auto)] {
+            assert_eq!(SkinsConfig::from_json(serde_json::json!({ "enabled": j })).unwrap().enabled, want);
+        }
+        assert!(SkinsConfig::from_json(serde_json::json!({"enabled": "on"})).is_err());
+        assert!(SkinsConfig::from_json(serde_json::json!({"enabled": 1})).is_err());
+        for (t, want) in [("enabled = true", Enabled::On), ("enabled = false", Enabled::Off), ("enabled = \"auto\"", Enabled::Auto), ("", Enabled::Auto)] {
+            assert_eq!(SkinsConfig::from_toml_document(&format!("[skins]\n{t}\n")).unwrap().enabled, want, "{t}");
+        }
+        for e in [Enabled::On, Enabled::Off, Enabled::Auto] {
+            let c = SkinsConfig { enabled: e, ..SkinsConfig::default() };
+            assert_eq!(SkinsConfig::from_toml_document(&c.to_toml_section().unwrap()).unwrap().enabled, e);
+            assert_eq!(SkinsConfig::from_json(c.to_json()).unwrap().enabled, e);
+        }
+        assert_eq!(SkinsConfig::default().to_json()["enabled"], "auto");
+    }
+
+    #[tokio::test]
     async fn disabled_service_is_inert_and_restores_originals() {
         let (svc, mojang, _d) = service();
         mojang.ok("Steve", Some(tex("steve")));
@@ -359,7 +445,7 @@ mod tests {
         let v = SkinValue::from_context(&SkinContext::new("mojang", Some("Steve".into()), None), Some(tex("steve"))).with_original(Some(own.clone()));
         svc.store().set(ID, v, true).unwrap();
         let mut cfg = (*svc.config()).clone();
-        cfg.enabled = false;
+        cfg.enabled = crate::config::Enabled::Off;
         svc.reload(cfg).unwrap();
         assert!(!svc.is_enabled());
         assert_eq!(svc.on_login(ID, "Steve", None).await, None);

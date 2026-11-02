@@ -290,6 +290,9 @@ pub struct Pipeline {
     pub failed: PosSet,
     /// A decoration next to an already-full chunk was skipped (logged once).
     pub warned_full_neighbour: bool,
+    /// Measured cost of lighting one chunk (moving average, ns): sizes the light sub-batches
+    /// so the step stays within its time budget.
+    pub light_ns_per_chunk: u64,
 }
 
 impl Default for Pipeline {
@@ -309,6 +312,7 @@ impl Default for Pipeline {
             stats: PipelineStats::default(),
             failed: PosSet::default(),
             warned_full_neighbour: false,
+            light_ns_per_chunk: 1_000_000,
         }
     }
 }

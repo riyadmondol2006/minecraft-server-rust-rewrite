@@ -11,6 +11,7 @@
 
 pub mod chest;
 pub mod comparator;
+pub mod hopper;
 pub mod piston;
 pub mod sign;
 

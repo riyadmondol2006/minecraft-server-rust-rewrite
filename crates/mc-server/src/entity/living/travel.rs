@@ -444,6 +444,24 @@ pub fn is_in_rain(e: &EntityBase, ctx: &Ctx) -> bool {
     ctx.is_raining_at(p) || ctx.is_raining_at(top)
 }
 
+/// vanilla `BlockState.getEntityInsideCollisionShape` tested against an entity box: the full
+/// block by default; cauldrons use their filled shapes, the end portal and tripwire their
+/// outline (powder snow's collision-or-full-block shape is taken as the full block).
+pub fn inside_shape_intersects(s: mc_data::BlockState, p: BlockPos, bb: &Aabb) -> bool {
+    let cell = |x0: f64, y0: f64, z0: f64, x1: f64, y1: f64, z1: f64| {
+        Aabb::new(p.x as f64 + x0, p.y as f64 + y0, p.z as f64 + z0, p.x as f64 + x1, p.y as f64 + y1, p.z as f64 + z1)
+    };
+    match s.block().name() {
+        "minecraft:end_portal" | "minecraft:tripwire" => crate::block::shapes::outline_shape(s, p).intersects(bb),
+        name @ ("minecraft:lava_cauldron" | "minecraft:water_cauldron" | "minecraft:powder_snow_cauldron") => {
+            // AbstractCauldronBlock.SHAPE ∪ Block.column(12, 4, top): lava 15, layered 6 + 3 * level
+            let top = if name == "minecraft:lava_cauldron" { 15.0 } else { 6.0 + 3.0 * crate::block::props::LEVEL.int(s) as f64 };
+            crate::block::shapes::outline_shape(s, p).intersects(bb) || cell(2.0 / 16.0, 4.0 / 16.0, 2.0 / 16.0, 14.0 / 16.0, top / 16.0, 14.0 / 16.0).intersects(bb)
+        }
+        _ => cell(0.0, 0.0, 0.0, 1.0, 1.0, 1.0).intersects(bb),
+    }
+}
+
 /// vanilla Entity.checkInsideBlocks (approximation: blocks overlapping the box swept from
 /// `from` to `to`, each visited once, x/y/z order; vanilla walks them along the path).
 pub fn check_inside_blocks(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx: &mut Ctx, from: Vec3, to: Vec3) {
@@ -460,6 +478,7 @@ pub fn check_inside_blocks(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx:
     );
     let mut lava = false;
     let mut water = false;
+    let mut fires: Vec<f32> = Vec::new();
     let mut visited = 0;
     'outer: for x in floor(swept.min[0])..=floor(swept.max[0]) {
         for y in floor(swept.min[1])..=floor(swept.max[1]) {
@@ -473,8 +492,10 @@ pub fn check_inside_blocks(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx:
                 if s.is_air() {
                     continue;
                 }
-                let shape = crate::block::shapes::outline_shape(s, p);
-                if shape.intersects(&swept) {
+                if inside_shape_intersects(s, p, &swept) {
+                    if let Some(d) = crate::block::behaviours::fire::fire_damage(s) {
+                        fires.push(d);
+                    }
                     behaviour(s.block()).entity_inside(s, ctx, p, EntityRef::Entity(e));
                     super::tick::apply_pending(e, logic, ctx);
                 }
@@ -492,9 +513,23 @@ pub fn check_inside_blocks(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx:
             }
         }
     }
-    // vanilla StepBasedCollector order: CLEAR_FREEZE, FIRE_IGNITE, LAVA_IGNITE (+ lavaHurt),
-    // EXTINGUISH
-    if lava {
+    // vanilla StepBasedCollector order: CLEAR_FREEZE, FIRE_IGNITE (+ inFire damage),
+    // LAVA_IGNITE (+ lavaHurt), EXTINGUISH
+    if !fires.is_empty() && e.removed.is_none() {
+        e.data.set(crate::entity::data::base::TICKS_FROZEN, crate::entity::DataValue::Int(0));
+        let in_fire = crate::entity::damage::DamageSource::of("minecraft:in_fire");
+        // ItemEntity.fireImmune: the stack resists fire damage
+        let item_immune = logic.as_any().downcast_ref::<crate::entity::types::item::ItemEntity>().is_some_and(|it| !crate::combat::equipment::can_be_hurt_by(&it.item, &in_fire));
+        let immune = e.kind.properties().fire_immune || item_immune;
+        e.remaining_fire_ticks = crate::block::behaviours::fire::fire_ignite(e.remaining_fire_ticks, immune, false, ctx);
+        for d in fires {
+            if e.removed.is_some() {
+                break;
+            }
+            logic.hurt(e, ctx, &in_fire, d);
+        }
+    }
+    if lava && e.removed.is_none() {
         e.data.set(crate::entity::data::base::TICKS_FROZEN, crate::entity::DataValue::Int(0));
         if !e.kind.properties().fire_immune && e.remaining_fire_ticks < 15 * 20 {
             e.remaining_fire_ticks = 15 * 20;

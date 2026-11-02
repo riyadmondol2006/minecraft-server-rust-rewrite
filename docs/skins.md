@@ -2,8 +2,31 @@
 
 mcrs ships a built-in, native equivalent of the server-side Fabric mod **SkinRestorer**
 (Lionarius, MIT, v2.11.0 for 26.3, analysed from the user-supplied jar; decompiled reference in
-gitignored `reference/skinrestorer/`). No mods, no Java, no plugin loader. It is **on by default** and
-can be switched on/off and configured from the admin panel (or `mcrs.toml`), live while the server runs.
+gitignored `reference/skinrestorer/`). No mods, no Java, no plugin loader. By default it runs in
+**`auto`** mode: active exactly when `server.properties` has `online-mode=false` (offline/cracked
+servers, where players would otherwise all appear as Steve/Alex) and inactive with
+`online-mode=true` (Mojang already provides each player's skin). It can be forced on or off and
+configured from the admin panel (3-way control "Auto (recommended) / On / Off") or `mcrs.toml`,
+live while the server runs.
+
+## Master switch: `[skins] enabled`
+
+| Value | Meaning |
+|---|---|
+| `"auto"` (default) | active iff `online-mode=false` |
+| `true` | always active (also on online-mode servers; there auto-fetch only replaces textures with `join.auto_fetch.override_existing`) |
+| `false` | always inactive: no fetching, nothing applied; online players get their own textures back, saved skins stay on disk |
+
+TOML and JSON accept `true` / `false` / `"auto"`; files written before `auto` existed keep their
+boolean meaning. `mcrs:skins/config` reports both the configured value (`config.enabled`) and the
+effective state: `effective = {active, configured, online_mode, reason}` (e.g. `reason` = "Active
+because online-mode is off (players would otherwise appear as Steve/Alex)"). `online-mode` is read
+once at startup (it cannot change while the server runs).
+
+**Default result**: every player gets their **own original Mojang skin** — `join.auto_fetch.enabled
+= true` with `providers = ["mojang"]` looks the player's username up at Mojang (name → UUID →
+session-server profile with the signed `textures` property), and `join.refresh_skin = true` refreshes
+it on later joins.
 
 ## What it solves
 
@@ -22,8 +45,16 @@ signatures.
 ## Behaviour to reproduce (from the mod's code)
 
 **Login** (vanilla `ServerLoginPacketListenerImpl.verifyLoginAndFinishConnectionSetup`, after
-authentication, before `PlayerList.canPlayerLogin`): run asynchronously, the login waits (bounded by
-the request timeout, default 10 s; never blocks the tick thread):
+authentication, before `PlayerList.canPlayerLogin`): runs asynchronously, never on the tick thread.
+The mod holds the login until the fetch is done (bounded by `request.timeout`, default 10 s), i.e. a
+full round trip to Mojang (1–10 s measured from this machine) on every join. **mcrs deviation for
+vanilla-like login latency**: a player with a saved skin logs in at once (joins with the saved skin;
+the refresh runs in the background); a player without one waits at most 250 ms (cache, store and
+local-provider answers arrive within that); a fetch still running then finishes in the background and
+is applied live with the refresh sequence below (nothing is sent if the skin did not change). Unknown
+names (Mojang 404/204) are cached like hits for the provider's cache TTL, and an HTTP 429 makes
+that endpoint fail at once for its `Retry-After` (default 60 s, max 10 min) instead of being asked
+again; at most 8 fetches run at once and waiting for a slot counts towards `request.timeout`. Steps:
 1. If a saved skin exists for the UUID: record the profile's current `textures` as `originalValue`;
    if `join.refresh_skin` (default true) and the saved provider is not in `skip_refresh_providers`,
    re-fetch from the saved provider/argument/variant and save.
@@ -70,12 +101,14 @@ UUID in `<world>/skinrestorer/<uuid>.json` (location `world`, default) or a glob
   pure functions computing what to apply. No dependency on mc-server internals.
 - `mc-server`: login hook (async, bounded), profile property replacement, `/skin` command,
   refresh packet sequence, management RPC methods:
-  `mcrs:skins/config` → current config, `mcrs:skins/config/set {config}` (validated, persisted,
-  applied live; `enabled:false` stops all fetching and restores original textures for online players),
+  `mcrs:skins/config` → `{config, warnings, effective}`, `mcrs:skins/config/set {config}` (validated,
+  persisted, applied live; becoming inactive stops all fetching and restores original textures for
+  online players, becoming active applies saved skins),
   `mcrs:skins/get {player}`, `mcrs:skins/set {player, provider, argument, variant}`,
   `mcrs:skins/reset {player}`, `mcrs:skins/list`.
-- Config lives in `mcrs.toml` under `[skins]` (`enabled = true` by default).
-- Panel: "Skins" page — master on/off switch, all options, MineSkin API key (stored as a secret),
+- Config lives in `mcrs.toml` under `[skins]` (`enabled = "auto"` by default).
+- Panel: "Skins" page — 3-way master control "Auto (recommended) / On / Off" with the effective state
+  and its reason, all options, MineSkin API key (stored as a secret),
   per-player current skin preview (head rendered from the decoded texture URL), set from
   username / URL / PNG upload, reset. For **Java** instances it is clearly labelled
   "built-in skin restoring is only available on the mcrs server" (no fake toggle).

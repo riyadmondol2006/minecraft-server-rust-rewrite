@@ -18,6 +18,8 @@ mod bench;
 pub mod bonemeal;
 pub mod classes;
 pub mod commands;
+pub mod crafter;
+pub mod dispenser;
 #[cfg(test)]
 pub mod difftest;
 pub mod game_event;
@@ -33,6 +35,7 @@ pub mod registry;
 pub mod shapes;
 pub mod signal;
 pub mod tags;
+pub mod tree;
 #[cfg(test)]
 pub mod testkit;
 pub mod update;
@@ -255,7 +258,7 @@ pub trait BlockBehaviour: Send + Sync {
     // ---- bonemeal (vanilla `BonemealableBlock`; called only for blocks implementing it, see
     // [`bonemeal::is_bonemealable`]) ----------------------------------------------------------
     /// vanilla: BonemealableBlock.isValidBonemealTarget
-    fn is_valid_bonemeal_target(&self, state: BlockState, ctx: &Ctx, pos: BlockPos, source: bonemeal::Source) -> bool {
+    fn is_valid_bonemeal_target(&self, state: BlockState, ctx: &mut Ctx, pos: BlockPos, source: bonemeal::Source) -> bool {
         false
     }
     /// vanilla: BonemealableBlock.isBonemealSuccess (draws from the level random)

@@ -61,10 +61,12 @@ pub enum ClickEvent {
     ChangePage(i32),
 }
 
-/// vanilla: HoverEvent (only `show_text` is produced by mcrs).
+/// vanilla: HoverEvent (`show_text`, `show_entity`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum HoverEvent {
     ShowText(Box<Component>),
+    /// vanilla `HoverEvent.ShowEntity(EntityTooltipInfo(type, uuid, name))` (`Entity.getDisplayName`)
+    ShowEntity { id: String, uuid: [i32; 4], name: Option<Box<Component>> },
 }
 
 impl Component {
@@ -192,6 +194,16 @@ impl Component {
             let mut h = Map::new();
             h.insert("action".into(), Value::String("show_text".into()));
             h.insert("value".into(), t.to_json());
+            m.insert("hover_event".into(), Value::Object(h));
+        }
+        if let Some(HoverEvent::ShowEntity { id, uuid, name }) = &st.hover_event {
+            let mut h = Map::new();
+            if let Some(n) = name {
+                h.insert("name".into(), n.to_json());
+            }
+            h.insert("action".into(), Value::String("show_entity".into()));
+            h.insert("id".into(), Value::String(id.clone()));
+            h.insert("uuid".into(), Value::Array(uuid.iter().map(|v| Value::from(*v)).collect()));
             m.insert("hover_event".into(), Value::Object(h));
         }
         if let Some(i) = &st.insertion {
@@ -331,6 +343,16 @@ impl Component {
             h.insert("value".into(), t.to_nbt());
             m.insert("hover_event".into(), Tag::Compound(h));
         }
+        if let Some(HoverEvent::ShowEntity { id, uuid, name }) = &st.hover_event {
+            let mut h = Compound::new();
+            if let Some(n) = name {
+                h.insert("name".into(), n.to_nbt());
+            }
+            h.insert("action".into(), Tag::String("show_entity".into()));
+            h.insert("id".into(), Tag::String(id.clone()));
+            h.insert("uuid".into(), Tag::IntArray(uuid.to_vec()));
+            m.insert("hover_event".into(), Tag::Compound(h));
+        }
         if let Some(i) = &st.insertion {
             m.insert("insertion".into(), Tag::String(i.clone()));
         }
@@ -407,6 +429,17 @@ impl Component {
                         && let Some(v) = h.get("value") {
                             style.hover_event = Some(HoverEvent::ShowText(Box::new(Component::from_nbt(v)?)));
                         }
+                if let Some(Tag::Compound(h)) = m.get("hover_event")
+                    && h.get("action").and_then(|v| v.as_str()) == Some("show_entity")
+                    && let (Some(Tag::String(id)), Some(Tag::IntArray(u))) = (h.get("id"), h.get("uuid"))
+                    && u.len() == 4
+                {
+                    let name = match h.get("name") {
+                        Some(n) => Some(Box::new(Component::from_nbt(n)?)),
+                        None => None,
+                    };
+                    style.hover_event = Some(HoverEvent::ShowEntity { id: id.clone(), uuid: [u[0], u[1], u[2], u[3]], name });
+                }
                 Component { content, style, extra: list("extra")? }
             }
             _ => return Err(ProtoError::Other("unsupported NBT type for component".into())),

@@ -51,6 +51,19 @@ pub struct SessionLog {
     pub raw_config: Vec<(i32, Vec<u8>)>,
 }
 
+/// Behaviour switches for [`Client::join_opts`]: compatibility tests that mimic other clients.
+#[derive(Clone, Debug, Default)]
+pub struct JoinOptions {
+    /// Answer `select_known_packs` with this list instead of echoing the request (`Some(vec![])`
+    /// = a client without the vanilla core pack, e.g. another version through a proxy).
+    pub known_packs: Option<Vec<config::KnownPack>>,
+    /// Serverbound custom payloads sent right after `client_information` (a Fabric client sends
+    /// `minecraft:brand` "fabric", `minecraft:register`, `c:version`, ...).
+    pub config_payloads: Vec<(String, Vec<u8>)>,
+    /// Raw serverbound configuration packets `(id, body)` sent after the payloads.
+    pub config_raw: Vec<(i32, Vec<u8>)>,
+}
+
 impl Client {
     pub fn connect(host: &str, port: u16) -> Result<Client> {
         let stream = TcpStream::connect((host, port)).map_err(io)?;
@@ -148,7 +161,12 @@ impl Client {
 
     /// Offline-mode login through configuration into play. Fills `log` along the way.
     pub fn join(host: &str, port: u16, name: &str, log: &mut SessionLog) -> Result<Client> {
-        Self::join_with(host, port, name, log, None)
+        Self::join_with(host, port, name, log, None, &JoinOptions::default())
+    }
+
+    /// [`join`](Self::join) with [`JoinOptions`].
+    pub fn join_opts(host: &str, port: u16, name: &str, log: &mut SessionLog, opts: &JoinOptions) -> Result<Client> {
+        Self::join_with(host, port, name, log, None, opts)
     }
 
     /// Like [`join`](Self::join) but completes an online-mode key exchange; `on_hash` receives the
@@ -160,7 +178,7 @@ impl Client {
         log: &mut SessionLog,
         on_hash: &mut dyn FnMut(&str),
     ) -> Result<Client> {
-        Self::join_with(host, port, name, log, Some(on_hash))
+        Self::join_with(host, port, name, log, Some(on_hash), &JoinOptions::default())
     }
 
     fn join_with(
@@ -169,6 +187,7 @@ impl Client {
         name: &str,
         log: &mut SessionLog,
         mut on_hash: Option<&mut dyn FnMut(&str)>,
+        opts: &JoinOptions,
     ) -> Result<Client> {
         let mut c = Client::connect(host, port)?;
         c.set_timeout(Some(Duration::from_secs(30)));
@@ -212,6 +231,15 @@ impl Client {
         c.send(&config::ClientInformationS {
             info: ClientInformation { view_distance: 8, allows_listing: true, ..Default::default() },
         })?;
+        for (channel, data) in &opts.config_payloads {
+            c.send(&config::CustomPayloadS { channel: channel.clone(), data: data.clone() })?;
+        }
+        for (id, body) in &opts.config_raw {
+            let mut payload = Vec::new();
+            crate::codec::WriteExt::put_varint(&mut payload, *id);
+            payload.extend_from_slice(body);
+            c.send_raw(&payload)?;
+        }
         loop {
             let (id, body) = c.recv()?.ok_or_else(|| ProtoError::Other("configuration timeout".into()))?;
             log.raw_config.push((id, body.clone()));
@@ -226,7 +254,8 @@ impl Client {
             log.bump("configuration", p.name());
             match p {
                 config::Clientbound::SelectKnownPacksC(k) => {
-                    c.send(&config::SelectKnownPacksS { packs: k.packs })?;
+                    let packs = opts.known_packs.clone().unwrap_or(k.packs);
+                    c.send(&config::SelectKnownPacksS { packs })?;
                 }
                 config::Clientbound::KeepAlive(k) => c.send(&config::KeepAliveS { id: k.id })?,
                 config::Clientbound::Ping(p) => c.send(&config::Pong { id: p.id })?,

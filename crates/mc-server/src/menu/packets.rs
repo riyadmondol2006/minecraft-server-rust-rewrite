@@ -92,7 +92,11 @@ pub fn handle(g: &mut Game, i: usize, packet: Sb) {
         }
         Sb::RecipeBookSeenRecipe(_) => tracing::debug!("unimplemented: recipe book display ids (seen recipe ignored)"),
         Sb::PlaceRecipe(_) => tracing::debug!("unimplemented: recipe book placement (place recipe ignored)"),
-        Sb::SelectTrade(_) => tracing::debug!("unimplemented: merchant menu (select trade ignored)"),
+        Sb::SelectTrade(t) => with_open_menu(g, i, |m, ctx, i| {
+            if matches!(m.kind, super::MenuKind::Merchant { .. }) {
+                super::merchant::select_trade(m, ctx, i, t.item);
+            }
+        }),
         Sb::SelectBundleItem(_) => tracing::debug!("unimplemented: bundle item selection"),
         Sb::SeenAdvancements(_) => tracing::debug!("unimplemented: advancement tabs"),
         Sb::EditBook(_) => tracing::debug!("unimplemented: book editing"),

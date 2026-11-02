@@ -234,6 +234,62 @@ pub fn clip(view: &dyn BlockView, from: Vec3, to: Vec3, block: ClipBlock, cctx: 
     })
 }
 
+/// vanilla `ClipContext.Fluid`
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClipFluid {
+    None,
+    SourceOnly,
+    Any,
+    Water,
+}
+
+/// vanilla `FluidState.getShape(level, pos)`: `box(0, 0, 0, 1, getHeight(level, pos), 1)`.
+/// (vanilla caches the shape per fluid state with the height of the first position it was
+/// computed for; mcrs uses the height at `pos`.)
+fn fluid_shape(view: &dyn BlockView, state: BlockState, pos: BlockPos) -> Option<Placed> {
+    let fs = crate::fluid::fluid_state(state);
+    if fs.is_empty() {
+        return None;
+    }
+    let above = crate::fluid::fluid_state(view.block(BlockPos::new(pos.x, pos.y + 1, pos.z)));
+    let h = if fs.kind.is_same(above.kind) { 1.0f32 } else { fs.own_height() };
+    let grid = super::shape::Grid::from_boxes([super::Aabb::new(0.0, 0.0, 0.0, 1.0, h as f64, 1.0)]);
+    Some(Placed { grid: super::shape::GridRef::Owned(std::sync::Arc::new(grid)), model_offset: [0.0; 3], pos: [pos.x as f64, pos.y as f64, pos.z as f64], is_full_block: false })
+}
+
+/// vanilla `BlockGetter.clip(new ClipContext(from, to, block, fluid, entity))`: per traversed
+/// block the nearer of the block-shape hit and the fluid-shape hit (the block wins ties).
+pub fn clip_fluid(view: &dyn BlockView, from: Vec3, to: Vec3, block: ClipBlock, fluid: ClipFluid, cctx: &CollisionContext) -> BlockHit {
+    let dist = |h: &Option<BlockHit>| {
+        h.map(|h| {
+            let (dx, dy, dz) = (h.location.x - from.x, h.location.y - from.y, h.location.z - from.z);
+            dx * dx + dy * dy + dz * dz
+        })
+        .unwrap_or(f64::MAX)
+    };
+    let hit = traverse_blocks(from, to, |pos| {
+        let state: BlockState = view.block(pos);
+        let shape = match block {
+            ClipBlock::Collider => view.collision_shape(state, pos, cctx),
+            ClipBlock::Outline => crate::block::shapes::outline_shape(state, pos),
+        };
+        let block_hit = clip_shape(&shape, from, to, pos);
+        let fs = crate::fluid::fluid_state(state);
+        let pick = match fluid {
+            ClipFluid::None => false,
+            ClipFluid::SourceOnly => fs.is_source(),
+            ClipFluid::Any => !fs.is_empty(),
+            ClipFluid::Water => fs.is_water(),
+        };
+        let fluid_hit = if pick { fluid_shape(view, state, pos).and_then(|s| clip_shape(&s, from, to, pos)) } else { None };
+        if dist(&block_hit) <= dist(&fluid_hit) { block_hit } else { fluid_hit }
+    });
+    hit.unwrap_or_else(|| {
+        let d = Vec3::new(from.x - to.x, from.y - to.y, from.z - to.z);
+        BlockHit { location: to, direction: Dir::approximate_nearest(d.x, d.y, d.z), pos: BlockPos::new(floor(to.x), floor(to.y), floor(to.z)), inside: false, miss: true }
+    })
+}
+
 /// Axis helper re-export for callers building boxes.
 pub fn axis_of(d: Dir) -> Axis {
     match d {

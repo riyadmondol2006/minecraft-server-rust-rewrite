@@ -433,6 +433,41 @@ impl NoiseChunkGenerator {
 
     /// vanilla `NoiseBasedChunkGenerator.getOrigin` (the `NoiseSpawnFinder` climate search over
     /// `spawn_target`, `ChunkPos.ZERO` without targets), memoized.
+    /// Place the configured feature `id` (`minecraft:oak`, `minecraft:huge_red_mushroom`, …) at
+    /// `origin` on a snapshot of a live level — `chunks` are the 3x3 chunks around the origin's
+    /// chunk, copied from the level by the caller — drawing from `rnd` (vanilla
+    /// `ConfiguredFeature.place` on a `ServerLevel`: saplings, mushrooms, fungi, bone meal).
+    /// Returns whether the feature placed, every write in order (the caller replays them on the
+    /// live level with their flags) and the block entities of the written positions afterwards.
+    #[allow(clippy::type_complexity)]
+    pub fn place_feature_live(
+        &self,
+        source: &dyn ResourceSource,
+        id: &str,
+        chunks: [&mut ProtoChunk; 9],
+        rnd: &mut dyn crate::random::Rng,
+        origin: (i32, i32, i32),
+    ) -> Result<(bool, Vec<crate::region::RegionWrite>, Vec<((i32, i32, i32), crate::proto::BlockEntity)>), DfError> {
+        let loader = Loader::new(source);
+        let fl = crate::feature::FeatureLoader::new(&loader, &self.core.biomes);
+        let feature = fl.feature(&serde_json::Value::String(id.to_owned()))?;
+        let mut region = crate::region::WorldGenRegion::new(&self.core, chunks);
+        region.write_log = Some(Vec::new());
+        region.live = true;
+        let placed = feature.place(&mut region, rnd, origin);
+        let writes = region.write_log.take().unwrap_or_default();
+        let mut bes = Vec::new();
+        for w in &writes {
+            if let crate::region::RegionWrite::Block { pos, .. } = w
+                && let Some(be) = region.block_entity_mut(pos.0, pos.1, pos.2)
+                && !bes.iter().any(|(p, _)| p == pos)
+            {
+                bes.push((*pos, be.clone()));
+            }
+        }
+        Ok((placed, writes, bes))
+    }
+
     pub fn spawn_origin(&self) -> ChunkPos {
         let c = &*self.core;
         *c.spawn_origin.get_or_init(|| crate::spawn::find_origin(&c.state.program, Some(&c.spawn_target)))
