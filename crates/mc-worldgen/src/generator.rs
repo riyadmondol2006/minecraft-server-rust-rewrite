@@ -34,6 +34,8 @@ pub const PARTIAL: &[(ChunkStatus, &str)] = &[
 /// Everything derived from data + seed; immutable and shareable across threads.
 /// A decoration centre and its 3x3 neighbourhood (z-major), taken out of the chunk map.
 type DecorationTask = ((i32, i32), Vec<ProtoChunk>);
+/// Generated chunks by chunk coordinates.
+pub type ChunkMap = std::collections::HashMap<(i32, i32), ProtoChunk>;
 
 pub struct GeneratorCore {
     pub dimension: String,
@@ -347,10 +349,13 @@ impl NoiseChunkGenerator {
     /// grown by one chunk at `terrain` status or later.
     ///
     /// The result equals decorating one chunk at a time in z-then-x order (the order the
-    /// differential oracle uses). Parallel waves: chunk `(x, z)` runs in wave `3z + x`; two chunks
-    /// of one wave are at least 3 chunks apart (disjoint 3x3 neighbourhoods), and every chunk that
-    /// precedes `(x, z)` in z-then-x order and shares a neighbourhood chunk with it (Chebyshev
-    /// distance <= 2) lies in an earlier wave.
+    /// differential oracle uses). Parallel waves: a chunk's wave is one more than the largest wave
+    /// of the chunks before it in z-then-x order that it depends on — those sharing a
+    /// neighbourhood chunk (Chebyshev distance <= 2) and, with structures, those placing a common
+    /// structure piece (pieces keep state across chunks, e.g. an adjusted height; see
+    /// `StructureHooks::referenced_starts`). Chunks
+    /// of one wave are independent, and every dependent predecessor ran in an earlier wave.
+    /// Without structures the waves are `3z + x`.
     pub fn decorate_area(
         &self,
         chunks: &mut std::collections::HashMap<(i32, i32), ProtoChunk>,
@@ -361,9 +366,9 @@ impl NoiseChunkGenerator {
         if x1 < x0 || z1 < z0 {
             return Ok(total);
         }
+        let waves = self.decoration_waves((x0, z0, x1, z1));
         let threads = threads.max(1);
-        for wave in 3 * z0 + x0..=3 * z1 + x1 {
-            let centers: Vec<(i32, i32)> = (z0..=z1).map(|z| (wave - 3 * z, z)).filter(|&(x, _)| (x0..=x1).contains(&x)).collect();
+        for centers in waves {
             let mut tasks: Vec<DecorationTask> = Vec::with_capacity(centers.len());
             for &(cx, cz) in &centers {
                 let mut nine = Vec::with_capacity(9);
@@ -442,10 +447,53 @@ impl NoiseChunkGenerator {
     /// FULL chunks it inspects itself (terrain + structures (if hooks are installed) + features,
     /// decorated in z-then-x order, `threads` workers for terrain). Returns the spawn block and
     /// the generated chunks (reusable by the caller).
-    pub fn initial_spawn(&self, threads: usize) -> ((i32, i32, i32), std::collections::HashMap<(i32, i32), ProtoChunk>) {
+    pub fn initial_spawn(&self, threads: usize) -> ((i32, i32, i32), ChunkMap) {
         let mut level = GeneratedSpawnLevel { g: self, chunks: Default::default(), decorated: Default::default(), threads };
         let spawn = crate::spawn::initial_spawn(self.spawn_origin(), &mut level);
         (spawn, level.chunks)
+    }
+
+    /// The parallel schedule of [`Self::decorate_area`]: chunk centres grouped by wave (see there).
+    pub fn decoration_waves(&self, (x0, z0, x1, z1): (i32, i32, i32, i32)) -> Vec<Vec<(i32, i32)>> {
+        let w = (x1 - x0 + 1) as usize;
+        let mut wave = vec![0usize; w * (z1 - z0 + 1) as usize];
+        let idx = |x: i32, z: i32| (z - z0) as usize * w + (x - x0) as usize;
+        let mut start_wave: std::collections::HashMap<(usize, i32, i32, i32), usize> = std::collections::HashMap::new();
+        let hooks = self.core.structure_hooks.as_deref();
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                let mut v = 0usize;
+                // predecessors in z-then-x order within Chebyshev distance 2
+                for dz in -2..=0 {
+                    for dx in -2..=2 {
+                        let (px, pz) = (x + dx, z + dz);
+                        if (dz == 0 && dx >= 0) || px < x0 || px > x1 || pz < z0 {
+                            continue;
+                        }
+                        v = v.max(wave[idx(px, pz)] + 1);
+                    }
+                }
+                let starts = hooks.map(|h| h.referenced_starts(ChunkPos::new(x, z))).unwrap_or_default();
+                for s in &starts {
+                    if let Some(&sw) = start_wave.get(s) {
+                        v = v.max(sw + 1);
+                    }
+                }
+                wave[idx(x, z)] = v;
+                for s in starts {
+                    let e = start_wave.entry(s).or_insert(v);
+                    *e = (*e).max(v);
+                }
+            }
+        }
+        let n = wave.iter().copied().max().map_or(0, |m| m + 1);
+        let mut out = vec![Vec::new(); n];
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                out[wave[idx(x, z)]].push((x, z));
+            }
+        }
+        out
     }
 
     /// Sample a named density function (registry id) at a block position, uncached.
@@ -495,7 +543,7 @@ impl NoiseChunkGenerator {
 /// neighbours decorated, like vanilla's `LIGHT` requirement `FEATURES` at radius 1).
 struct GeneratedSpawnLevel<'g> {
     g: &'g NoiseChunkGenerator,
-    chunks: std::collections::HashMap<(i32, i32), ProtoChunk>,
+    chunks: ChunkMap,
     decorated: std::collections::HashSet<(i32, i32)>,
     threads: usize,
 }

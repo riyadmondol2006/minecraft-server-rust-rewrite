@@ -6,7 +6,6 @@
 //! predicates equal the 26.3 block tags for every block state.
 
 #[path = "../examples/structure_common/mod.rs"]
-#[allow(dead_code)]
 mod structure_common;
 
 use mc_data::BlockState;

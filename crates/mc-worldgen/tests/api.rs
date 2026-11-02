@@ -115,3 +115,28 @@ fn base_height_matches_vanilla() {
         assert_eq!(n, 300);
     }
 }
+
+/// Without structures the dependency-aware decoration schedule is the `3z + x` wave schedule.
+#[test]
+fn decoration_waves_without_structures_are_3z_plus_x() {
+    let Some(g) = generated() else { return };
+    let src = DirSource::new(g);
+    let g = NoiseChunkGenerator::new(&src, "minecraft:overworld", 1, |_| Some(0)).unwrap();
+    let (x0, z0, x1, z1) = (-3, 5, 7, 11);
+    let waves = g.decoration_waves((x0, z0, x1, z1));
+    let mut expect: Vec<Vec<(i32, i32)>> = Vec::new();
+    for w in 3 * z0 + x0..=3 * z1 + x1 {
+        let c: Vec<(i32, i32)> = (z0..=z1).map(|z| (w - 3 * z, z)).filter(|&(x, _)| (x0..=x1).contains(&x)).collect();
+        if !c.is_empty() {
+            expect.push(c);
+        }
+    }
+    let mut got = waves.clone();
+    for w in &mut got {
+        w.sort_by_key(|&(x, z)| (z, x));
+    }
+    for w in &mut expect {
+        w.sort_by_key(|&(x, z)| (z, x));
+    }
+    assert_eq!(got, expect);
+}

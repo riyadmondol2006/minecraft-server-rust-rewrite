@@ -187,6 +187,32 @@ impl StructureHooks for StructureManager {
     fn beardifier(&self, pos: ChunkPos) -> Option<Arc<dyn crate::hooks::ContextSampler>> {
         self.beardifier_for(pos).map(|b| Arc::new(b) as Arc<dyn crate::hooks::ContextSampler>)
     }
+    fn referenced_starts(&self, chunk: ChunkPos) -> Vec<(usize, i32, i32, i32)> {
+        let refs = self.references_at(chunk);
+        let (x0, z0) = (chunk.x * 16, chunk.z * 16);
+        let mut out = Vec::new();
+        for (structure, sources) in refs.iter() {
+            // after-place steps that walk every piece of the start
+            let whole = matches!(self.g.reg.structures[*structure].kind, super::StructureKind::Mansion | super::StructureKind::DesertPyramid);
+            for c in sources {
+                for m in self.starts_at(*c).iter() {
+                    let st = m.lock().unwrap_or_else(|e| e.into_inner());
+                    if st.structure != *structure || !st.is_valid() {
+                        continue;
+                    }
+                    for (i, p) in st.pieces.iter().enumerate() {
+                        if p.frame.bb.intersects_xz(x0, z0, x0 + 15, z0 + 15) {
+                            out.push((*structure, c.x, c.z, if whole { -1 } else { i as i32 }));
+                            if whole {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
     fn step_structure_count(&self, step: usize) -> usize {
         self.g.reg.by_step.get(step).map_or(0, |v| v.len())
     }

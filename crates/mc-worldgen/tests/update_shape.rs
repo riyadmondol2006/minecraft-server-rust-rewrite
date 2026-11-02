@@ -8,7 +8,6 @@
 //! (they log `unimplemented: updateShape <Class>`) are counted separately.
 
 #[path = "../examples/common/features_common.rs"]
-#[allow(dead_code)]
 mod features_common;
 
 use std::collections::BTreeMap;
@@ -62,11 +61,11 @@ fn update_shape_matches_vanilla() {
         v
     };
     const REC: usize = 30;
-    assert!(data.len() % REC == 0 && data.len() / REC >= 20_000, "bad trial file ({} bytes)", data.len());
+    assert!(data.len().is_multiple_of(REC) && data.len() / REC >= 20_000, "bad trial file ({} bytes)", data.len());
     let (mut n, mut exact, mut skipped) = (0, 0, 0);
     let mut by_block: BTreeMap<String, (u32, u32)> = BTreeMap::new();
     let mut first = Vec::new();
-    for rec in data.chunks(REC) {
+    for rec in data.as_chunks::<REC>().0 {
         let (x, y, z) = (rd(rec, 0, 4) as i32, rd(rec, 4, 4) as i32, rd(rec, 8, 4) as i32);
         let s = BlockState(rd(rec, 12, 2) as u16);
         let d = Dir::ALL[rec[14] as usize];

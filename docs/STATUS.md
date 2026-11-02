@@ -419,15 +419,15 @@ snapshot: `run/gameplay-a/scripts/sync.sh`.)
   server **13.7 ms/tick** (idle 5.1 ms) with the same script; all 500 alive and the bait alive in
   both.
 
-**Not implemented (explicit; logged once where reachable)**: endermen, slimes/magma cubes (26.3
-`AbstractCubeMob`), villagers, iron golems and every other brain-based mob, drowned and zombie
-villagers (inert), the remaining mob types (inert, saved back unchanged); vehicles, riding and
-passengers (boats, minecarts, jockeys); mob item pickup; player bows/crossbows/tridents;
-spectral arrows and the potion contents of tipped arrows; AreaEffectCloud (creeper effect
-clouds); lightning (charged creepers only via NBT); other blocks' `onExplosionHit`/
-`onProjectileHit` reactions and `spawnAfterBreak` (ore xp, silverfish); enchantment effect
-components in combat (agent C's engine; neutral values); step sounds; water currents pushing
-non-living entities; entity portals.
+**Not implemented (explicit; logged once where reachable)**: (A2 has since added villagers,
+iron golems, zombie villagers, endermen, slimes/magma cubes, mob item pickup, minecarts +
+riding, bows — see Gameplay A2) drowned (inert), piglins/hoglins, wolves/cats and the remaining
+mob types (inert, saved back unchanged); boats, horses, jockeys; crossbows, tridents, thrown
+items (snowballs, eggs, ender pearls, potions); spectral arrows and the potion contents of tipped
+arrows; AreaEffectCloud (creeper effect clouds); lightning (charged creepers only via NBT); other
+blocks' `onExplosionHit`/`onProjectileHit` reactions and `spawnAfterBreak` (ore xp, silverfish);
+enchantment effect components in combat (agent C's engine; neutral values); step sounds; water
+currents pushing non-living entities; entity portals.
 
 **Known issues**: (resolved by A2) the earlier note that vanilla never ignites daylight-burning
 mobs under `/tick freeze` + `/tick step` was wrong: `tests/physics_diff.rs`
@@ -435,13 +435,17 @@ mobs under `/tick freeze` + `/tick step` was wrong: `tests/physics_diff.rs`
 Explosion victims are visited stored entities first, then players (vanilla: one section-ordered
 list) — only matters for level-random order when several victims die and drop loot.
 
-### Gameplay A2 — brain AI, villagers, golems, zombie villagers (agent A2)
+### Gameplay A2 — brain AI, villagers, golems, more mobs, minecarts & riding, bows (agent A2)
 Modules: `entity/ai/brain/` (Brain framework), `entity/poi.rs` (POI manager + storage),
 `entity/mobs/villager/` (Villager, data, gossip, trades, villager brain), `entity/mobs/golem.rs`,
-`entity/mobs/neutral.rs`, `entity/mobs/zombie_villager.rs` (+ `Variant::ZombieVillager` in A's
-`zombie.rs`), `entity/mobs/pickup.rs`, `entity/mobs/killed.rs`, `entity/spawn/util.rs`,
-`entity/living/sleep.rs`, `entity/dismount.rs`, `entity/riding.rs`. Tests: `tests/villager.rs`
-(opt-in, launches the official server; harness `tests/a2_common/`), unit tests in the modules.
+`entity/mobs/neutral.rs` (NeutralMob anger), `entity/mobs/zombie_villager.rs` (+
+`Variant::ZombieVillager` in `zombie.rs`), `entity/mobs/cube.rs` (slime, magma cube),
+`entity/mobs/enderman.rs`, `entity/mobs/pickup.rs`, `entity/mobs/killed.rs` (`killedEntity`),
+`entity/types/minecart.rs`, `entity/riding.rs`, `entity/projectiles.rs`, `entity/spawn/util.rs`,
+`entity/living/sleep.rs`, `entity/dismount.rs`. Tests (opt-in, launch the official server and/or
+mcrs; harness `tests/a2_common/`, run with `--ignored --test-threads=1`): `tests/villager.rs`,
+`tests/mobs_a2.rs`, `tests/vehicles.rs`, `tests/riding_e2e.rs`, `tests/villager_bench.rs`; unit
+tests in the modules.
 - ✅ Brain framework: memories with TTLs + NBT (`Brain.memories`), sensors with randomized
   periods, activities with requirements / erase-on-exit, priority-ordered behaviours in Java
   `HashMap` bucket order (Activity hash = `String.hashCode`), `OneShot`/`Gate`/`RunOne` with
@@ -451,27 +455,75 @@ Modules: `entity/ai/brain/` (Brain framework), `entity/poi.rs` (POI manager + st
 - ✅ Villagers: professions from job sites (acquire → walk → claim → profession), beds (home),
   meeting points, schedules (work / meet / rest / idle / play for babies), sleeping in beds,
   gossip (decay, transfer, reputation), food sharing / inventory, farmers (harvest, plant,
-  bonemeal; composting logged ❌), breeding, panic, golem summoning, trades generated from the
-  `trade_set` data with the per-world random sequences, restocking, levelling, special prices
-  **[diff-A2: `job_site_and_bed_claiming_match_vanilla` — profession, job site and home memories
-  and the librarian's generated offers identical to vanilla]**.
+  bonemeal), breeding, panic, golem summoning, trades generated from the `trade_set` data with the
+  per-world random sequences, restocking, levelling, special prices **[diff-A2:
+  `job_site_and_bed_claiming_match_vanilla` — profession, job-site and home memories and the
+  librarian's generated offers identical to vanilla]**.
 - ✅ Iron golems: vanilla goal set (melee with knock-up, move towards target, back to village,
   village stroll, offer flower, defend village vs. players with reputation ≤ −100, hurt-by,
   angry-at players, enemies), NeutralMob anger (`anger_end_time` / `angry_at`), iron-ingot repair,
-  crackiness sounds, spawn obstruction rule **[diff-A2: `villagers_summon_a_golem_that_kills_the_
-  zombie` — three villagers that slept summon a golem, which kills the zombie, in both servers]**.
-- ✅ Zombie villagers: random profession at construction, villager data/gossips/offers/xp,
+  crackiness sounds, spawn obstruction rule **[diff-A2:
+  `villagers_summon_a_golem_that_kills_the_zombie` — same outcome in both servers]**.
+- ✅ Zombie villagers: random profession at construction, villager data / gossips / offers / xp,
   golden-apple cure under weakness (strength, conversion time, iron bars / beds speed-up),
-  `finishConversion` (preserved bound items, reputation `ZOMBIE_VILLAGER_CURED`, nausea, level
+  `finishConversion` (preserved bound items, `ZOMBIE_VILLAGER_CURED` reputation, nausea, level
   events 1026 / 1027); villagers killed by any zombie on normal (50 %) / hard become zombie
-  villagers (`killedEntity` hook) **[diff-A2: `zombie_villager_infection_and_cure_match_vanilla`]**.
-- ✅ Mob item pickup (`Mob.wantsToPickUp/pickUpItem/equipItemIfPossible`, armour/weapon
-  comparison, drop chances, guaranteed drops); `Entity.killedEntity` (player `minecraft:killed`
-  stat, zombie conversions).
-- ❌ Merchant menu: C2's (request in Cross-team requests); trading is refused and logged.
-- ❌ Not yet: wandering traders, villager composting (26.3 compostable component), cartographer
-  trades with `minecraft:villager/variant` predicates (C's predicate engine), CURED_ZOMBIE_VILLAGER
-  advancement trigger.
+  villagers through the new `killedEntity` hook **[diff-A2:
+  `zombie_villager_infection_and_cure_match_vanilla`]**.
+- ✅ Slimes / magma cubes (26.3 `AbstractCubeMob`): sizes (health, speed, attack, armor, xp),
+  the cube move control (hops, aggressive jump delay), attack / random-direction / float /
+  keep-jumping goals, contact damage to players and pushing iron golems, splitting into 2–4
+  half-size cubes on death, spawn sizes, magma cube lava jumps **[diff-A2:
+  `cube_mob_sizes_and_splitting_match_vanilla` — attributes, health, children's state]**.
+- ✅ Endermen: stare aggression (`isLookingAtMe`, gaze-disguise heads), freeze when looked at,
+  random / towards-target teleports (`randomTeleport`, `#enderman_does_not_teleport_to`, not onto
+  water), projectile dodging (64 attempts, no damage), daylight and water teleports, water
+  sensitivity (drown damage in water / rain), block carrying (take / place goals, carried block
+  drops with a silk-touch axe), NeutralMob anger, attacking speed modifier, creepy / stared-at
+  flags **[diff-A2: `enderman_teleports_match_vanilla` — arrow dodge, water damage + teleport,
+  carried-block NBT]**.
+- ✅ Minecarts (26.3 default `OldMinecartBehavior`): rail following (straight, curves, slopes),
+  powered / unpowered powered rails (boost, halt, kick-start from a solid block), activator rails,
+  off-rail movement, water slowdown, minecart-minecart pushing, picking up mobs, damage and
+  breaking, rotation / flipping **[diff-A2: `minecart_track_matches_vanilla` — 60 ticks of
+  Pos / Motion across straight rails, a powered rail on a redstone block and a slope: 120 values,
+  0 mismatches]**.
+- ✅ Riding: `startRiding` / `stopRiding` / `ejectPassengers` for players and mobs,
+  `SetPassengers` sync (changes + tracking pairing), passengers tick after their vehicle
+  (`tickPassenger`, `positionRider` with the vanilla attachment points), players only turn while
+  riding, dismount by sneaking (minecart DismountHelper offsets), minecart pushes from the
+  rider's input (`getLastClientMoveIntent`) **[e2e-A2: `ride_a_minecart_end_to_end` — mount by
+  interact, forward input moves the cart, sneak dismount + teleport]**.
+- ✅ Bows: `BowItem.use` / `releaseUsing` (power curve, critical at full draw, `getProjectile`
+  order, `useAmmo` with infinity / infinite materials → intangible creative-only arrows,
+  durability, sound with the level random, `minecraft:used` stat) firing agent A's arrow
+  (`shoot_arrow_from_player` is the spawn API for other weapons) **[unit]** **[e2e-A2:
+  `shoot_a_bow_end_to_end`]**.
+- ✅ Mob item pickup (`wantsToPickUp/pickUpItem/equipItemIfPossible`, armour / weapon comparison,
+  drop chances, guaranteed drops, zombie glow-ink-sac / egg rules); `Entity.killedEntity`
+  (player `minecraft:killed` stat, zombie conversions).
+- ✅ Fixed (A's entities): block states in entity NBT (`FallingBlock.BlockState`,
+  `PrimedTnt.block_state`, `AbstractArrow.inBlockState`, `Enderman.carriedBlockState`,
+  `Minecart.DisplayState`) now use the 26.3 `BlockState.CODEC` (`"id"` string for default states,
+  else `{id, properties}`; `entity::persist::block_state_tag`), verified against the official
+  server; the old `{Name, Properties}` form is still read. The earlier Gameplay A note about
+  daylight burning under `/tick freeze` was wrong (see A's Known issues).
+- 📊 **[bench-A2]** `tests/villager_bench.rs`: 200 villagers with 40 job sites and 40 beds,
+  daytime, after a 30 s warm-up (this shared machine, test profile, mcrs `--threads 2`):
+  mcrs **9.10 ms/tick** (idle 1.00), official server **10.50 ms/tick** (idle 4.50). The cost
+  attributable to the villagers is higher in mcrs (+8.1 ms vs +6.0 ms): brain sensors / POI
+  queries are not optimized yet.
+- ❌ Not done: boats (needs `ServerboundMoveVehicle` / `PaddleBoat` in mc-protocol and the
+  vehicle-move validation), horses, jockeys; crossbows, tridents, thrown items, fishing bobbers;
+  drowned, piglins / hoglins, wolves / cats; lightning bolts, area-effect clouds, block reactions
+  to arrows / explosions; wandering traders; villager composting (26.3 compostable component);
+  cartographer trades with `minecraft:villager/variant` predicates (C's predicate engine);
+  merchant menu (C2's, requested); the `cured_zombie_villager` / `started_riding` advancement
+  triggers (C2); minecart variants (chest, furnace, hopper, TNT, command block, spawner) stay
+  inert.
+- Known issues: the opt-in differential tests are timing based (`tick step` + sleeps); on a
+  heavily loaded machine a run can show transient mismatches — rerun with
+  `--test-threads=1`.
 
 ### Gameplay C — items, inventories, crafting, recipes, loot, commands, advancements (agent C)
 Modules: `item/` (+`json_nbt`, `resources`), `menu/` (+`crafting`), `loot/`, `recipe/`, `predicate/`,
@@ -863,110 +915,101 @@ Code: `crates/mc-server/src/chunk/` (rules and determinism argument in `chunk/mo
   `use_shape_for_light_occlusion`) are listed under "Cross-team requests".
 
 ## World generation
-Crate `mc-worldgen` (details, reproduction steps and numbers in `crates/mc-worldgen/README.md`).
-- 🔬 RNGs (legacy LCG, Xoroshiro128++, positional factories, MD5/SHA-256 seeding) and all float
-  noises (Perlin, smeared Perlin, simplex, NoiseStack, NormalNoise incl. legacy nether, blended
-  fbm), point and volume paths — bit-exact vs Java test vectors (`tests/java_vectors.rs`).
-- 🔬 26.3 density-function engine: JSON via `ResourceSource` (data-pack overridable), vanilla
-  optimizer (reference inlining, cache dedupe, slice-uniform-axes), compiler and every sampler
-  with exact `sampleValue`/`sampleVolume` + cache-cell semantics. All router + aquifer functions of
-  overworld/nether/end bit-exact vs vanilla uncached sampling (`tests/density_diff.rs`).
-- 🔬 Biomes: multi-noise (ported `OverworldBiomeBuilder`, 7594 entries identical to vanilla;
-  nether preset; direct lists), End, fixed; R-tree incl. per-thread tie-breaking; chunk fill via
-  the volume path; `BiomeManager` zoom.
-- 🔬 Noise stage (aquifers, `doFill`, WG heightmaps), material system/surface (all 26.3 rules and
-  conditions, ore veins, eroded badlands, icebergs, clay bands), `getBaseHeight`.
-- 🔬 Differential test vs vanilla (own reflection oracle `crates/mc-worldgen/oracle/`, runs vanilla
-  `doCreateBiomes`/`doFill`/`buildSurface`): **1215 chunks noise+surface, 100.00000 % exact**
-  blocks + biomes + heightmaps (overworld 692 chunks/68.0 M blocks, nether 217, end 306; 3 seeds;
-  rare-biome regions, outer End islands, |x| up to 320 000) + 64 noise-only chunks; the public
-  `generate()` path is exact on the 959 campaign chunks (`tests/chunk_diff.rs`, `examples/diff.rs`).
-- 🔬 Carvers (cave, nether cave, canyon; `CarvingMask`, aquifer substance, grass/mycelium top
-  material, post-processing of carved fluids) inside the TERRAIN step: **1955/1955 chunks
-  100.00000 % exact** (overworld 1428, nether 233, end 294; blocks, biomes, all six heightmaps;
-  3 seeds) vs vanilla `generateCarvers` (reflection oracle) and the real-server terrain dumps
-  (`tests/chunk_diff.rs`).
-- 🔬 Features (`applyBiomeDecoration`: FeatureSorter, decoration/feature seeds, every placement
-  modifier and every feature type in the 26.3 data except `fossil`/`template`; trees with all
-  trunk/foliage/root placers and decorators, `updateLeaves`, `updateShapeAtEdge` +
-  `BlockState.updateShape`; sculk spreader; Java `HashSet<BlockPos>` order incl. tree bins).
-  Verified against the real server (`oracle/WgPipeline.java`: `DedicatedServer`,
-  `generate-structures=false`, fixed z-then-x decoration order) on 1784 chunks (seed 12345: every
-  overworld biome, 5 nether biomes, 6 End regions; seed 987654321: 48 more regions): **1781
-  chunks fully exact** (overworld 1389/1392, nether 160/160, end 232/232) — blocks, heightmaps, biomes, block entities incl. loot seeds / spawner
-  mobs / bees, entities (End crystals), scheduled block+fluid ticks, post-processing marks. The 3
-  other chunks differ only by a vanilla fossil (needs structure templates). `tests/features_diff.rs`
-  fails on any other difference (and when dumps are missing).
-- ✅ Deterministic parallel decoration: `decorate_area` runs mcrs's z-then-x order in waves
-  `t = 3z + x` (proved equivalent; verified bit-identical to the sequential order). Scheduling
-  rule for servers in the README ("Scheduling"). Throughput to `features` status, 8 threads on the
-  shared 16-core box: overworld 161 chunks/s end-to-end (terrain 313/s, decoration 240/s on one
-  thread, 407/s on 8), nether 483/s, end 2066/s; vanilla spent 20–35 ms per overworld chunk on
-  decoration in the oracle vs 4.2 ms here.
-- ✅ `NoiseChunkGenerator` implements `ChunkGenerator` (`Send + Sync`, tested); `implemented_stages` =
-  Empty, Biomes; `partial_stages` = Terrain (beardifier comes from the structure module) and
-  Features (fossil/template missing). Throughput (full generate, overworld): 98 chunks/s on 1
-  thread, 555 chunks/s on 8 threads; vanilla oracle noise+surface 17.4 ms/chunk vs 12.5 ms in Rust
-  (single thread). `StructureHooks` are called for starts/references, the beardifier
-  (`fill_noise`) and structure placement in decoration; with hooks installed, exactness of
-  structure-dependent output is the structure module's verification.
-- ❌ `fossil` and `template` features (desert well, sulfur spring, fossils: need the structure
-  module's `StructureTemplate` placement; log `unimplemented`, place nothing), `bonus_chest`
-  (spawn only), `updateShape` of blocks that never neighbour trees without structures (signs,
-  rails, stairs, walls, …; logged if reached), planted huge fungus (`destroyBlock` drops), lighting,
-  old-chunk blending, `BelowZeroRetrogen`, checkerboard biome source, spawn search
-  (`NoiseSpawnFinder`).
-- ✅ `FlatGenerator` FULL chunks now carry only the four final heightmaps (extractor review
-  request); all four still use a "not air" predicate (exact for solid layers, approximate for
-  water/leaves layers).
-- Known: vanilla itself is not deterministic at FEATURES (neighbour decoration order depends on
-  its scheduler; two official runs agreed on 99.803 %), so exactness is measured under a fixed
-  order. Equal-hash tie-breaks inside Java tree bins use `System.identityHashCode` (not
-  reproducible, none observed); a few features call `Math.sin/cos/pow/log` (Rust libm, ulp
-  differences possible, none observed). Biome R-tree ties depend on per-thread history in vanilla
-  too (seen once as a 1-biome difference when regions of two seeds ran in one test process).
-- Known: `pow`/`log` density functions (unused by vanilla data) call Rust libm; Java's intrinsics
-  may differ by 1 ulp before the float narrowing.
+Crate `mc-worldgen` (owner: worldgen; details, reproduction steps and numbers in
+`crates/mc-worldgen/README.md`, "Verification"). All verification is differential against the
+official 26.3 server; vanilla's own decoration order is scheduler-dependent, so full-pipeline
+comparisons use a fixed z-then-x order on both sides (`oracle/WgPipeline.java`).
+- 🔬 RNGs, all float noises, the 26.3 density-function engine, biomes (multi-noise incl. the 7594
+  overworld entries, nether, End, fixed), noise + aquifers, surface rules, carvers — unchanged and
+  bit-exact (Java vectors, density functions, 1215 noise+surface chunks, 1955 terrain+carver
+  chunks; `java_vectors`, `density_diff`, `climate`, `chunk_diff`).
+- 🔬 Features (`applyBiomeDecoration`, every feature type of the 26.3 data incl. `fossil`,
+  `template` (desert well, sulfur springs) and `bonus_chest`): **1880 / 1880 chunks fully exact**
+  vs the real server (`generate-structures=false`; seeds 12345 + 987654321, every biome, 3
+  dimensions, plus 6 template-feature regions): 172.0 M blocks, heightmaps, biomes, 518 block
+  entities, 391,512 entities + ticks + post-processing marks; 10 fossil/template placements
+  (`tests/features_diff.rs`). Fossils/templates reuse `structure::place::place_in_world` with
+  vanilla's `setRandom` semantics (`PlaceSettings::explicit_random`).
+- 🔬 Features + structures together (`generate-structures=true`, 31 regions in both seeds:
+  ancient cities, strongholds crossed by mineshafts, trial chambers, 4 village types incl. a
+  desert village next to a desert pyramid, monuments, mansion, outpost, igloo, temples, swamp
+  hut, ruins, shipwreck, buried treasure, camp, bastions, fortresses, nether fossil, end cities):
+  **1229 / 1229 chunks fully exact** — 114.6 M blocks, 1,738 block entities incl. loot seeds,
+  326,219 entities + ticks + post-processing marks (`tests/features_structures_diff.rs`). The
+  three residuals of the structures-only campaign (ancient-city sculk patch, mineshaft ×
+  stronghold corridor, village street × desert pyramid hay block) are exact here: they are
+  decoration-order effects of that scheduler-ordered world. Structure entities get vanilla's
+  placement rotation (yaw `% 360`, `rotate + (mirror − yRot)`, hanging-entity directions).
+- 🔬 `BlockState.updateShape`: one dispatch (`feature::shape::update_shape`) for features, trees
+  and templates, now covering 60+ vanilla classes (signs, banners, ladders, lanterns, bells,
+  beds, doors, gates, buttons/levers/grindstones, pressure plates, tripwire + hooks, redstone
+  wire, comparators, observers, scaffolding, campfires, cakes, stems, farmland, paths, fire,
+  speleothems, potent sulfur, brushable blocks, bubble columns, piston heads, every
+  waterlogged-only override, plus stairs/fences/bars/walls/chests). Vs vanilla's own
+  `updateShape` on a `ServerLevel`: **32,512 random trials, 32,047 exact, 465 differ only in the
+  7 unported classes, 0 elsewhere** (`tests/update_shape.rs`).
+- 🔬 World spawn API (`spawn`, `NoiseChunkGenerator::{spawn_origin, initial_spawn}`):
+  `NoiseSpawnFinder` (`getOrigin`) + `setInitialSpawn` spiral + `getSpawnPosInChunk`; vs the
+  level.dat spawn of 24 official worlds: **24 / 24 spawn columns exact, 21 / 24 fully exact**;
+  the 3 others differ only in y at a decoration-order-dependent chunk corner (seed 65536 gave two
+  different y in two official runs; for all three the spawn chunk generated by the official
+  server in the fixed order is block-identical to mcrs's) (`tests/spawn.rs`). Also exposed:
+  `spawn::level_respawn_pos`, `spawn::PlayerSpawnCandidates` (per-player spawn order).
+- 🔬 Bonus chest (`feature::f_bonus::place_bonus_chest` over a `BonusChestLevel` trait): vs
+  `BonusChestFeature` on the official `ServerLevel` with a seeded random, **5 / 5 placements
+  exact** (chest, torches, loot table + seed; `tests/bonus_chest.rs`).
+- 🔬 Exploration-map locate (`structure::locate::find_nearest_map_structure_with(..,
+  create_reference)`, `skipKnownStructures`; references persisted in the start NBT): **47 / 47
+  consecutive vanilla answers exact** (43 referencing; `tests/structure_locate_maps.rs`); plain
+  `/locate` 100 / 100 (`tests/structure_locate.rs`). `dimension_origin` placements now use the
+  real `getOrigin`.
+- 🔬 Flat worlds (`flat`): vanilla heightmap predicates (26.3 block tags; a data-less rule equal
+  to the tags for every state), `FlatSettings` (generator-settings / presets): **all 9 vanilla
+  presets, 1296 FULL chunks, blocks + 1,327,104 heightmap values exact** (`tests/flat.rs`).
+- ✅ Deterministic parallel decoration (`decorate_area`): waves by longest path over two
+  dependencies — shared 3x3 neighbourhood and, with structures, a shared structure piece (pieces
+  keep state, e.g. adjusted heights); verified bit-identical to the sequential z-then-x order
+  with and without structures (`examples/features_bench.rs`).
+- Performance, full pipeline to `features` status (terrain + carvers + structures + features),
+  48×48 chunks, 8 threads on the shared 16-core box (load ≈ 10 during the run): **overworld
+  219.5 chunks/s with structures** (259.9 without; terrain 322/s incl. starts/references/
+  Beardifier, decoration 840/s on 8 threads, 282/s on 1), **nether 867.7** (1,222 without),
+  **End main-island area 5,590** (7,074 without). Vanilla in the pipeline oracle spent 10–25 ms
+  per overworld chunk on decoration with structures.
+- ❌ Not implemented: flat-world decoration (`features`, `lakes`) and `structure_overrides`
+  (`FlatSettings::unimplemented()` reports them); `updateShape` of `NoteBlock`, `RepeaterBlock`
+  (lock), `NetherPortalBlock`, `ChorusPlant/FlowerBlock`, `PitcherCropBlock`,
+  `ConcretePowderBlock`, `CopperChestBlock` re-blocking (never reached by vanilla worldgen;
+  logged; gameplay behaviour for the server's block framework); FULL-status
+  `postProcessGeneration` (server); structure mobs' `finalizeSpawn`; planted huge fungus;
+  old-chunk blending, `BelowZeroRetrogen`, checkerboard biome source.
+- Known: vanilla is not deterministic at FEATURES (neighbour decoration order; two official runs
+  agree on ~99.8 % of blocks) — exactness is measured under a fixed order; the spawn y can
+  depend on it. Java tree-bin `identityHashCode` ties and libm `sin/cos/pow/log` ulp differences
+  (features, `NoiseSpawnFinder`) are possible, none observed. Biome R-tree ties depend on
+  per-thread history (vanilla too); the test harness computes biomes on one thread.
+- Oracle dumps the tests need are under `run/worldgen*/` (gitignored; listed with regeneration
+  commands in the README). New ones total ≈ 100 MB (gzip-compressed chunk files).
 
-### World generation — structures (structure agent, `mc-worldgen/src/structure`)
+### World generation — structures (`mc-worldgen/src/structure`)
 Details, reproduction and numbers: `crates/mc-worldgen/README.md` ("Structures").
-- 🔬 Structure sets and starts for every 26.3 structure: random-spread / concentric-ring /
-  dimension-origin placements (frequency reductions, exclusion zones, biome-directed rings),
-  `createStructures` / `createReferences`, all jigsaw structures (villages, outposts, bastions,
-  ancient cities, trail ruins, trial chambers, abandoned camps) and every hand-written layout
-  (stronghold, fortress, monument, mansion, mineshafts, temples, swamp hut, igloo, shipwrecks,
-  ocean ruins, ruined portals, buried treasure, end city, nether fossils). Verified against vanilla
-  `createStructures` for 3 seeds × 3 dimensions × 256×256 chunks: **7,110/7,110 starts and
-  191,057/191,057 pieces exact** (type, box, orientation, depth, every NBT field); 384 stronghold
-  ring positions exact (`tests/structure_starts.rs`).
-- 🔬 Beardifier wired into the density engine's `minecraft:beardifier` node: terrain next to
-  structures 100 % exact (578 chunks, 56.8 M blocks; `tests/structure_terrain.rs`).
-- 🔬 Placement through the features stage (`StructureHooks` → `StructureStart.placeInChunk`):
-  templates (`placeInWorld`: processors, waterlogging, block entities + loot seeds, entities,
-  `updateShapeAtEdge`, data markers, jigsaw final states), pool elements (single/legacy/list/
-  feature), every hand-written `postProcess` and `afterPlace`. Real-server comparison on a
-  structures-only world (28 structures, 2 seeds, 3 dimensions): **48,267,264 blocks, 190 differ**,
-  block entities incl. loot seeds 554/558 (`tests/structure_place.rs`). Known residuals: an ancient
-  city's `sculk_patch` feature pool element (179 blocks + 4 sculk sensors), one mineshaft corridor
-  crossing a stronghold (10 blocks, unexplained), one hay block where a village street overlaps a
-  desert pyramid (decoration order).
-- 🔬 `/locate structure` (`findNearestMapStructure`, `createReference = false`): 100/100 vanilla
-  answers (`tests/structure_locate.rs`).
-- 🔬 Chunk NBT: `StructureManager::chunk_structures_nbt` writes vanilla's `structures`
-  (`starts` + `References`, references in vanilla `LongOpenHashSet` order);
-  `load_chunk_structures` reads it back. All 7,110 vanilla starts of the campaign survive
-  load → save byte-for-byte (canonical NBT comparison, `tests/structure_starts.rs`).
-- ⚠️ Partial: entity NBT from structures is minimal (id, `Pos`, `PersistenceRequired`, template
-  entity tags); vanilla's `finalizeSpawn` randomisation (level random) and the allay count of
-  mansion markers are not reproduced. Template block-entity NBT is stored verbatim (vanilla
-  round-trips it through the block entity class). Desert pyramid/igloo/scattered heights read
-  `MOTION_BLOCKING_NO_LEAVES`, which depends on neighbour decoration order like in vanilla.
-- ❌ Not implemented: `createReference = true` locate bookkeeping (maps, eyes of ender:
-  `StructureStart.references`), template placement for the `fossil` / `template` features
-  (requested by the features agent), vanilla's FULL-status post-processing (features agent /
-  server; see cross-team requests).
+- 🔬 Structure sets and starts for every 26.3 structure (random-spread / concentric-ring /
+  dimension-origin placements, `createStructures` / `createReferences`, all jigsaw structures and
+  every hand-written layout): **7,110/7,110 starts and 191,057/191,057 pieces exact** for 3 seeds ×
+  3 dimensions × 256×256 chunks; 384 stronghold ring positions exact (`tests/structure_starts.rs`).
+- 🔬 Beardifier: terrain next to structures 100 % exact (578 chunks, 56.8 M blocks;
+  `tests/structure_terrain.rs`).
+- 🔬 Placement through the features stage: exact in the fixed-order full pipeline (above). The
+  structures-only real-server campaign (`tests/structure_place.rs`, vanilla scheduler order):
+  48,267,264 blocks, 190 differ (decoration order), block entities 554/558.
+- 🔬 Chunk NBT (`chunk_structures_nbt` / `load_chunk_structures`, incl. `references` written by
+  map locates): all 7,110 vanilla starts survive load → save byte-for-byte.
+- ⚠️ Partial: entity NBT from structures is minimal (id, `Pos`, `Rotation`, template entity tags);
+  `finalizeSpawn` (level random, equipment) and the mansion allay count are not reproduced;
+  end city sentry shulkers have no yaw (vanilla: unseeded random). Template block-entity NBT is
+  stored verbatim.
 - Performance: starts 11.5 s per 65,536 overworld chunks single-threaded (vanilla 14.3 s), 5 s on
-  8 threads; nether 1.3 s (vanilla 3.1 s); placement ≈ 1.2 ms/chunk.
+  8 threads; nether 1.3 s (vanilla 3.1 s).
 
 ## Storage & registries
 - ✅ `mc-registry`: retained ResourceSource/DirSource API, additive resource stacks,
@@ -1440,6 +1483,71 @@ Crate `mc-datafix` (new; API, coverage table, quirks and reproduction in `crates
   a private workspace (`run/datafix/ws`); the crate is not in the root member list yet
   (coordinator). Clippy clean (`--all-targets`).
 
+## Deployment
+🟡 Files: `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `deploy/install.sh`, `deploy/systemd/` (+ `user/`),
+`deploy/docker/`, `.github/workflows/ci.yml`, `deny.toml`, `rust-toolchain.toml` (1.99.1), `rustfmt.toml`, `README.md`,
+`LICENSE-MIT`, `LICENSE-APACHE`, `CONTRIBUTING.md`, `docs/deployment.md`. Nothing here edits a crate. Everything was
+verified on a **snapshot copy** of the tree (rsync to `/tmp`, no `reference/`, no `server.jar`), because the shared
+checkout changes underneath; snapshot 1 = tree at ~00:45, snapshot 2 = tree at commit a5d81c6 + working changes.
+- ✅ Release build `cargo build --release --locked -p mc-server -p mc-panel` (fat LTO, `-C strip=symbols`,
+  `--build-id=none`, `--remap-path-prefix` for workspace/cargo/rustup): ~5 min on 16 cores; `mcrs` 15 MB, `mcrs-panel`
+  17 MB. `mcrs --help` and a start with the repo's `server.jar` (flat world, port 25740): `Done (0.8s)`, TCP accepts,
+  SIGTERM saves and exits.
+- 🔬 **Reproducible**: SNAPSHOT2_REPRO
+- ✅ `deploy/install.sh`: run with `--prefix` (staged, non-root) into a directory *with spaces*: idempotent
+  (second run: `unchanged`/`kept`; changed units: `updated`), `--dry-run`, `--uninstall` (keeps state), `--uninstall
+  --purge --yes`, argument validation (spaces in `--state-dir`, `--user root`, `--purge` alone, non-root without
+  `--prefix`). shellcheck 0.11 clean. **Not run as root**: `useradd`, `chown`, `systemctl daemon-reload`,
+  `systemctl disable --now` and the interactive purge prompt are only exercised in `--dry-run` output.
+- ✅ systemd: `systemd-analyze verify` clean for `mcrs.service`, `mcrs.socket`, `mcrs-panel.service`, user
+  `mcrs-panel.service` (a deliberately broken unit is reported, so the check bites); offline exposure score
+  mcrs 1.4, mcrs-panel 1.7. **Run for real in my own systemd user manager** (system units cannot be started without
+  root) with paths rewritten by `install.sh --opt-dir/--state-dir`: (1) `mcrs.service` with the full sandbox
+  (ProtectSystem=strict, PrivateDevices, ProcSubset=pid, MemoryDenyWriteExecute, `@system-service ~@privileged`, no
+  capabilities): server starts, FIFO console (`mcrs.socket`) delivers commands, `kill -9` is restarted, `systemctl stop`
+  saves and exits 0, the FIFO is removed with the service; (2) user `mcrs-panel.service` with its sandbox: capabilities
+  `systemd_scope=true`, an mcrs instance created over the API with `memory_limit_mb=1024`, `cpu_quota_percent=200`,
+  `nice=5` ran in `app.slice/mcrs-smoke-….scope` with `memory.max=1073741824`, `cpu.max=200000 100000`, NoNewPrivs=1,
+  seccomp on, `mcrs:metrics` connected (TPS 20), graceful stop through the management protocol (exit 0).
+  Finding: `ProtectHome=yes` hides `/run/user/UID`, which breaks `systemd-run --user` (the user unit uses `read-only`).
+  **Not verified**: the *system* `mcrs-panel.service` as root. By cgroup-v2 migration rules the panel's per-instance
+  `systemd-run --user --scope` should be refused there, so the panel reports limits as unavailable (nice/affinity still
+  work); the unit documents this and the user unit is the supported way to get per-instance cgroup limits.
+- ✅🟡 Docker: **no Docker daemon on this machine; podman 6.1 (rootless) was used**: `podman build --format docker`
+  built the image (3 stages, 129 MB, ~7 min); `hadolint` clean. Ran it with `--read-only --cap-drop ALL
+  --security-opt no-new-privileges --memory 3g --cpus 3 --pids-limit 2048`: uid 10001, no `java`, no `*.jar` in the
+  image, `mcrs --help`, health → `healthy`, panel setup + login via the API, created and started an mcrs instance
+  inside the container (running, `mcrs:metrics` connected, game port published and accepting TCP), `podman stop`
+  saved the world through the management protocol (exit 0, 2.4 s); server mode (`MCRS_MODE=server`) refuses to run
+  without EULA and runs with `MCRS_EULA=true`, TCP healthcheck passes. `docker-compose.yml` parsed and run with
+  `podman-compose` (image swapped for the local build, ports remapped): panel healthy. **Not verified**: real
+  `docker compose`, `docker buildx`, the aarch64 image, the ghcr push/manifest jobs, BuildKit `--mount=type=cache`
+  (podman/buildah accepted it).
+- ✅🟡 CI (`.github/workflows/ci.yml`): `actionlint` 1.7.12 (with shellcheck) clean, YAML parses. **Never executed on
+  GitHub.** Jobs: rustfmt, clippy per crate (matrix from `cargo metadata`), tests, web typecheck+build, cargo-deny,
+  docker smoke; on `v*` tags reproducible release tarballs for x86_64 and aarch64 (native runners, `rust:1.99.1`
+  container, two builds compared), SHA256SUMS, provenance attestation, GitHub release, multi-arch ghcr image.
+  `cargo-deny` 0.20.2 run locally against `deny.toml`: advisories/bans/licenses/sources ok **with 4 documented
+  ignores** (RUSTSEC-2023-0071 `rsa` Marvin, no upstream fix; RUSTSEC-2026-0367/0368/0369 `zip` 2.6.1 in
+  mc-registry/mc-server — they only call `by_index`, never `extract`; see cross-team request).
+- 🟡 **What CI's test job really covers**: `cargo test --workspace --locked` in a tree *without* `reference/` and
+  `server.jar` (snapshot 1): **327 passed, 0 failed, 19 ignored**. Besides the 19 `#[ignore]`d tests (need Java /
+  server.jar / network), **tests in mc-server (e2e), mc-registry, mc-worldgen and mc-anvil print `skipping:`/`skipped:` (12 messages in this run: no
+server.jar, no reference data, no oracle dumps, no vanilla worlds) and pass without checking anything**. So the protocol e2e suite and every differential test against the official server are **not**
+  exercised by CI; the job summary lists them so a green check is not read as "verified against vanilla". Run them
+  locally with `server.jar` + `tools/extract-data.sh`.
+- ❌ Current red CI checks (found by running them on the snapshot, not fixed — other areas' crates): see the three
+  cross-team requests below (`rustfmt`, `clippy`, zip/rsa advisories).
+- Measured sizing/pre-generation numbers (release build, 16 cores): docs/deployment.md "Measured". 289 → 16 641 chunks:
+  5.0 → 349.8 CPU-seconds, peak RSS 127 → 327 MiB; a clean shutdown after a 16 641-chunk pregen took 87 s.
+- Side effect to know about: adding `rust-toolchain.toml` made rustup install a second copy of rustc 1.99.1
+  (`~/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu`, 1.5 GB) next to `stable`. Delete the file if disk is more
+  important than a pin.
+- Known gaps: no aarch64 build was run (CI does it natively); binary reproducibility was only tested on one machine
+  and one glibc/toolchain; the install/units were not run as root; no TLS-terminating proxy was tested (nginx/Caddy
+  snippets in docs/deployment.md are untested); the panel's HTTP/2 CSRF problem below makes direct browser access over
+  TLS unusable until fixed (reverse proxy with HTTP/1.1 upstream works by design, verified only with curl --http1.1).
+
 ## Cross-team requests
 (append-only: `- [from area → to area] request`)
 - [coordinator → server, panel] Built-in skin restoring (docs/skins.md): integrate `mc-skins` into mc-server (login hook, /skin, refresh sequence, `mcrs:skins/*` RPC) and add the panel "Skins" page with on/off switch. Scheduled as a follow-up once the current server and panel tasks finish.
@@ -1576,6 +1684,13 @@ Crate `mc-datafix` (new; API, coverage table, quirks and reproduction in `crates
 - [gameplay-A → all] No edits to other agents' files in this session. New test files: `tests/physics_diff.rs`, `tests/mob_bench.rs` (both opt-in, `--ignored`); `tests/combat.rs` extended (creeper, skeleton, TNT). `entity::persist` test now uses `minecraft:warden` as its inert example (zombies are simulated) + a zombie round-trip test.
 - [panel → coordinator] Done: player-management GUI and Skins page (requests above from coordinator/skins/skins-int → panel). Uses `mcrs:players/*`, `mcrs:notification/players/updated`, `mcrs:skins/*` exactly as implemented; nothing new needed from mc-server. Nice-to-have for the server: ender chest in `mcrs:players/details`, cross-dimension teleport (both currently surfaced to users as "not implemented yet").
 
+- [worldgen → server] World spawn: replace the dry-land spiral with `NoiseChunkGenerator::initial_spawn(threads)` (generates the FULL chunks it inspects; verified 24/24 columns vs level.dat) or, over your own FULL chunks, `spawn::initial_spawn(gen.spawn_origin(), &mut impl spawn::SpawnLevel)`. Per-player spawn: `spawn::PlayerSpawnCandidates::new(spawn_xz, respawn_radius, |n| random.next_int(n))` + `spawn::level_respawn_pos` + your player-collision check (vanilla `PlayerSpawnFinder`). Bonus chest (`generate-bonus-chest`): `feature::f_bonus::place_bonus_chest(&mut impl BonusChestLevel, level_random, spawn)` after the spawn search.
+- [worldgen → server] Flat worlds: build `FlatGenerator` via `flat::FlatSettings::parse(generator-settings json)` (or `FlatSettings::preset`) `.generator(min_y, height, biome_id)`, call `flat::install_heightmap_tags(&source)` once (data-pack tags), and log `FlatSettings::unimplemented()` (flat decoration/lakes/structures). The `FlatGenerator { .. }` struct literal you use still works.
+- [worldgen → server] Exploration maps / eyes of ender: `structure::locate::find_nearest_map_structure_with(&manager, &manager.g.structure_set("#minecraft:on_ocean_monument_maps")?, pos, radius, skip_known_structures)`; with `true` the start gets a reference — save the start chunk's `chunk_structures_nbt` afterwards. Eyes of ender: `#minecraft:eye_of_ender_located`, radius 100, `false`.
+- [worldgen → server] Decoration scheduling with structures: chunks placing a common structure piece must also be decorated in z-then-x order, never concurrently (pieces keep state such as adjusted heights). `decorate_area` / `decoration_waves` handle it; on-demand schedulers can use `StructureHooks::referenced_starts(chunk)` as the extra conflict key. A chunk must be decorated only once per structure manager (starts are mutated by placement).
+- [worldgen → server block framework] `mc_worldgen::feature::shape::update_shape(region, state, pos, dir, neighbour_pos, neighbour_state)` covers 60+ vanilla `updateShape` classes (verified on 32,512 trials vs vanilla's `ServerLevel`); reuse it for FULL-status `postProcessGeneration`. Not ported (gameplay): `NoteBlock`, `RepeaterBlock` lock, `NetherPortalBlock`, chorus plant/flower, `PitcherCropBlock`, `ConcretePowderBlock`, `CopperChestBlock` re-blocking.
+- [worldgen] Resolved: [worldgen-features → structure] template placement for `fossil`/`template` features (done in `feature::f_template`, verified); [extractor review → worldgen] FlatGenerator heightmaps (vanilla predicates per type, verified on all 9 presets); [server → worldgen] carvers/features/structures/spawn search (all available, see World generation).
+
 ## Known issues
 - ~~[review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`~~ **Resolved** (storage fix): `players/data/<uuid>.dat`, see storage-review.md C1.
 - ~~[review-storage, critical] mc-anvil `atomic_write` fixed temp name~~ **Resolved** (storage fix): unique temp names + stale-temp cleanup, see storage-review.md C2.
@@ -1586,3 +1701,17 @@ Crate `mc-datafix` (new; API, coverage table, quirks and reproduction in `crates
 - [gameplay-C2 → B] Hopper transfer, dispenser/dropper behaviours, crafter crafting and shulker lid animation are still missing; the block entities (`menu/container.rs`, `menu/crafter.rs`) keep the items, menus and comparator output. Call `crate::advancement::triggers::crafter_recipe_crafted(ctx, player, recipe_id, &items)` for players near a crafter that crafts.
 - [gameplay-A2 (brain AI/villagers/vehicles) → architect, B, D] Small additive hooks (please keep): `game/level.rs`: field `Level.poi: crate::entity::poi::PoiManager` (+ `poi: Default::default()` in `Level::new`), first line of `Level::evict` → `crate::entity::poi::on_chunks_unloaded(self, victims)`; `game/mod.rs`: `crate::entity::poi::on_chunk_loaded(..)` right after `activate_chunk` in `on_chunk_loaded`, `crate::entity::poi::save_all(l, flush)` after each `save_chunks` in `save_all`; `block/update.rs` `set_block_limit`: the old "POI storage is not maintained" comment is now `crate::entity::poi::on_block_state_change(self.level, pos, old, new)` (vanilla `updatePOIOnBlockStateChange`). POI data lives in `<dimension>/poi/` (vanilla layout, mc-anvil codec), written by a background writer thread.
 - [gameplay-A2 → gameplay-C2] **Merchant menu** (vanilla `MerchantMenu`/`MerchantContainer`/`MerchantResultSlot`): villagers are simulated now (`entity/mobs/villager/`), offers are generated from `trade_set` data with the per-world random sequences (verified identical to vanilla in `tests/villager.rs`). The menu is yours; the merchant side is ready: `villager::with_villager(ctx, villager_entity_id, |v, base, ctx| …)` gives `&mut Villager`; `v.offers(base, ctx)` (lazy `getOffers`), `v.set_trading_player(base, ctx, None)` when the menu closes (vanilla `removed` → `setTradingPlayer(null)`), `v.notify_trade(base, ctx, offer_index)` after a result is taken (uses, xp, level-up timer, regeneration, xp orbs), `v.notify_trade_updated(base, ctx, &stack)` on result-slot changes, `v.data.level`, `v.villager_xp`, `v.can_restock()`-style flags via `trades::merchant_offers_packet(container_id, offers, level, xp, show_progress, can_restock, reg)` (vanilla `ClientboundMerchantOffersPacket` body); `MerchantOffers::recipe_for(a, b, selected)`, `MerchantOffer::satisfied_by(a, b)` / `take(&mut a, &mut b)` / `assemble()`. `villager::open_trading_screen(v, base, ctx, player)` is the seam called by `Villager.mobInteract` after `startTrading` (special prices + trading player already set): it currently logs `unimplemented: merchant menu` and clears the trading player. Please replace its body with opening your menu (title = the villager's display name, `OpenScreen` type `minecraft:merchant`, then the offers packet), and route `SelectTrade` to `MerchantMenu.setSelectionHint/tryMoveItems`.
+- [gameplay-A2 → core, C2, B, protocol] Small additive hooks (please keep): `game/tick.rs`
+  `tick_entities`: passengers skip the main loop (`entity::riding::ticks_as_passenger`) and tick
+  after their vehicle (`entity::riding::tick_passengers`) — vanilla `tickNonPassenger` /
+  `tickPassenger`; `game/handlers.rs` `PlayerInput`: `p.combat.last_input = inp.flags` (vanilla
+  `setLastClientInput`, used by minecart pushes); `item/use_item.rs`: `item_use` routes
+  `BowItem` to `entity::projectiles::bow_use`, `release` now gets the hand and routes `BowItem`
+  to `entity::projectiles::bow_release` (the bow entry left the "unimplemented" list).
+  Notes: `block_entity::state_to_nbt/state_from_nbt` write the pre-26.3 `{Name, Properties}`
+  form — 26.3's `BlockState.CODEC` is `"id"` for default states else `{id, properties}`
+  (`entity::persist::block_state_tag/block_state_from_tag`, verified against the official
+  server); entities no longer use the old helpers. Boats need `ServerboundMoveVehicle`,
+  `ServerboundPaddleBoat` and `ClientboundMoveVehicle` in mc-protocol. C2: the
+  `cured_zombie_villager` trigger has a natural call site in
+  `entity::mobs::zombie_villager::finish_conversion` (player + villager known there).

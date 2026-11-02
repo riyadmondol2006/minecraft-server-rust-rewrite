@@ -385,14 +385,17 @@ ms/chunk. Placement (all structure steps of a chunk) ≈ 1.2 ms/chunk in the end
   radius 1). Two decorations whose neighbourhoods overlap (Chebyshev distance <= 2) must not
   run concurrently, and their **order changes the result** (vanilla itself is not deterministic
   here: two official runs of one seed agree on only ~99.8 % of blocks).
-* mcrs's deterministic order is **z-then-x**: chunk (x, z) is decorated after every chunk
-  (x', z') with z' < z, or z' == z and x' < x, that it conflicts with. `decorate_area` executes
-  this order in parallel waves `t = 3z + x` (chunks of one wave are >= 3 apart; every conflicting
-  predecessor is in an earlier wave), and its output is verified identical to the sequential
-  order (`examples/features_bench.rs` hashes blocks, ticks, post-processing and block entities
-  of both runs). A server that generates on demand must apply the same rule to the chunks it
-  decorates: never decorate a chunk while an overlapping one is in progress, and prefer the
-  z-then-x order when several are ready.
+* mcrs's deterministic order is **z-then-x**. `decorate_area` runs it in parallel waves: a
+  chunk's wave is one more than the largest wave of its z-then-x predecessors it depends on —
+  those within Chebyshev distance 2 (shared neighbourhood; this alone gives the waves `3z + x`)
+  and, with structures, those placing a common structure piece (`StructureHooks::
+  referenced_starts`): pieces keep state across chunks (scattered-feature and shipwreck height
+  adjustment, buried-treasure position, placed-spawner flags), so their placement order matters
+  like vanilla's. Chunks of one wave are independent; the output is verified identical to the
+  sequential order with and without structures (`examples/features_bench.rs` hashes blocks,
+  ticks, post-processing and block entities of both runs). A server that generates on demand
+  must apply the same rules: never decorate two dependent chunks at the same time, prefer the
+  z-then-x order, and decorate every chunk once per structure manager (placement mutates starts).
 
 ## Performance
 
@@ -403,18 +406,23 @@ ms/chunk. Placement (all structure steps of a chunk) ≈ 1.2 ms/chunk in the end
 |---|---|---|
 | overworld | 98 chunks/s | 555 chunks/s |
 
-Full generation to `features` status (terrain + carvers + decoration),
-`cargo run -p mc-worldgen --release --example features_bench -- --size 24 --threads 8` on the
-same machine (shared with other jobs, load ~14 on 16 cores during the run):
+Full generation to `features` status (terrain + carvers + structures + decoration),
+`cargo run -p mc-worldgen --release --example features_bench -- --dim <dim> --size 48 --threads 8
+[--structures]`, 2304 chunks, shared 16-core box (load ≈ 10 from other jobs during the run):
 
-| | terrain (8 threads) | decoration 1 thread | decoration 8 threads | end-to-end, 8 threads |
+| 8 threads | terrain (incl. starts, references, Beardifier) | decoration 1 thread | decoration 8 threads | end-to-end |
 |---|---|---|---|---|
-| overworld (576 chunks) | 313 chunks/s | 240 chunks/s | 407 chunks/s | **161 chunks/s** |
-| nether (256) | 689 chunks/s | 1018 chunks/s | 4263 chunks/s | 483 chunks/s |
-| end (256) | 3073 chunks/s | 2243 chunks/s | 13867 chunks/s | 2066 chunks/s |
+| overworld + structures | 322 chunks/s | 282 chunks/s | 840 chunks/s | **219.5 chunks/s** |
+| overworld, no structures | 389 chunks/s | 276 chunks/s | 947 chunks/s | 259.9 chunks/s |
+| nether + structures | 1386 chunks/s | 1390 chunks/s | 2705 chunks/s | **867.7 chunks/s** |
+| nether, no structures | 1646 chunks/s | 1851 chunks/s | 6288 chunks/s | 1222 chunks/s |
+| End (main island area) + structures | 6831 chunks/s | 15603 chunks/s | 49957 chunks/s | **5590 chunks/s** |
+| End, no structures | 8913 chunks/s | 18736 chunks/s | 50956 chunks/s | 7074 chunks/s |
+
+(The End box around the origin has no end cities; outer-island regions are slower.)
 
 For comparison, the vanilla server in the pipeline oracle spent 20–35 ms per overworld chunk on
-decoration (4.2 ms in mcrs single-threaded). Decoration parallelism is limited by the wave
+decoration without structures and 10–25 ms with structures (≈ 3.5 ms in mcrs single-threaded). Decoration parallelism is limited by the wave
 structure (about a third of a row per wave).
 
 Per overworld chunk: noise 7.7 ms (final density volume 4.5 ms, aquifer 1.5 ms), surface

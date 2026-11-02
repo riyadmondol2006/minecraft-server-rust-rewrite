@@ -3,7 +3,6 @@
 //! (chunk coordinates; uses `MCRS_WG_LOG_TEMPLATES`).
 
 #[path = "common/features_common.rs"]
-#[allow(dead_code)]
 mod features_common;
 
 use std::collections::HashMap;

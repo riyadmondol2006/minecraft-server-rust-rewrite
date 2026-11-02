@@ -34,4 +34,11 @@ pub trait StructureHooks: Send + Sync {
     /// region's centre chunk (vanilla `startsForStructure(...).forEach(start.placeInChunk(...))`).
     /// The generator seeds `random` with `set_feature_seed(decoration_seed, index, step)` first.
     fn place_structure(&self, step: usize, index: usize, region: &mut WorldGenRegion, random: &mut WorldgenRandom, writable: BoundingBox);
+    /// The structure pieces decorating `chunk` places (and may mutate: some pieces keep state
+    /// such as an adjusted height), as `(structure, start chunk x, start chunk z, piece index or
+    /// -1 for the whole start)`. Two chunks sharing a key must be decorated in a fixed order
+    /// (`decorate_area` schedules them so).
+    fn referenced_starts(&self, _chunk: ChunkPos) -> Vec<(usize, i32, i32, i32)> {
+        Vec::new()
+    }
 }

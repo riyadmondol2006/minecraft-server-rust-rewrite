@@ -3,7 +3,6 @@
 //! Scans `<region>/features/c.X.Z.nbt` and prints the region and count (first position) per match.
 
 #[path = "common/features_common.rs"]
-#[allow(dead_code)]
 mod features_common;
 
 fn main() {

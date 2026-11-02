@@ -11,7 +11,6 @@
 //! `features_structures_diff`.
 
 #[path = "../examples/common/features_common.rs"]
-#[allow(dead_code)]
 mod features_common;
 
 use std::path::{Path, PathBuf};

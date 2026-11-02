@@ -123,6 +123,12 @@ public class WgPipeline {
             System.out.println("ok");
         } finally {
             server.halt(true);
+            // the temporary world (dumps are written elsewhere)
+            try (var walk = Files.walk(work)) {
+                walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            } catch (Exception e) {
+                System.err.println("could not delete " + work + ": " + e);
+            }
         }
         System.exit(0);
     }

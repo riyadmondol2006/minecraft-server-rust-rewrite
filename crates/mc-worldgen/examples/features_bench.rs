@@ -93,8 +93,18 @@ fn main() {
     let mut runs = Vec::new();
     for th in [1usize, threads] {
         let mut map: HashMap<(i32, i32), ProtoChunk> = base.iter().map(|(k, v)| (*k, v.clone())).collect();
+        // structure starts keep state that decoration mutates (vanilla decorates a chunk once):
+        // every run gets a fresh generator with unplaced starts
+        let gd = if structures { features_common::pipeline_generator(&src, &dim, seed, true) } else { g.clone() };
+        // starts/references of the fresh manager (a server computes them at structure_starts /
+        // structure_references, before terrain); not part of the decoration timing
         let t = Instant::now();
-        let st = g.decorate_area(&mut map, (x0, z0, x1, z1), th).expect("decorate_area");
+        let waves = gd.decoration_waves((x0, z0, x1, z1));
+        if th == 1 {
+            println!("schedule: {} waves for {} chunks ({:.2}s incl. structure starts/references)", waves.len(), n, t.elapsed().as_secs_f64());
+        }
+        let t = Instant::now();
+        let st = gd.decorate_area(&mut map, (x0, z0, x1, z1), th).expect("decorate_area");
         let dt = t.elapsed().as_secs_f64();
         println!(
             "decoration ({} chunks, {th} threads): {:.2}s = {:.1} chunks/s (far reads {} writes {}, unimplemented placements {})",

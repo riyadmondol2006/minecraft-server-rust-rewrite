@@ -2,7 +2,6 @@
 //! `cargo run -p mc-worldgen --release --example dump_column -- <c.X.Z.nbt> <x> <z> <y0> <y1>`
 
 #[path = "common/features_common.rs"]
-#[allow(dead_code)]
 mod features_common;
 
 fn main() {

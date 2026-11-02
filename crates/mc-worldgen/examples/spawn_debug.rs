@@ -2,7 +2,6 @@
 //! `cargo run -p mc-worldgen --release --example spawn_debug -- <seed> <vanilla world dir>`
 
 #[path = "common/features_common.rs"]
-#[allow(dead_code)]
 mod features_common;
 mod structure_common;
 

@@ -198,6 +198,41 @@ by join order (mcrs ticks players first); chunk loading completes asynchronously
   everything else uses the entity's own random (`LivingState::random`, `ArrowEntity::random`),
   in vanilla's draw order (short-circuit evaluation is kept).
 
+### Brains, villagers, more mobs, vehicles (A2)
+- Brain mobs (`entity::ai::brain`): the mob holds a `BrainState` (memories with TTLs, activity
+  state, schedule) and a `Brain<T>` (sensors + behaviours) that is taken out during its tick like
+  a goal selector; `BrainMob` adds `make_brain` / `after_brain_made`. Behaviours are `Behavior<T>`
+  (`OneShot` closures with memory conditions, `Timed` tasks with `start/tick/can_still_use/
+  stop`, `Gate`/`RunOne` with `ShufflingList`); per priority they run in Java `HashMap` bucket
+  order of their activity names. Another mob's brain is reached with `brain::with_other` /
+  `read_other` (downcast through the store). Navigation paths are stored by serial
+  (`Navigation::path_serial`) so the `PATH` memory can be shared with other mobs' behaviours.
+- POIs: `Level.poi` (`entity::poi::PoiManager`) mirrors vanilla's `PoiManager` (sections keyed
+  like a Java `HashSet`, tickets, `sectionsToVillage`); hooks: chunk load (consistency check),
+  block-state change (`updatePOIOnBlockStateChange`), save / unload; a writer thread stores
+  `<dimension>/poi/`.
+- Hooks every mob type can implement (`MobLike`, forwarded by `impl_mob_logic!`):
+  `construct_random` (constructor random draws before the yaw), `tick_move_control` (custom move
+  controls: cube mobs), `custom_jump_from_ground` / `custom_jump_in_lava`, `player_touch`,
+  `pushed_by` / `on_push` (doPush both ways), `on_death_removal` (remove(KILLED): slime splits),
+  `before_ai_step`, `after_set_target` (vanilla setTarget overrides that run on every call),
+  `hurt_override` (hurtServer overrides; call `living::hurt::hurt_server` for `super`),
+  `is_sensitive_to_water`, `spawn_obstruction`, `target_filter` (selectors that need the mob, via
+  `NearestAttackableTargetGoal::with_mob_filter`), pickup (`wants_to_pick_up`, `can_hold_item`,
+  `pick_up_item`, `preferred_weapon_tag`, `can_use_slot`), `baby_voice_base`.
+- `killedEntity`: `living::hurt::die` asks `mobs::killed::killed_entity(ctx, killer, victim,
+  victim_logic)`; a mob that kills in melee is mid-tick, so it lends its random around the
+  attack (`killed::begin` / `end`). Players get the `minecraft:killed` stat; zombies convert
+  villagers.
+- NeutralMob anger (`mobs::neutral`): `Anger` (end time + target UUID), `update_persistent_anger`,
+  `ResetUniversalAngerTargetGoal`; used by iron golems and endermen.
+- Riding (`entity::riding`): entity riders use `EntityBase::vehicle/passengers`, players
+  `PlayerCombat::vehicle`; the entity tick loop skips passengers and ticks them after their
+  vehicle (`tick_passengers` = `tickPassenger` + `positionRider`); every change sends
+  `SetPassengers`, and tracking pairing includes it. Minecarts are `types::minecart` (old
+  behaviour); boats are not implemented.
+- Entity NBT block states use the 26.3 `BlockState.CODEC` (`persist::block_state_tag`).
+
 ### Items and components
 - `item::ItemStack { item, count, added, removed }`; component values are kept in their
   **persistent NBT form** (lossless save of vanilla-written components); conversion to/from the
@@ -342,3 +377,10 @@ in `item/hash.rs`). Round-trip tests against vanilla NBT/network bytes are manda
 - New vanilla data the code needs comes from the jar: `crates/mc-server/tools/gameplay_dump.sh`
   regenerates `block/classes.rs` (class chains, block items, movement constants, interaction and
   place sounds, standing/wall items).
+- Agent A2's server-level tests (`--ignored --test-threads=1`, ports 25800–25819, temp worlds in
+  `run/gameplay-a2/`, shared harness `tests/a2_common/`): `tests/villager.rs` (job sites, beds,
+  generated trades, golem summoning, zombie villager infection / cure vs the official server),
+  `tests/mobs_a2.rs` (slime / magma cube sizes and splitting, endermen; `a2_probe` runs ad-hoc
+  console scripts on either server via `A2_PROBE`), `tests/vehicles.rs` (tick-stepped minecart
+  track), `tests/riding_e2e.rs` (riding and bows with the protocol client),
+  `tests/villager_bench.rs` (MSPT, 200 villagers).
