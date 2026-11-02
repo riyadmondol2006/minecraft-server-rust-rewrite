@@ -4,19 +4,27 @@
 //! unit struct, and add `(class name, &STATIC)` to [`bindings`]; every block whose class chain
 //! contains that class (and no more specific bound class) gets the behaviour.
 
+pub mod bed;
 pub mod campfire;
 pub mod candle;
 pub mod cauldron;
 pub mod chest;
 pub mod connect;
 pub mod copper;
+pub mod coral;
 pub mod double_plant;
+pub mod farmland;
 pub mod fire;
+pub mod frozen;
+pub mod growing;
 pub mod gravity;
+pub mod heads;
+pub mod leaves;
 pub mod lever;
 pub mod openable;
 pub mod portal;
 pub mod sign;
+pub mod simple;
 pub mod spreading;
 pub mod vegetation;
 
@@ -44,8 +52,9 @@ pub static DEFAULT: Plain = Plain;
 
 /// Vanilla class → behaviour. Most specific class wins (see `registry`).
 pub fn bindings() -> Vec<(&'static str, &'static dyn BlockBehaviour)> {
-    vec![
-        ("FallingBlock", &gravity::FALLING),
+    // the first entry fixes the element type of the literal (trait objects)
+    let mut v: Vec<(&'static str, &'static dyn BlockBehaviour)> = vec![
+        ("FallingBlock", &gravity::FALLING as &'static dyn BlockBehaviour),
         ("SpreadingSnowyBlock", &spreading::SPREADING),
         ("SnowyBlock", &spreading::SNOWY),
         ("FenceBlock", &connect::FENCE),
@@ -63,6 +72,32 @@ pub fn bindings() -> Vec<(&'static str, &'static dyn BlockBehaviour)> {
         ("WallSignBlock", &sign::WALL),
         ("CeilingHangingSignBlock", &sign::CEILING_HANGING),
         ("WallHangingSignBlock", &sign::WALL_HANGING),
+        ("ConcretePowderBlock", &gravity::CONCRETE_POWDER),
+        ("CoralBlock", &coral::CORAL_BLOCK),
+        ("BaseCoralPlantTypeBlock", &coral::CORAL_PLANT),
+        ("BaseCoralWallFanBlock", &coral::CORAL_WALL_FAN),
+        ("RedStoneOreBlock", &simple::REDSTONE_ORE),
+        ("SpongeBlock", &simple::SPONGE),
+        ("WetSpongeBlock", &simple::WET_SPONGE),
+        ("CarpetBlock", &simple::CARPET),
+        ("LadderBlock", &simple::LADDER),
+        ("LanternBlock", &simple::LANTERN),
+        ("AbstractBedBlock", &bed::BED),
+        ("BannerBlock", &heads::BANNER),
+        ("WallBannerBlock", &heads::WALL_BANNER),
+        ("SkullBlock", &heads::SKULL),
+        ("WallSkullBlock", &heads::WALL_SKULL),
+        ("CactusBlock", &growing::CACTUS),
+        ("SugarCaneBlock", &growing::SUGAR_CANE),
+        ("CocoaBlock", &growing::COCOA),
+        ("GrowingPlantBlock", &growing::GROWING_PLANT),
+        ("BambooStalkBlock", &growing::BAMBOO),
+        ("BambooSaplingBlock", &growing::BAMBOO_SAPLING),
+        ("LeavesBlock", &leaves::LEAVES),
+        ("FarmlandBlock", &farmland::FARMLAND),
+        ("IceBlock", &frozen::ICE),
+        ("FrostedIceBlock", &frozen::FROSTED_ICE),
+        ("SnowLayerBlock", &frozen::SNOW_LAYER),
         // VegetationBlock and its subclasses (survival, crops, saplings, bone meal, ...)
         ("VegetationBlock", &vegetation::VEGETATION),
         // DoublePlantBlock + TallFlowerBlock / TallSeagrassBlock / SmallDripleafBlock /
@@ -93,10 +128,15 @@ pub fn bindings() -> Vec<(&'static str, &'static dyn BlockBehaviour)> {
         ("CopperBulbBlock", &crate::redstone::misc::COPPER_BULB),
         ("NoteBlock", &crate::redstone::misc::NOTE_BLOCK),
         ("LightningRodBlock", &crate::redstone::misc::LIGHTNING_ROD),
+        ("BaseRailBlock", &crate::redstone::rail::RAIL),
         ("PistonBaseBlock", &crate::redstone::piston::PISTON_BASE),
         ("PistonHeadBlock", &crate::redstone::piston::PISTON_HEAD),
         ("MovingPistonBlock", &crate::redstone::piston::MOVING_PISTON),
-    ]
+    ];
+    // agent C: menu blocks (anvil, workstations, furnaces, brewing stand, beacon, barrel,
+    // shulker box, hopper, dispenser/dropper, crafter, lectern) — crate::menu::blocks
+    v.extend(crate::menu::blocks::bindings());
+    v
 }
 
 /// vanilla `BlockState.is(TagKey)` (tags of the loaded data pack, see [`super::tags`]).

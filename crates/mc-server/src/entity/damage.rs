@@ -232,6 +232,17 @@ pub struct Actor {
     pub name: Component,
     /// custom-named main-hand item of a living causing entity (death message `.item` variants)
     pub named_weapon: Option<Component>,
+    /// a projectile direct entity: its motion at hit time and pierce level (vanilla
+    /// `Projectile.calculateHorizontalHurtKnockbackDirection`, shield bypass of piercing arrows)
+    pub projectile: Option<ProjectileInfo>,
+}
+
+/// The projectile part of a damage [`Actor`].
+#[derive(Clone, Copy, Debug)]
+pub struct ProjectileInfo {
+    pub delta: Vec3,
+    pub pierce_level: u8,
+    pub is_arrow: bool,
 }
 
 /// vanilla DamageSource.
@@ -260,6 +271,17 @@ impl DamageSource {
     }
     pub fn is(&self, t: u32) -> bool {
         self.ty.tags & (1 << t) != 0
+    }
+    /// vanilla dealDefaultKnockback direction for a victim at `pos`: the reversed horizontal
+    /// motion of a projectile direct entity, else towards the source position.
+    pub fn knockback_dir(&self, pos: Vec3) -> (f64, f64) {
+        if let Some(pr) = self.direct.as_ref().and_then(|d| d.projectile) {
+            return (-pr.delta.x, -pr.delta.z);
+        }
+        match self.source_position() {
+            Some(p) => (p.x - pos.x, p.z - pos.z),
+            None => (0.0, 0.0),
+        }
     }
     pub fn is_type(&self, name: &str) -> bool {
         self.ty.name == mc_registry::qualified(name)

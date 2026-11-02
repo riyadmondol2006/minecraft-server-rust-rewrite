@@ -265,13 +265,13 @@ fn check_if_extend(ctx: &mut Ctx, pos: BlockPos, state: BlockState) {
         let pushed_pos = pos.relative_n(dir, 2);
         let pushed = ctx.block_state(pushed_pos);
         let mut event = 1;
-        if pushed.block() == B::MOVING_PISTON && facing(pushed) == dir {
-            if let Some(be) = ctx.level.block_entity(pushed_pos).and_then(|b| b.logic_as::<PistonMovingBlockEntity>())
-                && be.extending
-                && (be.get_progress(0.0) < 0.5 || ctx.game_time() == be.last_ticked || is_handling_tick())
-            {
-                event = 2;
-            }
+        if pushed.block() == B::MOVING_PISTON
+            && facing(pushed) == dir
+            && let Some(be) = ctx.level.block_entity(pushed_pos).and_then(|b| b.logic_as::<PistonMovingBlockEntity>())
+            && be.extending
+            && (be.get_progress(0.0) < 0.5 || ctx.game_time() == be.last_ticked || is_handling_tick())
+        {
+            event = 2;
         }
         ctx.block_event(pos, state.block(), event, dir_3d(dir));
     }

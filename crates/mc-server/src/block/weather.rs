@@ -6,7 +6,7 @@
 //!
 //! Light: [`Ctx::sky_brightness`] / [`Ctx::block_brightness`] are the single entry points
 //! block code uses for vanilla `getBrightness(LightLayer, pos)`; both read mc-light through
-//! `Level` (agent D). Sky darkening is not implemented (see [`Ctx::sky_darken`]).
+//! `Level` (agent D); sky darkening is agent A's timeline sampling.
 
 use std::sync::OnceLock;
 
@@ -150,16 +150,17 @@ impl Ctx<'_> {
     pub fn raw_brightness(&self, pos: BlockPos, sky_darken: i32) -> i32 {
         (self.sky_brightness(pos) - sky_darken).max(self.block_brightness(pos))
     }
-    /// vanilla `Level.getSkyDarken()` = 15 − the dimension's `minecraft:gameplay/sky_light_level`
-    /// environment attribute (26.x timelines). **Not implemented**: the timeline / environment
-    /// attribute system does not exist in mcrs yet, so this is 0 (full daylight) and logged once.
+    /// vanilla `Level.getSkyDarken()` (26.x: the `minecraft:visual/sky_light_level` timeline
+    /// track blended with rain / thunder; agent A's `entity::ai::sensing::sky_darken`).
     pub fn sky_darken(&self) -> i32 {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| tracing::warn!("unimplemented: environment attribute minecraft:gameplay/sky_light_level (timelines); sky darkening is 0"));
-        0
+        crate::entity::ai::sensing::sky_darken(self)
     }
-    /// vanilla `Level.getMaxLocalRawBrightness(pos)` (with the current sky darkening).
+    /// vanilla `Level.getMaxLocalRawBrightness(pos)` (with the current sky darkening; 15 outside
+    /// the ±30,000,000 world bounds).
     pub fn max_local_raw_brightness(&self, pos: BlockPos) -> i32 {
+        if pos.x < -30_000_000 || pos.z < -30_000_000 || pos.x >= 30_000_000 || pos.z >= 30_000_000 {
+            return 15;
+        }
         self.raw_brightness(pos, self.sky_darken())
     }
     /// vanilla `Level.isInsideBuildHeight(y)`

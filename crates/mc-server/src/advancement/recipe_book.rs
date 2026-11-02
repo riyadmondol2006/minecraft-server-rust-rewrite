@@ -122,3 +122,10 @@ pub fn award_used_recipe(ctx: &mut Ctx, player: usize, recipe: &str, _ingredient
         add_recipes(&uuid, &[recipe.to_owned()]);
     }
 }
+
+/// vanilla `ServerPlayer.awardRecipes(recipes)` (recipe book add; the `RecipeBookAdd` packet and
+/// `recipe_unlocked` trigger are sent by the recipe book sync)
+pub fn award_recipes(ctx: &mut Ctx, player: usize, recipes: &[String]) -> Vec<String> {
+    let uuid = ctx.players[player].profile.id;
+    add_recipes(&uuid, recipes)
+}

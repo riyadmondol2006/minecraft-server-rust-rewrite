@@ -62,11 +62,17 @@ fn liv_random_float(e: &mut EntityBase) -> f32 {
     }
 }
 
-/// vanilla LivingEntity.causeFallDamage
+/// vanilla LivingEntity.causeFallDamage (+ the subclass part after `super.causeFallDamage`)
 pub fn cause_fall_damage(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx: &mut Ctx, fall_distance: f64, multiplier: f32, source: &DamageSource) -> bool {
     if e.living.is_none() {
         return false;
     }
+    let damaged = living_cause_fall_damage(e, logic, ctx, fall_distance, multiplier, source);
+    logic.after_cause_fall_damage(e, fall_distance);
+    damaged
+}
+
+fn living_cause_fall_damage(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx: &mut Ctx, fall_distance: f64, multiplier: f32, source: &DamageSource) -> bool {
     let effective = {
         let st = liv(e);
         match st.impulse_impact_pos {

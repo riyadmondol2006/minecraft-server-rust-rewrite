@@ -257,6 +257,120 @@ pub fn scenarios() -> Vec<Scenario> {
             ticks: 6,
             compare_from: 0,
         },
+        // leaves distance (scheduled ticks along a chain, then the log removed), farmland under
+        // a solid block (scheduled tick → dirt), snow layers losing their support
+        Scenario {
+            name: "leaves_farmland_snow",
+            min: (-10, y - 2, 10),
+            max: (16, y + 3, 20),
+            setup: s(&[
+                "setblock -8 -60 12 oak_log",
+                "fill -7 -60 12 4 -60 12 oak_leaves[persistent=false,distance=7]",
+                "fill -8 -59 12 -8 -57 12 birch_leaves[persistent=false,distance=7]",
+                "setblock 8 -61 12 farmland",
+                "setblock 10 -61 12 farmland",
+                "setblock 12 -60 12 snow[layers=3]",
+                "setblock 14 -61 12 stone_slab[type=bottom]",
+                "setblock 14 -60 12 snow",
+                "setblock -6 -61 16 farmland[moisture=7]",
+                "setblock -6 -60 16 wheat[age=2]",
+            ]),
+            actions: vec![
+                (
+                    3,
+                    s(&[
+                        "setblock 8 -60 12 stone",
+                        "setblock 10 -60 12 oak_fence_gate",
+                        "setblock 12 -61 12 air",
+                        "setblock 15 -60 12 stone",
+                        "setblock -6 -60 16 stone",
+                    ]),
+                ),
+                (12, s(&["setblock -8 -60 12 air"])),
+            ],
+            ticks: 25,
+            compare_from: 0,
+        },
+        // columns and attachments: cactus / sugar cane / bamboo losing their ground (scheduled
+        // destruction), ladders, lanterns, carpets, cocoa, dead coral wall fans, concrete powder
+        // next to water, a sponge soaking up a pool
+        Scenario {
+            name: "attachments",
+            min: (20, y - 2, 10),
+            max: (44, y + 3, 28),
+            setup: s(&[
+                "setblock 22 -61 12 sand",
+                "setblock 22 -60 12 cactus",
+                "setblock 22 -59 12 cactus",
+                "setblock 25 -61 12 sand",
+                "setblock 26 -61 12 water",
+                "setblock 25 -60 12 sugar_cane",
+                "setblock 25 -59 12 sugar_cane",
+                "setblock 28 -60 12 stone",
+                "setblock 28 -60 13 ladder[facing=south]",
+                "setblock 31 -58 12 stone",
+                "setblock 31 -59 12 lantern[hanging=true]",
+                "setblock 34 -60 12 white_carpet",
+                "setblock 37 -60 12 white_concrete_powder",
+                "setblock 40 -60 12 bamboo",
+                "setblock 40 -59 12 bamboo",
+                "setblock 22 -60 24 stone",
+                "setblock 22 -60 25 dead_tube_coral_wall_fan[facing=south,waterlogged=false]",
+                "setblock 26 -60 24 jungle_log",
+                "setblock 26 -60 25 cocoa[facing=north]",
+                "fill 31 -61 20 35 -61 24 water",
+            ]),
+            actions: vec![
+                (
+                    2,
+                    s(&[
+                        "setblock 22 -61 12 stone",
+                        "setblock 25 -61 12 stone",
+                        "setblock 28 -60 12 air",
+                        "setblock 31 -58 12 air",
+                        "setblock 34 -61 12 air",
+                        "setblock 38 -60 12 water",
+                        "setblock 40 -61 12 stone",
+                        "setblock 22 -60 24 air",
+                        "setblock 26 -60 24 air",
+                    ]),
+                ),
+                (4, s(&["setblock 33 -60 22 sponge"])),
+            ],
+            ticks: 12,
+            compare_from: 0,
+        },
+        // rails: RailState connections (line, corner, T junction switched by a lever), slopes,
+        // powered / activator rail power along 9 rails, rails dropping without rigid support
+        Scenario {
+            name: "rails",
+            min: (-40, y - 2, 10),
+            max: (-24, y + 2, 28),
+            setup: s(&[
+                "setblock -38 -60 12 rail",
+                "setblock -37 -60 12 rail",
+                "setblock -36 -60 12 rail",
+                "setblock -36 -60 13 rail",
+                "setblock -34 -60 15 rail",
+                "setblock -33 -60 15 rail",
+                "setblock -32 -60 15 rail",
+                "setblock -33 -60 16 rail",
+                "fill -38 -60 18 -29 -60 18 powered_rail[shape=east_west]",
+                "fill -38 -60 20 -29 -60 20 activator_rail[shape=east_west]",
+                "setblock -36 -60 24 stone",
+                "setblock -37 -60 24 rail",
+                "setblock -36 -59 24 rail",
+                "setblock -35 -59 24 stone",
+                "setblock -35 -58 24 rail",
+            ]),
+            actions: vec![
+                (2, s(&["setblock -33 -60 14 lever[face=floor,facing=north,powered=true]", "setblock -39 -60 18 redstone_block", "setblock -28 -60 20 redstone_block"])),
+                (5, s(&["setblock -33 -60 14 lever[face=floor,facing=north,powered=false]", "setblock -38 -61 12 air"])),
+                (7, s(&["setblock -39 -60 18 air"])),
+            ],
+            ticks: 10,
+            compare_from: 0,
+        },
         // lava flows (random spread delays: only the settled result is compared) and the
         // lava / water interactions
         Scenario {
@@ -388,7 +502,7 @@ impl Vanilla {
     /// Block states in a box after `save-all flush` (region files).
     fn snapshot(&mut self, min: (i32, i32, i32), max: (i32, i32, i32), biomes: &Vec<String>) -> Vec<BlockState> {
         self.cmd_expect("save-all flush", "Saved the game");
-        let region = mc_anvil::RegionStorage::new(&self.dir.join("world/dimensions/minecraft/overworld/region"), false);
+        let region = mc_anvil::RegionStorage::new(self.dir.join("world/dimensions/minecraft/overworld/region"), false);
         let mut chunks = std::collections::HashMap::new();
         for cx in (min.0 >> 4)..=(max.0 >> 4) {
             for cz in (min.2 >> 4)..=(max.2 >> 4) {

@@ -262,6 +262,43 @@ fn combat_end_to_end() {
         ann.1.packets.iter().any(|p| matches!(p, Cb::RemoveEntities(r) if r.ids.contains(&zombie))),
         "the dead zombie is removed after its death animation"
     );
+
+    // ---- a creeper targets the player, swells for 30 ticks and explodes ------------------------
+    // resistance III (−60 %) keeps the player alive at point-blank range
+    srv.console("effect give Ann minecraft:resistance 120 2");
+    run(&mut ann, 300);
+    let before = last_health(&ann.1).unwrap().0;
+    let explodes = count(&ann.1, "explode");
+    let creeper_type = entity_type("minecraft:creeper");
+    srv.console("summon minecraft:creeper 3.0 -60 0.5");
+    let end = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < end && count(&ann.1, "explode") == explodes {
+        move_to(&mut ann.0, 0.5, -60.0, 0.5, true);
+        run(&mut ann, 200);
+    }
+    assert!(count(&ann.1, "explode") > explodes, "the creeper swelled and exploded");
+    run(&mut ann, 600);
+    let creeper = ann
+        .1
+        .packets
+        .iter()
+        .find_map(|p| match p {
+            Cb::AddEntity(e) if e.entity_type == creeper_type => Some(e.id),
+            _ => None,
+        })
+        .expect("the creeper was tracked");
+    assert!(
+        ann.1.packets.iter().any(|p| matches!(p, Cb::RemoveEntities(r) if r.ids.contains(&creeper))),
+        "the creeper is discarded when it explodes"
+    );
+    let after = last_health(&ann.1).unwrap().0;
+    assert!(after < before && after > 0.0, "the explosion hurt the player ({before} → {after})");
+    // mob griefing is on: the flat world's blocks around the creeper are destroyed and drop items
+    let item_type = entity_type("minecraft:item");
+    assert!(
+        ann.1.packets.iter().any(|p| matches!(p, Cb::AddEntity(e) if e.entity_type == item_type)),
+        "destroyed blocks drop items"
+    );
     let _ = ann_id;
     srv.stop();
 }

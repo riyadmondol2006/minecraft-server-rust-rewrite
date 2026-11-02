@@ -5,8 +5,6 @@
 //! vanilla's level propagation gives for a rectangle of equal tickets. Chunks with a level above
 //! [`super::level::MAX`] are not needed.
 
-use std::collections::HashMap;
-
 use mc_world::ChunkPos;
 
 use super::{Key, level};
@@ -49,7 +47,7 @@ impl Ticket {
 #[derive(Default)]
 pub struct TicketSet {
     list: Vec<Ticket>,
-    levels: HashMap<ChunkPos, u8>,
+    levels: super::PosMap<u8>,
     next_seq: u64,
     /// Bumped whenever the levels change.
     pub generation: u64,
@@ -101,7 +99,7 @@ impl TicketSet {
         self.levels.get(&p).copied()
     }
 
-    pub fn levels(&self) -> &HashMap<ChunkPos, u8> {
+    pub fn levels(&self) -> &super::PosMap<u8> {
         &self.levels
     }
 

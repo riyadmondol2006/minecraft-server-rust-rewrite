@@ -11,6 +11,7 @@ pub mod misc;
 pub mod observer;
 pub mod piston;
 pub mod plate;
+pub mod rail;
 #[cfg(test)]
 mod tests;
 pub mod tnt;

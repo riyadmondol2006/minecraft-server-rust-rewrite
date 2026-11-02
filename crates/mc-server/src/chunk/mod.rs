@@ -46,6 +46,11 @@ use mc_worldgen::{ChunkGenerator, NoiseChunkGenerator};
 use proto_io::{BiomeMap, GenChunk};
 pub use tickets::{Ticket, TicketSet};
 
+/// Position-keyed maps of the pipeline (aHash: the per-tick scans do ~10^5..10^6 lookups at
+/// view distance 64).
+pub type PosMap<V> = HashMap<ChunkPos, V, ahash::RandomState>;
+pub type PosSet = HashSet<ChunkPos, ahash::RandomState>;
+
 /// vanilla `ChunkLevel` values as used by mcrs (see the module docs).
 pub mod level {
     /// vanilla PLAYER_LOADING ticket level (`ChunkLevel.byStatus(ENTITY_TICKING)`).
@@ -245,12 +250,12 @@ pub struct PipelineStats {
 
 /// Per-level pipeline state (owned by `game::level::Level`).
 pub struct Pipeline {
-    pub entries: HashMap<ChunkPos, Entry>,
+    pub entries: PosMap<Entry>,
     pub tickets: TicketSet,
     /// Positions whose structure starts are known to the structure manager (read from disk or
     /// computed).
-    pub starts_checked: HashSet<ChunkPos>,
-    pub starts_pending: HashSet<ChunkPos>,
+    pub starts_checked: PosSet,
+    pub starts_pending: PosSet,
     /// Disk jobs (loads, structure-start windows) on the pool.
     pub io_jobs: usize,
     /// Generation jobs (terrain, decoration, conversion) on the pool.
@@ -259,11 +264,11 @@ pub struct Pipeline {
     pub full_light_pending: Vec<(ChunkPos, bool)>,
     pub results_tx: crossbeam_channel::Sender<jobs::JobResult>,
     pub results_rx: crossbeam_channel::Receiver<jobs::JobResult>,
-    /// Chunks waiting for `initialize_light` / `light` on the game thread.
-    pub to_init_light: Vec<ChunkPos>,
+    /// Converted chunks waiting for `initialize_light` on the game thread.
+    pub to_init_light: PosSet,
     pub stats: PipelineStats,
     /// Positions of failed records (also kept as `Status::Failed` entries).
-    pub failed: HashSet<ChunkPos>,
+    pub failed: PosSet,
     /// A decoration next to an already-full chunk was skipped (logged once).
     pub warned_full_neighbour: bool,
 }
@@ -272,18 +277,18 @@ impl Default for Pipeline {
     fn default() -> Self {
         let (results_tx, results_rx) = crossbeam_channel::unbounded();
         Pipeline {
-            entries: HashMap::new(),
+            entries: PosMap::default(),
             tickets: TicketSet::default(),
-            starts_checked: HashSet::new(),
-            starts_pending: HashSet::new(),
+            starts_checked: PosSet::default(),
+            starts_pending: PosSet::default(),
             io_jobs: 0,
             cpu_jobs: 0,
             full_light_pending: Vec::new(),
             results_tx,
             results_rx,
-            to_init_light: Vec::new(),
+            to_init_light: PosSet::default(),
             stats: PipelineStats::default(),
-            failed: HashSet::new(),
+            failed: PosSet::default(),
             warned_full_neighbour: false,
         }
     }

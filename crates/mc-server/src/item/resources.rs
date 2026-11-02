@@ -161,4 +161,5 @@ pub fn save_all(sync: bool, online: &[uuid::Uuid]) {
 pub fn player_left(id: &uuid::Uuid) {
     crate::advancement::stats::unload(id);
     crate::advancement::recipe_book::unload(id);
+    crate::item::use_item::player_left(id);
 }

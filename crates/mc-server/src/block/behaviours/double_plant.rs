@@ -247,6 +247,9 @@ impl BlockBehaviour for DoublePlant {
             _ => {}
         }
     }
+    /// vanilla `DoublePlantBlock.playerDestroy` passes AIR: the drops happened in
+    /// `player_will_destroy`.
+    fn player_destroy(&self, _ctx: &mut Ctx, _player: usize, _pos: BlockPos, _state: BlockState, _be: Option<(String, mc_nbt::Compound)>, _tool: &crate::item::ItemStack) {}
     fn player_will_destroy(&self, ctx: &mut Ctx, pos: BlockPos, state: BlockState, player: usize) -> BlockState {
         if ctx.players[player].prevents_block_drops() {
             prevent_drop_from_bottom_part(ctx, pos, state, player);

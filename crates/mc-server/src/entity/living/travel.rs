@@ -52,6 +52,10 @@ pub fn fluid_jump_threshold(e: &EntityBase) -> f64 {
 
 /// vanilla onClimbable (non-spectator living entities)
 pub fn on_climbable(e: &mut EntityBase, ctx: &Ctx) -> bool {
+    if let Some(c) = e.climbing_override {
+        liv(e).on_climbable = c;
+        return c;
+    }
     let p = e.block_position();
     let r = climbable_at(ctx, p);
     let st = liv(e);
@@ -317,8 +321,10 @@ pub fn ai_step_pre(e: &mut EntityBase) {
 }
 
 /// The post-AI part of vanilla LivingEntity.aiStep: jump, travel, block effects, freezing,
-/// entity pushing.
-pub fn ai_step_post(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx: &mut Ctx, sprinting: bool) {
+/// entity pushing. `effective_ai` = vanilla isEffectiveAi (false for `NoAI` mobs, which never
+/// travel: `canSimulateMovement() && isEffectiveAi()` guards `travel(input)` — verified in the
+/// 26.3 bytecode, the decompiled source drops the second condition).
+pub fn ai_step_post(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx: &mut Ctx, sprinting: bool, effective_ai: bool) {
     ai_step_jump(e, ctx, logic, sprinting);
     let input = {
         let st = livr(e);
@@ -328,7 +334,9 @@ pub fn ai_step_post(e: &mut EntityBase, logic: &mut dyn EntityLogic, ctx: &mut C
     if st.effects.has(effects::id::SLOW_FALLING) || st.effects.has(effects::id::LEVITATION) {
         motion::reset_fall_distance(e);
     }
-    travel(e, logic, ctx, input, sprinting);
+    if effective_ai {
+        travel(e, logic, ctx, input, sprinting);
+    }
     apply_effects_from_blocks(e, logic, ctx);
     super::tick::apply_pending(e, logic, ctx);
     // vanilla freezing: ticksFrozen decay (powder snow FREEZE is applied by the block hook)

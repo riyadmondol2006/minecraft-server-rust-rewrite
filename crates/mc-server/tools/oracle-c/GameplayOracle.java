@@ -7,6 +7,7 @@
 //   GameplayOracle craft <spec.json> <out.json>
 //   GameplayOracle commands <lines.json> <out.json>   (parse + finishParsing validation as console)
 //   GameplayOracle tree <out.json>   (the live dispatcher tree in Brigadier child order)
+//   GameplayOracle menus <spec.json> <out.json>   (anvil / enchanting table / grindstone results)
 import java.nio.file.*;
 import java.util.*;
 import java.net.Proxy;
@@ -97,6 +98,7 @@ public final class GameplayOracle {
       case "loot" -> loot(server, Path.of(args[1]), Path.of(args[2]));
       case "craft" -> craft(server, Path.of(args[1]), Path.of(args[2]));
       case "commands" -> commands(server, Path.of(args[1]), Path.of(args[2]));
+      case "menus" -> menus(server, Path.of(args[1]), Path.of(args[2]));
       case "tree" -> Files.writeString(Path.of(args[1]), GSON.toJson(net.minecraft.commands.synchronization.ArgumentUtils.serializeNodeToJson(server.getCommands().getDispatcher(), server.getCommands().getDispatcher().getRoot())));
       default -> throw new IllegalArgumentException("unknown command " + args[0]);
     }
@@ -276,6 +278,66 @@ public final class GameplayOracle {
       } catch (Exception ex) {
         o.addProperty("ok", false);
         o.addProperty("exception", ex.toString());
+      }
+      result.add(o);
+    }
+    Files.writeString(out, GSON.toJson(result));
+  }
+
+  static JsonElement js(String s) { return s == null ? JsonNull.INSTANCE : new JsonPrimitive(s); }
+
+  /** Anvil, enchanting table and grindstone menus driven through their slots like a client. */
+  static void menus(MinecraftServer server, Path specFile, Path out) throws Exception {
+    var spec = JsonParser.parseString(Files.readString(specFile)).getAsJsonArray();
+    ServerLevel level = server.overworld();
+    ServerPlayer p = new ServerPlayer(server, level, new GameProfile(UUID.nameUUIDFromBytes("Oracle".getBytes()), "Oracle"), ClientInformation.createDefault());
+    var seedField = net.minecraft.world.entity.player.Player.class.getDeclaredField("enchantmentSeed");
+    seedField.setAccessible(true);
+    var listMethod = net.minecraft.world.inventory.EnchantmentMenu.class.getDeclaredMethod("getEnchantmentList", RegistryAccess.class, ItemStack.class, int.class, int.class);
+    listMethod.setAccessible(true);
+    BlockPos table = new BlockPos(0, 10, 0);
+    var offsets = net.minecraft.world.level.block.EnchantingTableBlock.BOOKSHELF_OFFSETS;
+    var result = new JsonArray();
+    for (var e : spec) {
+      var c = e.getAsJsonObject();
+      var o = new JsonObject();
+      String kind = c.get("kind").getAsString();
+      p.getAbilities().instabuild = c.has("creative") && c.get("creative").getAsBoolean();
+      if (kind.equals("anvil")) {
+        var m = new net.minecraft.world.inventory.AnvilMenu(0, p.getInventory(), net.minecraft.world.inventory.ContainerLevelAccess.NULL);
+        m.getSlot(0).set(item(server, c.get("input")));
+        m.getSlot(1).set(item(server, c.get("addition")));
+        if (c.has("name") && !c.get("name").isJsonNull()) m.setItemName(c.get("name").getAsString());
+        o.addProperty("cost", m.getCost());
+        o.add("result", js(snbt(server, m.getSlot(2).getItem())));
+      } else if (kind.equals("enchant")) {
+        int shelves = c.get("bookcases").getAsInt();
+        for (int i = 0; i < offsets.size(); i++) {
+          var at = table.offset(offsets.get(i));
+          level.setBlock(at, i < shelves ? net.minecraft.world.level.block.Blocks.BOOKSHELF.defaultBlockState() : net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+        }
+        seedField.setInt(p, c.get("seed").getAsInt());
+        var m = new net.minecraft.world.inventory.EnchantmentMenu(0, p.getInventory(), net.minecraft.world.inventory.ContainerLevelAccess.create(level, table));
+        ItemStack it = item(server, c.get("item"));
+        m.getSlot(0).set(it);
+        var costs = new JsonArray(); var clues = new JsonArray(); var lv = new JsonArray(); var lists = new JsonArray();
+        for (int i = 0; i < 3; i++) {
+          costs.add(m.costs[i]);
+          clues.add(m.enchantClue[i] < 0 ? JsonNull.INSTANCE : new JsonPrimitive(level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).asHolderIdMap().byId(m.enchantClue[i]).unwrapKey().get().identifier().toString()));
+          lv.add(m.levelClue[i]);
+          var l = new JsonArray();
+          if (m.costs[i] > 0) {
+            @SuppressWarnings("unchecked") var inst = (List<net.minecraft.world.item.enchantment.EnchantmentInstance>) listMethod.invoke(m, level.registryAccess(), it, i, m.costs[i]);
+            for (var x : inst) l.add(x.enchantment().unwrapKey().get().identifier().toString() + "=" + x.level());
+          }
+          lists.add(l);
+        }
+        o.add("costs", costs); o.add("clues", clues); o.add("levels", lv); o.add("lists", lists);
+      } else if (kind.equals("grindstone")) {
+        var m = new net.minecraft.world.inventory.GrindstoneMenu(0, p.getInventory(), net.minecraft.world.inventory.ContainerLevelAccess.NULL);
+        m.getSlot(0).set(item(server, c.get("input")));
+        m.getSlot(1).set(item(server, c.get("addition")));
+        o.add("result", js(snbt(server, m.getSlot(2).getItem())));
       }
       result.add(o);
     }

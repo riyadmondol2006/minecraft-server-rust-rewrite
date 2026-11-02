@@ -52,6 +52,25 @@ pub struct Navigation {
     pub can_walk_over_fences: bool,
     /// WallClimberNavigation.pathToPosition
     pub climb_target: Option<BlockPos>,
+    /// Whether the owning mob currently has a target (vanilla Mob.getMaxFallDistance input;
+    /// kept in sync by `ai::set_target`).
+    pub has_target: bool,
+    /// vanilla getMaxFallDistance override (Creeper); `None` = the Mob rule.
+    pub max_fall_rule: Option<fn(&EntityBase, &Ctx, bool) -> i32>,
+}
+
+/// vanilla Mob.getMaxFallDistance: `getComfortableFallDistance(0)` without a target, else the
+/// health above a third of the maximum minus `(3 - difficulty) × 4`.
+pub fn mob_max_fall_distance(e: &EntityBase, ctx: &Ctx, has_target: bool) -> i32 {
+    if !has_target {
+        return floor((0.0f32 + 3.0) as f64);
+    }
+    let (health, max) = (e.health(), e.living.as_deref().map(|l| l.max_health()).unwrap_or(0.0));
+    let mut sacrifice = ((health - max * 0.33) as i32).wrapping_sub((3 - ctx.world.difficulty as i32) * 4);
+    if sacrifice < 0 {
+        sacrifice = 0;
+    }
+    floor((sacrifice as f32 + 3.0) as f64)
 }
 
 impl Navigation {
@@ -84,6 +103,8 @@ impl Navigation {
             can_float: false,
             can_walk_over_fences: false,
             climb_target: None,
+            has_target: false,
+            max_fall_rule: None,
         }
     }
     pub fn is_done(&self) -> bool {
@@ -142,10 +163,8 @@ impl Navigation {
         let [w, h, _] = e.dims();
         let st = e.living.as_deref();
         let step = st.map(|l| l.attributes.value(attr::STEP_HEIGHT) as f32).unwrap_or(0.6);
-        // vanilla getMaxFallDistance (LivingEntity: comfortable fall 3; Mob with a target uses
-        // health-based tolerance — mcrs: the LivingEntity default)
-        let safe = st.map(|l| l.attributes.value(attr::SAFE_FALL_DISTANCE)).unwrap_or(3.0);
-        let max_fall = floor(safe);
+        // vanilla getMaxFallDistance (Mob: health-based tolerance with a target)
+        let max_fall = (self.max_fall_rule.unwrap_or(mob_max_fall_distance))(e, ctx, self.has_target);
         MobInfo {
             pos: e.pos,
             bb: e.bb(),
@@ -186,6 +205,10 @@ impl Navigation {
     }
     /// vanilla GroundPathNavigation.createPath(BlockPos, reachRange) (surface adjustment)
     pub fn create_path_to(&mut self, e: &EntityBase, ctx: &Ctx, malus: &super::Malus, pos: BlockPos, reach_range: i32) -> Option<Path> {
+        if self.kind == NavKind::WallClimber {
+            // WallClimberNavigation.createPath: remember the raw target
+            self.climb_target = Some(pos);
+        }
         if !ctx.is_loaded(pos) {
             return None;
         }
@@ -241,6 +264,20 @@ impl Navigation {
     }
     /// vanilla tick → returns the wanted position for the move control (x, y, z, speed).
     pub fn tick(&mut self, e: &EntityBase, ctx: &Ctx, malus: &super::Malus) -> Option<(f64, f64, f64, f64)> {
+        if self.kind == NavKind::WallClimber && self.is_done() {
+            // WallClimberNavigation.tick: head straight for pathToPosition once the path is done
+            let p = self.climb_target?;
+            let w = e.dims()[0] as f64;
+            let closer = |b: BlockPos| {
+                let (dx, dy, dz) = (b.x as f64 + 0.5 - e.pos.x, b.y as f64 + 0.5 - e.pos.y, b.z as f64 + 0.5 - e.pos.z);
+                dx * dx + dy * dy + dz * dz < w * w
+            };
+            if closer(p) || (e.pos.y > p.y as f64 && closer(BlockPos::new(p.x, floor(e.pos.y), p.z))) {
+                self.climb_target = None;
+                return None;
+            }
+            return Some((p.x as f64, p.y as f64, p.z as f64, self.speed_modifier));
+        }
         self.tick += 1;
         if self.has_delayed_recomputation {
             self.recompute_path(e, ctx, malus);

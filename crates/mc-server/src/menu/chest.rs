@@ -98,3 +98,26 @@ pub fn custom_name(ctx: &Ctx, pos: BlockPos) -> Option<Component> {
     let t = be.raw.get("CustomName")?;
     Component::from_nbt(t).ok()
 }
+
+/// vanilla `BaseContainerBlockEntity.canUnlock(player, lock, displayName)`: no `lock`, a
+/// spectator, or a main-hand item matching the lock's item predicate opens the container;
+/// otherwise the "locked" message and sound.
+pub fn can_unlock(ctx: &mut Ctx, player: usize, pos: BlockPos, title: &Component) -> bool {
+    let Some(lock) = ctx.level.block_entity(pos).and_then(|be| be.raw.get("lock").cloned()) else { return true };
+    if ctx.players[player].is_spectator() {
+        return true;
+    }
+    let res = crate::item::resources::get();
+    let tags = crate::predicate::Tags::from_resources(&res);
+    let json = crate::item::json_nbt::nbt_to_json(&lock);
+    let held = ctx.players[player].held_item().clone();
+    match crate::predicate::ItemPredicate::parse(&json, &tags) {
+        Ok(p) if p.test(&held) => return true,
+        Ok(_) => {}
+        Err(e) => tracing::warn!("invalid container lock at {pos:?}: {e}"),
+    }
+    ctx.players[player].send(&play::SystemChat { content: Component::translatable("container.isLocked", vec![title.clone()]), overlay: true });
+    let at = mc_protocol::types::Vec3::new(ctx.players[player].pos.x, ctx.players[player].pos.y, ctx.players[player].pos.z);
+    ctx.play_sound(None, at, "minecraft:block.chest.locked", crate::game::ctx::sound_source::BLOCKS, 1.0, 1.0);
+    false
+}

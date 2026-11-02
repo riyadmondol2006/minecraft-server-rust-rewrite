@@ -6,6 +6,9 @@
 //! OWNERSHIP: agent A (entities / mob AI / physics / combat).
 
 pub mod animal;
+pub mod creeper;
+pub mod skeleton;
+pub mod spider;
 pub mod zombie;
 
 use mc_data::EntityKind;
@@ -129,6 +132,8 @@ pub struct GroupData {
     pub zombie: Option<(bool, bool)>,
     /// AgeableMobGroupData (groupSize, shouldSpawnBaby, babySpawnChance)
     pub ageable: Option<(i32, bool, f32)>,
+    /// Spider.SpiderEffectsGroupData (the effect id, if any)
+    pub spider: Option<Option<u8>>,
 }
 
 /// vanilla Mth.nextInt(random, min, max)
@@ -192,6 +197,9 @@ macro_rules! impl_mob_logic {
                 // vanilla PathfinderMob.checkSpawnRules: getWalkTargetValue(pos) >= 0
                 (<$t as $crate::entity::ai::MobLike>::walk_weight(self))(ctx, pos) >= 0.0
             }
+            fn after_cause_fall_damage(&mut self, e: &mut $crate::entity::EntityBase, fall_distance: f64) {
+                <$t as $crate::entity::ai::MobLike>::after_fall_damage(self, e, fall_distance);
+            }
             fn set_baby(&mut self, e: &mut $crate::entity::EntityBase, baby: bool) {
                 <$t as $crate::entity::ai::MobLike>::set_baby_flag(self, e, baby);
             }
@@ -221,6 +229,13 @@ pub fn create(name: &str, seed: i64) -> Option<Box<dyn EntityLogic>> {
         "minecraft:pig" => Box::new(animal::Animal::new(animal::Species::Pig)),
         "minecraft:sheep" => Box::new(animal::Animal::new(animal::Species::Sheep)),
         "minecraft:chicken" => Box::new(animal::Animal::new(animal::Species::Chicken)),
+        "minecraft:creeper" => Box::new(creeper::Creeper::new()),
+        "minecraft:skeleton" => Box::new(skeleton::Skeleton::new(skeleton::Variant::Skeleton)),
+        "minecraft:stray" => Box::new(skeleton::Skeleton::new(skeleton::Variant::Stray)),
+        "minecraft:bogged" => Box::new(skeleton::Skeleton::new(skeleton::Variant::Bogged)),
+        "minecraft:wither_skeleton" => Box::new(skeleton::Skeleton::new(skeleton::Variant::Wither)),
+        "minecraft:spider" => Box::new(spider::Spider::new(false)),
+        "minecraft:cave_spider" => Box::new(spider::Spider::new(true)),
         _ => return None,
     })
 }
@@ -402,4 +417,17 @@ pub fn convert_to(ctx: &mut Ctx, from: &mut EntityBase, from_mob: &Mob, to: Enti
     let h = ctx.add_fresh_entity(t);
     from.discard();
     h
+}
+
+/// Run an entity loot table (shearing, gifts) with the mob as `this_entity` and an optional
+/// tool (vanilla `dropFromShearingLootTable` / `dropFromGiftLootTable` parameters).
+pub fn run_entity_table<L: EntityLogic + ?Sized>(ctx: &mut Ctx, e: &crate::entity::EntityBase, logic: &L, table: &str, tool: Option<crate::item::ItemStack>) -> Vec<crate::item::ItemStack> {
+    let res = crate::item::resources::get();
+    let Some(t) = res.loot.tables.get(table).cloned() else { return Vec::new() };
+    let type_name = mc_data::registries::ENTITY_TYPE.name_of(e.kind.0 as u32).unwrap_or("minecraft:pig");
+    let nbt = crate::entity::persist::save_parts(e, logic).unwrap_or_default();
+    let mut snap = crate::loot::world::snapshot_from_nbt(type_name, nbt, e.pos);
+    snap.uuid = e.uuid;
+    let params = crate::loot::LootParams { origin: Some(e.pos), this_entity: Some(std::sync::Arc::new(snap)), tool, ..Default::default() };
+    crate::loot::world::run_table(ctx, &t, &params, 0)
 }

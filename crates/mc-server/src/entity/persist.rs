@@ -192,8 +192,9 @@ mod tests {
 
     #[test]
     fn unknown_entities_round_trip_verbatim() {
+        // a type mcrs does not simulate (zombies are simulated since the gameplay-A mobs)
         let mut c = Compound::new();
-        c.insert("id".into(), Tag::String("minecraft:zombie".into()));
+        c.insert("id".into(), Tag::String("minecraft:warden".into()));
         c.insert("Pos".into(), Tag::List(List::Double(vec![1.5, 64.0, -3.5])));
         c.insert("Health".into(), Tag::Float(17.0));
         c.insert("Brain".into(), Tag::Compound(Compound::new()));
@@ -205,6 +206,24 @@ mod tests {
             assert_eq!(s.get(k), c.get(k), "{k}");
         }
         assert_eq!(s.get("Pos"), c.get("Pos"));
+    }
+
+    #[test]
+    fn simulated_zombie_round_trip() {
+        let mut c = Compound::new();
+        c.insert("id".into(), Tag::String("minecraft:zombie".into()));
+        c.insert("Pos".into(), Tag::List(List::Double(vec![1.5, 64.0, -3.5])));
+        c.insert("Health".into(), Tag::Float(17.0));
+        c.insert("CanBreakDoors".into(), Tag::Byte(1));
+        c.insert("UUID".into(), uuid_tag(&Uuid::from_u128(42)));
+        let e = load(&c, 7, 1).unwrap();
+        assert!(e.logic.ticks());
+        assert!(e.logic.mob().is_some());
+        assert_eq!(e.base.health(), 17.0);
+        let s = save(&e).unwrap();
+        for k in ["Health", "CanBreakDoors", "id", "UUID", "Pos"] {
+            assert_eq!(s.get(k), c.get(k), "{k}");
+        }
     }
 
     #[test]

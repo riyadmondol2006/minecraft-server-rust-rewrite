@@ -773,14 +773,7 @@ fn random_particle_draws(e: &mut EntityBase, _with_y: bool) {
 }
 
 fn run_entity_table(ctx: &mut Ctx, e: &EntityBase, a: &Animal, table: &str, tool: Option<ItemStack>) -> Vec<ItemStack> {
-    let res = crate::item::resources::get();
-    let Some(t) = res.loot.tables.get(table).cloned() else { return Vec::new() };
-    let type_name = mc_data::registries::ENTITY_TYPE.name_of(e.kind.0 as u32).unwrap_or("minecraft:pig");
-    let nbt = crate::entity::persist::save_parts(e, a).unwrap_or_default();
-    let mut snap = crate::loot::world::snapshot_from_nbt(type_name, nbt, e.pos);
-    snap.uuid = e.uuid;
-    let params = crate::loot::LootParams { origin: Some(e.pos), this_entity: Some(std::sync::Arc::new(snap)), tool, ..Default::default() };
-    crate::loot::world::run_table(ctx, &t, &params, 0)
+    super::run_entity_table(ctx, e, a, table, tool)
 }
 
 /// vanilla Mob.dropFromGiftLootTable(level, key, spawnAtLocation): true when it dropped items

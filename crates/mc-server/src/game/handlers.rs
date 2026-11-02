@@ -52,9 +52,13 @@ pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
         Sb::PlayerAction(a) => handle_player_action(g, i, a),
         Sb::UseItemOn(u) => use_item_on(g, i, u),
         Sb::UseItem(u) => {
-            // vanilla handleUseItem: item use (food, bows, buckets, ...) is agent C's
+            // vanilla handleUseItem (agent C hook: crate::item::use_item)
             ack(g, i, u.sequence);
             g.players[i].last_action = Instant::now();
+            let li = g.players[i].level;
+            let mut ctx = g.ctx(li);
+            crate::item::use_item::handle_use_item(&mut ctx, i, u.hand == mc_protocol::types::Hand::Main, u.y_rot, u.x_rot);
+            g.apply_deferred();
         }
         Sb::SetCarriedItem(s) => {
             // vanilla handleSetCarriedItem — 0..=8 else log and ignore
@@ -109,7 +113,18 @@ pub fn handle_packet(g: &mut Game, i: usize, packet: Sb) {
             crate::menu::chest::do_close_container(&mut ctx, i);
         }
         Sb::ContainerClick(c) => container_click(g, i, c),
-        Sb::ContainerButtonClick(_) => debug!("unimplemented: container button clicks (enchanting, stonecutter, ...)"),
+        // agent C hook: menu buttons, anvil names, beacon, crafter slots, recipe book, advancements
+        p @ (Sb::ContainerButtonClick(_)
+        | Sb::RenameItem(_)
+        | Sb::SelectTrade(_)
+        | Sb::SetBeacon(_)
+        | Sb::PlaceRecipe(_)
+        | Sb::RecipeBookChangeSettings(_)
+        | Sb::RecipeBookSeenRecipe(_)
+        | Sb::ContainerSlotStateChanged(_)
+        | Sb::SelectBundleItem(_)
+        | Sb::SeenAdvancements(_)
+        | Sb::EditBook(_)) => crate::menu::packets::handle(g, i, p),
         Sb::PickItemFromBlock(p) => pick_item_from_block(g, i, p),
         Sb::PickItemFromEntity(_) => debug!("unimplemented: pick item from entity (spawn eggs etc.)"),
         Sb::SignUpdate(s) => {
@@ -196,7 +211,11 @@ fn handle_player_action(g: &mut Game, i: usize, a: play::PlayerAction) {
             let mut ctx = g.ctx(li);
             drop_selected(&mut ctx, i, all);
         }
-        player_action::RELEASE_USE_ITEM => {}
+        player_action::RELEASE_USE_ITEM => {
+            // vanilla releaseUsingItem (agent C hook)
+            let mut ctx = g.ctx(li);
+            crate::item::use_item::release_using(&mut ctx, i);
+        }
         player_action::START_DESTROY_BLOCK
         | player_action::CHANGE_DESTROY_DIRECTION
         | player_action::ABORT_DESTROY_BLOCK

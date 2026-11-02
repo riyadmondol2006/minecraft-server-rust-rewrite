@@ -172,7 +172,49 @@ pub enum RecipeKind {
     Stonecutting { ingredient: Ingredient, result: Template },
     SmithingTransform { template: Option<Ingredient>, base: Ingredient, addition: Option<Ingredient>, result: Template },
     SmithingTrim { template: Ingredient, base: Ingredient, addition: Ingredient, pattern: String },
-    Brewing(Value),
+    Brewing { input: PotionIngredient, reagent: PotionIngredient, output: Template },
+}
+
+/// vanilla `PotionIngredient` (item ingredient + optional `potion_contents` potions predicate)
+#[derive(Clone, Debug)]
+pub struct PotionIngredient {
+    pub ingredient: Ingredient,
+    /// `potion_contents.potions` (static `minecraft:potion` ids)
+    pub potions: Option<IdSet>,
+}
+
+impl PotionIngredient {
+    fn parse(v: &Value, tags: &Tags) -> PResult<PotionIngredient> {
+        let o = obj(v)?;
+        let ingredient = ingredient(o.get("item").ok_or("potion ingredient needs item")?, tags)?;
+        let mut potions = None;
+        if let Some(pc) = o.get("potion_contents") {
+            let pc = obj(pc)?;
+            if pc.contains_key("effects") {
+                return Err("unimplemented: potion_contents.effects in brewing ingredients".into());
+            }
+            if let Some(p) = pc.get("potions") {
+                potions = Some(parse_id_set(p, "minecraft:potion", tags)?);
+            }
+        }
+        Ok(PotionIngredient { ingredient, potions })
+    }
+    /// vanilla `PotionIngredient.test` (+ `PotionsPredicate.matches`)
+    pub fn test(&self, s: &ItemStack) -> bool {
+        if !test(&self.ingredient, s) {
+            return false;
+        }
+        let Some(set) = &self.potions else { return true };
+        let potion = s
+            .component("minecraft:potion_contents")
+            .and_then(|t| match &*t {
+                Tag::String(p) => Some(p.clone()),
+                Tag::Compound(c) => c.get("potion").and_then(|p| p.as_str()).map(str::to_owned),
+                _ => None,
+            })
+            .and_then(|p| mc_data::registries::POTION.id_of(&mc_registry::qualified(&p)));
+        potion.is_some_and(|id| set.contains(id))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -200,7 +242,7 @@ impl Recipe {
             RecipeKind::Cooking { kind, .. } => RecipeType::Cooking(*kind),
             RecipeKind::Stonecutting { .. } => RecipeType::Stonecutting,
             RecipeKind::SmithingTransform { .. } | RecipeKind::SmithingTrim { .. } => RecipeType::Smithing,
-            RecipeKind::Brewing(_) => RecipeType::Brewing,
+            RecipeKind::Brewing { .. } => RecipeType::Brewing,
             _ => RecipeType::Crafting,
         }
     }
@@ -219,6 +261,7 @@ impl Recipe {
                 | RecipeKind::DecoratedPot { .. }
                 | RecipeKind::Imbue { .. }
                 | RecipeKind::Dye { .. }
+                | RecipeKind::Brewing { .. }
         )
     }
 }
@@ -570,7 +613,11 @@ pub fn parse_recipe(id: &str, v: &Value, tags: &Tags) -> PResult<Recipe> {
             addition: ing("addition")?,
             pattern: mc_registry::qualified(need(o, "pattern")?.as_str().ok_or("pattern must be an id")?),
         },
-        "minecraft:brewing" => RecipeKind::Brewing(v.clone()),
+        "minecraft:brewing" => RecipeKind::Brewing {
+            input: PotionIngredient::parse(need(o, "input")?, tags)?,
+            reagent: PotionIngredient::parse(need(o, "reagent")?, tags)?,
+            output: Template::parse(need(o, "output")?)?,
+        },
         other => return Err(format!("unknown recipe serializer {other}")),
     };
     Ok(Recipe {
@@ -589,6 +636,9 @@ pub fn parse_recipe(id: &str, v: &Value, tags: &Tags) -> PResult<Recipe> {
 pub struct RecipeManager {
     /// all recipes in registry (id) order
     pub recipes: Vec<Recipe>,
+    /// vanilla `RecipePropertySet`s (`minecraft:smithing_base`, `minecraft:furnace_input`, ...):
+    /// sorted item ids
+    pub property_sets: std::collections::BTreeMap<String, Vec<u32>>,
 }
 
 fn id_order(a: &str, b: &str) -> std::cmp::Ordering {
@@ -617,7 +667,19 @@ impl RecipeManager {
             }
         }
         recipes.sort_by(|a, b| id_order(&a.id, &b.id));
-        (RecipeManager { recipes }, errors)
+        let property_sets = property_sets(&recipes);
+        (RecipeManager { recipes, property_sets }, errors)
+    }
+    /// vanilla `RecipePropertySet.test` (`propertySet(key).test(stack)`)
+    pub fn property_set_contains(&self, set: &str, s: &ItemStack) -> bool {
+        !s.is_empty() && self.property_sets.get(set).is_some_and(|v| v.binary_search(&(s.item as u32)).is_ok())
+    }
+    /// The brewing recipe for (input potion, reagent) (vanilla `getRecipeFor(BREWING, ...)`).
+    pub fn brewing_recipe_for(&self, input: &ItemStack, reagent: &ItemStack) -> Option<&Recipe> {
+        if input.is_empty() && reagent.is_empty() {
+            return None;
+        }
+        self.recipes.iter().find(|r| matches!(&r.kind, RecipeKind::Brewing { input: i, reagent: g, .. } if i.test(input) && g.test(reagent)))
     }
     pub fn len(&self) -> usize {
         self.recipes.len()
@@ -685,6 +747,51 @@ impl RecipeManager {
         }
         self.recipes.iter().find(|r| smithing_matches(r, template, base, addition))
     }
+}
+
+/// vanilla `RecipeManager.RECIPE_PROPERTY_SETS` collected over the recipes (id order). Recipes
+/// whose placement is impossible are skipped by vanilla only when they are not special; mcrs
+/// rejects empty ingredients at parse time, so every loaded recipe contributes.
+fn property_sets(recipes: &[Recipe]) -> std::collections::BTreeMap<String, Vec<u32>> {
+    let mut sets: std::collections::BTreeMap<String, Vec<u32>> = std::collections::BTreeMap::new();
+    let mut add = |name: &str, i: &Ingredient| sets.entry(name.to_owned()).or_default().extend(i.iter());
+    for r in recipes {
+        match &r.kind {
+            RecipeKind::SmithingTransform { template, base, addition, .. } => {
+                if let Some(a) = addition {
+                    add("minecraft:smithing_addition", a);
+                }
+                add("minecraft:smithing_base", base);
+                if let Some(t) = template {
+                    add("minecraft:smithing_template", t);
+                }
+            }
+            RecipeKind::SmithingTrim { template, base, addition, .. } => {
+                add("minecraft:smithing_addition", addition);
+                add("minecraft:smithing_base", base);
+                add("minecraft:smithing_template", template);
+            }
+            RecipeKind::Cooking { kind, ingredient, .. } => {
+                let n = match kind {
+                    CookingKind::Smelting => "minecraft:furnace_input",
+                    CookingKind::Blasting => "minecraft:blast_furnace_input",
+                    CookingKind::Smoking => "minecraft:smoker_input",
+                    CookingKind::Campfire => "minecraft:campfire_input",
+                };
+                add(n, ingredient);
+            }
+            RecipeKind::Brewing { input, reagent, .. } => {
+                add("minecraft:brewing_input", &input.ingredient);
+                add("minecraft:brewing_reagent", &reagent.ingredient);
+            }
+            _ => {}
+        }
+    }
+    for v in sets.values_mut() {
+        v.sort_unstable();
+        v.dedup();
+    }
+    sets
 }
 
 /// vanilla `SmithingRecipe.matches`
@@ -1382,6 +1489,7 @@ impl crate::item::resources::Resources {
     }
 }
 
+pub mod brewing;
 pub mod furnace;
 
 #[cfg(test)]

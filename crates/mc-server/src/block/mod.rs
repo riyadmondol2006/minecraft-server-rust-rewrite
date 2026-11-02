@@ -184,6 +184,21 @@ pub trait BlockBehaviour: Send + Sync {
     }
     /// vanilla: Block.destroy (after a player removed it)
     fn destroy(&self, ctx: &mut Ctx, pos: BlockPos, state: BlockState) {}
+    /// vanilla: Block.playerDestroy — after a survival player broke the block with a tool that
+    /// can harvest it (stats / exhaustion are agent A's): the drops, with the block entity as it
+    /// was before removal.
+    #[allow(clippy::too_many_arguments)]
+    fn player_destroy(
+        &self,
+        ctx: &mut Ctx,
+        player: usize,
+        pos: BlockPos,
+        state: BlockState,
+        block_entity: Option<(String, mc_nbt::Compound)>,
+        tool: &crate::item::ItemStack,
+    ) {
+        behaviours::drop_resources_with(ctx, state, pos, block_entity, tool, Some(player));
+    }
 
     // ---- entities ------------------------------------------------------------------------------
     /// vanilla: BlockBehaviour.entityInside

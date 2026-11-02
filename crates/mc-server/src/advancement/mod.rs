@@ -7,6 +7,7 @@
 //! OWNERSHIP: agent C.
 
 pub mod recipe_book;
+pub mod triggers;
 pub mod stats;
 
 use std::path::PathBuf;

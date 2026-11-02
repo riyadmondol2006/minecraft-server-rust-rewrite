@@ -18,7 +18,7 @@ use crate::game::level::LoadedChunk;
 /// `initialize_light` or later (vanilla: status ≥ `features` with the light engine attached).
 pub struct LightView<'a> {
     pub full: &'a HashMap<ChunkPos, LoadedChunk>,
-    pub entries: &'a HashMap<ChunkPos, Entry>,
+    pub entries: &'a crate::chunk::PosMap<Entry>,
 }
 
 impl mc_light::LightChunkGetter for LightView<'_> {

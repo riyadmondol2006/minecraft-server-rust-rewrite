@@ -173,6 +173,16 @@ with positional params.
   `WgPipeline` dumps, `MCRS_ORACLE_DUMPS=<dump dir>`), `determinism_1_vs_8_threads`,
   `memory_per_full_chunk`, and the light comparison (`make_light_world`,
   `tools/vanilla_relight.py`, `compare_light_worlds`) — see docs/STATUS.md "World pipeline".
+* Blocks / redstone / fluids (agent B): `cargo test -p mc-server --lib -- fluid:: redstone::
+  block::` (world tests in an in-process flat world, `block/testkit.rs`);
+  `-- --ignored block::difftest --nocapture` runs the vanilla differential scenarios
+  (`block/difftest.rs`: the official `server.jar` on port 25820 in `run/gameplay-b/vanilla`,
+  `/tick freeze` + `/tick step`, every block state compared per tick);
+  `-- --ignored block::bench --nocapture` the redstone / fluid MSPT benches. Generated data:
+  `tools/block_data_dump.sh` (`BlockDataDump.java` → `run/gameplay-b/block_data.json`) +
+  `tools/gen_block_data.py` → `src/block/vanilla.rs`; `tools/gen_block_ids.py` →
+  `src/block/ids.rs`; `tools/JavaHashOrder.java` prints the JDK `HashMap`/`HashSet` orders
+  the `redstone/java.rs` tests compare against.
 * `cargo run -p mc-protocol --example probe -- HOST PORT [secs] [name]` — joins any server and
   decodes everything it sends (use against the official server for differential checks).
 * `cargo run -p mc-server --example chunkdiff -- vanillaHost:port mcrsHost:port` — compares chunk

@@ -868,6 +868,11 @@ pub fn water_source() -> FluidState {
     FluidState::source(Family::Water, false)
 }
 
+/// Re-export of the state helper for behaviours that check `state.is(Blocks.WATER)`.
+pub fn is_water_block(s: BlockState) -> bool {
+    s.is(B::WATER)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -911,9 +916,4 @@ mod tests {
         assert!(FluidKind::Empty.is_same(FluidKind::Empty));
         assert!(!FluidKind::Empty.is_same(FluidKind::Water));
     }
-}
-
-/// Re-export of the state helper for behaviours that check `state.is(Blocks.WATER)`.
-pub fn is_water_block(s: BlockState) -> bool {
-    s.is(B::WATER)
 }

@@ -52,11 +52,25 @@ impl Game {
         for li in 0..self.levels.len() {
             let tickets = self.level_tickets(li);
             let (tick, gt) = (self.tick, self.world.game_time);
+            let t0 = std::time::Instant::now();
             let loaded = self.levels[li].pipeline_tick(tick, gt, tickets);
+            let t1 = std::time::Instant::now();
+            let n = loaded.len();
             for (pos, entities) in loaded {
                 self.on_chunk_loaded(li, pos, entities);
             }
+            let t2 = std::time::Instant::now();
             self.make_ready(li);
+            let t3 = std::time::Instant::now();
+            if t3 - t0 > std::time::Duration::from_millis(25) {
+                tracing::debug!(
+                    "chunk tick {}: pipeline {:?}, {n} chunks loaded/promoted {:?}, ready {:?}",
+                    self.levels[li].name,
+                    t1 - t0,
+                    t2 - t1,
+                    t3 - t2
+                );
+            }
         }
     }
 

@@ -143,6 +143,11 @@ impl BlockEntity {
 
 /// Logic for a block entity type name (implemented types) or generic preservation.
 fn logic_for(type_name: &str) -> Box<dyn BlockEntityLogic> {
+    // agent C hook: furnaces, brewing stand, beacon, barrel/shulker/hopper/dispenser/dropper,
+    // crafter, lectern (crate::menu::container::logic_for)
+    if let Some(l) = crate::menu::container::logic_for(type_name) {
+        return l;
+    }
     match type_name {
         "minecraft:chest" | "minecraft:trapped_chest" => Box::new(chest::ChestBlockEntity::default()),
         "minecraft:sign" | "minecraft:hanging_sign" => Box::new(sign::SignBlockEntity::default()),
@@ -236,6 +241,12 @@ pub fn pre_remove_side_effects(ctx: &mut Ctx, pos: BlockPos, _old: BlockState) {
         crate::redstone::piston::pre_remove_final_tick(ctx, pos, &p);
         return;
     }
+    // agent C hook: furnace experience pop; shulker boxes keep their contents (dropped as item)
+    if crate::menu::container::pre_remove(ctx, pos) {
+        return;
+    }
+    // Containers.dropContents → getItem → RandomizableContainer.unpackLootTable(null)
+    crate::loot::world::unpack_container(ctx, pos, None);
     let items: Vec<ItemStack> = match ctx.level.block_entity_mut(pos).and_then(|be| be.logic.container()) {
         Some(c) => c.drain(..).filter(|s| !s.is_empty()).collect(),
         None => return,

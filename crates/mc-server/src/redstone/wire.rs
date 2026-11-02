@@ -344,9 +344,8 @@ impl Experimental {
             let solid = conductor(ctx.block_state(off));
             for h in o.horizontal_directions() {
                 let n = pos.relative(h);
-                if v == Direction::Up && !solid {
-                    self.enqueue_neighbor_wire(ctx, off.relative(h), new_power, o.with_front(h), allow_off);
-                } else if v == Direction::Down && !conductor(ctx.block_state(n)) {
+                // vanilla: up and not solid, or down and the side block not a conductor
+                if (v == Direction::Up && !solid) || (v == Direction::Down && !conductor(ctx.block_state(n))) {
                     self.enqueue_neighbor_wire(ctx, off.relative(h), new_power, o.with_front(h), allow_off);
                 }
             }

@@ -144,6 +144,10 @@ pub struct LivingState {
     pub pending_max_health_clamp: bool,
     /// the last onClimbable() result (isPushable uses it without a level view)
     pub on_climbable: bool,
+    /// vanilla useItem / useItemRemaining and the used hand (mobs drawing bows)
+    pub use_item: ItemStack,
+    pub use_item_remaining: i32,
+    pub use_offhand: bool,
 }
 
 impl LivingState {
@@ -197,6 +201,9 @@ impl LivingState {
             remove_arrow_time: 0,
             remove_stinger_time: 0,
             swing_state: crate::game::player::SwingState::default(),
+            use_item: ItemStack::EMPTY,
+            use_item_remaining: 0,
+            use_offhand: false,
             random,
             pending_max_health_clamp: false,
             on_climbable: false,
@@ -271,6 +278,14 @@ impl LivingState {
 
     /// vanilla canBeAffected (entity type tags)
     pub fn can_be_affected(kind: mc_data::EntityKind, e: &EffectInstance) -> bool {
+        // vanilla Spider.canBeAffected (cave spiders inherit it)
+        if e.effect == effects::id::POISON && (kind == crate::entity::types::kind("minecraft:spider") || kind == crate::entity::types::kind("minecraft:cave_spider")) {
+            return false;
+        }
+        // vanilla WitherSkeleton.canBeAffected
+        if e.effect == effects::id::WITHER && kind == crate::entity::types::kind("minecraft:wither_skeleton") {
+            return false;
+        }
         if entity_has_tag(kind, "minecraft:immune_to_infested") {
             return e.effect != effects::id::INFESTED;
         }
@@ -865,5 +880,86 @@ pub fn cause_fall_damage_ref(ctx: &mut crate::game::ctx::Ctx, entity: crate::blo
                 crate::combat::player::cause_fall_damage(ctx, i, fall_distance, multiplier, &src);
             }
         }
+    }
+}
+
+// ---- item use (mobs) ------------------------------------------------------------------------
+
+use super::EntityBase;
+
+/// vanilla ItemStack.getUseDuration for the items mobs use (bows, crossbows, shields, tridents,
+/// consumables); 0 = not usable.
+pub fn use_duration(stack: &ItemStack) -> i32 {
+    match stack.item_name() {
+        "minecraft:bow" | "minecraft:shield" | "minecraft:trident" => 72000,
+        // Consumable.consumeTicks = (int) (consumeSeconds * 20), default 1.6 s
+        _ => match crate::combat::items::component(stack, "minecraft:consumable") {
+            Some(c) => (c.get("consume_seconds").and_then(|t| t.as_f64()).unwrap_or(1.6) as f32 * 20.0) as i32,
+            None => 0,
+        },
+    }
+}
+
+/// vanilla LivingEntity.isUsingItem (living flag bit 1)
+pub fn is_using_item(e: &EntityBase) -> bool {
+    e.data.byte(data::LIVING_FLAGS) & 1 != 0
+}
+
+fn set_living_flag(e: &mut EntityBase, bit: i8, v: bool) {
+    let f = e.data.byte(data::LIVING_FLAGS);
+    e.data.set(data::LIVING_FLAGS, DataValue::Byte(if v { f | bit } else { f & !bit }));
+}
+
+/// vanilla LivingEntity.startUsingItem(hand) for a mob (the hand item goes to the trackers)
+pub fn start_using_item(e: &mut EntityBase, ctx: &crate::game::ctx::Ctx, main_hand: bool) {
+    let slot = if main_hand { crate::combat::items::Slot::MainHand } else { crate::combat::items::Slot::OffHand };
+    let stack = e.liv().equipment[slot as usize].clone();
+    if stack.is_empty() || is_using_item(e) {
+        return;
+    }
+    let st = e.liv();
+    st.use_item_remaining = use_duration(&stack);
+    st.use_offhand = !main_hand;
+    st.use_item = stack.clone();
+    let reg: &crate::data::GameData = &ctx.shared.data;
+    e.tracked.broadcast(&mc_protocol::packets::play::SetEquipment { id: e.id, slots: vec![(slot as u8, stack.to_network(reg))] });
+    set_living_flag(e, 1, true);
+    set_living_flag(e, 2, !main_hand);
+}
+
+/// vanilla LivingEntity.stopUsingItem
+pub fn stop_using_item(e: &mut EntityBase) {
+    set_living_flag(e, 1, false);
+    let st = e.liv();
+    st.use_item = ItemStack::EMPTY;
+    st.use_item_remaining = 0;
+}
+
+/// vanilla LivingEntity.getTicksUsingItem
+pub fn ticks_using_item(e: &EntityBase) -> i32 {
+    match e.living.as_deref() {
+        Some(st) if is_using_item(e) => use_duration(&st.use_item) - st.use_item_remaining,
+        _ => 0,
+    }
+}
+
+/// vanilla LivingEntity.updatingUsingItem (mobs: bows are released by their goal; items that
+/// complete on their own are not used by the simulated mobs)
+pub fn updating_using_item(e: &mut EntityBase) {
+    if !is_using_item(e) {
+        return;
+    }
+    let st = e.liv();
+    let slot = if st.use_offhand { crate::combat::items::Slot::OffHand } else { crate::combat::items::Slot::MainHand };
+    let held = st.equipment[slot as usize].clone();
+    if !held.is_empty() && held.item == st.use_item.item {
+        st.use_item = held;
+        st.use_item_remaining -= 1;
+        if st.use_item_remaining == 0 && st.use_item.item_name() != "minecraft:bow" {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            ONCE.call_once(|| tracing::warn!("unimplemented: mobs completing item use (completeUsingItem)"));
+        }
+    } else {
+        stop_using_item(e);
     }
 }

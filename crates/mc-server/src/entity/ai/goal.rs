@@ -172,6 +172,24 @@ impl<T: ?Sized> GoalSelector<T> {
             }
         }
     }
+    /// vanilla removeGoal: stop it if running and drop it (re-adding puts it last, like the
+    /// linked set vanilla iterates).
+    pub fn remove(&mut self, name: &str, m: &mut T, e: &mut EntityBase, ctx: &mut Ctx) {
+        while let Some(gi) = self.goals.iter().position(|g| g.goal.name() == name) {
+            self.stop_goal(gi, m, e, ctx);
+            self.goals.remove(gi);
+            for l in self.locked.iter_mut() {
+                match *l {
+                    Some(li) if li == gi => *l = None,
+                    Some(li) if li > gi => *l = Some(li - 1),
+                    _ => {}
+                }
+            }
+        }
+    }
+    pub fn contains(&self, name: &str) -> bool {
+        self.goals.iter().any(|g| g.goal.name() == name)
+    }
     /// Stop everything (vanilla removeAllGoals / mob removal).
     pub fn stop_all(&mut self, m: &mut T, e: &mut EntityBase, ctx: &mut Ctx) {
         for gi in 0..self.goals.len() {

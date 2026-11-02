@@ -1288,6 +1288,103 @@ packet! {
     ContainerButtonClick = sb::CONTAINER_BUTTON_CLICK, "container_button_click" { container_id: i32 as VarInt, button_id: i32 as VarInt }
 }
 
+// ---- menus, recipe book, advancements (gameplay C; wire formats from the 26.3 STREAM_CODECs) ----
+packet! {
+    /// vanilla: ServerboundRenameItemPacket (`readUtf()`, 32767)
+    RenameItem = sb::RENAME_ITEM, "rename_item" { name: String }
+}
+packet! {
+    /// vanilla: ServerboundSelectTradePacket
+    SelectTrade = sb::SELECT_TRADE, "select_trade" { item: i32 as VarInt }
+}
+packet! {
+    /// vanilla: ServerboundSetBeaconPacket (`minecraft:mob_effect` registry ids)
+    SetBeacon = sb::SET_BEACON, "set_beacon" { primary: Option<i32> as OptionOf<VarInt>, secondary: Option<i32> as OptionOf<VarInt> }
+}
+packet! {
+    /// vanilla: ServerboundPlaceRecipePacket (`recipe` = RecipeDisplayId)
+    PlaceRecipe = sb::PLACE_RECIPE, "place_recipe" { container_id: i32 as VarInt, recipe: i32 as VarInt, use_max_items: bool }
+}
+packet! {
+    /// vanilla: ServerboundRecipeBookChangeSettingsPacket (`book_type` = RecipeBookType ordinal)
+    RecipeBookChangeSettings = sb::RECIPE_BOOK_CHANGE_SETTINGS, "recipe_book_change_settings" { book_type: i32 as VarInt, is_open: bool, is_filtering: bool }
+}
+packet! {
+    /// vanilla: ServerboundRecipeBookSeenRecipePacket (RecipeDisplayId)
+    RecipeBookSeenRecipe = sb::RECIPE_BOOK_SEEN_RECIPE, "recipe_book_seen_recipe" { recipe: i32 as VarInt }
+}
+packet! {
+    /// vanilla: ServerboundContainerSlotStateChangedPacket (crafter slots)
+    ContainerSlotStateChanged = sb::CONTAINER_SLOT_STATE_CHANGED, "container_slot_state_changed" { slot_id: i32 as VarInt, container_id: i32 as VarInt, new_state: bool }
+}
+packet! {
+    /// vanilla: ServerboundSelectBundleItemPacket
+    SelectBundleItem = sb::BUNDLE_ITEM_SELECTED, "bundle_item_selected" { slot_id: i32 as VarInt, selected_item_index: i32 as VarInt }
+}
+
+/// vanilla: ServerboundSeenAdvancementsPacket (action 0 = OPENED_TAB with a tab id, 1 = CLOSED_SCREEN)
+#[derive(Clone, Debug, PartialEq)]
+pub struct SeenAdvancements {
+    pub action: i32,
+    pub tab: Option<String>,
+}
+impl Encode for SeenAdvancements {
+    fn encode(&self, w: &mut Vec<u8>) {
+        w.put_varint(self.action);
+        if self.action == 0 {
+            w.put_str(self.tab.as_deref().unwrap_or("minecraft:"));
+        }
+    }
+}
+impl Decode for SeenAdvancements {
+    fn decode(r: &mut Reader<'_>) -> Result<Self> {
+        let action = r.varint()?;
+        if !(0..=1).contains(&action) {
+            return Err(ProtoError::Other(format!("invalid seen-advancements action {action}")));
+        }
+        let tab = if action == 0 { Some(r.string(32767)?) } else { None };
+        Ok(SeenAdvancements { action, tab })
+    }
+}
+impl_packet!(SeenAdvancements = sb::SEEN_ADVANCEMENTS, "seen_advancements");
+
+/// vanilla: ServerboundEditBookPacket (pages: ≤ 100 × utf(1024), title: optional utf(32))
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditBook {
+    pub slot: i32,
+    pub pages: Vec<String>,
+    pub title: Option<String>,
+}
+impl Encode for EditBook {
+    fn encode(&self, w: &mut Vec<u8>) {
+        w.put_varint(self.slot);
+        w.put_varint(self.pages.len() as i32);
+        for p in &self.pages {
+            w.put_str(p);
+        }
+        match &self.title {
+            Some(t) => {
+                w.put_bool(true);
+                w.put_str(t);
+            }
+            None => w.put_bool(false),
+        }
+    }
+}
+impl Decode for EditBook {
+    fn decode(r: &mut Reader<'_>) -> Result<Self> {
+        let slot = r.varint()?;
+        let n = r.count("book pages", 100, 1)?;
+        let mut pages = Vec::with_capacity(n);
+        for _ in 0..n {
+            pages.push(r.string(1024)?);
+        }
+        let title = if r.bool()? { Some(r.string(32)?) } else { None };
+        Ok(EditBook { slot, pages, title })
+    }
+}
+impl_packet!(EditBook = sb::EDIT_BOOK, "edit_book");
+
 /// `ByteBufCodecs.stringUtf8(384).apply(fixedSizeList(4))`
 pub struct SignLines;
 impl FieldCodec<Vec<String>> for SignLines {
@@ -1587,7 +1684,9 @@ crate::packet_enum!(Serverbound, "play", sb::NAMES {
     KeepAlivePlay, MovePlayerPos, MovePlayerPosRot, MovePlayerRot, MovePlayerStatusOnly,
     PickItemFromBlock, PingRequestPlay, PlayerAbilitiesS, PlayerAction, PlayerCommand, PlayerInput,
     PlayerLoaded, PongPlay, Punch, SetCarriedItem, SetCreativeModeSlot, UseItemOn, UseItem,
-    ContainerClick, ContainerButtonClick, SignUpdate, PickItemFromEntity
+    ContainerClick, ContainerButtonClick, SignUpdate, PickItemFromEntity,
+    RenameItem, SelectTrade, SetBeacon, PlaceRecipe, RecipeBookChangeSettings, RecipeBookSeenRecipe,
+    ContainerSlotStateChanged, SelectBundleItem, SeenAdvancements, EditBook
 });
 
 crate::packet_enum!(Clientbound, "play", cb::NAMES {

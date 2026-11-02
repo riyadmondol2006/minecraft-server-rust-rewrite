@@ -55,10 +55,17 @@ known gaps are in `docs/STATUS.md` → "Gameplay core".
 | `block/signal.rs` | 26.3 `SignalGetter` | B |
 | `block/shapes.rs` | `isFaceSturdy`, `getFaceShape`, `mergedFaceOccludes`, `Direction` helpers | B |
 | `block/place.rs` | `BlockPlaceContext`, `BlockItem.place`, standing/wall and double-high items | B (+C for item use) |
-| `block/behaviours/` | class behaviours (falling, snowy/spreading, fences/panes/walls/stairs, doors/trapdoors/gates, lever, chest, signs, double plants) | B |
-| `block/tags.rs`, `registry.rs`, `classes.rs` | block tags as bitsets, class binding, generated class table | B / generated |
-| `block_entity/` | `BlockEntity`, `ChestBlockEntity`, `SignBlockEntity`, generic | B (container items: C) |
-| `ticks.rs` | `LevelTicks`, `LevelChunkTicks`, `ScheduledTick`, `SavedTick` | B |
+| `block/behaviours/` | class behaviours: falling + concrete powder, snowy/spreading, fences/panes/walls/stairs, doors/trapdoors/gates, lever, chest, signs, fire, portals, cauldrons, copper weathering, candles/campfires, vegetation (`vegetation.rs`: every `VegetationBlock` subclass), double plants, growing plants (cactus, sugar cane, cocoa, kelp/vines, bamboo), leaves, farmland, ice/snow, corals, sponges, redstone ore, carpets/ladders/lanterns | B |
+| `block/bonemeal.rs` | `BonemealableBlock` dispatch, `BoneMealItem.growCrop/growWaterPlant/useOn` (block side) | B |
+| `block/commands.rs` | `/setblock`, `/fill`, `/tick` (`BlockInput`, `TickRateManager` front end) | B |
+| `block/weather.rs` | `Level.getBiome` zoom, precipitation, `isRainingAt`, light accessors, `tickPrecipitation` | B |
+| `block/props.rs`, `ids.rs`, `vanilla.rs`, `pos.rs` | fast property access, block id constants, generated per-block vanilla data (interfaces, fire odds, buttons, plates, sounds, coral/concrete/stem tables) | B / generated |
+| `block/tags.rs`, `registry.rs`, `classes.rs` | block tags as bitsets (+ `TagKey` statics), class binding, generated class table | B / generated |
+| `block/difftest.rs`, `testkit.rs`, `bench.rs`, `plant_tests.rs` | vanilla differential scenarios, in-process test world, MSPT benches, world tests | B (tests) |
+| `fluid/` | `FluidState`, `FlowingFluid` (water/lava), `LiquidBlock`, `BubbleColumnBlock`, `LiquidBlockContainer` / `SimpleWaterloggedBlock` / `BucketPickup` | B |
+| `redstone/` | wire (default + experimental evaluators), diodes, torches, observers, buttons, plates, lamps / note blocks / targets / copper bulbs / lightning rods, TNT priming, pistons; Java collection orders (`java.rs`) | B |
+| `block_entity/` | `BlockEntity`, `ChestBlockEntity`, `SignBlockEntity`, `ComparatorBlockEntity`, `PistonMovingBlockEntity`, generic | B (container items: C) |
+| `ticks.rs` | `LevelTicks`, `LevelChunkTicks`, `ScheduledTick`, `SavedTick`, block/fluid tick runners, `tickChunk` random ticks + precipitation, `TickRateManager` | B |
 | `item/` | `ItemStack` + `DataComponentPatch`, component codecs, `HashOps`, `Tool` | C |
 | `menu/` | `AbstractContainerMenu` (clicks, sync), `InventoryMenu`, `ChestMenu`, `CraftingMenu` + `ResultSlot` (`crafting.rs`), `Inventory` ops | C |
 | `item/resources.rs` | `ReloadableServerResources` (+ tags of every registry, dynamic registry names) | C |
@@ -106,7 +113,13 @@ by join order (mcrs ticks players first); chunk loading completes asynchronously
   `random_tick`, `is_randomly_ticking`, `trigger_event`), interaction (`use_without_item`,
   `use_item_on`, `attack`, `player_will_destroy`, `destroy`), entity hooks (`entity_inside`,
   `step_on`, `fall_on`), shapes (`collision_shape`), redstone (`own_signal`, `signal`,
-  `direct_signal`, analog output), drops. Every default is vanilla's default.
+  `direct_signal`, analog output), bone meal (`is_valid_bonemeal_target`,
+  `is_bonemeal_success`, `perform_bonemeal`), drops (`drops` = the loot table by default,
+  `player_destroy`). Every default is vanilla's default (`random_tick` does nothing).
+- Drops: `behaviours::drop_resources` (block entity read from the level) /
+  `drop_resources_with` (captured block entity + breaker, like `Block.dropResources`) pop the
+  loot of `BlockBehaviour::drops`; the player break path captures the block entity before the
+  block goes and calls `player_destroy`.
 - Binding: `behaviours::bindings()` lists `(vanilla class, &STATIC_BEHAVIOUR)`. Unbound classes
   get `behaviours::DEFAULT` (`Plain`), whose placement uses the pre-framework heuristic until the
   class's `getStateForPlacement` is ported (see `block/place.rs` docs).
@@ -191,8 +204,10 @@ Register it in `entity/types/mod.rs::create`. Unknown keys survive automatically
 `block/behaviours/<family>.rs`, add `(class name, &STATIC)` to `bindings()`. Port
 `getStateForPlacement`, `updateShape`, `canSurvive` and whatever the class overrides; use the
 `Ctx` helpers (`set_block`, `schedule_tick`, `has_neighbor_signal`, `play_block_sound`).
-Subclasses that differ from their parent must be bound separately (see the DoublePlant
-subclasses bound to `DEFAULT`).
+Subclasses that differ from their parent must be bound separately, or switched on inside one
+behaviour (`vegetation::kind`, `double_plant.rs`). Use `props::*` / `ids::*` / `tags::keys::*`
+in hot paths (no string lookups), cite the vanilla method, and add a deterministic
+`block/difftest.rs` scenario when the behaviour does not depend on random ticks.
 
 **Add a block entity type (B).** Implement `BlockEntityLogic` in `block_entity/<name>.rs` and
 map its type id in `block_entity::create_for_state`/`load`. Keep `owned_keys` exact so unknown
@@ -255,7 +270,13 @@ in `item/hash.rs`). Round-trip tests against vanilla NBT/network bytes are manda
   open/put/take/persist across restart, falling sand, two-client entity tracking, nether via
   command. `tests/e2e.rs` covers join/chat/commands/persistence.
 - Differential: `tests/vanilla_diff.rs` (`--ignored`) against the official server; extend it when
-  a gameplay feature can be compared packet-for-packet.
+  a gameplay feature can be compared packet-for-packet. Block-level behaviour (redstone,
+  pistons, fluids, plants, attachments): `block/difftest.rs` (`cargo test -p mc-server --lib --
+  --ignored block::difftest --nocapture`, port 25820) runs the same `/setblock`/`/fill`
+  scenarios on the official server (`/tick freeze` + `/tick step 1`, region files) and in
+  process, comparing every block state of each scenario box after every tick.
+- Block MSPT benches: `cargo test -p mc-server --lib -- --ignored block::bench --nocapture`
+  (10k-component redstone build, water flood, lake drop, primitives).
 - Benchmark: `cargo test -p mc-server --lib -- --ignored mspt_2000_items --nocapture`
   (2,000 item entities, real `Game`).
 - New vanilla data the code needs comes from the jar: `crates/mc-server/tools/gameplay_dump.sh`

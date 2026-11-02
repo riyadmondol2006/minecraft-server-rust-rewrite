@@ -186,11 +186,7 @@ pub fn hurt_player(ctx: &mut Ctx, i: usize, src: &DamageSource, damage: f32) -> 
         let fully_blocked = blocked && dmg <= 0.0;
         if !src.is(tag::NO_KNOCKBACK) && !fully_blocked {
             // vanilla dealDefaultKnockback
-            let (mut xd, mut zd) = (0.0, 0.0);
-            if let Some(sp) = src.source_position() {
-                xd = sp.x - ctx.players[i].pos.x;
-                zd = sp.z - ctx.players[i].pos.z;
-            }
+            let (xd, zd) = src.knockback_dir(ctx.players[i].pos);
             knockback(ctx, i, 0.4000000059604645, xd, zd);
             if !blocked {
                 // vanilla ServerPlayer.indicateDamage
@@ -333,6 +329,10 @@ fn apply_item_blocking(ctx: &mut Ctx, i: usize, src: &DamageSource, damage: f32)
     }
     let Some((main, b)) = blocking_item(&ctx.players[i]) else { return 0.0 };
     if b.bypassed(src) {
+        return 0.0;
+    }
+    // vanilla: piercing arrows are never blocked
+    if src.direct.as_ref().and_then(|d| d.projectile).is_some_and(|pr| pr.is_arrow && pr.pierce_level > 0) {
         return 0.0;
     }
     let p = &ctx.players[i];
@@ -683,13 +683,10 @@ pub fn living_tick(ctx: &mut Ctx, i: usize) {
     }
     let now = ctx.tick;
     p.combat.cooldowns.retain(|(_, _, end)| *end > now);
-    if let Some((m, t)) = p.combat.using_item.as_mut() {
-        *t += 1;
-        let main_hand = *m;
-        if super::items::blocks_attacks(p.item_in_hand(main_hand)).is_none() {
-            p.combat.using_item = None;
-        }
-    }
+    // agent C hook: vanilla updatingUsingItem (food, potions, shields, spyglass, ...); keeps
+    // `using_item` elapsed ticks and drops it for shields that left the hand, like before
+    crate::item::use_item::tick_using(ctx, i);
+    let p = &mut ctx.players[i];
     clamp_health(p);
     refresh_entity_data(p);
 }

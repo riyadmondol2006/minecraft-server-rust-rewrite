@@ -203,14 +203,9 @@ pub fn hurt_server<L: EntityLogic + HurtHooks + ?Sized>(ctx: &mut Ctx, e: &mut E
     true
 }
 
-/// vanilla dealDefaultKnockback (projectile direction handling: the source position is the
-/// projectile's position, which vanilla replaces by its travel direction — agent A follow-up)
+/// vanilla dealDefaultKnockback (projectiles push along their travel direction)
 pub fn deal_default_knockback(e: &mut EntityBase, src: &DamageSource, damage: f32, _blocked: bool) {
-    let (mut xd, mut zd) = (0.0, 0.0);
-    if let Some(p) = src.source_position() {
-        xd = p.x - e.pos.x;
-        zd = p.z - e.pos.z;
-    }
+    let (xd, zd) = src.knockback_dir(e.pos);
     apply_knockback(e, 0.4000000059604645, xd, zd);
     let _ = damage;
 }

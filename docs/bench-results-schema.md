@@ -42,3 +42,21 @@ be `null` — never invent numbers.
 
 The panel adds `comparison: {ratio: rust/java, winner: "rust"|"java"|"tie"|null}` per metric when
 both values exist (`winner` respects `better`).
+
+## Additive fields written by `mcrs-bench` (proposed by the bench agent)
+
+All optional; files stay valid for the checks above. Unknown keys are ignored by the panel today.
+
+| Where | Field | Meaning |
+|---|---|---|
+| side (`java`/`rust`) | `min`, `max` | smallest / largest sample |
+| side | `n` | number of samples behind `value` (repetitions) |
+| side | `na` | string: why `value` is `null` — the implementation cannot run the workload (e.g. "vanilla 26.3 has no pre-generation command") or every attempt failed (with the error). Show it instead of an empty cell. |
+| metric | `group` | sub-section inside a suite (`generation-kernel`, `generation-server`, `correctness`, `join`, `tick-idle`, `players`, `network`, `lifecycle`) |
+| metric | `note` | methodology caveat for this row (e.g. "not stage-equivalent: Java runs its full pipeline") — should be shown next to the row |
+| `conditions` | `label` | run label that must be displayed prominently (e.g. "preliminary — shared, loaded machine") |
+| `conditions` | `noisy_workloads` | workloads during which background load exceeded `noisy_threshold_cores`; non-empty = flag the results as noisy |
+| `conditions` | `hardware`, `machine_load`/`load_summary`, `command_lines`, `server_properties`, `memory_limit`, `raw_dir` | environment record (nested objects/arrays) |
+
+Improvement shown by the report generator: higher-is-better `(rust − java) / java`, lower-is-better
+`(java − rust) / java`; negative = regression.

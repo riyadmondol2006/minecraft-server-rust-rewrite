@@ -113,3 +113,35 @@ fn piston_push_limit_is_twelve() {
     assert_state(&w, 0, -60, 0, "piston[extended=true,facing=east]");
     assert_state(&w, 13, -60, 0, "stone");
 }
+
+#[test]
+fn rails_connect_and_power() {
+    let Some(mut w) = TestWorld::flat(1) else { return };
+    // a line turning south: the last rail of the line becomes a curve
+    w.set(0, -60, 0, "rail");
+    w.set(1, -60, 0, "rail");
+    w.set(2, -60, 0, "rail");
+    w.set(2, -60, 1, "rail");
+    assert_state(&w, 0, -60, 0, "rail[shape=east_west,waterlogged=false]");
+    assert_state(&w, 2, -60, 0, "rail[shape=south_west,waterlogged=false]");
+    assert_state(&w, 2, -60, 1, "rail[shape=north_south,waterlogged=false]");
+    // a rail next to a block one higher ascends
+    w.set(5, -60, 0, "stone");
+    w.set(4, -60, 0, "rail");
+    w.set(5, -59, 0, "rail");
+    assert_state(&w, 4, -60, 0, "rail[shape=ascending_east,waterlogged=false]");
+    // powered rails: the source powers its neighbour and 8 more along the line
+    w.run("fill -10 -60 4 1 -60 4 powered_rail[shape=east_west]");
+    w.set(-11, -60, 4, "redstone_block");
+    for x in -10..=-2 {
+        assert_state(&w, x, -60, 4, "powered_rail[powered=true,shape=east_west,waterlogged=false]");
+    }
+    assert_state(&w, -1, -60, 4, "powered_rail[powered=false,shape=east_west,waterlogged=false]");
+    w.set(-11, -60, 4, "air");
+    for x in -10..=1 {
+        assert_state(&w, x, -60, 4, "powered_rail[powered=false,shape=east_west,waterlogged=false]");
+    }
+    // rails pop off without a rigid block below
+    w.set(0, -61, 0, "air");
+    assert_state(&w, 0, -60, 0, "air");
+}

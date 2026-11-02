@@ -219,8 +219,8 @@ fn gameplay_core_end_to_end() {
     );
     assert!(has(&alice.1, |p| matches!(p, Cb::TakeItemEntity(t) if t.item_id == item_id)), "alice sees the pickup");
     assert!(has(&bob.1, |p| matches!(p, Cb::RemoveEntities(r) if r.ids.contains(&item_id))));
-    // placeholder drops (no loot tables yet): the block's own item
-    let grass_item = item("minecraft:grass_block");
+    // vanilla loot (blocks/grass_block): dirt without silk touch (agent B: drops via loot tables)
+    let grass_item = item("minecraft:dirt");
     assert!(
         has(&bob.1, |p| matches!(p, Cb::ContainerSetSlot(s) if s.container_id == 0 && s.slot == 36 && s.item.item == grass_item && s.item.count == 1)),
         "the picked-up item lands in the selected hotbar slot"

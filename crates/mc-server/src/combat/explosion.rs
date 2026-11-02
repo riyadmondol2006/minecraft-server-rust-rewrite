@@ -1,13 +1,18 @@
 //! vanilla `ServerExplosion` / `ServerLevel.explode`: affected blocks (16³ surface rays,
 //! `ExplosionDamageCalculator` resistance), entity damage (`getSeenPercent` raycasts) and
-//! knockback, block destruction (default `BlockBehaviour.onExplosionHit`: agent C's loot with
-//! the explosion radius for decay, drops merged per 16 like `StackCollector`), optional fire and
-//! the `ClientboundExplodePacket`.
+//! knockback, block destruction (default `BlockBehaviour.onExplosionHit`: agent C's loot with the
+//! explosion radius for decay, drops merged like `StackCollector`), optional fire and the
+//! `ClientboundExplodePacket`.
 //!
 //! Order-exactness: the exploded positions are collected like vanilla's `HashSet<BlockPos>`
 //! (emulated `java.util.HashMap` bucket order) before `Util.shuffle(level.random)`.
-//! Not modelled: per-block `onExplosionHit` overrides (TNT priming, …: agent B), `spawnAfterBreak`
-//! experience, `wasExploded` hooks, item entities that ignore explosions.
+//!
+//! Not modelled (explicit): per-block `onExplosionHit` overrides other than TNT's
+//! `dropFromExplosion = false` (bells/doors/levers only react to wind charges; beehives anger
+//! bees; creaking hearts), `spawnAfterBreak` (ore experience, infested blocks' silverfish), the
+//! primed TNT that `TntBlock.wasExploded` spawns (logged), scoreboard teams
+//! (`doTeamsAllowDamage`), the loot `this_entity` parameter. Victims are visited stored entities
+//! first, then players (vanilla: one section-ordered list).
 //!
 //! OWNERSHIP: agent A (combat).
 
@@ -16,11 +21,12 @@ use mc_protocol::codec::WriteExt;
 use mc_protocol::types::{BlockPos, Vec3};
 
 use crate::entity::damage::{Actor, DamageSource};
+use crate::entity::types::kind;
 use crate::entity::{EntityBase, Handle};
 use crate::game::ctx::Ctx;
 use crate::item::ItemStack;
 use crate::physics::raycast::{ClipBlock, clip};
-use crate::physics::{Aabb, floor};
+use crate::physics::{Aabb, floor, vec};
 
 /// vanilla Explosion.BlockInteraction
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +35,12 @@ pub enum BlockInteraction {
     Destroy,
     DestroyWithDecay,
     TriggerBlock,
+}
+
+impl BlockInteraction {
+    fn affects_blocklike_entities(self) -> bool {
+        matches!(self, BlockInteraction::Destroy | BlockInteraction::DestroyWithDecay)
+    }
 }
 
 /// vanilla Level.ExplosionInteraction
@@ -41,14 +53,18 @@ pub enum Interaction {
     Trigger,
 }
 
-/// The exploding entity as the explosion sees it (it may be taken out of the store).
+/// The exploding entity as the explosion sees it (it is usually taken out of the store while it
+/// explodes).
 #[derive(Clone, Debug)]
 pub struct Source {
     pub id: i32,
+    pub kind: mc_data::EntityKind,
     pub actor: Actor,
-    /// vanilla getIndirectSourceEntity (living source itself, TNT owner, projectile owner)
+    /// vanilla Explosion.getIndirectSourceEntity (a living source itself, a TNT's owner, a
+    /// projectile's living owner)
     pub indirect: Option<Actor>,
     pub silent: bool,
+    pub in_water: bool,
 }
 
 /// vanilla Vec3i.hashCode for BlockPos
@@ -57,10 +73,12 @@ fn block_hash(p: BlockPos) -> i32 {
 }
 
 /// `new ArrayList<>(hashSet)` order of a `java.util.HashSet` built by inserting `items` (unique,
-/// in insertion order): buckets of the final table in index order, insertion order inside.
+/// in insertion order): buckets of the final table in index order, insertion order inside a
+/// bucket (no treeification: a bucket needs 8 colliding entries and a table of 64+ before it
+/// becomes a tree, which BlockPos sets of explosions never reach in practice).
 pub fn java_hashset_order(items: Vec<BlockPos>) -> Vec<BlockPos> {
     let n = items.len();
-    // HashMap default: capacity 16, load factor 0.75, doubling when size exceeds the threshold
+    // HashMap: capacity 16, load factor 0.75, doubling once the size exceeds the threshold
     let mut cap: usize = 16;
     while n > cap * 3 / 4 {
         cap *= 2;
@@ -88,7 +106,7 @@ fn shuffle<T>(v: &mut [T], r: &mut mc_worldgen::random::LegacyRandom) {
     }
 }
 
-/// vanilla Block.getExplosionResistance / FluidState.getExplosionResistance (100 for liquids)
+/// vanilla ExplosionDamageCalculator.getBlockExplosionResistance (liquids resist 100)
 fn resistance(state: BlockState) -> Option<f32> {
     let fluid = crate::fluid::fluid_state(state);
     if state.is_air() && fluid.is_empty() {
@@ -115,6 +133,7 @@ pub fn seen_percent(ctx: &Ctx, center: Vec3, bb: &Aabb, cctx: &crate::physics::c
         while yy <= 1.0 {
             let mut zz = 0.0;
             while zz <= 1.0 {
+                // Mth.lerp(t, a, b) = a + t * (b - a)
                 let x = bb.min[0] + xx * (bb.max[0] - bb.min[0]);
                 let y = bb.min[1] + yy * (bb.max[1] - bb.min[1]);
                 let z = bb.min[2] + zz * (bb.max[2] - bb.min[2]);
@@ -141,12 +160,17 @@ fn entity_damage(radius: f32, center: Vec3, pos: Vec3, exposure: f32) -> f32 {
     ((pow * pow + pow) / 2.0 * 7.0 * double_radius as f64 + 1.0) as f32
 }
 
+/// vanilla Level.isInWorldBounds (build height + the ±30 000 000 horizontal limit)
+fn in_world_bounds(ctx: &Ctx, p: BlockPos) -> bool {
+    let min_y = ctx.level.dim.min_y;
+    let max_y = min_y + ctx.level.dim.height as i32;
+    p.y >= min_y && p.y < max_y && p.x >= -30_000_000 && p.z >= -30_000_000 && p.x < 30_000_000 && p.z < 30_000_000
+}
+
 /// vanilla calculateExplodedPositions (level random: one float per surface ray)
 fn exploded_positions(ctx: &mut Ctx, center: Vec3, radius: f32) -> Vec<BlockPos> {
     let mut ordered: Vec<BlockPos> = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    let min_y = ctx.level.dim.min_y;
-    let max_y = min_y + ctx.level.dim.height as i32;
     for xx in 0..16 {
         for yy in 0..16 {
             for zz in 0..16 {
@@ -163,12 +187,10 @@ fn exploded_positions(ctx: &mut Ctx, center: Vec3, radius: f32) -> Vec<BlockPos>
                 let (mut xp, mut yp, mut zp) = (center.x, center.y, center.z);
                 while power > 0.0 {
                     let pos = BlockPos::new(floor(xp), floor(yp), floor(zp));
-                    // vanilla isInWorldBounds: build height + |x|,|z| < 30_000_000
-                    if pos.y < min_y || pos.y >= max_y || pos.x.abs() >= 30_000_000 || pos.z.abs() >= 30_000_000 {
+                    if !in_world_bounds(ctx, pos) {
                         break;
                     }
-                    let state = ctx.block_state(pos);
-                    if let Some(r) = resistance(state) {
+                    if let Some(r) = resistance(ctx.block_state(pos)) {
                         power -= (r + 0.3) * 0.3;
                     }
                     if power > 0.0 && seen.insert(pos) {
@@ -185,23 +207,68 @@ fn exploded_positions(ctx: &mut Ctx, center: Vec3, radius: f32) -> Vec<BlockPos>
     java_hashset_order(ordered)
 }
 
+/// The explosion parameters entity hooks look at.
+struct Ex<'a> {
+    src: Option<&'a Source>,
+    center: Vec3,
+    radius: f32,
+    bi: BlockInteraction,
+    mob_griefing: bool,
+}
+
+impl Ex<'_> {
+    /// vanilla ServerExplosion.shouldAffectBlocklikeEntities
+    fn affects_blocklike(&self) -> bool {
+        let not_wind = self.src.is_none_or(|s| s.kind != kind("minecraft:breeze_wind_charge") && s.kind != kind("minecraft:wind_charge"));
+        if self.mob_griefing { not_wind } else { self.bi.affects_blocklike_entities() && not_wind }
+    }
+}
+
+/// vanilla Entity.ignoreExplosion overrides of the simulated / stored types
+fn ignores_explosion(e: &EntityBase, ex: &Ex) -> bool {
+    let name = mc_data::registries::ENTITY_TYPE.name_of(e.kind.0 as u32).unwrap_or("");
+    if name == "minecraft:item" {
+        return !ex.affects_blocklike();
+    }
+    if name == "minecraft:armor_stand" {
+        let invisible = e.data.byte(crate::entity::data::base::SHARED_FLAGS) & 0x20 != 0;
+        return !ex.affects_blocklike() || invisible;
+    }
+    if matches!(name, "minecraft:painting" | "minecraft:item_frame" | "minecraft:glow_item_frame" | "minecraft:leash_knot") {
+        let direct_in_water = ex.src.is_some_and(|s| s.in_water);
+        return direct_in_water || !ex.affects_blocklike();
+    }
+    // VehicleEntity (boats, rafts, minecarts): mob explosions without mob griefing
+    if name.ends_with("boat") || name.ends_with("raft") || name.contains("minecart") {
+        let by_mob = ex.src.and_then(|s| s.indirect.as_ref()).is_some_and(super::actor_is_mob);
+        return by_mob && !ex.mob_griefing;
+    }
+    false
+}
+
 enum Victim {
     Player(usize),
     Entity(Handle),
 }
 
-/// vanilla ServerExplosion.hurtEntities; returns the knockback per hit player (for the packet).
-fn hurt_entities(ctx: &mut Ctx, src: Option<&Source>, center: Vec3, radius: f32, dmg: &DamageSource) -> Vec<(usize, Vec3)> {
+/// vanilla ServerExplosion.hurtEntities; returns the knockback of every hit player (the packet's
+/// `playerKnockback`).
+fn hurt_entities(ctx: &mut Ctx, ex: &Ex, dmg: &DamageSource) -> Vec<(usize, Vec3)> {
     let mut hit_players = Vec::new();
+    let (center, radius) = (ex.center, ex.radius);
     if radius < 1.0E-5 {
         return hit_players;
     }
-    let dr = (radius * 2.0) as f64;
-    let area = Aabb::new(floor(center.x - dr - 1.0) as f64, floor(center.y - dr - 1.0) as f64, floor(center.z - dr - 1.0) as f64, floor(center.x + dr + 1.0) as f64, floor(center.y + dr + 1.0) as f64, floor(center.z + dr + 1.0) as f64);
-    let except = src.map(|s| s.id);
+    let double_radius = radius * 2.0;
+    let dr = double_radius as f64;
+    let area = Aabb {
+        min: [floor(center.x - dr - 1.0) as f64, floor(center.y - dr - 1.0) as f64, floor(center.z - dr - 1.0) as f64],
+        max: [floor(center.x + dr + 1.0) as f64, floor(center.y + dr + 1.0) as f64, floor(center.z + dr + 1.0) as f64],
+    };
+    let except = ex.src.map(|s| s.id);
     let mut victims = Vec::new();
     ctx.level.entities.query(&area, |h, e| {
-        if Some(e.base.id) != except && e.base.removed.is_none() && e.base.bb().intersects(&area) {
+        if Some(e.base.id) != except && e.base.removed.is_none() && e.base.bb().intersects(&area) && !ignores_explosion(&e.base, ex) {
             victims.push(Victim::Entity(h));
         }
         victims.len() < 4096
@@ -222,7 +289,7 @@ fn hurt_entities(ctx: &mut Ctx, src: Option<&Source>, center: Vec3, radius: f32,
                 let Some(e) = ctx.level.entities.get(*h) else { continue };
                 let b = &e.base;
                 let kr = b.living.as_deref().map(|l| l.attributes.value(crate::entity::attributes::attr::EXPLOSION_KNOCKBACK_RESISTANCE)).unwrap_or(0.0);
-                (b.pos, b.eye_pos(), b.bb(), kr, b.kind == crate::entity::types::kind("minecraft:tnt"))
+                (b.pos, b.eye_pos(), b.bb(), kr, b.kind == kind("minecraft:tnt"))
             }
         };
         let (dx, dy, dz) = (pos.x - center.x, pos.y - center.y, pos.z - center.z);
@@ -231,7 +298,7 @@ fn hurt_entities(ctx: &mut Ctx, src: Option<&Source>, center: Vec3, radius: f32,
             continue;
         }
         let origin = if is_tnt { pos } else { eye };
-        let dir = crate::physics::vec::normalize(Vec3::new(origin.x - center.x, origin.y - center.y, origin.z - center.z));
+        let direction = vec::normalize(Vec3::new(origin.x - center.x, origin.y - center.y, origin.z - center.z));
         let cctx = crate::physics::collide::CollisionContext { entity_bottom: Some(pos.y), descending: false, is_player: matches!(v, Victim::Player(_)) };
         let exposure = seen_percent(ctx, center, &bb, &cctx);
         let amount = entity_damage(radius, center, pos, exposure);
@@ -240,24 +307,36 @@ fn hurt_entities(ctx: &mut Ctx, src: Option<&Source>, center: Vec3, radius: f32,
             Victim::Entity(h) => super::Target::Entity(h),
         };
         super::hurt(ctx, target, dmg, amount);
+        // knockbackMultiplier 1 (default calculator)
         let power = (1.0 - dist) * exposure as f64 * 1.0 * (1.0 - kb_res);
-        let knock = crate::physics::vec::scale(dir, power);
+        let knockback = vec::scale(direction, power);
+        let finite = knockback.x.is_finite() && knockback.y.is_finite() && knockback.z.is_finite();
         match v {
             Victim::Player(i) => {
                 if i < ctx.players.len() {
-                    let p = &ctx.players[i];
-                    if !p.is_spectator() && !(p.is_creative() && p.abilities.flying) {
-                        hit_players.push((i, knock));
+                    let p = &mut ctx.players[i];
+                    if finite {
+                        p.combat.delta = vec::add(p.combat.delta, knockback);
                     }
-                    // vanilla pushFromExplosion: the impulse (server-side delta + impact
-                    // position for the fall-damage grace)
-                    let c = &mut ctx.players[i].combat;
-                    c.delta = crate::physics::vec::add(c.delta, knock);
+                    if !p.is_spectator() && !(p.is_creative() && p.abilities.flying) {
+                        hit_players.push((i, knockback));
+                    }
+                    // vanilla ServerPlayer.onExplosionHit → setIgnoreFallDamageFromCurrentImpulse(
+                    // wind charge?, pos): only wind charges grant the fall-damage grace
+                    let wind = ex.src.is_some_and(|s| s.kind == kind("minecraft:wind_charge"));
+                    let pos = p.pos;
+                    let st = &mut p.combat.living;
+                    if wind {
+                        st.impulse_grace = st.impulse_grace.max(40);
+                        st.impulse_impact_pos = Some(pos);
+                    } else {
+                        st.impulse_grace = 0;
+                    }
                 }
             }
             Victim::Entity(h) => {
-                if let Some(e) = ctx.level.entities.get_mut(h) {
-                    e.base.delta = crate::physics::vec::add(e.base.delta, knock);
+                if finite && let Some(e) = ctx.level.entities.get_mut(h) {
+                    e.base.delta = vec::add(e.base.delta, knockback);
                     e.base.needs_sync = true;
                 }
             }
@@ -266,16 +345,18 @@ fn hurt_entities(ctx: &mut Ctx, src: Option<&Source>, center: Vec3, radius: f32,
     hit_players
 }
 
-/// vanilla ServerLevel.explode(source, x, y, z, r, fire, interaction) with the default damage
-/// source (`explosion` / `player_explosion`), particles and sound. `exploding` = the source
-/// entity when it is currently taken out of the store (its hurt is skipped like vanilla's
-/// `getEntities(source, …)`).
+/// vanilla `Level.explode(source, x, y, z, r, interaction)` (no fire) and the full
+/// `ServerLevel.explode` with the default damage source (`explosion`, or `player_explosion`
+/// whenever there is both an exploding entity and an indirect source — vanilla's naming), the
+/// default particles and the generic explosion sound. The exploding entity, if any, is skipped
+/// like vanilla's `getEntities(source, …)`. Returns the number of affected positions.
 pub fn explode(ctx: &mut Ctx, src: Option<Source>, center: Vec3, radius: f32, fire: bool, interaction: Interaction) -> usize {
+    let mob_griefing = ctx.rule_bool("minecraft:mob_griefing");
     let bi = match interaction {
         Interaction::None => BlockInteraction::Keep,
         Interaction::Block => decay(ctx, "minecraft:block_explosion_drop_decay"),
         Interaction::Mob => {
-            if ctx.rule_bool("minecraft:mob_griefing") {
+            if mob_griefing {
                 decay(ctx, "minecraft:mob_explosion_drop_decay")
             } else {
                 BlockInteraction::Keep
@@ -284,28 +365,23 @@ pub fn explode(ctx: &mut Ctx, src: Option<Source>, center: Vec3, radius: f32, fi
         Interaction::Tnt => decay(ctx, "minecraft:tnt_explosion_drop_decay"),
         Interaction::Trigger => BlockInteraction::TriggerBlock,
     };
-    // vanilla Explosion.getDefaultDamageSource: explosion(source, indirect); a player as the
-    // indirect source → player_explosion
+    // vanilla DamageSources.explosion(direct, indirect)
     let dmg = match &src {
-        Some(s) => match &s.indirect {
-            Some(ind) if ind.is_player => DamageSource::indirect("minecraft:player_explosion", s.actor.clone(), Some(ind.clone())),
-            ind => DamageSource::indirect("minecraft:explosion", s.actor.clone(), ind.clone()),
-        },
+        Some(s) if s.indirect.is_some() => DamageSource::indirect("minecraft:player_explosion", s.actor.clone(), s.indirect.clone()),
+        Some(s) => DamageSource::indirect("minecraft:explosion", s.actor.clone(), None),
         None => DamageSource::of("minecraft:explosion"),
     };
-    let mut dmg = dmg;
-    dmg.position = Some(center);
-    let to_blow = exploded_positions(ctx, center, radius);
-    let hit_players = hurt_entities(ctx, src.as_ref(), center, radius, &dmg);
-    let mut to_blow = to_blow;
+    let ex = Ex { src: src.as_ref(), center, radius, bi, mob_griefing };
+    let mut to_blow = exploded_positions(ctx, center, radius);
+    let hit_players = hurt_entities(ctx, &ex, &dmg);
     if bi != BlockInteraction::Keep {
-        interact_with_blocks(ctx, &mut to_blow, radius, bi);
+        interact_with_blocks(ctx, &mut to_blow, radius, bi, src.as_ref());
     }
     if fire {
         for &p in &to_blow {
             if ctx.level.random.next_int_bound(3) == 0 && ctx.block_state(p).is_air() && ctx.block_state(BlockPos::new(p.x, p.y - 1, p.z)).physical().solid_render {
-                let fire_state = crate::block::ids::FIRE.default_state();
-                ctx.set_block_and_update(p, fire_state);
+                let state = crate::block::behaviours::fire::base_fire_state(ctx, p);
+                ctx.set_block(p, state, 3);
             }
         }
     }
@@ -317,8 +393,7 @@ pub fn explode(ctx: &mut Ctx, src: Option<Source>, center: Vec3, radius: f32, fi
         let (dx, dy, dz) = (p.pos.x - center.x, p.pos.y - center.y, p.pos.z - center.z);
         if dx * dx + dy * dy + dz * dz < 4096.0 {
             let kb = hit_players.iter().find(|(j, _)| *j == i).map(|(_, v)| *v);
-            let payload = explode_packet(center, radius, count as i32, kb, small, play_sound);
-            p.out.send_payload(payload);
+            p.out.send_payload(explode_packet(center, radius, count as i32, kb, small, play_sound));
         }
     }
     count
@@ -328,40 +403,46 @@ fn decay(ctx: &Ctx, rule: &str) -> BlockInteraction {
     if ctx.rule_bool(rule) { BlockInteraction::DestroyWithDecay } else { BlockInteraction::Destroy }
 }
 
-/// vanilla interactWithBlocks: shuffle, default onExplosionHit per block, merged drops
-fn interact_with_blocks(ctx: &mut Ctx, to_blow: &mut [BlockPos], radius: f32, bi: BlockInteraction) {
-    let mut rng = std::mem::replace(&mut ctx.level.random, mc_worldgen::random::LegacyRandom::new(0));
-    shuffle(to_blow, &mut rng);
-    ctx.level.random = rng;
+/// vanilla interactWithBlocks: shuffle with the level random, default onExplosionHit per block,
+/// then pop the merged drops
+fn interact_with_blocks(ctx: &mut Ctx, to_blow: &mut [BlockPos], radius: f32, bi: BlockInteraction, src: Option<&Source>) {
+    shuffle(to_blow, &mut ctx.level.random);
     let mut stacks: Vec<(BlockPos, ItemStack)> = Vec::new();
+    let tnt = crate::block::ids::TNT;
     for &pos in to_blow.iter() {
         let state = ctx.block_state(pos);
         if state.is_air() || bi == BlockInteraction::TriggerBlock {
             continue;
         }
-        // vanilla Block.dropFromExplosion: true (overrides are block classes: agent B)
-        let r = if bi == BlockInteraction::DestroyWithDecay { Some(radius) } else { None };
-        let drops = crate::loot::world::block_drops(ctx, pos, state, &ItemStack::EMPTY, None, r);
-        for d in drops {
-            add_or_append(&mut stacks, d, pos);
+        // vanilla Block.dropFromExplosion (false only for TNT)
+        if state.block() != tnt {
+            let r = if bi == BlockInteraction::DestroyWithDecay { Some(radius) } else { None };
+            let breaker = src.and_then(|s| s.indirect.as_ref()).filter(|a| a.is_player).and_then(|a| ctx.players.iter().position(|p| p.entity_id == a.id));
+            for d in crate::loot::world::block_drops(ctx, pos, state, &ItemStack::EMPTY, breaker, r) {
+                add_or_append(&mut stacks, d, pos);
+            }
         }
         ctx.set_block(pos, BlockState::AIR, 3);
+        if state.block() == tnt && ctx.rule_bool("minecraft:tnt_explodes") {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            ONCE.call_once(|| tracing::warn!("unimplemented: TNT hit by an explosion is removed without priming (PrimedTnt is not simulated)"));
+        }
     }
     for (pos, stack) in stacks {
         crate::entity::types::item::pop_resource(ctx, pos, stack);
     }
 }
 
-/// vanilla addOrAppendStack / StackCollector.tryMerge (max 16 per combined stack)
+/// vanilla addOrAppendStack + StackCollector.tryMerge (`ItemEntity.areMergable` /
+/// `merge(to, from, 16)`)
 fn add_or_append(stacks: &mut Vec<(BlockPos, ItemStack)>, mut stack: ItemStack, pos: BlockPos) {
     for (_, s) in stacks.iter_mut() {
-        if crate::item::same_item_same_components(s, &stack) && s.count < 16 && s.count < s.max_stack_size() {
-            let room = (16.min(s.max_stack_size()) - s.count).max(0);
-            let moved = room.min(stack.count);
-            s.count += moved;
-            stack.count -= moved;
+        if stack.count + s.count <= stack.max_stack_size() && crate::item::same_item_same_components(s, &stack) {
+            let delta = (s.max_stack_size().min(16) - s.count).min(stack.count);
+            s.count += delta;
+            stack.count -= delta;
         }
-        if stack.count <= 0 {
+        if stack.is_empty() {
             return;
         }
     }
@@ -373,17 +454,17 @@ fn add_or_append(stacks: &mut Vec<(BlockPos, ItemStack)>, mut stack: ItemStack, 
 fn explode_packet(center: Vec3, radius: f32, count: i32, kb: Option<Vec3>, small: bool, play_sound: bool) -> Vec<u8> {
     let mut w = Vec::new();
     w.put_varint(mc_data::packets::play::clientbound::EXPLODE);
-    w.extend_from_slice(&center.x.to_be_bytes());
-    w.extend_from_slice(&center.y.to_be_bytes());
-    w.extend_from_slice(&center.z.to_be_bytes());
+    for v in [center.x, center.y, center.z] {
+        w.extend_from_slice(&v.to_be_bytes());
+    }
     w.extend_from_slice(&radius.to_be_bytes());
     w.extend_from_slice(&count.to_be_bytes());
     match kb {
         Some(v) => {
             w.push(1);
-            w.extend_from_slice(&v.x.to_be_bytes());
-            w.extend_from_slice(&v.y.to_be_bytes());
-            w.extend_from_slice(&v.z.to_be_bytes());
+            for c in [v.x, v.y, v.z] {
+                w.extend_from_slice(&c.to_be_bytes());
+            }
         }
         None => w.push(0),
     }
@@ -391,7 +472,7 @@ fn explode_packet(center: Vec3, radius: f32, count: i32, kb: Option<Vec3>, small
     // Holder<SoundEvent>: registry id + 1
     let sid = mc_data::registries::SOUND_EVENT.id_of("minecraft:entity.generic.explode").unwrap_or(0) as i32;
     w.put_varint(sid + 1);
-    // WeightedList<ExplosionParticleInfo>: size, (particle, scaling, speed, weight)
+    // WeightedList<ExplosionParticleInfo>: size, then (particle, scaling, speed, weight)
     w.put_varint(2);
     for (p, scale) in [("minecraft:poof", 0.5f32), ("minecraft:smoke", 1.0f32)] {
         w.extend_from_slice(&super::packets::simple_particle(p));
@@ -406,7 +487,7 @@ fn explode_packet(center: Vec3, radius: f32, count: i32, kb: Option<Vec3>, small
 /// The `Source` of an exploding living entity (creepers: the indirect source is itself).
 pub fn living_source(e: &EntityBase) -> Source {
     let actor = super::actor_of_entity(e);
-    Source { id: e.id, indirect: Some(actor.clone()), actor, silent: e.data.bool(crate::entity::data::base::SILENT) }
+    Source { id: e.id, kind: e.kind, indirect: Some(actor.clone()), actor, silent: e.data.bool(crate::entity::data::base::SILENT), in_water: e.in_water() }
 }
 
 #[cfg(test)]
@@ -415,8 +496,8 @@ mod tests {
 
     #[test]
     fn hashset_order_matches_java_for_small_sets() {
-        // Java: new HashSet<>(List.of(BlockPos(0,0,0), BlockPos(1,0,0), BlockPos(0,1,0))) iterates
-        // by bucket = spread(hash) & 15: hashes 0, 1, 31 → buckets 0, 1, 15
+        // Java: a HashSet of BlockPos (0,1,0), (1,0,0), (0,0,0) iterates by bucket =
+        // spread(hash) & 15: hashes 31, 1, 0 → buckets 15, 1, 0
         let v = java_hashset_order(vec![BlockPos::new(0, 1, 0), BlockPos::new(1, 0, 0), BlockPos::new(0, 0, 0)]);
         assert_eq!(v, vec![BlockPos::new(0, 0, 0), BlockPos::new(1, 0, 0), BlockPos::new(0, 1, 0)]);
         assert_eq!(block_hash(BlockPos::new(1, 2, 3)), (2 + 3 * 31) * 31 + 1);
@@ -428,5 +509,18 @@ mod tests {
         assert_eq!(entity_damage(3.0, Vec3::ZERO, Vec3::ZERO, 1.0), 43.0);
         // at the edge (distance = 2r): 1
         assert_eq!(entity_damage(3.0, Vec3::ZERO, Vec3::new(6.0, 0.0, 0.0), 1.0), 1.0);
+    }
+
+    #[test]
+    fn stack_collector_merges_up_to_16() {
+        let Some(a) = ItemStack::of("minecraft:dirt", 10) else { return };
+        let mut stacks = Vec::new();
+        add_or_append(&mut stacks, a.clone(), BlockPos::new(0, 0, 0));
+        add_or_append(&mut stacks, a.clone(), BlockPos::new(1, 0, 0));
+        // 10 + 10 ≤ 64 → merge 6 into the first (cap 16), the remaining 4 start a new collector
+        assert_eq!(stacks.len(), 2);
+        assert_eq!(stacks[0].1.count, 16);
+        assert_eq!(stacks[1].1.count, 4);
+        assert_eq!(stacks[1].0, BlockPos::new(1, 0, 0));
     }
 }

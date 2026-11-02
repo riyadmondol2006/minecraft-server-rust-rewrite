@@ -66,7 +66,7 @@ fn cooking_fuel(fuel: &ItemStack) -> Option<FuelHolders> {
 }
 
 /// vanilla `BaseContainerBlockEntity.getLootContext` params (block state, origin at the center)
-fn params(pos: BlockPos, state: BlockState, be: Option<(String, Compound)>) -> LootParams {
+pub(crate) fn params(pos: BlockPos, state: BlockState, be: Option<(String, Compound)>) -> LootParams {
     LootParams {
         origin: Some(Vec3::new(pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5)),
         block_state: Some(state),
@@ -76,7 +76,7 @@ fn params(pos: BlockPos, state: BlockState, be: Option<(String, Compound)>) -> L
 }
 
 /// Evaluate with the level random (vanilla `LootContext.Builder.create(Optional.empty())`).
-fn with_context<R>(ctx: &mut Ctx, p: &LootParams, f: impl FnOnce(&mut LootContext) -> R) -> R {
+pub(crate) fn with_context<R>(ctx: &mut Ctx, p: &LootParams, f: impl FnOnce(&mut LootContext) -> R) -> R {
     let res = crate::item::resources::get();
     let mut rng = std::mem::replace(&mut ctx.level.random, mc_worldgen::random::LegacyRandom::new(0));
     let out = {
@@ -282,4 +282,145 @@ pub fn load_state(c: &Compound) -> FurnaceState {
         lit_total_time: s("lit_total_time"),
         speed_multiplier: 1.0,
     }
+}
+
+// ---- block entity -------------------------------------------------------------------------------
+
+/// vanilla `AbstractFurnaceBlockEntity` (`furnace`, `blast_furnace`, `smoker` types): the three
+/// slots, the timers, `RecipesUsed`, ticking via [`server_tick`].
+pub struct FurnaceBlockEntity {
+    pub kind: CookingKind,
+    pub items: Vec<ItemStack>,
+    pub state: FurnaceState,
+    /// vanilla `recipesUsed` (recipe id → count, insertion order)
+    pub recipes_used: Vec<(String, i32)>,
+    /// vanilla `quickCheck` last recipe
+    pub hint: Option<String>,
+}
+
+impl FurnaceBlockEntity {
+    pub fn new(kind: CookingKind) -> FurnaceBlockEntity {
+        FurnaceBlockEntity { kind, items: vec![ItemStack::EMPTY; 3], state: FurnaceState::default(), recipes_used: Vec::new(), hint: None }
+    }
+    /// The block entity type name's cooking kind.
+    pub fn kind_of(type_name: &str) -> Option<CookingKind> {
+        Some(match type_name {
+            "minecraft:furnace" => CookingKind::Smelting,
+            "minecraft:blast_furnace" => CookingKind::Blasting,
+            "minecraft:smoker" => CookingKind::Smoking,
+            _ => return None,
+        })
+    }
+    /// vanilla `ContainerData` of the menu (lit remaining, lit total, cooking timer, total)
+    pub fn data(&self) -> [i32; 4] {
+        [self.state.lit_time_remaining, self.state.lit_total_time, self.state.cooking_timer, self.state.cooking_total_time]
+    }
+    /// vanilla `setRecipeUsed`
+    pub fn set_recipe_used(&mut self, id: &str) {
+        match self.recipes_used.iter_mut().find(|(k, _)| k == id) {
+            Some(e) => e.1 += 1,
+            None => self.recipes_used.push((id.to_owned(), 1)),
+        }
+    }
+}
+
+impl crate::block_entity::BlockEntityLogic for FurnaceBlockEntity {
+    fn load(&mut self, nbt: &Compound) {
+        self.items = vec![ItemStack::EMPTY; 3];
+        crate::block_entity::chest::load_items(nbt, &mut self.items);
+        self.state = load_state(nbt);
+        self.state.speed_multiplier = nbt.get("speed_multiplier").and_then(|v| v.as_f64()).map(|v| v as f32).unwrap_or(1.0);
+        self.recipes_used.clear();
+        if let Some(Tag::Compound(c)) = nbt.get("RecipesUsed") {
+            for (k, v) in c {
+                if let Some(n) = v.as_i32() {
+                    self.recipes_used.push((mc_registry::qualified(k), n));
+                }
+            }
+        }
+    }
+    fn save(&self, out: &mut Compound) {
+        save_state(&self.state, out);
+        out.insert("speed_multiplier".into(), Tag::Float(self.state.speed_multiplier));
+        crate::block_entity::chest::save_items(&self.items, out);
+        let mut used = Compound::new();
+        for (k, v) in &self.recipes_used {
+            used.insert(k.clone(), Tag::Int(*v));
+        }
+        out.insert("RecipesUsed".into(), Tag::Compound(used));
+    }
+    fn owned_keys(&self) -> &'static [&'static str] {
+        &["Items", "cooking_time_spent", "cooking_total_time", "lit_time_remaining", "lit_total_time", "speed_multiplier", "RecipesUsed"]
+    }
+    fn ticks(&self, _state: BlockState) -> bool {
+        true
+    }
+    /// vanilla `AbstractFurnaceBlockEntity.serverTick`
+    fn tick(&mut self, ctx: &mut Ctx, pos: BlockPos, state: BlockState) {
+        let mut items: [ItemStack; 3] = [self.items[0].clone(), self.items[1].clone(), self.items[2].clone()];
+        let r = server_tick(ctx, pos, state, self.kind, &mut items, &mut self.state, 99, &mut self.hint);
+        self.items = items.to_vec();
+        if let Some(id) = &r.recipe_used {
+            self.set_recipe_used(id);
+        }
+        for d in r.drops {
+            crate::block_entity::drop_item_stack(ctx, pos, d);
+        }
+        if let Some(lit) = r.lit {
+            let s = state.with("lit", if lit { "true" } else { "false" }).unwrap_or(state);
+            ctx.set_block(pos, s, 3);
+        }
+        if r.changed {
+            // vanilla setChanged(level, pos, state): chunk dirty + comparator update
+            ctx.level.mark_dirty(mc_world::ChunkPos::new(pos.x >> 4, pos.z >> 4));
+            ctx.update_neighbour_for_output_signal(pos, state.block());
+        }
+    }
+    fn container(&mut self) -> Option<&mut Vec<ItemStack>> {
+        Some(&mut self.items)
+    }
+    fn container_ref(&self) -> Option<&Vec<ItemStack>> {
+        Some(&self.items)
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+}
+
+/// vanilla `AbstractFurnaceBlockEntity.setItem`: a new ingredient (not the same item and
+/// components) resets the cooking timer and recomputes the total time.
+pub fn on_set_item(be: &mut FurnaceBlockEntity, slot: usize, old: &ItemStack, new: &ItemStack) {
+    let same = !new.is_empty() && crate::item::same_item_same_components(old, new);
+    if slot != 0 || same {
+        return;
+    }
+    be.state.cooking_total_time = total_cook_time_for(be.kind, new, &be.state);
+    be.state.cooking_timer = 0;
+}
+
+/// vanilla `getRecipesToAwardAndPopExperience` (orbs at `at`); returns the recipe ids and
+/// clears nothing (the caller clears `recipesUsed` when awarding to a player).
+pub fn pop_experience(ctx: &mut Ctx, used: &[(String, i32)], at: Vec3) -> Vec<String> {
+    let res = crate::item::resources::get();
+    let mut ids = Vec::new();
+    for (id, count) in used {
+        let Some(r) = res.recipes.by_id(id) else { continue };
+        ids.push(id.clone());
+        let xp = match &r.kind {
+            RecipeKind::Cooking { experience: x, .. } => *x,
+            _ => 0.0,
+        };
+        // vanilla createExperience: floor + frac with the level random
+        let total = *count as f32 * xp;
+        let mut reward = crate::physics::floor(total as f64);
+        let frac = total - total.floor();
+        if frac != 0.0 && ctx.level.random.next_float() < frac {
+            reward += 1;
+        }
+        crate::entity::types::experience_orb::award(ctx, at, reward);
+    }
+    ids
 }

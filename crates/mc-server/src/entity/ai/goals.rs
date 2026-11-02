@@ -1053,3 +1053,122 @@ mod tests {
         assert_eq!(v.len(), 27);
     }
 }
+
+// ---- AvoidEntityGoal --------------------------------------------------------------------------
+
+/// vanilla AvoidEntityGoal (default `predicateOnAvoidEntity` = NO_CREATIVE_OR_SPECTATOR): flee
+/// from the nearest entity of `kind` within `max_dist` to a `DefaultRandomPos.getPosAway(16, 7)`
+/// position, sprinting while it is closer than 7 blocks.
+pub struct AvoidEntityGoal {
+    pub kind: TargetKind,
+    pub max_dist: f32,
+    pub walk_speed: f64,
+    pub sprint_speed: f64,
+    pub selector: Option<Selector>,
+    to_avoid: Option<i32>,
+    path: Option<Path>,
+}
+
+impl AvoidEntityGoal {
+    pub fn new(kind: TargetKind, max_dist: f32, walk_speed: f64, sprint_speed: f64) -> Box<Self> {
+        Box::new(AvoidEntityGoal { kind, max_dist, walk_speed, sprint_speed, selector: None, to_avoid: None, path: None })
+    }
+}
+
+impl<M: MobLike> Goal<M> for AvoidEntityGoal {
+    fn flags(&self) -> u8 {
+        flag::MOVE
+    }
+    fn can_use(&mut self, m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) -> bool {
+        let md = self.max_dist as f64;
+        let area = e.bb().inflate(md, 3.0, md);
+        let list: Vec<TargetInfo> = match &self.kind {
+            TargetKind::Player => ctx.level_players().map(|i| sensing::info_player(ctx, i)).filter(|t| t.bb.intersects(&area)).collect(),
+            TargetKind::Kinds(kinds) => sensing::living_in(ctx, &area, e.id).into_iter().filter(|t| kinds.contains(&t.kind)).collect(),
+        };
+        let cond = TargetingConditions::for_combat().range(md);
+        let sel = self.selector;
+        let ctx_ref: &Ctx = ctx;
+        let filter = move |t: &TargetInfo| sensing::no_creative_or_spectator(t) && sel.is_none_or(|f| f(t, ctx_ref));
+        let mut s = std::mem::take(&mut m.ai_mut().sensing);
+        let found = sensing::nearest_of(ctx_ref, e, &mut s, &list, &cond, e.pos, Some(&filter));
+        m.ai_mut().sensing = s;
+        let Some(t) = found else {
+            self.to_avoid = None;
+            return false;
+        };
+        self.to_avoid = Some(t.id);
+        let w = m.walk_weight();
+        let Some(away) = random_pos::default_pos_away(e, m.ai(), ctx, 16, 7, t.pos, &w) else { return false };
+        if dist_sqr(t.pos, away) < dist_sqr(t.pos, e.pos) {
+            return false;
+        }
+        let mob = m.ai_mut();
+        let bp = BlockPos::new(floor(away.x), floor(away.y), floor(away.z));
+        self.path = mob.nav.create_path_to(e, ctx, &mob.malus, bp, 0);
+        self.path.is_some()
+    }
+    fn can_continue_to_use(&mut self, m: &mut M, _e: &mut EntityBase, _ctx: &mut Ctx) -> bool {
+        !m.ai().nav.is_done()
+    }
+    fn start(&mut self, m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) {
+        let p = self.path.take();
+        m.ai_mut().nav.move_to_path(e, ctx, p, self.walk_speed);
+    }
+    fn stop(&mut self, _m: &mut M, _e: &mut EntityBase, _ctx: &mut Ctx) {
+        self.to_avoid = None;
+    }
+    fn tick(&mut self, m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) {
+        let Some(t) = self.to_avoid.and_then(|id| sensing::info(ctx, id)) else { return };
+        let speed = if dist_sqr(e.pos, t.pos) < 49.0 { self.sprint_speed } else { self.walk_speed };
+        m.ai_mut().nav.speed_modifier = speed;
+    }
+    fn name(&self) -> &'static str {
+        "avoid_entity"
+    }
+}
+
+// ---- LeapAtTargetGoal -------------------------------------------------------------------------
+
+/// vanilla LeapAtTargetGoal (spiders, ocelots, wolves)
+pub struct LeapAtTargetGoal {
+    pub yd: f32,
+    target: Option<i32>,
+}
+
+impl LeapAtTargetGoal {
+    pub fn new(yd: f32) -> Box<Self> {
+        Box::new(LeapAtTargetGoal { yd, target: None })
+    }
+}
+
+impl<M: MobLike> Goal<M> for LeapAtTargetGoal {
+    fn flags(&self) -> u8 {
+        flag::JUMP | flag::MOVE
+    }
+    fn can_use(&mut self, m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) -> bool {
+        let Some(t) = target_info(m, ctx) else {
+            self.target = None;
+            return false;
+        };
+        self.target = Some(t.id);
+        let d = dist_sqr(e.pos, t.pos);
+        // short-circuit order: the random is only drawn in range and on the ground
+        !(d < 4.0 || d > 16.0 || !e.on_ground || e.liv().random.next_int_bound(reduced_tick_delay(5)) != 0)
+    }
+    fn can_continue_to_use(&mut self, _m: &mut M, e: &mut EntityBase, _ctx: &mut Ctx) -> bool {
+        !e.on_ground
+    }
+    fn start(&mut self, _m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) {
+        let Some(t) = self.target.and_then(|id| sensing::info(ctx, id)) else { return };
+        let movement = e.delta;
+        let mut d = Vec3::new(t.pos.x - e.pos.x, 0.0, t.pos.z - e.pos.z);
+        if d.x * d.x + d.y * d.y + d.z * d.z > 1.0E-7 {
+            d = crate::physics::vec::add(crate::physics::vec::scale(crate::physics::vec::normalize(d), 0.4), crate::physics::vec::scale(movement, 0.2));
+        }
+        e.delta = Vec3::new(d.x, self.yd as f64, d.z);
+    }
+    fn name(&self) -> &'static str {
+        "leap_at_target"
+    }
+}

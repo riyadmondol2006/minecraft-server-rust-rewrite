@@ -90,7 +90,8 @@ impl Server {
     }
     fn stop(mut self) {
         self.console("stop");
-        let end = Instant::now() + Duration::from_secs(60);
+        // a stop saves every loaded chunk (view distance 64: ~18,000)
+        let end = Instant::now() + Duration::from_secs(600);
         while Instant::now() < end {
             if let Ok(Some(st)) = self.child.try_wait() {
                 assert!(st.success(), "mcrs exited with {st}");
@@ -99,7 +100,7 @@ impl Server {
             std::thread::sleep(Duration::from_millis(100));
         }
         let _ = self.child.kill();
-        panic!("mcrs did not stop within 60 s");
+        panic!("mcrs did not stop within 600 s");
     }
 }
 

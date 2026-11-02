@@ -334,9 +334,14 @@ fn is_bundle(s: &ItemStack) -> bool {
     !s.is_empty() && crate::block::registry::item_is_instance(s.item, "BundleItem")
 }
 
-/// vanilla canTakeItemForPickAll (InventoryMenu excludes the crafting result)
+/// vanilla canTakeItemForPickAll (the crafting/smithing/stonecutter/cartography menus exclude
+/// their result container)
 fn can_take_item_for_pick_all(m: &Menu, i: usize) -> bool {
-    m.slots[i].kind != SlotKind::CraftResult
+    match m.kind {
+        MenuKind::Inventory | MenuKind::Crafting { .. } => m.slots[i].kind != SlotKind::CraftResult,
+        MenuKind::Smithing { .. } | MenuKind::Stonecutter { .. } | MenuKind::Cartography { .. } => m.slots[i].kind != SlotKind::Result,
+        _ => true,
+    }
 }
 
 /// vanilla Slot.tryRemove
@@ -351,25 +356,64 @@ fn try_remove(m: &Menu, ctx: &mut Ctx, player: usize, s: usize, amount: i32, max
     }
     let mut c = cur;
     let n = amount.min(max);
-    let result = if m.slots[s].kind == SlotKind::CraftResult {
+    let result = if m.is_result_container(s) {
         // vanilla ResultSlot.remove: removeCount bookkeeping; ResultContainer.removeItem takes
         // the whole stack whatever the amount
-        super::crafting::on_result_remove(m, n, &c);
+        if m.slots[s].kind == SlotKind::CraftResult {
+            super::crafting::on_result_remove(m, n, &c);
+        }
         std::mem::replace(&mut c, ItemStack::EMPTY)
     } else {
+        // vanilla FurnaceResultSlot.remove: removeCount += min(amount, count)
+        if m.slots[s].kind == SlotKind::FurnaceResult && !c.is_empty() {
+            m.result_remove_count.set(m.result_remove_count.get() + n.min(c.count));
+        }
         c.split(n)
     };
     if result.is_empty() {
         return None;
     }
     m.set(ctx, player, s, c);
+    let mut result = result;
+    if matches!(m.kind, MenuKind::Cartography { .. }) && m.slots[s].kind == SlotKind::Result {
+        // vanilla cartography onTake → carried.getItem().onCraftedBy(carried) (MapItem post-processing)
+        crate::item::maps::on_crafted_post_process(ctx, &mut result);
+    }
     Some(result)
 }
 
 /// vanilla `Slot.onTake(player, taken)` (result slots craft; other slots only setChanged).
 pub fn on_take(m: &Menu, ctx: &mut Ctx, player: usize, s: usize, taken: &ItemStack) {
-    if m.slots[s].kind == SlotKind::CraftResult {
-        super::crafting::on_take_result(m, ctx, player, taken);
+    match m.slots[s].kind {
+        SlotKind::CraftResult => super::crafting::on_take_result(m, ctx, player, taken),
+        SlotKind::Result => match m.kind {
+            MenuKind::Anvil { .. } => super::combiner::anvil_on_take(m, ctx, player, taken),
+            MenuKind::Smithing { .. } => super::combiner::smithing_on_take(m, ctx, player, taken),
+            MenuKind::Grindstone { .. } => super::station::grindstone_on_take(m, ctx, player),
+            MenuKind::Stonecutter { .. } => super::station::stonecutter_on_take(m, ctx, player, taken),
+            MenuKind::Loom { .. } => super::station::loom_on_take(m, ctx, player),
+            MenuKind::Cartography { .. } => super::station::cartography_on_take(m, ctx, player, taken),
+            _ => {}
+        },
+        SlotKind::FurnaceResult => super::furnace::check_take_achievements(m, ctx, player, taken),
+        SlotKind::Filter(super::Filter::BrewingPotion) => super::brewing::potion_on_take(ctx, player, taken),
+        _ => {}
+    }
+}
+
+/// vanilla `Slot.onQuickCraft(picked, original)`: the result slots count what was moved.
+pub fn on_quick_craft(m: &Menu, ctx: &mut Ctx, player: usize, s: usize, picked: &ItemStack, original: &ItemStack) {
+    let n = original.count - picked.count;
+    if n <= 0 {
+        return;
+    }
+    match m.slots[s].kind {
+        SlotKind::CraftResult => super::crafting::on_quick_craft(m, ctx, player, original, n),
+        SlotKind::FurnaceResult => {
+            m.result_remove_count.set(m.result_remove_count.get() + n);
+            super::furnace::check_take_achievements(m, ctx, player, original);
+        }
+        _ => {}
     }
 }
 
@@ -453,7 +497,30 @@ pub fn quick_move_stack(m: &mut Menu, ctx: &mut Ctx, player: usize, s: usize) ->
         MenuKind::Inventory => inventory_quick_move(m, ctx, player, s),
         MenuKind::Chest { rows, .. } => chest_quick_move(m, ctx, player, s, rows as usize * 9),
         MenuKind::Crafting { .. } => crafting_quick_move(m, ctx, player, s),
+        MenuKind::Container { ty, .. } => super::container::quick_move(m, ctx, player, s, ty),
+        MenuKind::Furnace { kind, .. } => super::furnace::quick_move(m, ctx, player, s, kind),
+        MenuKind::Brewing { .. } => super::brewing::quick_move(m, ctx, player, s),
+        MenuKind::Beacon { .. } => super::beacon::quick_move(m, ctx, player, s),
+        MenuKind::Anvil { .. } | MenuKind::Smithing { .. } => super::combiner::quick_move(m, ctx, player, s),
+        MenuKind::Enchanting { .. } => super::enchanting::quick_move(m, ctx, player, s),
+        MenuKind::Grindstone { .. } => super::station::grindstone_quick_move(m, ctx, player, s),
+        MenuKind::Stonecutter { .. } => super::station::stonecutter_quick_move(m, ctx, player, s),
+        MenuKind::Loom { .. } => super::station::loom_quick_move(m, ctx, player, s),
+        MenuKind::Cartography { .. } => super::station::cartography_quick_move(m, ctx, player, s),
+        MenuKind::Crafter { .. } => super::crafter::quick_move(m, ctx, player, s),
+        MenuKind::Lectern { .. } => ItemStack::EMPTY,
     }
+}
+
+/// The usual tail of a vanilla `quickMoveStack` after the moves: `setByPlayer(EMPTY)` or
+/// `setChanged`, nothing moved → EMPTY, else `onTake` and the clicked copy.
+pub fn quick_move_finish(m: &mut Menu, ctx: &mut Ctx, player: usize, s: usize, stack: ItemStack, clicked: ItemStack) -> ItemStack {
+    m.set(ctx, player, s, stack.clone());
+    if stack.count == clicked.count {
+        return ItemStack::EMPTY;
+    }
+    on_take(m, ctx, player, s, &stack);
+    clicked
 }
 
 /// Common tail of the menus' quickMoveStack: write back, `onTake`, drop result leftovers.

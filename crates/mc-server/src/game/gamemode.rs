@@ -294,6 +294,8 @@ pub fn destroy_block(ctx: &mut Ctx, i: usize, pos: BlockPos) -> bool {
     if block_action_restricted(ctx, i) {
         return false;
     }
+    // vanilla: the block entity is read before the block goes (agent B hook: drops need it)
+    let block_entity = crate::block::behaviours::capture_block_entity(ctx, pos);
     let adjusted = behaviour(b).player_will_destroy(ctx, pos, state, i);
     let changed = ctx.remove_block(pos, false);
     if changed {
@@ -306,18 +308,10 @@ pub fn destroy_block(ctx: &mut Ctx, i: usize, pos: BlockPos) -> bool {
     let can_destroy = ctx.players[i].has_correct_tool_for_drops(adjusted);
     // vanilla itemStack.mineBlock: durability/stats are agent C's
     if changed && can_destroy {
-        player_destroy(ctx, i, pos, adjusted, &tool);
+        // vanilla Block.playerDestroy (per class in block::behaviours; stats are agent A/C's)
+        behaviour(adjusted.block()).player_destroy(ctx, i, pos, adjusted, block_entity, &tool);
     }
     true
-}
-
-/// vanilla `Block.playerDestroy` (stats/exhaustion are agent A/C's) → `dropResources`.
-fn player_destroy(ctx: &mut Ctx, _i: usize, pos: BlockPos, state: BlockState, tool: &crate::item::ItemStack) {
-    // DoublePlantBlock.playerDestroy passes AIR (its drops happened in playerWillDestroy)
-    if registry::is_instance(state.block(), "DoublePlantBlock") {
-        return;
-    }
-    crate::block::behaviours::drop_resources(ctx, state, pos, tool);
 }
 
 /// vanilla `ServerPlayerGameMode.useItemOn`. `hit.location` is absolute.

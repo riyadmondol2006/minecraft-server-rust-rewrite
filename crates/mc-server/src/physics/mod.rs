@@ -162,7 +162,8 @@ pub mod vec {
     /// vanilla: Vec3.normalize (zero below 1e-5)
     pub fn normalize(a: Vec3) -> Vec3 {
         let d = length_sqr(a).sqrt();
-        if d < 1.0E-5 { Vec3::ZERO } else { Vec3::new(a.x / d, a.y / d, a.z / d) }
+        // vanilla Vec3.normalize compares with the float constant 1.0E-5F
+        if d < 9.999999747378752E-6 { Vec3::ZERO } else { Vec3::new(a.x / d, a.y / d, a.z / d) }
     }
     #[inline]
     pub fn get(a: Vec3, axis: super::Axis) -> f64 {

@@ -40,6 +40,8 @@ pub struct TargetInfo {
     pub health: f32,
     /// vanilla isInWater
     pub in_water: bool,
+    /// vanilla getBbHeight (float)
+    pub height: f32,
 }
 
 impl TargetInfo {
@@ -60,7 +62,7 @@ impl TargetInfo {
 pub fn info_player(ctx: &Ctx, i: usize) -> TargetInfo {
     let p = &ctx.players[i];
     let kind = crate::entity::types::kind("minecraft:player");
-    let h = if p.sneaking { 1.5 } else { 1.8 };
+    let h: f32 = if p.sneaking { 1.5 } else { 1.8 };
     let eye = if p.sneaking { 1.27 } else { 1.62 };
     let flags = crate::combat::player::shared_flags_of(p) as u8;
     TargetInfo {
@@ -70,6 +72,7 @@ pub fn info_player(ctx: &Ctx, i: usize) -> TargetInfo {
         pos: p.pos,
         eye_y: p.pos.y + eye,
         bb: Aabb::for_entity(p.pos, 0.6, h),
+        height: h,
         delta: p.combat.known_movement,
         y_rot: p.y_rot,
         alive: !p.removed && p.health > 0.0,
@@ -115,6 +118,7 @@ pub fn info_entity(e: &EntityBase) -> TargetInfo {
         baby: crate::entity::mobs::is_baby_data(e),
         health: e.health(),
         in_water: e.in_water(),
+        height: e.dims()[1],
     }
 }
 

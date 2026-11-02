@@ -448,7 +448,7 @@ fn log_jockey() {
 }
 
 /// vanilla SpecialDates.isHalloween: Oct 20 – Nov 3 (system clock)
-fn is_halloween() -> bool {
+pub fn is_halloween() -> bool {
     use chrono::Datelike;
     let now = chrono::Local::now();
     (now.month() == 10 && now.day() >= 20) || (now.month() == 11 && now.day() <= 3)

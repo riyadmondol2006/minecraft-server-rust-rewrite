@@ -2,6 +2,7 @@
 //!
 //! OWNERSHIP: agent A. Add a type = a file here + one arm in [`create`].
 
+pub mod arrow;
 pub mod experience_orb;
 pub mod falling_block;
 pub mod item;
@@ -17,6 +18,7 @@ pub fn create(kind: EntityKind, seed: i64) -> Option<Box<dyn EntityLogic>> {
     let name = mc_data::registries::ENTITY_TYPE.name_of(kind.0 as u32)?;
     Some(match name {
         "minecraft:item" => Box::new(item::ItemEntity::new(seed)),
+        "minecraft:arrow" => Box::new(arrow::ArrowEntity::new(seed)),
         "minecraft:experience_orb" => Box::new(experience_orb::ExperienceOrb::new(seed)),
         "minecraft:falling_block" => Box::new(falling_block::FallingBlockEntity::default()),
         other => return crate::entity::mobs::create(other, seed),

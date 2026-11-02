@@ -147,8 +147,21 @@ fn load_favicon(dir: &Path) -> Option<String> {
     Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
+/// glibc raises its mmap threshold dynamically after large frees, after which ~200 KB proto
+/// chunks (generation churns through one per chunk) are carved from the arenas and kept there:
+/// a view-distance-64 load ended at ~5 GB RSS. A fixed threshold returns them to the OS on free
+/// (`malloc_trim` would stall the tick thread on the arena locks instead).
+fn tune_allocator() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: mallopt only changes glibc allocator parameters; called once at startup
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
+    }
+}
+
 /// Start the server and block until it stops.
 pub fn run(opts: Options) -> anyhow::Result<()> {
+    tune_allocator();
     let started = Instant::now();
     let dir = opts.dir.clone();
     info!("Starting minecraft server version {} (mcrs {})", mc_data::GAME_VERSION, env!("CARGO_PKG_VERSION"));

@@ -36,6 +36,10 @@ impl TestWorld {
     /// spawning off. `None` without `server.jar`.
     pub fn flat(radius: i32) -> Option<TestWorld> {
         let jar = jar()?;
+        // one test world loads at a time: with the whole suite running in parallel, a dozen
+        // worlds generating and lighting at once starve each other past the timeout
+        static LOADING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _loading = LOADING.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("server.properties"),
@@ -58,7 +62,7 @@ impl TestWorld {
             t.level = crate::chunk::level::PLAYER;
         }
         let area: Vec<ChunkPos> = (-r..=r).flat_map(|x| (-r..=r).map(move |z| ChunkPos::new(x, z))).collect();
-        let end = Instant::now() + Duration::from_secs(120);
+        let end = Instant::now() + Duration::from_secs(300);
         while area.iter().any(|c| !g.levels[0].chunks.get(c).is_some_and(|l| l.entities_loaded && l.ready)) {
             assert!(Instant::now() < end, "test chunks did not load");
             g.tick += 1;

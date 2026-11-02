@@ -147,7 +147,7 @@ fn primitives() {
     {
         let l = &w.g.levels[0];
         for i in 0..n {
-            acc += l.chunks.get(&ChunkPos::new((i % 2) as i32, ((i / 2) % 2) as i32)).map_or(0, |c| c.viewers as u64);
+            acc += l.chunks.get(&ChunkPos::new(i % 2, (i / 2) % 2)).map_or(0, |c| c.viewers as u64);
         }
     }
     let map_read = t0.elapsed();
@@ -162,7 +162,7 @@ fn primitives() {
         let mut ctx = w.g.ctx(0);
         for i in 0..n {
             let p = mc_protocol::types::BlockPos::new(i % 32 - 16, -60, (i / 32) % 32 - 16);
-            let s = crate::block::props::POWER.with_int(wire, (i % 16) as i32);
+            let s = crate::block::props::POWER.with_int(wire, i % 16);
             ctx.set_block(p, s, crate::block::flags::UPDATE_CLIENTS);
         }
     }

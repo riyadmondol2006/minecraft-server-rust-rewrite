@@ -84,10 +84,10 @@ fn next_state(ctx: &mut Ctx, state: BlockState, pos: BlockPos) -> Option<BlockSt
 
 /// vanilla `ChangeOverTimeBlock.changeOverTime`
 pub fn change_over_time(ctx: &mut Ctx, state: BlockState, pos: BlockPos) {
-    if ctx.level.random.next_float() < 0.05688889 {
-        if let Some(n) = next_state(ctx, state, pos) {
-            ctx.set_block_and_update(pos, n);
-        }
+    if ctx.level.random.next_float() < 0.05688889
+        && let Some(n) = next_state(ctx, state, pos)
+    {
+        ctx.set_block_and_update(pos, n);
     }
 }
 

@@ -184,6 +184,12 @@ pub trait MobLike: EntityLogic + HurtHooks + Sized + 'static {
     }
     /// vanilla isAggressive-dependent visuals / sounds on target change
     fn on_target_changed(&mut self, e: &mut EntityBase, ctx: &mut Ctx, target: Option<i32>) {}
+    /// vanilla setTarget overrides that refuse some targets (Creeper: goats)
+    fn accepts_target(&self, ctx: &Ctx, target: i32) -> bool {
+        true
+    }
+    /// subclass part of causeFallDamage after `super.causeFallDamage` (Creeper swell)
+    fn after_fall_damage(&mut self, e: &mut EntityBase, fall_distance: f64) {}
 }
 
 /// Create the living state for a fresh mob of `kind` (vanilla LivingEntity constructor:
@@ -244,9 +250,15 @@ pub fn set_aggressive(m: &mut Mob, e: &mut EntityBase, v: bool) {
 
 /// vanilla Mob.setTarget (asValidTarget: no creative/spectator players, canAttack)
 pub fn set_target<M: MobLike>(m: &mut M, e: &mut EntityBase, ctx: &mut Ctx, target: Option<i32>) {
+    if let Some(id) = target
+        && !m.accepts_target(ctx, id)
+    {
+        return;
+    }
     let t = target.filter(|id| sensing::is_valid_target(ctx, *id));
     if m.ai().target != t {
         m.ai_mut().target = t;
+        m.ai_mut().nav.has_target = t.is_some();
         m.on_target_changed(e, ctx, t);
     }
 }
@@ -284,6 +296,7 @@ pub fn mob_tick<M: MobLike>(m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) {
         }
     }
     // ---- LivingEntity.tick (server part before aiStep)
+    living::updating_using_item(e);
     tick_arrows(e);
     let changes = living::collect_equipment_changes(e.liv());
     if !changes.is_empty() {
@@ -372,7 +385,8 @@ fn ai_step<M: MobLike>(m: &mut M, e: &mut EntityBase, ctx: &mut Ctx) {
         server_ai_step(m, e, ctx);
     }
     let sprinting = m.is_sprinting();
-    living::travel::ai_step_post(e, m, ctx, sprinting);
+    let effective_ai = !m.ai().no_ai;
+    living::travel::ai_step_post(e, m, ctx, sprinting, effective_ai);
     if crate::entity::living::entity_has_tag(e.kind, "minecraft:burn_in_daylight") {
         burn_undead(m, e, ctx);
     }

@@ -1,14 +1,12 @@
 //! The per-tick driver of the chunk pipeline (an `impl Level` block; see the `chunk` module
 //! docs for the rules). Runs on the game thread; heavy work goes to the worker pool.
 
-use std::collections::HashSet;
-
 use mc_light::LightChunkGetter;
 use mc_nbt::Compound;
 use mc_world::{ChunkPos, ChunkStatus};
 
 use super::jobs::{self, JobResult, Loaded};
-use super::{Busy, Entry, Key, Status, Ticket, cheb, level};
+use super::{Busy, Entry, Key, PosSet, Status, Ticket, cheb, level};
 use crate::game::level::{ChunkLight, Level};
 use crate::light::LightView;
 
@@ -24,6 +22,9 @@ const STARTS_BATCH: usize = 64;
 /// (mc-light: ≈ 0.25 ms per new overworld chunk).
 const LIGHT_BATCH: usize = 16;
 const LIGHT_BUDGET: std::time::Duration = std::time::Duration::from_millis(8);
+/// Game-thread time spent on `initialize_light` per tick (a burst of finished conversions
+/// otherwise lit hundreds at once: 130 ms ticks at view distance 64).
+const INIT_LIGHT_BUDGET: std::time::Duration = std::time::Duration::from_millis(6);
 
 fn ring(c: ChunkPos, r: i32) -> impl Iterator<Item = ChunkPos> {
     (c.z - r..=c.z + r).flat_map(move |z| (c.x - r..=c.x + r).map(move |x| ChunkPos::new(x, z)))
@@ -37,18 +38,41 @@ impl Level {
         tickets.extend(self.forced.iter().copied());
         let changed = self.pipeline.tickets.set(tickets);
         let mut out = Vec::new();
+        let t = std::time::Instant::now();
+        let mut marks = [std::time::Duration::ZERO; 9];
         self.collect_jobs(tick, &mut out);
+        marks[0] = t.elapsed();
         if changed {
             self.refresh_needs(tick);
         }
+        marks[1] = t.elapsed();
         self.schedule_loads();
+        marks[2] = t.elapsed();
         self.schedule_generation();
+        marks[3] = t.elapsed();
         self.schedule_conversions();
+        marks[4] = t.elapsed();
         self.light_step();
+        marks[5] = t.elapsed();
         self.promote(tick, &mut out);
-        self.evict_entries(tick, game_time);
+        marks[6] = t.elapsed();
+        if tick.is_multiple_of(20) {
+            self.evict_entries(tick, game_time);
+        }
+        marks[7] = t.elapsed();
         if tick.is_multiple_of(200) {
             self.prune_starts();
+        }
+        marks[8] = t.elapsed();
+        if marks[8] > std::time::Duration::from_millis(25) {
+            let d: Vec<String> = (0..9).map(|i| format!("{:.1}", (marks[i] - if i == 0 { std::time::Duration::ZERO } else { marks[i - 1] }).as_secs_f64() * 1000.0)).collect();
+            tracing::debug!(
+                "pipeline tick {tick} {}: {:.1} ms [results, needs, loads, generation, conversions, light, promote, evict, prune] = {:?}; {} entries",
+                self.name,
+                marks[8].as_secs_f64() * 1000.0,
+                d,
+                self.pipeline.entries.len()
+            );
         }
         out
     }
@@ -139,7 +163,7 @@ impl Level {
                             e.entities = records;
                             e.entities_upgraded = upgraded;
                             e.lit = Some(data);
-                            self.pipeline.to_init_light.push(pos);
+                            self.pipeline.to_init_light.insert(pos);
                         }
                         Err(err) => {
                             tracing::error!("chunk {pos} in {}: its entity chunk is unreadable ({err}); the chunk is not promoted and nothing is written", self.name);
@@ -323,8 +347,8 @@ impl Level {
     }
 
     /// Is the structure-start window of `x` (radius 9: the starts the references of its 3x3
-    /// read) known? Requests the missing positions.
-    fn starts_window_ready(&mut self, x: ChunkPos, want: &mut Vec<ChunkPos>) -> bool {
+    /// read) known? Requests the missing positions while `want` holds fewer than `cap`.
+    fn starts_window_ready(&mut self, x: ChunkPos, want: &mut Vec<ChunkPos>, cap: usize) -> bool {
         if self.wg.structures.is_none() {
             return true;
         }
@@ -337,6 +361,11 @@ impl Level {
                 continue;
             }
             ready = false;
+            // no further window job fits in this pass: the answer is known, stop scanning
+            // (a full scan of every unready window cost ≈ 0.7 s per pass at view distance 64)
+            if want.len() >= cap {
+                break;
+            }
             if self.pipeline.starts_pending.contains(&q) {
                 continue;
             }
@@ -371,11 +400,12 @@ impl Level {
         let mut cpu = self.cpu_budget();
         let mut protos = self.pipeline.entries.values().filter(|e| e.proto.is_some() || matches!(e.busy, Busy::Terrain | Busy::Decorate | Busy::Held)).count();
         let mut forced = PROTO_FORCED;
-        let mut blockers: HashSet<ChunkPos> = HashSet::new();
+        let mut blockers = PosSet::default();
         let mut want_starts: Vec<ChunkPos> = Vec::new();
-        let mut terrain_requested: HashSet<ChunkPos> = HashSet::new();
+        let mut terrain_requested = PosSet::default();
         let mut decorations: Vec<ChunkPos> = Vec::new();
         let mut terrain: Vec<ChunkPos> = Vec::new();
+        let starts_cap = self.io_budget() * STARTS_BATCH;
         for (_, x) in planned {
             let blocked = !direct && ring(x, 2).any(|y| y != x && blockers.contains(&y));
             blockers.insert(x);
@@ -389,7 +419,7 @@ impl Level {
                 }
                 continue;
             }
-            if !self.starts_window_ready(x, &mut want_starts) {
+            if !self.starts_window_ready(x, &mut want_starts, starts_cap) {
                 continue;
             }
             let mut ready = true;
@@ -552,7 +582,7 @@ impl Level {
             }
             let e = self.pipeline.entries.get_mut(&pos).expect("candidate");
             if e.lit.is_some() {
-                self.pipeline.to_init_light.push(pos);
+                self.pipeline.to_init_light.insert(pos);
                 continue;
             }
             if cpu == 0 {
@@ -573,54 +603,26 @@ impl Level {
     // ---- light (game thread) ---------------------------------------------------------------
 
     fn light_step(&mut self) {
-        // initialize_light: converted pipeline chunks + full chunks read from disk
-        let ents: Vec<ChunkPos> = std::mem::take(&mut self.pipeline.to_init_light)
+        // initialize_light: converted pipeline chunks + full chunks read from disk, in
+        // sub-batches until the time budget is used (the rest waits for the next tick; the
+        // neighbour rule keeps the values independent of the batching)
+        let mut ents: Vec<ChunkPos> = std::mem::take(&mut self.pipeline.to_init_light)
             .into_iter()
             .filter(|p| self.pipeline.entries.get(p).is_some_and(|e| e.lit.is_some() && e.status == Status::Features))
             .collect();
+        ents.sort_unstable_by_key(|p| (p.z, p.x));
         let fulls: Vec<(ChunkPos, bool)> =
             std::mem::take(&mut self.pipeline.full_light_pending).into_iter().filter(|(p, _)| self.chunks.contains_key(p)).collect();
-        if !ents.is_empty() || !fulls.is_empty() {
-            for (p, lighted) in &fulls {
-                if *lighted && let Some(c) = self.chunks.get(p) {
-                    self.light.load_chunk_light(*p, crate::light::stored_light(&c.data));
-                }
-            }
-            for p in &ents {
-                if let Some(e) = self.pipeline.entries.get(p)
-                    && e.lighted
-                    && let Some(d) = &e.lit
-                {
-                    self.light.load_chunk_light(*p, crate::light::stored_light(d));
-                }
-            }
-            {
-                let view = LightView { full: &self.chunks, entries: &self.pipeline.entries };
-                let mut list: Vec<(&mc_world::Chunk, bool)> = Vec::with_capacity(ents.len() + fulls.len());
-                for p in &ents {
-                    let e = &self.pipeline.entries[p];
-                    list.push((&e.lit.as_deref().expect("lit").chunk, e.lighted));
-                }
-                for (p, lighted) in &fulls {
-                    list.push((&self.chunks[p].data.chunk, *lighted));
-                }
-                self.light.initialize_light(&list, &view);
-            }
-            for p in ents {
-                if let Some(e) = self.pipeline.entries.get_mut(&p) {
-                    e.status = if e.lighted { Status::Light } else { Status::InitLight };
-                    if let Some(d) = e.lit.as_mut() {
-                        crate::light::strip_section_light(&mut d.chunk);
-                    }
-                }
-            }
-            for (p, lighted) in fulls {
-                if let Some(c) = self.chunks.get_mut(&p) {
-                    c.light = if lighted { ChunkLight::Lit } else { ChunkLight::Initialized };
-                    crate::light::strip_section_light(&mut c.data.chunk);
-                }
-            }
+        let started = std::time::Instant::now();
+        let (mut ei, mut fi) = (0, 0);
+        while (ei < ents.len() || fi < fulls.len()) && (ei + fi == 0 || started.elapsed() < INIT_LIGHT_BUDGET) {
+            let f_end = (fi + LIGHT_BATCH).min(fulls.len());
+            let e_end = (ei + LIGHT_BATCH - (f_end - fi)).min(ents.len());
+            self.initialize_batch(&ents[ei..e_end], &fulls[fi..f_end]);
+            (ei, fi) = (e_end, f_end);
         }
+        self.pipeline.to_init_light.extend(ents[ei..].iter().copied());
+        self.pipeline.full_light_pending.splice(0..0, fulls[fi..].iter().copied());
         // light: chunks whose 8 neighbours are initialized
         let initialized = |l: &Level, n: ChunkPos| {
             l.chunks.get(&n).is_some_and(|c| c.light >= ChunkLight::Initialized)
@@ -660,6 +662,49 @@ impl Level {
                 } else if let Some(e) = self.pipeline.entries.get_mut(p) {
                     e.status = Status::Light;
                 }
+            }
+        }
+    }
+
+    /// vanilla `ChunkStatusTasks.initializeLight` for a batch (saved light first).
+    fn initialize_batch(&mut self, ents: &[ChunkPos], fulls: &[(ChunkPos, bool)]) {
+        for (p, lighted) in fulls {
+            if *lighted && let Some(c) = self.chunks.get(p) {
+                self.light.load_chunk_light(*p, crate::light::stored_light(&c.data));
+            }
+        }
+        for p in ents {
+            if let Some(e) = self.pipeline.entries.get(p)
+                && e.lighted
+                && let Some(d) = &e.lit
+            {
+                self.light.load_chunk_light(*p, crate::light::stored_light(d));
+            }
+        }
+        {
+            let view = LightView { full: &self.chunks, entries: &self.pipeline.entries };
+            let mut list: Vec<(&mc_world::Chunk, bool)> = Vec::with_capacity(ents.len() + fulls.len());
+            for p in ents {
+                let e = &self.pipeline.entries[p];
+                list.push((&e.lit.as_deref().expect("lit").chunk, e.lighted));
+            }
+            for (p, lighted) in fulls {
+                list.push((&self.chunks[p].data.chunk, *lighted));
+            }
+            self.light.initialize_light(&list, &view);
+        }
+        for p in ents {
+            if let Some(e) = self.pipeline.entries.get_mut(p) {
+                e.status = if e.lighted { Status::Light } else { Status::InitLight };
+                if let Some(d) = e.lit.as_mut() {
+                    crate::light::strip_section_light(&mut d.chunk);
+                }
+            }
+        }
+        for (p, lighted) in fulls {
+            if let Some(c) = self.chunks.get_mut(p) {
+                c.light = if *lighted { ChunkLight::Lit } else { ChunkLight::Initialized };
+                crate::light::strip_section_light(&mut c.data.chunk);
             }
         }
     }

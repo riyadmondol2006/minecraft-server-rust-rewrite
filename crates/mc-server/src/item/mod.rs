@@ -21,8 +21,11 @@
 pub mod components;
 pub mod hash;
 pub mod json_nbt;
+pub mod maps;
+pub mod packets;
 pub mod resources;
 pub mod tool;
+pub mod use_item;
 
 use mc_nbt::{Compound, List, Tag};
 use mc_protocol::types::{ItemStack as NetStack, RawComponent};
@@ -473,6 +476,9 @@ impl ItemStack {
                     continue;
                 }
                 match component_type_id(&mc_registry::qualified(k)) {
+                    // vanilla PatchedDataComponentMap.applyPatch: a value equal to the item's
+                    // default is not kept in the patch
+                    Some(id) if default_component_nbt(item, id).is_some_and(|d| json_nbt::nbt_eq(d, v)) => {}
                     Some(id) => s.added.push(Component { type_id: id, value: ComponentValue::Nbt(v.clone()) }),
                     None => tracing::warn!("dropping unknown item component type {k} on {id}"),
                 }

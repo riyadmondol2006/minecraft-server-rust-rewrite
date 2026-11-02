@@ -121,6 +121,8 @@ pub struct EntityBase {
     pub boarding_cooldown: i32,
     /// vanilla getDefaultDimensions overrides (babies, slime size): [width, height, eye height]
     pub dims_override: Option<[f32; 3]>,
+    /// vanilla onClimbable overrides (Spider.isClimbing); `None` = the climbable-block test
+    pub climbing_override: Option<bool>,
 }
 
 /// Work a block hook requested on an entity it only sees as [`EntityBase`].
@@ -180,6 +182,7 @@ impl EntityBase {
             passengers: Vec::new(),
             boarding_cooldown: 0,
             dims_override: None,
+            climbing_override: None,
         }
     }
     /// The living state (panics only on a programming error: call on living entities).
@@ -309,6 +312,8 @@ pub trait EntityLogic: Send + 'static {
     fn ticks(&self) -> bool {
         true
     }
+    /// Subclass part of vanilla causeFallDamage after `super.causeFallDamage` (Creeper swell).
+    fn after_cause_fall_damage(&mut self, e: &mut EntityBase, fall_distance: f64) {}
     /// vanilla hurtServer (non-living default: not hurt). Living types delegate to
     /// `living::hurt::hurt_server`.
     fn hurt(&mut self, e: &mut EntityBase, ctx: &mut Ctx, source: &damage::DamageSource, amount: f32) -> bool {

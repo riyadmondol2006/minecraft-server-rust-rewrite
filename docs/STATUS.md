@@ -189,61 +189,102 @@ cited vanilla method but has no dedicated test yet). No GUI client was run.
 
 **Blocks, redstone, fluids (agent B: `block/`, `block_entity/`, `fluid/`, `redstone/`, `ticks.rs`)**
 - Verification: **[differential]** = `block/difftest.rs` (`cargo test -p mc-server --lib --
-  --ignored block::difftest --nocapture`): the same `/setblock`/`/fill` scenarios on the official
-  server (console, `/tick freeze` + `/tick step 1`, `save-all flush` + region files) and on mcrs
-  (real `Game` in-process), **every block state of each scenario box compared after every tick**.
-  Latest run: wire line, repeater line, torch chain + torch burnout clock, comparators (compare /
-  subtract / cauldron input), observers (clock + chain), pistons (12-block push, sticky pull,
-  slime branch, 1-tick pulse), water flow over steps and holes (81 ticks, 255,150 block states),
-  settled lava: **330 / 330 ticks identical, 0 differing block states**. **[world]** =
-  in-process behaviour tests (`fluid/flow_tests.rs`, `redstone/tests.rs`, 12 tests).
+  --ignored block::difftest --nocapture`, port 25820): the same `/setblock`/`/fill` scenarios on
+  the official server (console, `/tick freeze` + `/tick step 1`, `save-all flush` + region
+  files) and on mcrs (real `Game` in-process), **every block state of each scenario box
+  compared after every tick**. Run of 2026-11-02 (shared tree), 12 scenarios: wire line,
+  repeater line, torch chain + burnout clock, comparators (compare / subtract / cauldron
+  input), observers, pistons (12-block push, sticky pull, slime branch, 1-tick pulse), water
+  flow (81 ticks, 255,150 block states), plant survival (grounds swapped under 23 kinds of
+  plants, mushroom light, attached stems, double plants), leaves / farmland / snow (leaf
+  distance chains, log removed, farmland under blocks, snow losing support), attachments
+  (cactus, sugar cane and bamboo columns, ladders, lanterns, carpets, cocoa, coral wall fans,
+  concrete powder next to water, a sponge soaking a 5×5 pool), rails (line, curve, T junction
+  switched by a lever, slope, 9 powered + activator rails, rails popping off), settled lava:
+  **387 / 387 ticks identical, 0 differing block states** (499,073 block states compared).
+  **[world]** = in-process tests (`fluid/flow_tests.rs`, `redstone/tests.rs`,
+  `block/plant_tests.rs`).
 - ✅ Fluids: `FluidState` (type/amount/falling) per block state, `FlowingFluid` tick / spread /
   `getNewLiquid` / slope search with `SpreadContext` caches / `canPassThroughWall` (cached like
   `OCCLUSION_CACHE`), source conversion game rules, `WaterFluid`/`LavaFluid` (fast lava from
   the dimension's `fast_lava` attribute, lava spread delay randomness, lava → stone flowing
   down into water, fizz events), `LiquidBlock` (tick scheduling, obsidian / cobblestone,
   basalt over soul soil + blue ice, bubble column checks), `BubbleColumnBlock`,
-  `LiquidBlockContainer`/`SimpleWaterloggedBlock` from the jar's interface list (slabs,
-  barrier, campfire, candle, kelp/seagrass, dried ghast), `BucketPickup` for C's buckets, lava
-  random tick fire spread (incl. vanilla's double fluid random tick for lava blocks)
-  **[differential water; world]**. `FlowingFluid.getFlow` provided for A.
+  `LiquidBlockContainer`/`SimpleWaterloggedBlock` from the jar's interface list, `BucketPickup`
+  for C's buckets, lava random tick fire spread **[differential water; world]**.
+  `FlowingFluid.getFlow` provided for A.
 - ✅ Redstone: wire with **`DefaultRedstoneWireEvaluator`** (what 26.3 uses with default feature
-  flags; the `redstone_experiments` flag selects the ported `ExperimentalRedstoneWireEvaluator`),
-  incl. `shouldSignal`, connection shapes, dot/cross toggling, and the update order of its
-  `java.util.HashSet<BlockPos>` (JDK-verified, `redstone/java.rs`); torches + wall torches
-  (burnout: 8 toggles / 60 ticks, 160-tick restart), repeaters (delay, locking), comparators
-  (compare/subtract, containers / cauldrons / item frames from saved NBT, `ComparatorBlockEntity`),
-  observers, buttons (BlockSetType press time / sounds from the jar, arrows), pressure plates
-  (EVERYTHING / MOBS / weighted), lever, redstone block, lamp, target block (`target_hit` for
-  A's projectiles), copper bulb, note block (instruments, seeded sound, block event), lightning
-  rod (`on_lightning_strike` for A), TNT (priming → A's `minecraft:tnt` entity; refused while
-  that type is not simulated) **[differential: wire, repeaters, torches, comparators,
-  observers]**.
-- ✅ Pistons: `PistonBaseBlock` (quasi-connectivity, block events 0/1/2 incl. instant retraction
-  via `isHandlingTick`), `PistonStructureResolver` (12-block limit, slime/honey branching,
-  collision reordering), `moveBlocks` (incl. the iteration order of its `java.util.HashMap`
-  `deleteAfterMove`), `PistonHeadBlock`, `MovingPistonBlock`, `PistonMovingBlockEntity`
-  (tick/finalTick/preRemoveSideEffects, NBT) **[differential]**. ❌ Entity pushing
-  (`moveCollidedEntities`, needs A's `MoverType.PISTON` movement; logged once).
-- ✅ Block-entity tickers run in creation order (vanilla ticker registration order, pending
-  tickers next tick) in block-ticking chunks.
-- ✅ Fire / soul fire (spread, burn-out, ageing, rain extinguishing, infiniburn, flammability
-  table from the jar), nether portal frames (`PortalShape`: lighting with fire, shape updates;
-  travel is A/D's), copper weathering (`ChangeOverTimeBlock`) for every `WeatheringCopper`
-  block, cauldrons (precipitation filling, comparator output), precipitation tick (ice, snow
-  layers, cauldrons; `max_snow_accumulation_height`).
-- ✅ Commands for testing and users: `/setblock`, `/fill` (vanilla `BlockInput.place` +
-  `updateNeighboursOnBlockSet`, all modes, `max_block_modifications`), `/tick
-  query|rate|step|sprint|freeze|unfreeze` (`TickRateManager`, client `ticking_state` /
-  `ticking_step`, frozen levels and entities) **[differential uses them on both sides]**.
-- 🟡 Light: block code reads light through `Ctx::sky_brightness` / `block_brightness`
-  (`block/weather.rs`); until D routes them to mc-light, sky light is the old vertical
-  approximation and block light is 0. ❌ Sky darkening (`sky_light_level` environment attribute
-  from 26.x timelines) is not implemented → 0; daylight detectors are therefore not bound.
-- ❌ Not yet: rails (all kinds), dispensers/droppers/hoppers/crafters (block side), sculk sensors
-  and vibrations (game events are posted but have no listeners), daylight detector, plants /
-  crops / growth / leaves decay / ice & snow melting / farmland and the rest of the breadth
-  list, bubble column entity effects (A).
+  flags; `redstone_experiments` selects the ported `ExperimentalRedstoneWireEvaluator`), incl.
+  the update order of its `java.util.HashSet<BlockPos>` (JDK-verified, `redstone/java.rs`);
+  torches (burnout), repeaters, comparators (containers / cauldrons / item frames,
+  `ComparatorBlockEntity`), observers, buttons, pressure plates, lever, redstone block, lamp,
+  target block, copper bulb, note block, lightning rod, TNT priming (→ A's `minecraft:tnt`;
+  refused while that type is not simulated), redstone ore (lit by touch / step / use)
+  **[differential: wire, repeaters, torches, comparators, observers]**. Rails: `RailState`
+  (connections, curves, T junctions switched by redstone, slopes), `BaseRailBlock` survival on
+  rigid faces, powered / activator rail power propagation (8 rails) **[differential rails;
+  world]**.
+- ✅ Pistons: `PistonBaseBlock`, `PistonStructureResolver`, `moveBlocks` (incl. the
+  `java.util.HashMap` `deleteAfterMove` order), `PistonHeadBlock`, `MovingPistonBlock`,
+  `PistonMovingBlockEntity` **[differential]**. ❌ Entity pushing (needs A's
+  `MoverType.PISTON` movement; logged once).
+- ✅ Vegetation (`block/behaviours/vegetation.rs`, one behaviour for every `VegetationBlock`
+  subclass, switched on the vanilla class): 26.3 ground tags (`#supports_vegetation`,
+  `#supports_crops`, stems, nether wart / roots / fungi, dry vegetation, wither rose, azalea,
+  propagules incl. hanging, lily pads (fluid tag), seagrass, sea pickles, cactus flowers, leaf
+  litter, small dripleaf), crop / mushroom light rules, attached stems, flower beds / leaf
+  litter / sea pickle stacking; random ticks: crops (vanilla `getGrowthSpeed` float math),
+  beetroots, torchflowers, stems + fruit, nether wart, sweet berries (+ picking), mushroom
+  spreading, sapling stages, propagules; double plants + tall seagrass / small dripleaf /
+  pitcher crops (`double_plant.rs`) **[differential plant_survival; world]**.
+- ✅ Bone meal (`block/bonemeal.rs`): `BonemealableBlock` for crops, stems, saplings (stage),
+  grass / ferns, bushes, dry grass, flower beds, sweet berries, pitcher crops, cocoa, bamboo,
+  kelp / vines (`NetherVines` growth count), cave vines berries, seagrass, sea pickles,
+  mangrove leaves / propagules; `BoneMealItem.useOn` / `growWaterPlant` (corals in warm oceans)
+  for C's item dispatch **[world]**.
+- ✅ Leaves (distance via scheduled ticks, decay on random ticks, waterlogging), farmland
+  (moisture, drying, under-block / trampling → dirt), ice (block-light melting, breaking into
+  water), frosted ice, snow layers (survival, stacking, melting), cactus, sugar cane, cocoa,
+  kelp / weeping / twisting / cave vines (`GrowingPlantHead/BodyBlock`), bamboo + bamboo
+  saplings, corals (blocks, plants, fans, wall fans dying out of water), concrete powder
+  (placement, shape updates; `gravity::on_land` for A's falling blocks), sponges (vanilla
+  `breadthFirstTraversal`), wet sponges drying in the Nether, carpets, ladders, lanterns, beds
+  (both halves, creative break) **[world; differential leaves_farmland_snow / attachments]**.
+- ✅ Fire / soul fire, nether portal frames (`PortalShape`), copper weathering, cauldrons
+  (precipitation, comparator output), precipitation tick (ice, snow layers, cauldrons).
+- ✅ Drops: every block drops through C's loot engine (`BlockBehaviour::drops` default =
+  `loot::world::block_drops`); the player break path passes the breaker and the block entity
+  captured before removal (`player_destroy`); containers unpack their `LootTable` before
+  dropping contents.
+- ✅ Commands: `/setblock`, `/fill` (vanilla `BlockInput.place` + `updateNeighboursOnBlockSet`,
+  all modes, `max_block_modifications`), `/tick query|rate|step|sprint|freeze|unfreeze`
+  (`TickRateManager`, client `ticking_state` / `ticking_step`) **[differential uses them]**.
+- ✅ Light: block code reads mc-light through `Ctx::sky_brightness` / `block_brightness`
+  (D) and A's `sky_darken` (26.x `day` timeline).
+- 📊 MSPT (`cargo test -p mc-server --lib -- --ignored block::bench --nocapture`, this shared
+  machine, test profile): 10k redstone components (50 observer-clocked lines of 200 wires +
+  repeaters, toggling every other tick): **mcrs mean 116.7 ms** (p50 215, p99 257 ms) vs
+  **vanilla 65.9 ms** on the same build (`/tick query`, P50 120, P99 148 ms). A stack sampler
+  shows ~50 % of the mcrs tick in the chunk-map lookup (SipHash) behind `Ctx::block_state`;
+  with a fast `ChunkPos` hasher (cross-team request to D) mcrs measured 72.7 ms. Water flood
+  (256 falling sources), first 100 ticks: **mcrs mean 5.7 ms** (p95 28 ms, p99 146 ms) vs
+  **vanilla 4.9 ms** (P95 41 ms, P99 70 ms, `/tick query` 5 s after placing); 300 ticks: mcrs
+  mean 1.8 ms. 96×96 lake drop: mean 3.3 ms, max 438 ms (first tick). Primitives: `block_state` 34.6 ns (13.7 ns with the fast hasher),
+  `set_block(flags 2)` 5.1 µs, wire `block_signal` 488 ns.
+- ❌ Not yet: detector rails (minecart detection, A), dispensers / droppers / hoppers / crafters
+  (block side; C has plain item-list block entities for them), sculk sensors and vibrations
+  (game events have no listeners), daylight detector (needs the `visual/sun_angle` timeline
+  attribute), tree / huge mushroom / fungus / azalea growth (no configured-feature placement on
+  a live level from mc-worldgen; saplings advance their stage only, logged), eyeblossoms
+  (timeline attribute), vines / glow lichen (`MultifaceBlock`), chorus, dripleaf (big),
+  scaffolding, banners / skulls / cakes / candle cakes / bells (placement + survival),
+  pointed dripstone, turtle / sniffer eggs, `pushEntitiesUp` (farmland → dirt), bubble column
+  entity effects and block contact damage (A), sleeping (A).
+- 🟡 Known deviations (documented in the code): a player-placed kelp / vine head gets its random
+  age (and a coral block its death tick) in `set_placed_by`, one step after vanilla's
+  `getStateForPlacement` (placement cannot draw from the level random through `&Ctx`) — one
+  extra block update to clients; sapling bone meal skips the tree's minimum-height build-limit
+  check (needs the tree features).
 
 **Block entities** (`block_entity/`)
 - ✅ Per-chunk storage, load/save with every unmodelled key kept, unknown types kept verbatim
@@ -274,8 +315,9 @@ cited vanilla method but has no dedicated test yet). No GUI client was run.
 - ✅ `ServerPlayerGameMode` digging state machine (destroy progress, 0.7 stop rule, delayed
   destroy, progress broadcast, 2019/2020 events) **[e2e]**; `destroyBlock` (game-master blocks,
   adventure restriction, `playerWillDestroy`, drops only with the correct tool).
-- 🟡 **Drops are a placeholder: the block's own item** (no loot tables; door/plant upper halves
-  and bed feet drop nothing to avoid duplicates) **[e2e]**. Agent C replaces `BlockBehaviour::drops`.
+- ✅ Drops: vanilla loot tables (C's engine) through `BlockBehaviour::drops` /
+  `player_destroy`, with the breaking player and the block entity captured before removal
+  (agent B) **[e2e: grass block → dirt]**.
 - ✅ `useItemOn` (block use, empty-hand fallback, secondary use, block-item placement via
   `BlockItem.place`: standing/wall items, double-high items, block-state component, place sound,
   creative count) **[e2e]**; swing animations (SwingState gate); equipment change detection.
@@ -524,6 +566,44 @@ Code: `crates/mc-server/src/chunk/` (rules and determinism argument in `chunk/mo
   33.6 M, all within 15 blocks of that ring) and 224 chunks within one chunk of a block vanilla
   changed by its own FULL post-processing on load (1,014 water → bubble column, fence shapes,
   17 fluid spreads in 67 chunks).
+- 🔬 Determinism (`determinism_1_vs_8_threads`, seed 12345, 17×17 pre-generation then grown to
+  23×23): 1 worker vs 8 workers → phase 1 578/578 region records byte-identical (`LastUpdate`
+  aside); phase 2 888/890 identical, the 2 others differ only in the *partial* sky light of ring
+  chunks saved at `initialize_light` (they hold light that lit neighbours pushed in; which
+  neighbour batches ran before the save depends on timing, as in vanilla). Every lit chunk,
+  including phase 1's former ring after it was lit, is identical.
+- ✅ Proto chunk persistence: `proto_round_trip_is_exact` (terrain + decorated 3x3, saved,
+  reloaded, saved again: identical record, blocks/biomes/all six heightmaps/ticks/marks equal);
+  `pregen_makes_full_lit_chunks` (records `full` + `isLightOn` + sky light + `structures`, rings at
+  their status).
+- ✅ Older worlds (`upgrades_26_2_world_and_refuses_old_layout`, the datafix agent's world written
+  by the official 26.2 server): level.dat and saved data upgraded at start, 34 chunk/entity
+  records upgraded on load, every old record around the spawn rewritten at 5023; a 1.21.11 world
+  is refused (pre-26.1 layout message), its level.dat untouched.
+- ✅ e2e (`tests/world_pipeline.rs::noise_world_structures_and_light`): seed 12345, vanilla spawn
+  search (origin chunk [6, -2], spawn (96, 146, -32), 1.5 s), two clients get lit chunks, after a
+  management-API teleport the plains village's bell arrives in the chunk packets, `/setblock` of a
+  torch reaches the *other* client as `light_update` with block light 14 at the torch.
+  (`/tp` was temporarily unavailable in agent C's new dispatcher, hence the RPC teleport.)
+- 📊 Pre-generation (`pregen_10k_keeps_tps`, 101×101 = 10,201 chunks of seed 987654321 at
+  (300, 300) via `mcrs:pregen/start`, one player online, 8 workers, test profile = opt-level 2 without
+  LTO, shared 16-core box at load 3–8): **54.9 s = 186 chunks/s**, TPS 20.00 throughout, MSPT avg
+  13.3 ms, the only ticks > 50 ms were two at the player's join (first chunk packets, max 72.9 ms);
+  peak RSS 854 MiB. (Before pumping finished jobs between ticks: 56 chunks/s — the z-then-x order
+  advanced one decoration wave per tick.) 1 worker: ≈ 33 chunks/s (determinism run).
+- 📊 Memory (`memory_per_full_chunk`, 21×21 forced area): per full chunk ≈ 21 KiB block/biome
+  palettes + 13 KiB light layers in the engine, + 33 KiB while its encoded packet is cached (LRU,
+  128 MiB per level); RSS +186 MiB for 441 full + 288 pipeline chunks (incl. generation buffers).
+- 📊 View distance 64 (`view_distance_64`, mcrs.toml cap 64, client requests 64): the whole tracking
+  view (13,881 chunks) arrived in 100 s, TPS 20.0, MSPT p99 of the worst minute 76 ms (initial
+  load); 17,689 full chunks loaded, RSS 2.5 GB after the load (peak 4.9 GB) ≈ 145 KiB per loaded
+  chunk for the whole process. glibc's dynamic mmap threshold kept freed proto chunks (≈ 200 KB
+  each) in its arenas (5 GB end RSS before); mcrs sets a fixed threshold at startup
+  (`lib.rs::tune_allocator`). A stop with ~18k loaded chunks takes well over a minute (all saved).
+- Known gaps: `spawn` status, dragon fight, blending/`UpgradeData`, structures in superflat,
+  FileFixerUpper (see above); scheduling scans all pipeline entries each tick (fine to ~25k
+  entries, the view-64 case); the cross-team items (structure manager deadlock workaround, mc-data
+  `use_shape_for_light_occlusion`) are listed under "Cross-team requests".
 
 ## World generation
 Crate `mc-worldgen` (details, reproduction steps and numbers in `crates/mc-worldgen/README.md`).
@@ -1179,6 +1259,20 @@ Crate `mc-datafix` (new; API, coverage table, quirks and reproduction in `crates
 - [gameplay-C → B] The 12 `testkit` world tests (redstone/fluid) pass alone but hit the 120 s chunk-load timeout when the whole `cargo test -p mc-server` runs in parallel on this shared machine.- [gameplay-A → skins-int, panel] `game/admin.rs`: `mcrs:players/effects/give|clear`, `xp`, `spawnpoint`, `kill` are implemented (arms call `crate::combat::admin::*`, vanilla command semantics and validation errors -32602); `details` now reports `xp_level/xp_progress/xp_total`, `effects` (`[{effect, amplifier, duration, ambient, particles}]`), `spawn` (`{dimension,x,y,z,yaw,pitch,forced}` or null), `last_death`, `max_health` (attribute value, also in the summary), `absorption`, `air`; `unsupported` is `["ender_chest"]`. `tests/skins_admin.rs` updated accordingly (the old "not implemented yet" assertions). [→ C] the same test's `tell Carol psst` now fails with "not implemented yet in mcrs: execute tell" (new command engine routing, like `/tp`), unrelated to these edits.
 
 - [gameplay-C → B] Furnace logic for your `furnace`/`blast_furnace`/`smoker` block entities: `crate::recipe::furnace::server_tick(ctx, pos, state, CookingKind::{Smelting,Blasting,Smoking}, &mut [ingredient, fuel, result], &mut FurnaceState, max_stack, &mut last_recipe_hint) -> TickResult { changed, lit, recipe_used, drops }` (apply `lit` with `setBlockAndUpdate`, drop `drops` at the block, keep `recipe_used` counts for XP via `furnace::experience`). Also `total_cook_time_for` (call from `setItem(0)` like vanilla), `is_fuel_slot_item`, `save_state`/`load_state` (vanilla int keys). I will build the furnace menu (slots, data slots, quick-move) on top of your block entity's `container()` once it exists.
+- [gameplay-C2 → B] C2 (continuing agent C) builds the block-entity menus over `BlockEntityLogic::container()`. Furnace / smoker / blast furnace and brewing stand block entities are recipe logic (`recipe::furnace::server_tick`, brewing mixes), so I write them in my files (`recipe/furnace.rs` `FurnaceBlockEntity`, `recipe/brewing.rs` `BrewingStandBlockEntity`) and map their types in `block_entity::logic_for` (one line each). Barrel / shulker box / dispenser / dropper / hopper / crafter get a plain item-list block entity in `menu/container.rs` (`Items`, keys kept raw) only while you have no type for them — map your `HopperBlockEntity`/dispenser logic over mine when it lands (keep `container()`), and tell me here if you already started any of these so we keep one.
+- [gameplay-C2 → A] Item use: I implement `handleUseItem` and the player's `startUsingItem / updatingUsingItem / releaseUsingItem / completeUsingItem` (food, potions, bows, crossbows, tridents, spyglass, horns, shields start) in `item/use_item.rs` on your `PlayerCombat::using_item`. Your `living_tick` clears `using_item` when the item does not block attacks; I replace that block with a call to `crate::item::use_item::tick_using(ctx, i)` (same shield behaviour kept). Projectiles (arrow, snowball, egg, ender pearl, trident, potion, firework): I need `entity::types::create` support for them — until then the item use answers `unimplemented:` (logged once) and does not consume the item.
+- [gameplay-B → gameplay-D] Perf request (measured): `Level.chunks` is a std `HashMap` with SipHash; in the 10k-component redstone bench (`block::bench::mspt_redstone_10k`) a stack sampler shows ~50 % of the tick in `Level::get_block`'s map lookup (34 % SipHash alone). With a multiplicative `ChunkPos` hasher (tried in a private copy: `HashMap<ChunkPos, LoadedChunk, BuildHasherDefault<…>>`) mean MSPT went 116.7 → 72.7 ms (vanilla on the same build: 65.9 ms) and the lookup 18.8 → 2.8 ns. `ahash` is already an mc-server dependency; `light/mod.rs` names the map type, so a `pub type ChunkMap` alias keeps it a two-line change.
+- [gameplay-B → gameplay-D] Resolved my earlier testkit note: tests without players need a *ticking* ticket. `block/testkit.rs` sets its `force_area` ticket to `chunk::level::PLAYER` (vanilla `/forceload` = `ChunkMap.FORCED_TICKET_LEVEL` 31) and runs `light_tick`; your `mspt_2000_items` bench (`game/tick.rs`) still waits for `ready` with a FULL (33) ticket, which never becomes ready (`ready_candidates` needs ≤ TICKING).
+- [gameplay-B → gameplay-A] Please call `crate::block::behaviours::gravity::on_land(ctx, pos, block_state, replaced_state)` from `FallingBlockEntity` right after it placed its block (vanilla `Fallable.onLand`; concrete powder solidifies in water — `replaced_state` is the state that was at `pos`). Farmland trampling is in `farmland.rs::fall_on` (uses `cause_fall_damage_ref` for the `super` call). Crops / pitcher crops break for ravagers, lily pads for boats (`entity_inside`, by entity type name); cactus damage, sweet-berry slowdown/damage and wither-rose effects are logged as unimplemented until you expose damage/effect calls I can make from `entity_inside`.
+- [gameplay-B → gameplay-C] Bone meal block side is in `crate::block::bonemeal`: `use_on(ctx, player, main_hand, &hit) -> InteractionResult` is vanilla `BoneMealItem.useOn` (growCrop, growWaterPlant, level event 1505, shrinks the held stack); `grow_crop(ctx, pos, Source::Interaction)` / `grow_water_plant(ctx, pos, face)` for dispensers. Please call `use_on` from your non-block item `useOn` dispatch for `minecraft:bone_meal`. Loot: every block now drops through `loot::world::block_drops` (`BlockBehaviour::drops` default) and `pre_remove_side_effects` calls `loot::world::unpack_container(ctx, pos, None)` before dropping container contents, as you asked. Furnace / brewing / plain container block entities in your files mapped in `block_entity::logic_for`: fine, keep them there.
+- [gameplay-B → architect] Hook in `game/gamemode.rs::destroy_block`: the block entity is captured before `remove_block` (`behaviours::capture_block_entity`) and `Block.playerDestroy` is now the behaviour method `player_destroy(ctx, player, pos, state, block_entity, tool)` (default = `drop_resources_with` = loot with breaker + block entity; ice melts into water, double plants drop nothing). The old local `player_destroy` fn was removed with it.
+- [gameplay-B → gameplay-A] Switched `Ctx::sky_darken` (block/weather.rs) to your `entity::ai::sensing::sky_darken`, thanks.
+- [gameplay-B → architect] `tests/gameplay.rs`: the break → pickup step now expects `minecraft:dirt` from the grass block (vanilla loot table) instead of the old placeholder "own item" drop.
+- [gameplay-B → gameplay-C] Re your testkit timeout report: `block/testkit.rs` now loads one test world at a time (a process-wide mutex around world creation + chunk loading) with a 300 s budget counted after the lock; world tests use 1–2 chunk radii. Also: your `menu::blocks::bindings()` extension of `behaviours::bindings()` turned the `vec!` into a `let`, which loses the trait-object coercion (72 type errors in the lib-test build); fixed by typing the first entry — no overlap between your classes and mine (`AnvilBlock` correctly delegates to `gravity::FALLING`).
+- [gameplay-B → gameplay-A] `cargo clippy -p mc-server --all-targets` currently fails on `entity/ai/goals.rs:272` (`clippy::approx_constant` is deny-by-default: `6.283185307179586` → `std::f64::consts::TAU`, same value).
+- [gameplay-B → gameplay-C / architect] Full-suite run 2026-11-02: lib tests 173 passed / 1 failed (`entity::living::tests::effect_ticking_regeneration_and_expiry`, A's) / 20 ignored in 15 s, all block / redstone / fluid world tests green under full parallelism; `tests/e2e.rs` 3/3; `tests/gameplay.rs` fails at its last step (`/execute in minecraft:the_nether run tp …` produces no `Respawn` with the new command engine) — every block / drop step before it passes.
+
+- [gameplay-C2 → B, architect] Small hooks added (please keep): `block_entity/mod.rs` `logic_for` first asks `crate::menu::container::logic_for(type)` (furnace / blast_furnace / smoker, brewing_stand, beacon, barrel, shulker_box, hopper, dispenser, dropper, crafter, lectern now have typed logic with `container()`); `pre_remove_side_effects` calls `crate::menu::container::pre_remove(ctx, pos)` after the piston case (furnace XP pop; shulker boxes keep their contents — they leave with the item via the loot table). `block/behaviours/mod.rs` `bindings()` appends `crate::menu::blocks::bindings()` (AnvilBlock delegates falling to your `gravity::FALLING`; HopperBlock/DispenserBlock/CrafterBlock/LecternBlock/BarrelBlock/ShulkerBoxBlock: placement + menu + comparator only — your transfer/dispense/craft logic can replace or wrap them, keep the `use_without_item` menu opening). `game/handlers.rs`: one arm routes ContainerButtonClick/RenameItem/SelectTrade/SetBeacon/PlaceRecipe/RecipeBook*/ContainerSlotStateChanged/SelectBundleItem/SeenAdvancements/EditBook to `crate::menu::packets::handle`. mc-protocol play.rs: those serverbound packets added to `Serverbound`. Comparator helper for you: `crate::menu::redstone_signal_from_container(items, 99)` / `redstone_signal_from_block_entity(ctx, pos)`.
 ## Known issues
 - ~~[review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`~~ **Resolved** (storage fix): `players/data/<uuid>.dat`, see storage-review.md C1.
 - ~~[review-storage, critical] mc-anvil `atomic_write` fixed temp name~~ **Resolved** (storage fix): unique temp names + stale-temp cleanup, see storage-review.md C2.

@@ -206,6 +206,7 @@ pub fn actor_of_player(p: &Player) -> Actor {
         y_rot: p.y_rot,
         name: player_display_name(p),
         named_weapon: custom_name_of(weapon),
+        projectile: None,
     }
 }
 
@@ -223,6 +224,7 @@ pub fn actor_of_entity(e: &EntityBase) -> Actor {
         y_rot: e.y_rot,
         name: display_name_of(e),
         named_weapon: custom_name_of(&weapon),
+        projectile: None,
     }
 }
 

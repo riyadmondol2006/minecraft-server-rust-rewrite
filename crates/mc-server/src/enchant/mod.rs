@@ -283,6 +283,52 @@ pub fn set_level(list: &mut Vec<(String, i32)>, id: &str, level: i32) {
     }
 }
 
+/// vanilla `EnchantmentHelper.canStoreEnchantments` (the stack has its enchantment component)
+pub fn can_store_enchantments(s: &ItemStack) -> bool {
+    s.has_component(component_type(s))
+}
+
+/// vanilla `EnchantmentHelper.getEnchantmentsForCrafting` (levels in component order)
+pub fn enchantments_for_crafting(s: &ItemStack) -> Vec<(String, i32)> {
+    crate::predicate::enchantment_levels(s.component(component_type(s)).as_deref())
+}
+
+/// vanilla `EnchantmentHelper.setEnchantments` (levels ≤ 0 dropped, ≤ 255)
+pub fn set_enchantments(s: &mut ItemStack, list: &[(String, i32)]) {
+    let ty = component_type(s);
+    let mut c = Compound::new();
+    for (k, v) in list {
+        if *v > 0 {
+            c.insert(k.clone(), Tag::Int((*v).min(255)));
+        }
+    }
+    s.set_component(ty, Tag::Compound(c));
+}
+
+/// vanilla `EnchantmentHelper.hasAnyEnchantments` (enchantments or stored enchantments)
+pub fn has_any_enchantments(s: &ItemStack) -> bool {
+    let non_empty = |n: &str| s.component(n).and_then(|t| t.as_compound().map(|c| !c.is_empty())).unwrap_or(false);
+    non_empty("minecraft:enchantments") || non_empty("minecraft:stored_enchantments")
+}
+
+/// `#minecraft:curse` membership (vanilla `EnchantmentTags.CURSE`)
+pub fn is_curse(id: &str) -> bool {
+    let res = crate::item::resources::get();
+    res.enchantment_tags.get("minecraft:curse").is_some_and(|v| v.iter().any(|e| e == id))
+}
+
+/// vanilla `EnchantmentHelper.updateEnchantments` returning the new levels (empty when the
+/// item has no enchantment component, like vanilla's `ItemEnchantments.EMPTY`).
+pub fn update_enchantments_returning(s: &mut ItemStack, f: impl FnOnce(&mut Vec<(String, i32)>)) -> Vec<(String, i32)> {
+    let ty = component_type(s);
+    let Some(old) = s.component(ty).map(|t| t.into_owned()) else { return Vec::new() };
+    let mut list: Vec<(String, i32)> = crate::predicate::enchantment_levels(Some(&old));
+    f(&mut list);
+    list.retain(|(_, v)| *v > 0);
+    set_enchantments(s, &list);
+    list
+}
+
 /// vanilla `ItemStack.enchant`
 pub fn enchant(s: &mut ItemStack, id: &str, level: i32) {
     update_enchantments(s, |l| upgrade(l, id, level));

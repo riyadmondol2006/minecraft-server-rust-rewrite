@@ -419,10 +419,22 @@ impl Level {
     pub fn put_back_block_entity(&mut self, be: BlockEntity) {
         let cp = ChunkPos::new(be.pos.x >> 4, be.pos.z >> 4);
         if let Some(c) = self.chunks.get_mut(&cp)
-            && !c.block_entities.contains_key(&be.pos)
             && c.data.chunk.get_block((be.pos.x & 15) as u32, be.pos.y, (be.pos.z & 15) as u32).block() == be.state.block()
         {
-            c.block_entities.insert(be.pos, be);
+            // A block entity that changed its own block state while taken out (furnace `lit`,
+            // brewing stand bottles) got a fresh one of the same type from `ensure_for_state`;
+            // vanilla keeps the original object, so the ticked one replaces it (agent C fix).
+            match c.block_entities.get(&be.pos) {
+                None => {
+                    c.block_entities.insert(be.pos, be);
+                }
+                Some(fresh) if fresh.kind == be.kind => {
+                    let mut be = be;
+                    be.state = fresh.state;
+                    c.block_entities.insert(be.pos, be);
+                }
+                Some(_) => {}
+            }
         }
     }
     /// Positions of ticking block entities in block-ticking chunks (vanilla
@@ -617,15 +629,6 @@ impl Level {
 
     /// The `structures` compound to save for `pos` (the structure manager's copy when it is
     /// authoritative, otherwise whatever the record had).
-    pub(crate) fn structures_nbt(&self, pos: ChunkPos) -> Option<Compound> {
-        let m = self.wg.structures.as_ref()?;
-        if !self.pipeline.starts_checked.contains(&pos) {
-            return None;
-        }
-        let _g = self.wg.structure_lock.lock();
-        Some(m.chunk_structures_nbt(pos))
-    }
-
     /// The structure manager's copy of `pos` is authoritative: the I/O job writes it (the memo
     /// is not pruned while a save is pending).
     pub(crate) fn wants_structures(&self, pos: ChunkPos) -> bool {

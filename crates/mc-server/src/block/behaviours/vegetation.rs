@@ -154,7 +154,7 @@ fn stem_parts(b: Block) -> (Block, Block, Block) {
 }
 
 /// Fluid tag membership (`minecraft:fluid` tags of the loaded data pack).
-fn fluid_tag(kind: FluidKind, tag: &str) -> bool {
+pub fn fluid_tag(kind: FluidKind, tag: &str) -> bool {
     crate::item::resources::get().tag_ids("minecraft:fluid", tag).is_some_and(|ids| ids.contains(&(kind as u32)))
 }
 
@@ -437,10 +437,9 @@ fn mushroom_offset(ctx: &mut Ctx, pos: BlockPos) -> BlockPos {
 
 fn sea_pickle_bonemeal(ctx: &mut Ctx, state: BlockState, pos: BlockPos) {
     let mut z_span = 1;
-    let mut count = 0;
     let x_start = pos.x - 2;
     let mut z_offset = 0;
-    for x in 0..5 {
+    for (count, x) in (0..5).enumerate() {
         for z in 0..z_span {
             let end_y = 2 + pos.y - 1;
             for start_y in (end_y - 2)..end_y {
@@ -461,7 +460,6 @@ fn sea_pickle_bonemeal(ctx: &mut Ctx, state: BlockState, pos: BlockPos) {
             z_span -= 2;
             z_offset -= 1;
         }
-        count += 1;
     }
     ctx.set_block(pos, props::PICKLES.with_int(state, 4), flags::UPDATE_CLIENTS);
 }
@@ -535,7 +533,15 @@ impl BlockBehaviour for Vegetation {
                     return props::AGE.with_int(stem.default_state(), 7);
                 }
             }
-            Kind::Propagule | Kind::SeaPickle => {
+            // MangrovePropaguleBlock: water tick first, then survival (UP, then the inherited check)
+            Kind::Propagule => {
+                if props::WATERLOGGED.bool(state) {
+                    ctx.schedule_fluid_tick(pos, FluidKind::Water.tick_type(), super::WATER_TICK_DELAY);
+                }
+                return if can_survive(ctx, state, pos) { state } else { BlockState::AIR };
+            }
+            // SeaPickleBlock: survival first, then the water tick
+            Kind::SeaPickle => {
                 if !can_survive(ctx, state, pos) {
                     return BlockState::AIR;
                 }

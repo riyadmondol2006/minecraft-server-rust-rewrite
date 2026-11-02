@@ -383,6 +383,23 @@ impl EnchantmentPredicate {
 }
 
 /// Enchantments of an `ItemEnchantments` NBT value (`{name: level}`), in map order.
+/// Whether an item `HolderSet` in persistent NBT form (`"id"`, `"#tag"` or a list of ids)
+/// contains `item` (vanilla `HolderSet.contains` for component values such as `repairable`).
+pub fn item_holder_set_contains(t: &Tag, item: i32) -> bool {
+    let one = |s: &str| -> bool {
+        if let Some(tag) = s.strip_prefix('#') {
+            crate::item::resources::get().item_in_tag(tag, item)
+        } else {
+            mc_data::registries::ITEM.id_of(&mc_registry::qualified(s)) == Some(item as u32)
+        }
+    };
+    match t {
+        Tag::String(s) => one(s),
+        Tag::List(l) => l.iter().any(|e| e.as_str().is_some_and(one)),
+        _ => false,
+    }
+}
+
 pub fn enchantment_levels(t: Option<&Tag>) -> Vec<(String, i32)> {
     match t.and_then(|t| t.as_compound()) {
         Some(c) => c.iter().filter_map(|(k, v)| v.as_i32().map(|l| (mc_registry::qualified(k), l))).collect(),
