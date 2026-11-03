@@ -185,8 +185,9 @@ impl GameData {
                 None => {
                     let inner = zip
                         .file_names()
+                        .filter_map(Result::ok)
                         .find(|n| n.starts_with("META-INF/versions/") && n.ends_with(".jar"))
-                        .map(str::to_owned)
+                        .map(|n| n.into_owned())
                         .ok_or_else(|| anyhow!("no en_us.json in {}", path.display()))?;
                     let mut jar = Vec::new();
                     zip.by_name(&inner)?.take(512 * 1024 * 1024).read_to_end(&mut jar)?;

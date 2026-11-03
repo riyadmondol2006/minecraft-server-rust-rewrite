@@ -63,7 +63,7 @@ fn read_entry(name: &str, compressed: u64, mut f: impl Read, budget: &mut u64) -
     Ok(bytes)
 }
 fn read_zip_entry<R: Read>(f: zip::read::ZipFile<'_, R>, budget: &mut u64) -> io::Result<Vec<u8>> {
-    let (name, compressed) = (f.name().to_owned(), f.compressed_size());
+    let (name, compressed) = (f.name().map_err(invalid)?.into_owned(), f.compressed_size());
     read_entry(&name, compressed, f, budget)
 }
 impl JarSource {
@@ -83,13 +83,13 @@ impl JarSource {
     fn load<R: Read + io::Seek>(mut zip: zip::ZipArchive<R>) -> io::Result<Self> {
         let mut files = BTreeMap::new();
         let mut budget = MAX_TOTAL;
-        let zip_has_version_json = zip.file_names().any(|n| n == "version.json");
+        let zip_has_version_json = zip.file_names().any(|n| n.is_ok_and(|n| n == "version.json"));
         if zip.len() > MAX_ENTRIES {
             return Err(invalid("too many ZIP entries"));
         }
         for i in 0..zip.len() {
             let f = zip.by_index(i).map_err(invalid)?;
-            let name = f.name().to_owned();
+            let name = f.name().map_err(invalid)?.into_owned();
             if f.is_dir()
                 || !(name.starts_with("data/") || name.contains("/data/") || name == "pack.mcmeta" || name.ends_with("/pack.mcmeta"))
             {
@@ -164,7 +164,9 @@ mod tests {
         lie_about_sizes(&mut b, "bomb");
         std::fs::write(&p, &b).unwrap();
         let e = JarSource::new(&p).err().expect("refused");
-        assert!(e.to_string().contains("zip bomb"), "{e}");
+        // zip >= 9 stops at the declared size itself; older versions reach our ratio check
+        let m = e.to_string();
+        assert!(m.contains("zip bomb") || m.contains("larger than its declared uncompressed size"), "{m}");
         std::fs::remove_dir_all(d).unwrap();
     }
     #[test]
