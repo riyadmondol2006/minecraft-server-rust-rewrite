@@ -21,6 +21,20 @@ supervises mcrs (or the official Java server). Production needs no Java.
 mcrs is an independent project. It is **not affiliated with Mojang or Microsoft**. It contains no
 Mojang code or data; see [Licensing](#licensing-and-the-minecraft-eula).
 
+## Supported Minecraft version
+
+| | |
+|---|---|
+| **Minecraft** | **Java Edition 26.3** |
+| Protocol | 777 (clients must be 26.3; other versions are refused, as on the official server) |
+| World data version | 5023 (data pack format 121.0) |
+| Worlds it can open | 26.3, and 1.18 – 26.2 worlds upgraded on load exactly like vanilla |
+| Vanilla data needed | the official **26.3** `server.jar` (you provide it; mcrs reads its data pack at runtime) |
+| Bedrock Edition | not supported |
+
+Each release on the [Releases page](https://github.com/riyadmondol2006/minecraft-server-rust-rewrite/releases)
+names the Minecraft version it targets.
+
 ![mcrs-panel overview](docs/screenshots/panel-overview.png)
 
 ## mcrs vs the official server
@@ -72,6 +86,32 @@ Every route needs **your own copy of the official `server.jar`** (see
 [Licensing](#licensing-and-the-minecraft-eula)). mcrs reads the vanilla data pack from it at runtime,
 without a JVM.
 
+### Download
+
+Every push to `main` that passes CI publishes a release on the
+[Releases page](https://github.com/riyadmondol2006/minecraft-server-rust-rewrite/releases/latest) with:
+
+| File | For |
+|---|---|
+| `mcrs_<version>_amd64.deb` | Debian / Ubuntu on x86_64 |
+| `mcrs_<version>_arm64.deb` | Debian / Ubuntu / Raspberry Pi OS on ARM64 (also Oracle Ampere, AWS Graviton) |
+| `mcrs-<version>-linux-x86_64.tar.gz` | any Linux x86_64 with glibc 2.34+ |
+| `mcrs-<version>-linux-aarch64.tar.gz` | any Linux ARM64 with glibc 2.34+ |
+| `SHA256SUMS` | checksums (builds also carry a GitHub provenance attestation) |
+
+### Debian / Ubuntu package
+
+```sh
+sudo apt install ./mcrs_<version>_amd64.deb                  # or _arm64.deb
+sudo install -m 0640 -o root -g mcrs /path/to/your/server.jar /var/lib/mcrs/vanilla/server.jar
+sudo systemctl enable --now mcrs-panel                       # web panel on https://127.0.0.1:8601
+sudo journalctl -u mcrs-panel | grep -i "setup token"        # create the owner account with it
+```
+
+The package installs to `/opt/mcrs` (commands in `/usr/bin`), keeps worlds and panel data in
+`/var/lib/mcrs` under a `mcrs` system user, and starts nothing until you enable a service.
+`apt purge mcrs` keeps your worlds.
+
 ### Prebuilt binary (x86_64 or aarch64)
 
 ```sh
@@ -91,7 +131,7 @@ lives in `mcrs.toml` ([docs/mcrs-toml.md](docs/mcrs-toml.md)).
 ### systemd with the web panel (Linux server)
 
 ```sh
-sudo ./deploy/install.sh        # from the release tarball or a checkout
+sudo ./install.sh               # from the release tarball; from a checkout: sudo deploy/install.sh
 sudo install -m 0640 -o root -g mcrs /path/to/your/server.jar /var/lib/mcrs/vanilla/server.jar
 sudo systemctl enable --now mcrs-panel       # dashboard + supervisor on https://127.0.0.1:8601
 sudo journalctl -u mcrs-panel | grep -i "setup token"   # create the owner account with it

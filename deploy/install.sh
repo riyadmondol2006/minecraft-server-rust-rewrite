@@ -210,7 +210,8 @@ locate_binaries() {
     if [ -n "$BIN_SRC" ]; then
         cand=("$BIN_SRC")
     else
-        cand=("$SCRIPT_DIR" "$SCRIPT_DIR/bin" "$SCRIPT_DIR/../target/release")
+        # tarball root (install.sh next to the binaries), tarball deploy/ dir, source checkout
+        cand=("$SCRIPT_DIR" "$SCRIPT_DIR/bin" "$SCRIPT_DIR/.." "$SCRIPT_DIR/../target/release")
     fi
     local d
     for d in "${cand[@]}"; do
