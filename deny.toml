@@ -14,12 +14,10 @@ ignore = [
     # rsa 0.9 Marvin timing attack on PKCS#1 v1.5 decryption; no patched release exists. The Minecraft login
     # handshake mandates RSA-1024 PKCS#1 v1.5 for the shared secret. The key is generated per server start.
     { id = "RUSTSEC-2023-0071", reason = "no fix available upstream; protocol mandates RSA PKCS#1 v1.5; ephemeral per-start key" },
-    # zip 2.6.1 (mc-registry, mc-server) -- all three concern ZipArchive::extract / symlink + permission handling.
-    # mc-registry and mc-server only read entries in memory (by_index), never extract. Fix: bump both to zip >= 9
-    # (cross-team request in docs/STATUS.md); mc-panel already uses zip 9.
-    { id = "RUSTSEC-2026-0367", reason = "zip extract() not used by mc-registry/mc-server; bump to zip 9 requested" },
-    { id = "RUSTSEC-2026-0368", reason = "zip extract() not used by mc-registry/mc-server; bump to zip 9 requested" },
-    { id = "RUSTSEC-2026-0369", reason = "zip extract() not used by mc-registry/mc-server; bump to zip 9 requested" },
+    # chrono is flagged unmaintained (an informational advisory, not a vulnerability; "no safe upgrade is
+    # available"). Used for log/backup timestamps (mc-server, mc-panel, mc-bench) and by croner (panel scheduler).
+    # Replace with `jiff` or `time` when croner offers a chrono-free release.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained notice only, no vulnerability; no replacement release for croner yet" },
 ]
 
 [licenses]

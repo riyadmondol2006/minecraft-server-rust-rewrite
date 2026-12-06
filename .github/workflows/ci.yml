@@ -210,8 +210,8 @@ jobs:
           - { plat: linux-x86_64,   runner: ubuntu-24.04,     container: "docker.io/library/ubuntu:22.04", target: "" }
           - { plat: linux-aarch64,  runner: ubuntu-24.04-arm, container: "docker.io/library/ubuntu:22.04", target: "" }
           - { plat: windows-x86_64, runner: windows-2022,     container: "", target: "" }
-          - { plat: macos-aarch64,  runner: macos-14,         container: "", target: "" }
-          - { plat: macos-x86_64,   runner: macos-14,         container: "", target: x86_64-apple-darwin }
+          - { plat: macos-aarch64,  runner: macos-15,         container: "", target: "" }
+          - { plat: macos-x86_64,   runner: macos-15,         container: "", target: x86_64-apple-darwin }
     # Linux natives are built in Ubuntu 22.04 so they need only glibc 2.34 (like the server builds).
     container: ${{ matrix.container != '' && fromJSON(format('{{"image":"{0}"}}', matrix.container)) || null }}
     steps:
