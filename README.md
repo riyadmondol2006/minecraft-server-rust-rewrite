@@ -153,6 +153,26 @@ docker compose logs mcrs-panel | grep -i "setup token"
 Ports, environment variables, volumes and resource limits are documented at the top of the
 [Dockerfile](Dockerfile) and in [docker-compose.yml](docker-compose.yml).
 
+## Fabric mod: mcrs-accel (for the official Java server)
+
+Want to keep the official server and your Fabric mods? **mcrs-accel** is a Fabric mod for the official
+26.3 server (dedicated or singleplayer) that runs vanilla's terrain generation step (noise, aquifers,
+surface rules, ore veins, carvers) in this project's Rust code through JNI.
+
+- **Same world:** 18,980 of 18,980 test chunks identical to vanilla (two seeds, all three dimensions,
+  a worldgen datapack, Terralith, Lithium + C2ME + FerriteCore). Anything it can't reproduce exactly
+  falls back to the untouched vanilla code, with one log line saying why.
+- **Speed:** about 23 % less CPU per generated chunk (+12 % chunks/s) on a plain Fabric server. No
+  measurable gain with C2ME, which already speeds up the same step. RAM is unchanged; idle CPU is
+  unchanged (only world generation is accelerated so far).
+- **Install:** put `mcrs-accel-<version>+mc26.3.jar` from the
+  [Releases page](https://github.com/riyadmondol2006/minecraft-server-rust-rewrite/releases/latest) in
+  `mods/` (needs Fabric Loader 0.20.1+ and Fabric API). One jar carries the native library for Linux
+  x86_64/ARM64, Windows x86_64 and macOS; on any other platform it turns itself off.
+  `/mcrs-accel` shows what is active and the time saved; `config/mcrs-accel.json` has the switches.
+
+Details, compatibility rules and results: [fabric-mod/README.md](fabric-mod/README.md).
+
 ## Building from source
 
 Requirements: the Rust toolchain pinned in [rust-toolchain.toml](rust-toolchain.toml) (rustup installs it
@@ -198,6 +218,7 @@ rules for contributors: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [CONTRIBUT
 | `crates/mc-skins` | the built-in skin restorer |
 | `crates/mc-panel`, `web/` | the `mcrs-panel` dashboard (Rust backend + React UI) |
 | `crates/mc-bench` | bot clients, benchmarks and the Java-vs-Rust harness |
+| `crates/mc-jni`, `fabric-mod/` | the mcrs-accel Fabric mod (JNI bridge + Java mod) |
 | `deploy/`, `Dockerfile` | systemd units, installer, container image |
 
 ## Documentation

@@ -198,6 +198,103 @@ jobs:
           docker stop panel
 
   # --------------------------------------------------------------------------------------------
+  # Fabric mod (mcrs-accel): libmcrs_native for every platform, then the jar with all of them inside.
+  mod-natives:
+    name: mod native (${{ matrix.plat }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { plat: linux-x86_64,   runner: ubuntu-24.04,     container: "docker.io/library/ubuntu:22.04", target: "" }
+          - { plat: linux-aarch64,  runner: ubuntu-24.04-arm, container: "docker.io/library/ubuntu:22.04", target: "" }
+          - { plat: windows-x86_64, runner: windows-2022,     container: "", target: "" }
+          - { plat: macos-aarch64,  runner: macos-14,         container: "", target: "" }
+          - { plat: macos-x86_64,   runner: macos-14,         container: "", target: x86_64-apple-darwin }
+    # Linux natives are built in Ubuntu 22.04 so they need only glibc 2.34 (like the server builds).
+    container: ${{ matrix.container != '' && fromJSON(format('{{"image":"{0}"}}', matrix.container)) || null }}
+    steps:
+      - name: Install build tools and Rust (Linux container)
+        if: matrix.container != ''
+        shell: bash
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          CARGO_HOME: /usr/local/cargo
+          RUSTUP_HOME: /usr/local/rustup
+        run: |
+          echo "CARGO_HOME=$CARGO_HOME" >> "$GITHUB_ENV"
+          echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates curl gcc g++ libc6-dev make cmake perl
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+          echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        shell: bash
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          if [ -n "${{ matrix.target }}" ]; then rustup target add "${{ matrix.target }}"; fi
+      - name: Build libmcrs_native
+        shell: bash
+        run: bash fabric-mod/build-natives.sh ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mod-native-${{ matrix.plat }}
+          path: fabric-mod/natives/${{ matrix.plat }}/
+          if-no-files-found: error
+
+  mod:
+    name: Fabric mod jar
+    needs: mod-natives
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mod-native-*
+          path: natives-dl
+      - name: Place natives
+        shell: bash
+        run: |
+          for d in natives-dl/mod-native-*; do
+            plat="${d##*/mod-native-}"
+            mkdir -p "fabric-mod/natives/$plat"
+            cp "$d"/* "fabric-mod/natives/$plat/"
+          done
+          find fabric-mod/natives -type f | sort
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Version
+        shell: bash
+        run: |
+          base="$(sed -n 's/^mod_version=//p' fabric-mod/gradle.properties)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="${GITHUB_REF_NAME#v}"; else version="${base}-build.${GITHUB_RUN_NUMBER}"; fi
+          echo "MOD_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Build
+        working-directory: fabric-mod
+        run: ./gradlew --no-daemon build -Pmod_version="$MOD_VERSION"
+      - name: Check the jar carries every native
+        shell: bash
+        run: |
+          jar="$(ls fabric-mod/build/libs/mcrs-accel-*.jar | grep -v -- '-sources' | head -1)"
+          unzip -l "$jar" | grep -E 'natives/' | tee natives.txt
+          test "$(grep -cE 'natives/[a-z]+-[a-z0-9_]+/' natives.txt)" -ge 5
+          cp "$jar" . && sha256sum "$(basename "$jar")" | tee "$(basename "$jar").sha256"
+          echo "JAR=$(basename "$jar")" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-mod
+          path: |
+            ${{ env.JAR }}
+            ${{ env.JAR }}.sha256
+          if-no-files-found: error
+
+  # --------------------------------------------------------------------------------------------
   # Release: every push to main and every version tag, only after everything above passed.
   release:
     name: release build (${{ matrix.arch }})
@@ -317,7 +414,7 @@ jobs:
 
   publish:
     name: publish GitHub release
-    needs: release
+    needs: [release, mod]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -341,6 +438,7 @@ jobs:
           subject-path: |
             dist/*.tar.gz
             dist/*.deb
+            dist/*.jar
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -357,13 +455,14 @@ jobs:
             echo
             echo "| Download | For |"
             echo "|---|---|"
-            for f in dist/*.deb dist/*.tar.gz; do
+            for f in dist/*.deb dist/*.tar.gz dist/*.jar; do
               n="$(basename "$f")"
               case "$n" in
                 *amd64.deb) w="Debian / Ubuntu x86_64: \`sudo apt install ./$n\`" ;;
                 *arm64.deb) w="Debian / Ubuntu / Raspberry Pi OS ARM64: \`sudo apt install ./$n\`" ;;
                 *x86_64.tar.gz) w="Any Linux x86_64 with glibc 2.34+ (tarball, \`sudo ./install.sh\`)" ;;
                 *aarch64.tar.gz) w="Any Linux ARM64 with glibc 2.34+ (tarball, \`sudo ./install.sh\`)" ;;
+                mcrs-accel-*.jar) w="**Fabric mod** for the official Java server / singleplayer (26.3): speeds up world generation; put it in \`mods/\` (Linux, Windows, macOS)" ;;
                 *) w="" ;;
               esac
               echo "| \`$n\` | $w |"
@@ -372,7 +471,7 @@ jobs:
             echo "You need your own official \`server.jar\` (26.3) for the vanilla data; it is never shipped. Checksums: \`SHA256SUMS\`."
           } > notes.md
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" "${extra[@]}" --title "mcrs $tag (Minecraft 26.3)" \
-            --notes-file notes.md --generate-notes --latest dist/*.tar.gz dist/*.deb dist/SHA256SUMS
+            --notes-file notes.md --generate-notes --latest dist/*.tar.gz dist/*.deb dist/*.jar dist/SHA256SUMS
 
   image:
     name: container image (${{ matrix.arch }})
