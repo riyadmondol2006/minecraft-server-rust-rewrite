@@ -1,0 +1,10 @@
+# Gradle / Loom outputs
+/.gradle/
+/build/
+/run/
+/out/
+/.kotlin/
+# native libraries built by build-natives.sh (or CI) and packed into the jar
+/natives/
+# the wrapper jar must be committed (the repo ignores *.jar globally)
+!gradle/wrapper/gradle-wrapper.jar

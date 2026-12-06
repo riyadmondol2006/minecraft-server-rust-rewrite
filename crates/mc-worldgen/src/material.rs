@@ -512,7 +512,7 @@ impl MaterialSystem {
                     if old.is_air() {
                         stone_above = 0;
                         water_height = i32::MIN;
-                    } else if old.has_fluid() {
+                    } else if crate::state::has_fluid(old) {
                         if water_height == i32::MIN {
                             water_height = y + 1;
                         }
@@ -522,7 +522,7 @@ impl MaterialSystem {
                             let mut la = y - 1;
                             while la >= end_y - 1 {
                                 let ns = chunk.get(x, la, z);
-                                if ns.is_air() || ns.has_fluid() {
+                                if ns.is_air() || crate::state::has_fluid(ns) {
                                     next_ceiling = la + 1;
                                     break;
                                 }
@@ -538,7 +538,7 @@ impl MaterialSystem {
                         {
                             chunk.set_block_state(x, y, z, s, motion);
                             // BlockColumn.setBlock: fluids are marked for post-processing.
-                            if s.has_fluid() {
+                            if crate::state::has_fluid(s) {
                                 chunk.mark_post_processing(x, y, z);
                             }
                         }

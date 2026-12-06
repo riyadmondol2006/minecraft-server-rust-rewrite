@@ -552,7 +552,7 @@ impl CarveBlocks {
 /// True when a state carries a fluid (`!getFluidState().isEmpty()`).
 #[inline]
 pub fn has_fluid(s: BlockState) -> bool {
-    s.has_fluid()
+    crate::state::has_fluid(s)
 }
 
 /// Seed-independent carver data of a generator (per internal biome index).
@@ -655,7 +655,7 @@ fn apply_carving_mask(
                 }
                 if let Some(state) = nc.aquifer.compute_substance(prog, &mut nc.ctx, wx, wy, wz, 0.0) {
                     chunk.set_block_state(x, wy, z, state, preds);
-                    if nc.aquifer.should_schedule_fluid_update() && state.has_fluid() {
+                    if nc.aquifer.should_schedule_fluid_update() && crate::state::has_fluid(state) {
                         chunk.mark_post_processing(x, wy, z);
                     }
                     if has_grass && chunk.get(x, wy - 1, z).block() == data.blocks.dirt {

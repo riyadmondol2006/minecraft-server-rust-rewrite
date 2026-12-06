@@ -74,7 +74,7 @@ impl NoiseChunk {
                         chunk.set_raw(x, by, z, s);
                         chunk.heightmap_update(Hm::OceanFloorWg, x, by, z, s, &cfg.motion);
                         chunk.heightmap_update(Hm::WorldSurfaceWg, x, by, z, s, &cfg.motion);
-                        if self.aquifer.should_schedule_fluid_update() && s.has_fluid() {
+                        if self.aquifer.should_schedule_fluid_update() && crate::state::has_fluid(s) {
                             chunk.mark_post_processing(bx, by, bz);
                         }
                     }

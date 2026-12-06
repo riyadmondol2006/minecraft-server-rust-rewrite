@@ -29,6 +29,15 @@ pub struct AquiferNodes {
     pub surface_level: NodeId,
 }
 
+/// `!state.getFluidState().isEmpty()` through a per-state table (the `mc_data` lookup compares
+/// fluid names; this is on the per-block paths of terrain).
+#[inline]
+pub fn has_fluid(s: mc_data::BlockState) -> bool {
+    static TABLE: std::sync::OnceLock<Box<[bool]>> = std::sync::OnceLock::new();
+    let t = TABLE.get_or_init(|| (0..mc_data::BlockState::COUNT).map(|i| mc_data::BlockState(i as u16).has_fluid()).collect());
+    t.get(s.0 as usize).copied().unwrap_or(false)
+}
+
 /// Builder that compiles roots; vanilla compiles lazily, results are identical.
 pub struct StateBuilder {
     pub compiler: Compiler,

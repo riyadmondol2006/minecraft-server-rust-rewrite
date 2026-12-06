@@ -396,6 +396,20 @@ impl FeatureData {
         })
     }
 
+    /// No placed features, no feature tags (generators built for the terrain stages only).
+    pub fn empty(biomes: &BiomeRegistry) -> FeatureData {
+        FeatureData {
+            tags: Tags::empty(),
+            biome_steps: vec![Vec::new(); biomes.len()],
+            biome_keys: vec![HashSet::new(); biomes.len()],
+            steps: Vec::new(),
+            possible: vec![false; biomes.len()],
+            biome_info_noise: crate::noise::legacy_simplex(2345),
+            temperature: crate::biome::TemperatureNoises::new(),
+            unimplemented: Vec::new(),
+        }
+    }
+
     /// vanilla `BiomeGenerationSettings.hasFeature(feature)` (record equality).
     pub fn biome_has_feature(&self, biome: u16, pf: &PlacedFeature) -> bool {
         self.biome_keys.get(biome as usize).is_some_and(|k| k.contains(&pf.eq_key))

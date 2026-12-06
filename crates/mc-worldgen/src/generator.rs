@@ -168,12 +168,39 @@ impl NoiseChunkGenerator {
     ) -> Result<Self, DfError> {
         let loader = Loader::new(source);
         let dim = load_dimension(&loader, preset, dimension)?;
-        let settings = NoiseGeneratorSettings::load(&loader, &dim.settings_name)?;
+        Self::build(&loader, dimension, &dim, seed, &biome_ids, true)
+    }
+
+    /// Build a generator for an already resolved level stem (`dim`: dimension type heights +
+    /// noise settings id + biome source JSON) instead of a world preset entry. With
+    /// `load_features = false` the placed features are not parsed (the generator then supports
+    /// the `biomes` and `terrain` stages only; `decorate` places nothing).
+    pub fn from_dimension(
+        source: &dyn ResourceSource,
+        dimension: &str,
+        dim: &crate::settings::DimensionDef,
+        seed: i64,
+        biome_ids: impl Fn(&str) -> Option<u16>,
+        load_features: bool,
+    ) -> Result<Self, DfError> {
+        let loader = Loader::new(source);
+        Self::build(&loader, dimension, dim, seed, &biome_ids, load_features)
+    }
+
+    fn build(
+        loader: &Loader,
+        dimension: &str,
+        dim: &crate::settings::DimensionDef,
+        seed: i64,
+        biome_ids: &dyn Fn(&str) -> Option<u16>,
+        load_features: bool,
+    ) -> Result<Self, DfError> {
+        let settings = NoiseGeneratorSettings::load(loader, &dim.settings_name)?;
         let mut biomes = BiomeRegistry::default();
-        let biome_source = BiomeSource::parse(&loader, &dim.biome_source, &mut biomes)?;
-        let rule = MaterialRuleDef::parse_root(&loader, &settings.material_rule, &mut biomes)?;
+        let biome_source = BiomeSource::parse(loader, &dim.biome_source, &mut biomes)?;
+        let rule = MaterialRuleDef::parse_root(loader, &settings.material_rule, &mut biomes)?;
         let (state, (material, spawn_target)) = NoiseState::build(&settings, seed, |b| {
-            let m = MaterialSystem::new(b, &loader, &settings, rule)?;
+            let m = MaterialSystem::new(b, loader, &settings, rule)?;
             let mut points = Vec::with_capacity(settings.spawn_target.len());
             for p in &settings.spawn_target {
                 let mut v = Vec::with_capacity(p.len());
@@ -184,7 +211,7 @@ impl NoiseChunkGenerator {
             }
             Ok((m, crate::spawn::SpawnTarget { points }))
         })?;
-        biomes.load_climate(&loader)?;
+        biomes.load_climate(loader)?;
         let mut ids = Vec::with_capacity(biomes.len());
         for name in biomes.names() {
             ids.push(biome_ids(name).ok_or_else(|| DfError(format!("no biome id for {name}")))?);
@@ -196,13 +223,17 @@ impl NoiseChunkGenerator {
             picker: FluidPicker::new(settings.sea_level, settings.default_fluid, &blocks),
             blocks,
             motion: crate::proto::HmPreds {
-                motion: BlockSet::load(&loader, "minecraft:blocks_motion_in_heightmap")?,
-                motion_no_leaves: BlockSet::load(&loader, "minecraft:blocks_motion_in_heightmap_no_leaves")?,
+                motion: BlockSet::load(loader, "minecraft:blocks_motion_in_heightmap")?,
+                motion_no_leaves: BlockSet::load(loader, "minecraft:blocks_motion_in_heightmap_no_leaves")?,
             },
             aquifer_random: state.random.from_hash_of("minecraft:aquifer").fork_positional(),
         };
-        let carvers = crate::carver::CarverData::load(&loader, &biomes)?;
-        let features = crate::feature::FeatureData::load(&loader, &biomes, &biome_source.possible_biomes())?;
+        let carvers = crate::carver::CarverData::load(loader, &biomes)?;
+        let features = if load_features {
+            crate::feature::FeatureData::load(loader, &biomes, &biome_source.possible_biomes())?
+        } else {
+            crate::feature::FeatureData::empty(&biomes)
+        };
         let core = GeneratorCore {
             dimension: dimension.to_string(),
             seed,

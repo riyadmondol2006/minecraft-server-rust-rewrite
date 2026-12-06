@@ -55,6 +55,12 @@ let chunk = gen.generate(mc_world::ChunkPos::new(0, 0));   // biomes + noise + s
   name)` → `generator(min_y, height, biome_ids)` → `FlatGenerator` (`ChunkGenerator`, FULL chunks
   with vanilla heightmap predicates); `flat::install_heightmap_tags(src)` makes data-pack tags
   effective; `FlatSettings::unimplemented()` lists what vanilla would do beyond terrain.
+* `NoiseChunkGenerator::from_dimension(source, dimension, &DimensionDef, seed, biome_ids,
+  load_features)` builds a generator from an already resolved level stem (used by `mc-jni` with
+  the live Java server's exported registries); `load_features = false` skips placed features
+  (terrain stages only). Biome sources also accept the non-vanilla type
+  `mcrs:multi_noise_quantized` (`biomes: [{biome, parameters: [13 quantized longs]}]`), a lossless
+  form of a runtime `Climate.ParameterList`.
 * Stage-level API (what the differential tests use): `new_proto`, `fill_biomes`, `chunk_biomes`
   (memoized), `fill_noise` → `NoiseChunk`, `build_surface(chunk, noise_chunk, region)`,
   `generate_proto`, `ProtoChunk::to_chunk`.

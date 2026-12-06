@@ -63,8 +63,8 @@ impl HmPreds {
         match t {
             Hm::WorldSurfaceWg | Hm::WorldSurface => !s.is_air(),
             Hm::OceanFloorWg | Hm::OceanFloor => self.motion.contains(s.block()),
-            Hm::MotionBlocking => self.motion.contains(s.block()) || s.has_fluid(),
-            Hm::MotionBlockingNoLeaves => self.motion_no_leaves.contains(s.block()) || s.has_fluid(),
+            Hm::MotionBlocking => self.motion.contains(s.block()) || crate::state::has_fluid(s),
+            Hm::MotionBlockingNoLeaves => self.motion_no_leaves.contains(s.block()) || crate::state::has_fluid(s),
         }
     }
 }

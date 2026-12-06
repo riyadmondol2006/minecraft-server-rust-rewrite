@@ -7,6 +7,7 @@ members = [
     "crates/mc-bench",
     "crates/mc-data",
     "crates/mc-datafix",
+    "crates/mc-jni",
     "crates/mc-light",
     "crates/mc-nbt",
     "crates/mc-panel",

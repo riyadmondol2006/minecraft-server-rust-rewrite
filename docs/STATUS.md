@@ -2035,6 +2035,86 @@ Spec and evidence: docs/features/D-performance-advisor.md.
   `chunk/jobs.rs`); live check of the view/simulation-distance proposals under a real overload (unit
   tests only); per-type timing for block entities.
 
+## Fabric mod (mcrs-accel)
+`crates/mc-jni` (cdylib `libmcrs_native`, jni 0.21.1) + `fabric-mod/` (Fabric Loader 0.20.1, Loom
+1.19.7, Fabric API 0.169.0+26.3, Java 25, mod id `mcrs_accel`, `environment: "*"`). Details:
+`fabric-mod/README.md`, `crates/mc-jni/README.md`. Scripts and logs: `run/fabric/` (gitignored:
+`gen.sh` = one headless Fabric server + Chunky pregen with wall/CPU/peak-RSS, `campaign.sh`,
+`nofeat.sh`, `compat2.sh`, `campaign.log`, `bench.log`, `results.txt`, `diffs/`).
+- ✅ Accelerated: the vanilla `terrain` status (`NoiseBasedChunkGenerator.buildTerrain` = doFill +
+  buildSurface + generateCarvers on one `NoiseChunk`) via `@WrapMethod` (no `@Overwrite`). Inputs
+  from Java: stored biomes of the 3x3 region, memoized carver biomes of the 17x17 source chunks
+  (`ChunkAccess.carverBiome`), vanilla's `Beardifier.forStructuresInChunk` result. Write-back:
+  sections (packed natively in the vanilla palette/bit layout, `PalettedContainer.unpack`),
+  `WORLD_SURFACE_WG`/`OCEAN_FLOOR_WG`, post-processing marks. Worldgen data = the server's live
+  registries re-encoded with the vanilla codecs (floats exact), the biome parameter list as
+  quantized longs, block states mapped by canonical keys. Start-up self-check (256 biome + 8×64
+  density samples bit-for-bit), in-game verification of the first 8 chunks per dimension and every
+  256th chunk after (real `buildTerrain` on a scratch copy; mismatch → dimension falls back).
+- ✅ Fallbacks with one log line: no native for the platform / ABI mismatch, config off, hook not
+  applied, conflicting mod (noisium, faster-random), any mod with mixins in the replaced classes
+  that is not a known-parity mod (Lithium, C2ME, Moonrise, FerriteCore, ModernFix, Fabric API) or in
+  `trustedMods` (static scan of every mod's mixin configs + `@Mixin` targets via ASM), non-vanilla
+  generator / biome source / density-function / surface-rule / carver types, unencodable entries,
+  self-check or verification mismatch, upgrading/blending chunks, native errors (caught panics).
+  `/mcrs-accel` (op) and a periodic log summary: per dimension on/off + reason, native chunks,
+  ms/chunk, fallbacks, verified chunks, same-thread vanilla vs native time, estimated time saved.
+- 🔬 Exactness, in process (every chunk generated both ways and compared: blocks, WG heightmaps,
+  post-processing lists; `verifyChunksPerDimension: -1`): **18,980 / 18,980 chunks identical, 0
+  mismatches** — seeds 12345 and 987654321 × overworld/nether/end × 2025 chunks; a vanilla-types
+  worldgen datapack (`run/fabric/datapacks/mcrs_test_worldgen`: overridden `final_density` + new
+  namespaced density function and noise, overridden `minecraft:surface` noise, sea level 80) 2025;
+  Lithium + C2ME 0.4.2-alpha.0.126 + FerriteCore + Fabric API 3 × 961 (C2ME's Java terrain path is
+  the reference there); Terralith 2.6.5 (+ Lithostitched, trusted) 2 × 961. Structure terrain
+  adaptation (non-empty Beardifier) in 235–273 chunks of each 961-chunk run.
+- 🔬 Exactness, region files (`run/fabric/rdiff`, a copy of `run/genreview/rdiff` with an
+  any-status mode and PostProcessing comparison): with a datapack that empties every biome's
+  placed features (`mcrs_test_nofeatures`) and structures off, ON vs OFF = **0 differing blocks,
+  biomes, heightmap columns and post-processing lists** in 729 full chunks × 3 dimensions × 2 seeds,
+  and two OFF runs are identical too (the comparison is sensitive). With structures on (seed 12345
+  overworld, 235 chunks with Beardifier input) ON is identical to the second vanilla run in all
+  729 chunks; the first vanilla run differs from both in 5 chunks (ancient-city sculk vs
+  deepslate: vanilla's structure-placement order). Full vanilla worlds (features on) differ by
+  vanilla's own decoration-order noise only, the same magnitude as OFF vs OFF2 (full chunks,
+  differing blocks / exact chunks of 729): seed 12345 overworld ON 233,566 / 192 vs OFF2 256,890 /
+  164, nether 108,318 / 368 vs 106,709 / 381, end 0 / 729 both; seed 987654321 overworld 403,271 /
+  157 vs 411,560 / 191, nether 116,363 / 520 vs 106,107 / 538, end 0 / 729 both. Datapack world
+  vs vanilla world: 11.1 M blocks differ in 729 / 729 chunks (the datapack is effective).
+- 🔬 Speed (Ryzen 7 5800H 8C/16T, shared: a foreign Minecraft client used ~1 core during the
+  runs; Fabric + Fabric API + Chunky, seed 12345, Chunky square radius 400 = 2601 full chunks,
+  -Xmx4G, 3 runs each, ON without verification): vanilla Java OFF wall 39.9 / 33.5 / 30.0 s, CPU
+  198.2 / 179.0 / 171.2 s; ON wall 32.9 / 30.0 / 28.4 s, CPU 143.1 / 136.9 / 137.0 s → medians
+  **77.6 → 86.7 chunks/s (+11.8 %), 68.8 → 52.7 CPU-ms per full chunk (−23.5 %)**. With Lithium +
+  C2ME + FerriteCore (native terrain inline on C2ME's workers, like C2ME's own `Runnable::run`
+  executor): OFF 16.3 / 16.8 / 21.2 s, CPU 186.5 / 192.7 / 201.1 s; ON 19.2 / 16.7 / 17.3 s,
+  CPU 194.6 / 185.9 / 187.9 s → **parity** (medians wall +3 %, CPU −2.5 %, within noise); an
+  earlier run that hopped to vanilla's executor instead: wall −7 %, CPU +11 %. Peak RSS ON vs OFF
+  within ±3 % (native scratch buffers are capped at 16 MB per worker thread).
+- 🔬 Where the time goes: JFR of vanilla generation (OFF): terrain 47.6 % of CPU samples (doFill
+  24.2 %, buildSurface 20.9 %, carvers 2.5 %), features 28.1 %, light 5.3 %. Native terrain:
+  7.6 ms/chunk single-threaded (noise 4.5, surface 2.7, carvers 0.4), ~21 ms per chunk per thread
+  at 16 hyper-threads; same-thread in-server timing with every chunk verified: vanilla 48.8 vs
+  native 32.0 ms/chunk. A first measurement before two mc-worldgen allocation fixes (below) showed
+  no CPU gain (167 vs 169 CPU-s): allocating and freeing ~400 KB zeroed scratch buffers per chunk
+  on 16 threads ate the difference.
+- 📌 mc-worldgen changes (coordinator-approved additive entry point + behaviour-preserving
+  performance): `NoiseChunkGenerator::from_dimension` (terrain-only; `with_preset` delegates,
+  unchanged), `FeatureData::empty`, `Tags::empty`, biome source type `mcrs:multi_noise_quantized`;
+  scratch-buffer pool kept per thread across chunks + exact-size reuse (`density/context.rs`), a
+  per-state `has_fluid` table on the per-block terrain/surface/carver/heightmap paths
+  (`state.rs`). The full `cargo test -p mc-worldgen --release` (all oracle diffs) passes after them.
+- ❌ Not done / limits: only `terrain` is native (biomes, structures, features, lighting stay
+  Java; `mc-light` lighting is the obvious phase 2, features after it); only linux-x86_64 built and
+  tested here (`fabric-mod/build-natives.sh <target>` for the others; not run on Windows/macOS/
+  aarch64); integrated (singleplayer) server not exercised (no GUI allowed here; same code path);
+  no NeoForge port; Noisium has no 26.3 build, so the conflict rule is untested against a real jar;
+  the same-thread timing hook is skipped under C2ME (its `@ModifyArg` on the same call), so no
+  time-saved estimate there; the estimate needs ≥ 4 periodic samples (one per 256 chunks). The
+  R-tree's per-thread "last result" tie-break (vanilla `ThreadLocal`) can in theory differ in
+  `applyCarvingMask`'s uncached biome lookup between threads, as it can between two vanilla runs;
+  never observed. A larger speedup needs faster `mc-worldgen` terrain (aquifer 12-point search,
+  surface-rule interpreter, noise interpolation; profile above).
+
 ## Cross-team requests
 (append-only: `- [from area → to area] request`)
 - [coordinator → server, panel] Built-in skin restoring (docs/skins.md): integrate `mc-skins` into mc-server (login hook, /skin, refresh sequence, `mcrs:skins/*` RPC) and add the panel "Skins" page with on/off switch. Scheduled as a follow-up once the current server and panel tasks finish.
@@ -2227,6 +2307,7 @@ Spec and evidence: docs/features/D-performance-advisor.md.
 - [perf → client-compat] The two ~2 s "Can't keep up" spikes at view 32 are reproduced and fixed (World pipeline section, "View-32 'Can't keep up' spikes"); the worldgen deadlock regression test stays green.
 - [perf → bench] (1) The walking-bot workload at HEAD measured players that never received new chunks (movement bug above, fixed in the working tree): HEAD's 10/25-player tick numbers understate the real load. (2) mcrs now accepts `[skins] enabled = "auto"` (default; inactive with online-mode=true, active offline) — the bench's `enabled = false` stays valid.
 - [feature audit B (panel worlds) → server/gameplay] Done at the coordinator's request in `mc-server/src/item/resources.rs`: world data packs are now selected from level.dat `DataPacks {Enabled, Disabled}` (vanilla `configurePackRepository` via `PackStack::from_world`) instead of auto-loading every pack; verified by e2e (`function` from a disabled pack is unknown). Still missing in mcrs, which the panel reports as 501/409: `/datapack`, `/worldborder` and the world border itself (`world_border.dat` is not read), `/setworldspawn`, data-pack registries/tags, and FileFixerUpper for pre-26.1 layouts.
+- [fabric → worldgen] FYI: `crates/mc-jni` (Fabric mod) uses `NoiseChunkGenerator::from_dimension` and the new `mcrs:multi_noise_quantized` biome source; I also made two behaviour-preserving performance changes in `mc-worldgen` (per-thread scratch-buffer pool reuse in `density/context.rs`, `state::has_fluid` table used in terrain/material/carver/proto); the full oracle suite passes; please review. The mod's speedup is bounded by mc-worldgen terrain speed (profile in "Fabric mod (mcrs-accel)").
 
 ## Known issues
 - ~~[review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`~~ **Resolved** (storage fix): `players/data/<uuid>.dat`, see storage-review.md C1.

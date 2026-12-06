@@ -282,6 +282,10 @@ pub struct Tags {
 }
 
 impl Tags {
+    /// No block in any tag.
+    pub fn empty() -> Tags {
+        Tags { bits: vec![0u128; Block::COUNT] }
+    }
     pub fn load(loader: &Loader) -> PResult<Tags> {
         assert!(T::ALL.len() <= 128);
         let mut bits = vec![0u128; Block::COUNT];

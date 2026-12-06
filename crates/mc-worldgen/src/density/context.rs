@@ -23,6 +23,18 @@ impl CacheCell {
 /// as `crate::hooks::ContextSampler`, so `StructureHooks::beardifier` results plug in directly.
 pub use crate::hooks::ContextSampler;
 
+// Scratch buffers outlive a chunk on their thread, so the next chunk's samplers reuse them instead
+// of allocating and zero-filling ~400 KB volumes again (contents are unspecified either way).
+const POOL_KEEP_BUFFERS: usize = 64;
+const POOL_KEEP_FLOATS: usize = 1 << 22;
+thread_local! {
+    static THREAD_POOL: std::cell::RefCell<Vec<Vec<f32>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn take_thread_pool() -> Vec<Vec<f32>> {
+    THREAD_POOL.try_with(|p| std::mem::take(&mut *p.borrow_mut())).unwrap_or_default()
+}
+
 /// Per-task sampling state. Not shared between threads; create one per chunk task.
 pub struct SamplerContext {
     cells: Option<Vec<CacheCell>>,
@@ -34,16 +46,20 @@ pub struct SamplerContext {
 impl SamplerContext {
     /// `SamplerContext.builder().enableCaches().build()`.
     pub fn new_cached() -> Self {
-        SamplerContext { cells: Some(Vec::new()), pool: Vec::new(), beardifier: None }
+        SamplerContext { cells: Some(Vec::new()), pool: take_thread_pool(), beardifier: None }
     }
     /// `SamplerContext.EMPTY_UNCACHED`.
     pub fn new_uncached() -> Self {
-        SamplerContext { cells: None, pool: Vec::new(), beardifier: None }
+        SamplerContext { cells: None, pool: take_thread_pool(), beardifier: None }
     }
 
     /// Acquire a scratch buffer of exactly `size` elements (contents unspecified but initialized).
     #[inline]
     pub fn acquire(&mut self, size: usize) -> Vec<f32> {
+        // a pooled buffer of exactly this length needs neither truncation nor zero-filling
+        if let Some(i) = self.pool.iter().rposition(|v| v.len() == size) {
+            return self.pool.swap_remove(i);
+        }
         match self.pool.pop() {
             // Every sampler fully writes its output before reading it (as in vanilla, whose pooled
             // buffers are not cleared either), so stale contents are never observed.
@@ -102,5 +118,23 @@ impl SamplerContext {
         let cell = self.cell(id);
         cell.value_key = key;
         cell.value = value;
+    }
+}
+
+impl Drop for SamplerContext {
+    fn drop(&mut self) {
+        let mut pool = std::mem::take(&mut self.pool);
+        let _ = THREAD_POOL.try_with(|p| {
+            let mut kept = p.borrow_mut();
+            pool.append(&mut kept);
+            pool.sort_unstable_by_key(|v| std::cmp::Reverse(v.len()));
+            let mut floats = 0usize;
+            pool.retain(|v| {
+                floats += v.len();
+                floats <= POOL_KEEP_FLOATS
+            });
+            pool.truncate(POOL_KEEP_BUFFERS);
+            *kept = pool;
+        });
     }
 }

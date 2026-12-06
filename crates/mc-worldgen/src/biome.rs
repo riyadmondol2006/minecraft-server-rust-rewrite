@@ -220,6 +220,41 @@ impl BiomeSource {
                 };
                 Ok(BiomeSource::MultiNoise(Arc::new(ParameterList::new(entries).map_err(DfError)?)))
             }
+            // Not a vanilla type: a `MultiNoiseBiomeSource` parameter list given losslessly as the
+            // quantized longs of `Climate.ParameterPoint` (used when a live server exports its
+            // runtime list; floats would not round-trip `quantizeCoord`).
+            "mcrs:multi_noise_quantized" => {
+                let list = field(v, "biomes")?.as_array().ok_or_else(|| DfError("biomes must be a list".into()))?;
+                let mut out = Vec::with_capacity(list.len());
+                for e in list {
+                    let b = field(e, "biome")?.as_str().ok_or_else(|| DfError("biome must be an id".into()))?;
+                    let p = field(e, "parameters")?.as_array().ok_or_else(|| DfError("parameters must be a list".into()))?;
+                    if p.len() != 13 {
+                        return Err(DfError("quantized parameters need 13 values".into()));
+                    }
+                    let mut q = [0i64; 13];
+                    for (d, s) in q.iter_mut().zip(p) {
+                        *d = s.as_i64().ok_or_else(|| DfError("quantized parameter must be an integer".into()))?;
+                    }
+                    let param = |i: usize| -> PResult<Param> {
+                        if q[i] > q[i + 1] {
+                            return Err(DfError(format!("min > max ({} > {})", q[i], q[i + 1])));
+                        }
+                        Ok(Param { min: q[i], max: q[i + 1] })
+                    };
+                    let point = ParamPoint {
+                        temperature: param(0)?,
+                        humidity: param(2)?,
+                        continentalness: param(4)?,
+                        erosion: param(6)?,
+                        depth: param(8)?,
+                        weirdness: param(10)?,
+                        offset: q[12],
+                    };
+                    out.push((point, reg.intern(b)));
+                }
+                Ok(BiomeSource::MultiNoise(Arc::new(ParameterList::new(out).map_err(DfError)?)))
+            }
             o => Err(DfError(format!("unimplemented: biome source {o}"))),
         }
     }

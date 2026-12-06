@@ -1,0 +1,59 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+loom {
+    accessWidenerPath = file("src/main/resources/mcrs_accel.accesswidener")
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    // Only the Fabric API modules the mod uses (lifecycle events + commands).
+    implementation fabricApi.module("fabric-api-base", project.fabric_api_version)
+    implementation fabricApi.module("fabric-lifecycle-events-v1", project.fabric_api_version)
+    implementation fabricApi.module("fabric-command-api-v2", project.fabric_api_version)
+}
+
+// Native libraries: natives/<os>-<arch>/<lib> (filled by build-natives.sh locally, by CI for other
+// platforms) are packed into the jar under the same path.
+def nativesDir = file("natives")
+tasks.named('processResources') {
+    def props = ["version": project.version]
+    inputs.properties props
+    filesMatching("fabric.mod.json") {
+        expand props
+    }
+    from(nativesDir) {
+        into "natives"
+    }
+    inputs.dir(nativesDir).optional()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 25
+    it.options.encoding = "UTF-8"
+    it.options.compilerArgs += ["-Xlint:deprecation", "-Xlint:unchecked"]
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+    archiveFileName = "${project.archives_base_name}-${project.version}+mc${project.minecraft_version}.jar"
+    from("../LICENSE-MIT") { rename { "LICENSE-MIT_mcrs" } }
+    from("../LICENSE-APACHE") { rename { "LICENSE-APACHE_mcrs" } }
+}
