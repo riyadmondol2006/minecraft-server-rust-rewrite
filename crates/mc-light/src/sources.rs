@@ -25,6 +25,21 @@ impl SkyLightSources {
         SkyLightSources { min_y, values: [min_y; 256] }
     }
 
+    /// Sources as reported by vanilla `getLowestSourceY(x, z)` for every column (index
+    /// `x + z * 16`; [`NEGATIVE_INFINITY`] = the sky reaches below the world).
+    pub fn from_lowest(level_min_y: i32, lowest: &[i32; 256]) -> Self {
+        let mut s = SkyLightSources::new(level_min_y);
+        for (i, &v) in lowest.iter().enumerate() {
+            s.values[i] = if v == NEGATIVE_INFINITY { s.min_y } else { v };
+        }
+        s
+    }
+
+    /// Overwrite one column with a vanilla `getLowestSourceY(x, z)` value.
+    pub fn set_lowest_source_y(&mut self, x: usize, z: usize, lowest: i32) {
+        self.values[(x & 15) + (z & 15) * 16] = if lowest == NEGATIVE_INFINITY { self.min_y } else { lowest };
+    }
+
     /// vanilla `fillFrom(ChunkAccess)`.
     pub fn fill_from(&mut self, t: &LightTable, chunk: &Chunk) {
         let top = chunk.sections.iter().rposition(|s| !s.has_only_air());

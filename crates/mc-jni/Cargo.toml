@@ -1,6 +1,6 @@
 [package]
 name = "mc-jni"
-description = "JNI bridge (libmcrs_native) used by the mcrs-accel Fabric mod: vanilla-exact terrain generation for the Java server"
+description = "JNI bridge (libmcrs_native) used by the mcrs-accel Fabric mod: vanilla-exact terrain generation and light propagation for the Java server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,5 +14,6 @@ mc-data.workspace = true
 mc-world.workspace = true
 mc-registry.workspace = true
 mc-worldgen.workspace = true
+mc-accel-light.workspace = true
 serde_json.workspace = true
 jni = { version = "=0.21.1", default-features = false }

@@ -36,6 +36,7 @@ public final class AccelCommand {
             }
             if (!shown) out.add(e.getKey() + ": terrain " + e.getValue());
         }
+        out.addAll(mcrs.accel.light.LightAccel.status());
         return out;
     }
 

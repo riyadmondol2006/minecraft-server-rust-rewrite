@@ -22,6 +22,9 @@ use crate::layer::DataLayer;
 use crate::props::{self, EAST, LightTable, NORTH, OFFSETS, SOUTH, StateLight, UP, WEST};
 use crate::sources::{NEGATIVE_INFINITY, SkyLightSources};
 
+mod mirror;
+pub use mirror::MirrorChanges;
+
 /// vanilla `LightLayer`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LightLayer {
@@ -763,10 +766,19 @@ impl LevelLight {
     }
 
     fn run_layer<G: LightChunkGetter + ?Sized>(&mut self, l: LightLayer, getter: &G) -> usize {
-        let mut ctx = Ctx::new(getter);
         let mut nodes: Vec<i64> = self.g[l as usize].to_check.drain().collect();
         nodes.sort_unstable();
-        for n in nodes {
+        let count = self.propagate_changes(l, &nodes, getter);
+        self.mark_new_inconsistencies(l);
+        count
+    }
+
+    /// First half of vanilla `LightEngine.runLightUpdates`: `checkNode` for each node in the
+    /// given order, then `propagateDecreases` and `propagateIncreases` (whatever is already
+    /// queued runs first). Returns the number of processed queue entries.
+    fn propagate_changes<G: LightChunkGetter + ?Sized>(&mut self, l: LightLayer, nodes: &[i64], getter: &G) -> usize {
+        let mut ctx = Ctx::new(getter);
+        for &n in nodes {
             match l {
                 LightLayer::Block => self.block_check_node(n, &mut ctx),
                 LightLayer::Sky => self.sky_check_node(n, &mut ctx),
@@ -796,7 +808,6 @@ impl LevelLight {
             }
             count += 1;
         }
-        self.mark_new_inconsistencies(l);
         count
     }
 

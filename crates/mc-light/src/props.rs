@@ -42,6 +42,13 @@ pub struct StateLight {
 }
 
 impl StateLight {
+    /// Properties as a running vanilla server reports them: `getLightDampening()`,
+    /// `getLightEmission()`, `LightEngine.isEmptyShape`, `useShapeForLightOcclusion()` and the
+    /// face id of `LightEngine.getOcclusionShape(state, dir)` per direction ordinal.
+    pub fn new(dampening: u8, emission: u8, empty_shape: bool, use_shape: bool, faces: [u16; 6]) -> Self {
+        let flags = if empty_shape { FLAG_EMPTY_SHAPE } else { 0 } | if use_shape { FLAG_USE_SHAPE } else { 0 };
+        StateLight { dampening: dampening & 15, emission: emission & 15, flags, faces }
+    }
     /// vanilla `LightEngine.isEmptyShape`: `!(canOcclude && useShapeForLightOcclusion)`.
     #[inline]
     pub fn empty_shape(&self) -> bool {
@@ -97,6 +104,33 @@ impl LightTable {
     #[inline]
     pub fn is_edge_occluded(&self, top: &StateLight, bottom: &StateLight) -> bool {
         bottom.dampening != 0 || self.face_occludes(top.faces[DOWN], bottom.faces[UP])
+    }
+    /// A table from externally computed properties: `states[id]` per block-state id, and
+    /// `occludes[a * face_count + b]` = vanilla `Shapes.faceShapeOccludes(face a, face b)`.
+    pub fn from_parts(states: Vec<StateLight>, face_count: usize, occludes: Vec<bool>) -> Result<LightTable, String> {
+        if states.is_empty() || states.len() > usize::from(u16::MAX) + 1 {
+            return Err(format!("{} block states (1..=65536 supported)", states.len()));
+        }
+        if face_count == 0 || face_count > usize::from(u16::MAX) || face_count.checked_mul(face_count) != Some(occludes.len()) {
+            return Err(format!("face table: {face_count} faces, {} occlusion entries", occludes.len()));
+        }
+        if let Some(s) = states.iter().find(|s| s.faces.iter().any(|&f| usize::from(f) >= face_count)) {
+            return Err(format!("state with face ids {:?} outside 0..{face_count}", s.faces));
+        }
+        Ok(LightTable {
+            states: states.into_boxed_slice(),
+            face_count,
+            occludes: occludes.into_boxed_slice(),
+            faces: vec![Vec::new(); face_count],
+        })
+    }
+    /// Number of block states in the table.
+    pub fn len(&self) -> usize {
+        self.states.len()
+    }
+    /// Whether the table has no states (never true for a usable table).
+    pub fn is_empty(&self) -> bool {
+        self.states.is_empty()
     }
     pub fn face_count(&self) -> usize {
         self.face_count

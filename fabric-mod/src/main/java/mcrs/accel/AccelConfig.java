@@ -47,6 +47,14 @@ public final class AccelConfig {
      * disable terrain acceleration and are named in the log.
      */
     public List<String> trustedMods = new ArrayList<>();
+    /**
+     * Run block and sky light propagation natively (opt-in). Light values, stored layers and light
+     * packets stay identical to vanilla; mods that replace the light engine (ScalableLux,
+     * Starlight, Moonrise, ...) turn this off automatically.
+     */
+    public boolean light = false;
+    /** Mod ids allowed to have mixins in vanilla's lighting classes while {@link #light} is on. */
+    public List<String> lightTrustedMods = new ArrayList<>();
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
@@ -58,6 +66,7 @@ public final class AccelConfig {
                 JsonObject o = JsonParser.parseString(text).getAsJsonObject();
                 AccelConfig c = GSON.fromJson(o, AccelConfig.class);
                 if (c.trustedMods == null) c.trustedMods = new ArrayList<>();
+                if (c.lightTrustedMods == null) c.lightTrustedMods = new ArrayList<>();
                 c.verifyChunksPerDimension = Math.max(-1, c.verifyChunksPerDimension);
                 c.maxNativeErrors = Math.max(1, c.maxNativeErrors);
                 c.sampleEveryChunks = Math.max(0, c.sampleEveryChunks);

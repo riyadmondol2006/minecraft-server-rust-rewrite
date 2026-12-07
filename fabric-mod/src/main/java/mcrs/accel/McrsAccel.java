@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import mcrs.accel.light.LightAccel;
+import mcrs.accel.light.PacketAudit;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents;
@@ -37,7 +39,9 @@ public final class McrsAccel implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        PacketAudit.initialize();
         ServerLifecycleEvents.SERVER_STARTING.register(McrsAccel::serverStarting);
+        ServerLifecycleEvents.SERVER_STOPPING.register(PacketAudit::dump);
         ServerLevelEvents.LOAD.register(McrsAccel::levelLoad);
         ServerLevelEvents.UNLOAD.register((server, level) -> levelUnload(level));
         ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resources, success) -> {
@@ -45,6 +49,7 @@ public final class McrsAccel implements ModInitializer {
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             logSummary();
+            LightAccel.stopped();
             for (TerrainAccelerator a : ACCELERATORS.values()) a.free();
             ACCELERATORS.clear();
             LEVEL_STATUS.clear();
@@ -73,6 +78,10 @@ public final class McrsAccel implements ModInitializer {
         sharedBlob = null;
         terrainDisabled = null;
         loadConfigAndNative();
+        String lightReason = globalDisabled != null ? globalDisabled
+                : !config.light ? "not enabled (opt in with \"light\": true in config/mcrs-accel.json)"
+                : Compat.lightBlocker(config);
+        LightAccel.configure(lightReason);
         if (globalDisabled != null) return;
         if (!config.terrain) {
             terrainDisabled = "terrain disabled in config/mcrs-accel.json";
@@ -183,6 +192,9 @@ public final class McrsAccel implements ModInitializer {
     static void logSummary() {
         for (TerrainAccelerator a : accelerators()) {
             for (String line : AccelCommand.describe(a)) LOG.info("[mcrs-accel] {}", line);
+        }
+        if (LightAccel.active() || LightAccel.timing.nativeRuns() > 0) {
+            for (String line : LightAccel.status()) LOG.info("[mcrs-accel] {}", line);
         }
     }
 }

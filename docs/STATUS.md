@@ -1849,6 +1849,11 @@ Crate `mc-light` (new; API, integration guide, numbers and reproduction in `crat
   against fresh relights, unload/reload, packet masks, no-sky dimension), 5 vanilla-reference
   tests that **fail when `run/light` data is missing** (regenerate with
   `crates/mc-light/tools/make_reference.sh`, ~15 min). Clippy clean (`--all-targets`).
+- ✅ Mirror mode (additive API in `src/engine/mirror.rs`: `LevelLight::with_table`,
+  `mirror_set_layer/light_on/sky_top/lowest_y/sources`, `mirror_propagate`, `mirror_take_changes`;
+  `StateLight::new`, `LightTable::from_parts`, `SkyLightSources::from_lowest`): propagation for an
+  external owner of vanilla's storage, used by the Fabric mod's lighting (`crates/mc-accel-light`);
+  `run_layer` shares `propagate_changes` with it (same code and order; vanilla tests pass).
 - ❌ Not integrated into mc-server (cross-team request below; mcrs still sends its simplified
   sky light). `useShapeForLightOcclusion` comes from a generated table in mc-light until mc-data
   has it. Gaps: zero-layer materialization after long incremental histories can differ from
@@ -2114,6 +2119,49 @@ Spec and evidence: docs/features/D-performance-advisor.md.
   `applyCarvingMask`'s uncached biome lookup between threads, as it can between two vanilla runs;
   never observed. A larger speedup needs faster `mc-worldgen` terrain (aquifer 12-point search,
   surface-rule interpreter, noise interpolation; profile above).
+
+### Lighting in the Fabric mod (phase 2, opt-in `"light": true`, default off)
+`crates/mc-accel-light` (library: record protocol, native mirror, light table) + `mc-light`'s new
+mirror mode, JNI in `crates/mc-jni/src/light.rs` (same `libmcrs_native`, ABI 2), Java in
+`fabric-mod` package `mcrs.accel.light` + `mcrs_accel_light.mixins.json` (non-required config with
+a plugin that verifies every hook was injected). Details and numbers: `fabric-mod/README.md`
+("Lighting"). Scripts/logs: `run/fabric-light/` (gitignored).
+- ✅ Accelerated: the propagation half of vanilla `LightEngine.runLightUpdates` (block + sky:
+  `checkNode` in vanilla's `blockNodesToCheck` iteration order, decrease and increase queues incl.
+  task-queued entries). All bookkeeping stays vanilla Java (light tasks/batches, section states,
+  queued/retained data, enabling, sky source fills, `markNewInconsistencies`, `swapSectionMap`,
+  saving, packets). Per batch the native mirror gets vanilla's changed layers, light-enabled
+  columns, sky top sections, and the blocks + live `ChunkSkyLightSources` of all chunks within 2
+  chunks of the work (writes recorded at vanilla's `checkBlock` and for `features`-status
+  proto-chunks; out-of-area reads fail the batch); per-state light properties are computed by the
+  server (modded blocks exact); results installed with vanilla's copy-on-write rules.
+- 🔬 Exactness (729-chunk squares, headless servers; standalone-phase runs in the worktree
+  `run/fabric-light/exactness-results.txt`, merged-jar runs here): relight of identical worlds ON vs
+  OFF, seeds 12345 + 987654321 (12 pairs) and again with the merged jar (seed 12345, 3 OFF + 4 ON,
+  14 pairs): **0 differing light values, 729/729 identical full light packets in every pair**; the
+  only saved-form differences are all-15 sky layers present in one save and not the other
+  (OFF vs OFF 1–61 chunks, ON vs OFF 0–59: when a chunk was last saved relative to the removal of
+  light-only sections). 37 console edits on identical worlds, both seeds: saved light identical in
+  all 729 chunks, 144/144 packets. Fresh generation is not reproducible in vanilla (OFF vs OFF
+  450–522 chunks with different light); ON vs OFF inside that floor. `rdiff check` 0 violations on
+  every world (30+). Merged jar, `verifyChunksPerDimension: -1`: terrain 961/961 chunks identical
+  with lighting on and 961/961 with it off.
+- ✅ Speed (shared machine, medians of 3): fresh generation light-thread time 1,831 → 1,298 ms per
+  729 chunks (`runLightUpdates` 1,481 → 970 ms), chunks/s unchanged (not light-bound); relight
+  1,568 → 1,164 ms light thread, Chunky wall 2.29 → 1.80 s. ~95 ns per queue entry natively.
+- ✅ Fallbacks: default config → `lighting acceleration off: not enabled (opt in with "light": true
+  ...)`; ScalableLux/Starlight/Moonrise/Phosphor/C2ME chunk system or any untrusted mod with
+  lighting mixins (`lightTrustedMods`) → lighting off, terrain unaffected (verified with
+  ScalableLux); missing hook → lighting off; first native error → that batch's work restored and
+  run by vanilla, lighting off for the run (injection-tested). Lithium + FerriteCore + Fabric API:
+  accelerated and exact.
+- ✅ Checks: `cargo test --release -p mc-light` (vanilla-reference tests with `run/light` data),
+  `-p mc-accel-light -p mc-jni`, `-p mc-server --lib`, `vanilla_pipeline_diff` 1182/1182 and
+  1132/1132, `determinism_1_vs_8_threads`, `cargo fmt --check`, workspace clippy `-D warnings`,
+  `./gradlew build`.
+- ❌ Gaps: Nether/End lighting not differential-tested; Windows/macOS natives not compiled locally
+  (only Linux std targets installed; the new code is plain Rust without OS APIs, CI builds them);
+  the remaining light-thread time is vanilla bookkeeping, faster propagation needs `mc-light` work.
 
 ## Cross-team requests
 (append-only: `- [from area → to area] request`)

@@ -3,7 +3,7 @@
   "id": "mcrs_accel",
   "version": "${version}",
   "name": "mcrs-accel",
-  "description": "Runs the vanilla terrain chunk step (noise, aquifers, surface rules, carvers) in native Rust code from the mcrs project, bit-identical to vanilla, with automatic fallback to the vanilla Java code. Server-side only; works on dedicated and integrated servers.",
+  "description": "Runs the vanilla terrain chunk step (noise, aquifers, surface rules, carvers) in native Rust code from the mcrs project, bit-identical to vanilla, with automatic fallback to the vanilla Java code. Optionally (config \"light\": true) also runs block and sky light propagation natively, value-identical to vanilla. Server-side only; works on dedicated and integrated servers.",
   "authors": ["riyadmondol2006"],
   "contact": {
     "sources": "https://github.com/riyadmondol2006/minecraft-server-rust-rewrite"
@@ -13,7 +13,7 @@
   "entrypoints": {
     "main": ["mcrs.accel.McrsAccel"]
   },
-  "mixins": ["mcrs_accel.mixins.json"],
+  "mixins": ["mcrs_accel.mixins.json", "mcrs_accel_light.mixins.json"],
   "accessWidener": "mcrs_accel.accesswidener",
   "depends": {
     "fabricloader": ">=0.20.0",

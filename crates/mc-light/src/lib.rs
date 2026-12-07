@@ -24,7 +24,7 @@ mod parallel;
 pub mod props;
 mod sources;
 
-pub use engine::{LevelLight, LightChunkGetter, LightLayer, NoChunks};
+pub use engine::{LevelLight, LightChunkGetter, LightLayer, MirrorChanges, NoChunks};
 pub use layer::{DataLayer, LAYER_BYTES};
 pub use sources::{NEGATIVE_INFINITY, SkyLightSources};
 

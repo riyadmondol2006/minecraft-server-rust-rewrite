@@ -17,3 +17,37 @@ accessible field net/minecraft/world/level/biome/Biome climateSettings Lnet/mine
 accessible field net/minecraft/world/level/biome/FixedBiomeSource biome Lnet/minecraft/core/Holder;
 # stored bits per palette size (to pack sections natively in the vanilla disk layout)
 accessible method net/minecraft/world/level/chunk/Strategy getConfigurationForPaletteSize (I)Lnet/minecraft/world/level/chunk/Configuration;
+
+# --- lighting (mcrs.accel.light) ---
+# Engines and their work sets, read and drained by LightBridge on vanilla's light thread
+accessible field net/minecraft/world/level/lighting/LevelLightEngine blockEngine Lnet/minecraft/world/level/lighting/LightEngine;
+accessible field net/minecraft/world/level/lighting/LevelLightEngine skyEngine Lnet/minecraft/world/level/lighting/LightEngine;
+accessible field net/minecraft/world/level/lighting/LightEngine storage Lnet/minecraft/world/level/lighting/LayerLightSectionStorage;
+accessible field net/minecraft/world/level/lighting/LightEngine chunkSource Lnet/minecraft/world/level/chunk/LightChunkGetter;
+accessible field net/minecraft/world/level/lighting/LightEngine blockNodesToCheck Lit/unimi/dsi/fastutil/longs/LongOpenHashSet;
+accessible field net/minecraft/world/level/lighting/LightEngine decreaseQueue Lit/unimi/dsi/fastutil/longs/LongArrayFIFOQueue;
+accessible field net/minecraft/world/level/lighting/LightEngine increaseQueue Lit/unimi/dsi/fastutil/longs/LongArrayFIFOQueue;
+accessible method net/minecraft/world/level/lighting/LightEngine clearChunkCache ()V
+
+# Section storage state (vanilla keeps doing all bookkeeping; the bridge reads it and installs results)
+accessible field net/minecraft/world/level/lighting/LayerLightSectionStorage updatingSectionData Lnet/minecraft/world/level/lighting/DataLayerStorageMap;
+accessible field net/minecraft/world/level/lighting/LayerLightSectionStorage changedSections Lit/unimi/dsi/fastutil/longs/LongSet;
+accessible field net/minecraft/world/level/lighting/LayerLightSectionStorage sectionsAffectedByLightUpdates Lit/unimi/dsi/fastutil/longs/LongSet;
+accessible field net/minecraft/world/level/lighting/LayerLightSectionStorage queuedSections Lit/unimi/dsi/fastutil/longs/Long2ObjectMap;
+accessible field net/minecraft/world/level/lighting/LayerLightSectionStorage toRemove Lit/unimi/dsi/fastutil/longs/LongSet;
+accessible field net/minecraft/world/level/lighting/LayerLightSectionStorage hasInconsistencies Z
+accessible method net/minecraft/world/level/lighting/LayerLightSectionStorage markNewInconsistencies (Lnet/minecraft/world/level/lighting/LightEngine;)V
+accessible method net/minecraft/world/level/lighting/LayerLightSectionStorage swapSectionMap ()V
+accessible method net/minecraft/world/level/lighting/LayerLightSectionStorage lightOnInColumn (J)Z
+accessible field net/minecraft/world/level/lighting/DataLayerStorageMap map Lit/unimi/dsi/fastutil/longs/Long2ObjectOpenHashMap;
+accessible class net/minecraft/world/level/lighting/SkyLightSectionStorage$SkyDataLayerStorageMap
+accessible field net/minecraft/world/level/lighting/SkyLightSectionStorage$SkyDataLayerStorageMap currentLowestY I
+accessible field net/minecraft/world/level/lighting/SkyLightSectionStorage$SkyDataLayerStorageMap topSections Lit/unimi/dsi/fastutil/longs/Long2IntOpenHashMap;
+accessible field net/minecraft/world/level/chunk/DataLayer data [B
+accessible field net/minecraft/world/level/chunk/DataLayer defaultValue I
+
+# Block-state snapshots without repacking
+accessible field net/minecraft/world/level/chunk/PalettedContainer data Lnet/minecraft/world/level/chunk/PalettedContainer$Data;
+accessible class net/minecraft/world/level/chunk/PalettedContainer$Data
+accessible method net/minecraft/world/level/chunk/PalettedContainer$Data storage ()Lnet/minecraft/util/BitStorage;
+accessible method net/minecraft/world/level/chunk/PalettedContainer$Data palette ()Lnet/minecraft/world/level/chunk/Palette;

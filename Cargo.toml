@@ -3,6 +3,7 @@ resolver = "3"
 # Explicit list: a half-created crate directory must never break everyone else's build.
 # New crates are added here by the coordinator when they are integrated.
 members = [
+    "crates/mc-accel-light",
     "crates/mc-anvil",
     "crates/mc-bench",
     "crates/mc-data",
@@ -35,6 +36,8 @@ mc-anvil = { path = "crates/mc-anvil" }
 mc-protocol = { path = "crates/mc-protocol" }
 mc-registry = { path = "crates/mc-registry" }
 mc-worldgen = { path = "crates/mc-worldgen" }
+mc-light = { path = "crates/mc-light" }
+mc-accel-light = { path = "crates/mc-accel-light" }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

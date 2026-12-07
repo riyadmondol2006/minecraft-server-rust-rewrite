@@ -16,7 +16,7 @@ import java.util.Locale;
  */
 public final class NativeBridge {
     /** Must equal {@code mc_jni::ABI_VERSION}. */
-    public static final int ABI_VERSION = 1;
+    public static final int ABI_VERSION = 2;
 
     private static volatile boolean loaded;
     private static volatile String loadError = "not loaded";

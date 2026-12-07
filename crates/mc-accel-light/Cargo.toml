@@ -1,0 +1,11 @@
+[package]
+name = "mc-accel-light"
+description = "Native light propagation for the mcrs-accel Fabric mod (vanilla 26.3 LightEngine via mc-light's mirror mode)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mc-data.workspace = true
+mc-world.workspace = true
+mc-light.workspace = true

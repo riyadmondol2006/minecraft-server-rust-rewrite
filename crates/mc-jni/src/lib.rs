@@ -1,12 +1,15 @@
 //! `libmcrs_native`: the native half of the `mcrs-accel` Fabric mod.
 //!
-//! The Java server keeps doing everything except the work this library reproduces bit for bit
-//! with `mc-worldgen` (currently the `terrain` chunk status). Every entry point catches panics and
+//! The Java server keeps doing everything except the work this library reproduces bit for bit:
+//! the `terrain` chunk status (`mc-worldgen`) and, opt-in, light propagation (`mc-accel-light`
+//! over `mc-light`). Every entry point catches panics and
 //! turns every error into a `java.lang.RuntimeException`, so the Java side can fall back to the
 //! vanilla code path; no panic ever unwinds across the FFI boundary.
 //!
-//! Java class: `mcrs.accel.NativeBridge` (all methods `static native`).
+//! Java classes: `mcrs.accel.NativeBridge` (terrain) and `mcrs.accel.light.NativeLight` (lighting,
+//! module [`light`]); all methods `static native`.
 
+pub mod light;
 pub mod memsource;
 pub mod terrain;
 
@@ -23,7 +26,7 @@ pub use memsource::MemSource;
 pub use terrain::{NativeGenerator, state_key};
 
 /// Bumped whenever a native signature or wire format changes; the jar checks it.
-pub const ABI_VERSION: i32 = 1;
+pub const ABI_VERSION: i32 = 2;
 
 /// Live generators by handle. Handles are never reused; a build in flight keeps its `Arc`.
 fn generators() -> &'static Mutex<HashMap<i64, Arc<NativeGenerator>>> {

@@ -1,7 +1,8 @@
 # mc-jni (`libmcrs_native`)
 
 The native half of the `mcrs-accel` Fabric mod (`fabric-mod/`): a `cdylib` exposing
-`mc-worldgen`'s vanilla-exact terrain step to the official Java server through JNI
+`mc-worldgen`'s vanilla-exact terrain step (and, opt-in, `mc-light`'s light propagation) to the
+official Java server through JNI
 (`jni = 0.21.1`). Java class: `mcrs.accel.NativeBridge` (all methods `static native`).
 
 | Method | Purpose |
@@ -13,6 +14,15 @@ The native half of the `mcrs-accel` Fabric mod (`fabric-mod/`): a `cdylib` expos
 | `buildTerrain(handle, int[])` → `long[]` | vanilla `buildTerrain` (doFill + buildSurface + generateCarvers on one noise chunk) for one chunk |
 | `sampleBiomes`, `sampleRouter` | uncached biome / noise-router samples for the mod's start-up self-check |
 | `freeGenerator(handle)` | drop a generator (builds in flight keep their `Arc`) |
+
+Lighting (`src/light.rs`, Java class `mcrs.accel.light.NativeLight`, over `crates/mc-accel-light`;
+used only with `"light": true`):
+
+| Method | Purpose |
+|---|---|
+| `nativeCreate(minY, height, hasSky, props, faces, occludes, faceCount, bedrock, air)` | one light engine per dimension; the block-state light table (computed by the server) is shared between identical calls |
+| `nativeRun(handle, long[] records, length)` → `long[]` | one light batch: mirror updates + propagation of both layers; returns written layers and affected sections (format: `crates/mc-accel-light/src/protocol.rs`) |
+| `nativeStats(handle)`, `nativeDestroy(handle)` | counters / free |
 
 Every entry point runs under `catch_unwind`; errors and panics become a pending
 `java.lang.RuntimeException`, never an unwind across FFI. Inputs are bounded (blob ≤ 512 MiB,

@@ -7,8 +7,9 @@ in native Rust code from this repository (`crates/mc-worldgen`, via `crates/mc-j
 guarantee that. Works on dedicated servers and on the integrated (singleplayer) server; a pure
 client does nothing.
 
-> Status: phase 1 (terrain only). Exact on every comparison run so far; on a plain Fabric server
-> it cuts chunk-generation CPU by ~23 % (+12 % chunks/s); with C2ME it is at parity. Numbers below.
+> Status: terrain (phase 1, on by default) and lighting (phase 2, **opt-in** with `"light": true`).
+> Exact on every comparison run so far; terrain cuts chunk-generation CPU by ~23 % (+12 % chunks/s)
+> on a plain Fabric server, lighting cuts the light thread's time by ~30 %. Numbers below.
 
 ## What is accelerated
 
@@ -29,7 +30,60 @@ chunk the mod
    `OCEAN_FLOOR_WG`, and the post-processing marks (aquifer/surface/carver fluids). Final
    heightmaps are primed by vanilla afterwards, as usual.
 
-Nothing else changes: structure starts, biomes, features, lighting, saving stay vanilla Java.
+Nothing else changes: structure starts, biomes, features, saving stay vanilla Java; lighting
+stays vanilla unless enabled (next section).
+
+## Lighting (opt-in: `"light": true`)
+
+With `"light": true` the propagation half of vanilla `LightEngine.runLightUpdates` runs natively
+for block and sky light (`crates/mc-accel-light` over the vanilla-exact port `crates/mc-light`,
+JNI in `crates/mc-jni/src/light.rs`, Java in `mcrs.accel.light`): `checkNode` over
+`blockNodesToCheck` in vanilla's own hash-set order, then the decrease and increase queues
+(including what vanilla's tasks queued). Everything else stays vanilla Java code: the light thread
+and its task batches, section states, queued/retained data, light enabling, sky source fills,
+`markNewInconsistencies`, `swapSectionMap`, saving and packets — so every reader sees vanilla's
+own storage.
+
+Per light batch the native mirror is updated with exactly the state propagation reads: the layers
+vanilla changed (`changedSections` plus what the last `markNewInconsistencies` touched),
+`columnsWithSources`, sky `topSections`/`currentLowestY`, and the blocks and live
+`ChunkSkyLightSources` of every chunk within two chunks of the batch's work (block writes are
+recorded on the chunk at vanilla's `checkBlock` call and for proto-chunks at status `features`;
+the native side refuses reads outside that area). Light properties of every block state are
+computed by the server itself at start (modded blocks included). Results are installed with
+vanilla's copy-on-write rules and the affected sections reported as vanilla does. Hooks: one
+cancellable `runLightUpdates` inject plus write records (no `@Overwrite`; a mixin plugin verifies
+every hook was injected).
+
+* **Exactness** (729-chunk squares, seeds 12345 and 987654321, headless servers): relighting
+  identical worlds (`--forceUpgrade --eraseCache --recreateRegionFiles`) ON vs OFF — 0 differing
+  light values and **729/729 identical full light packets** (all four masks + arrays) in every
+  pair, ON vs OFF exactly like OFF vs OFF (the only saved-form differences, all-15 sky layers
+  present in one save and not the other in 0–4 edge chunks, occur between two vanilla runs too);
+  37 console edits (light sources placed/removed, shafts, roofs, slabs/stairs/leaves/glass,
+  water/lava, platforms over empty sections, world top/bottom) on identical worlds — saved light
+  identical in all 729 chunks, 144/144 packets identical; fresh generation is not reproducible in
+  vanilla itself (two vanilla runs differ in light in 450–522 chunks) and ON vs OFF stays inside
+  that noise; `rdiff check` (light consistency) 0 violations on all 26 worlds; with Lithium +
+  FerriteCore and after an injected native failure also identical.
+* **Speed** (median of 3, shared machine): fresh generation light-thread time 1,831 → 1,298 ms
+  per 729 chunks (`runLightUpdates` 1,481 → 970 ms; chunks/s unchanged because generation, not
+  lighting, is the bottleneck); relighting existing chunks 1,568 → 1,164 ms (Chunky wall 2.29 →
+  1.80 s). Native propagation runs at ~95 ns per queue entry; the rest is vanilla bookkeeping.
+* **Turns off by itself** (lighting only; terrain is unaffected): ScalableLux, Starlight,
+  Moonrise, Phosphor, C2ME's chunk system, or any other mod with mixins in
+  `net.minecraft.world.level.lighting.*` / `ThreadedLevelLightEngine` / `DataLayer` unless listed
+  in `lightTrustedMods`; a missing hook; and on the first native error or inconsistency the
+  batch's work is restored, vanilla runs it, and lighting stays vanilla for the rest of the run
+  (one `ERROR` line). Lithium, FerriteCore, Fabric API run accelerated.
+* Memory: the native mirror keeps the block states of recently lit chunks (dropped after 1,024
+  light batches unused). Nether and End use the same engine (no sky) but were not separately
+  compared against vanilla.
+
+Verification-only system properties: `mcrs.accel.light.packetDump=<file>` with
+`mcrs.accel.light.packetArea=x0,z0,x1,z1` (light packet digests at stop),
+`mcrs.accel.light.packetEvents=<file>` (digests of broadcast light updates; that audit mixin is
+only applied then), `mcrs.accel.light.debugFailAt=<n>` (fail the n-th native light batch).
 
 ### Worldgen data comes from the running server
 
@@ -52,7 +106,7 @@ result.
 
 | Situation | Effect |
 |---|---|
-| No native library for this OS/arch in the jar, or ABI mismatch | mod disabled |
+| No native library for this OS/arch in the jar, or ABI mismatch | mod disabled (terrain and lighting) |
 | `enabled`/`terrain` false in `config/mcrs-accel.json` | mod / terrain disabled |
 | The `buildTerrain` hook did not apply (mixin conflict) | terrain disabled |
 | Conflicting mod (`noisium`, `faster-random`) | terrain disabled |
@@ -77,7 +131,9 @@ immutable and shared, per-chunk state is local, results are deterministic.
   "terrainExecutor": "auto",
   "maxNativeErrors": 16,
   "statsLogMinutes": 5,
-  "trustedMods": []
+  "trustedMods": [],
+  "light": false,
+  "lightTrustedMods": []
 }
 ```
 
@@ -90,8 +146,10 @@ vanilla reference of a verified chunk runs on the same thread right after the na
 optional `@WrapOperation` runs vanilla's terrain task inline only while verifying), which gives a
 like-for-like timing. `/mcrs-accel` (op level 2) prints per dimension what is active, chunks
 generated natively, ms/chunk, fallbacks with reasons, verified chunks, the same-thread vanilla vs
-native time and the estimated thread time saved; the same summary is logged every
-`statsLogMinutes` while chunks generate and at shutdown.
+native time and the estimated thread time saved, plus the lighting state (on, or why off), the
+light thread's time in vanilla vs native batches and per dimension the native lighting counters;
+the same summary is logged every `statsLogMinutes` while chunks generate and at shutdown. `light`
+and `lightTrustedMods` are described in the lighting section.
 
 ## Install
 
@@ -141,5 +199,6 @@ Full numbers, method and logs: section "Fabric mod (mcrs-accel)" in `docs/STATUS
 * Speed: native terrain is ~1.5× faster than vanilla per chunk on the same thread, which gives the
   numbers above; a bigger win needs SIMD/algorithmic work in `mc-worldgen` (aquifer search,
   surface-rule interpreter, noise interpolation) that keeps results bit-identical.
-* Lighting (`mc-light`) as phase 2, then features; native libraries for the other platforms
-  (CI); integrated-server testing; a NeoForge port.
+* Lighting: the remaining light-thread time is vanilla bookkeeping (task batches, sky source
+  fills, layer-map copies); faster propagation needs work inside `mc-light`. Nether/End lighting
+  is not separately differential-tested. Then features; integrated-server testing; a NeoForge port.

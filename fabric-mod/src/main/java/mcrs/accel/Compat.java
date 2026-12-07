@@ -57,6 +57,15 @@ public final class Compat {
             "net.minecraft.world.level.biome.BiomeManager",
             "net.minecraft.world.level.chunk.CarvingMask");
 
+    /** Light-engine code whose propagation the native light path replaces (affects lighting only). */
+    private static final List<String> WATCHED_LIGHT = List.of(
+            "net.minecraft.world.level.lighting.",
+            "net.minecraft.server.level.ThreadedLevelLightEngine",
+            "net.minecraft.world.level.chunk.DataLayer");
+
+    /** Light-engine replacements (Starlight descendants) and a chunk system lighting is not tested with. */
+    private static final List<String> LIGHT_CONFLICTS = List.of("scalablelux", "starlight", "moonrise", "phosphor", "c2me-rewrites-chunk-system");
+
     /** Mods that replace the same code with their own implementation: never combined. */
     private static final Set<String> CONFLICTS = Set.of("noisium", "faster-random", "fasterrandom");
 
@@ -78,6 +87,11 @@ public final class Compat {
      * is still reported (conservative).
      */
     public static Map<String, Set<String>> watchedMixins() {
+        return watchedMixins(WATCHED);
+    }
+
+    /** Like {@link #watchedMixins()} for another list of watched classes / packages. */
+    static Map<String, Set<String>> watchedMixins(List<String> watched) {
         Map<String, Set<String>> out = new TreeMap<>();
         boolean debug = Boolean.getBoolean("mcrs.accel.debugCompat");
         int mods = 0, mixinClasses = 0;
@@ -108,7 +122,7 @@ public final class Compat {
                                 if (!Files.isRegularFile(cls)) continue;
                                 mixinClasses++;
                                 for (String t : mixinTargets(Files.readAllBytes(cls))) {
-                                    if (isWatched(t)) out.computeIfAbsent(id, k -> new TreeSet<>()).add(t);
+                                    if (isWatched(watched, t)) out.computeIfAbsent(id, k -> new TreeSet<>()).add(t);
                                 }
                             }
                         }
@@ -147,7 +161,11 @@ public final class Compat {
     }
 
     static boolean isWatched(String cls) {
-        for (String w : WATCHED) {
+        return isWatched(WATCHED, cls);
+    }
+
+    static boolean isWatched(List<String> watched, String cls) {
+        for (String w : watched) {
             if (w.endsWith(".") ? cls.startsWith(w) : (cls.equals(w) || cls.startsWith(w + "$"))) return true;
         }
         return false;
@@ -174,6 +192,29 @@ public final class Compat {
         if (!untrusted.isEmpty()) {
             return "mods modify vanilla terrain code the native path replaces (" + untrusted
                     + "); add their ids to \"trustedMods\" in config/mcrs-accel.json if they keep vanilla output";
+        }
+        return null;
+    }
+
+    /**
+     * Null if light propagation may run natively, else the reason it must not. Only lighting is
+     * affected: terrain acceleration does not depend on the light engine.
+     */
+    public static String lightBlocker(AccelConfig config) {
+        FabricLoader loader = FabricLoader.getInstance();
+        for (String id : LIGHT_CONFLICTS) {
+            if (loader.isModLoaded(id)) return "mod '" + id + "' replaces or reschedules vanilla's light engine";
+        }
+        StringBuilder untrusted = new StringBuilder();
+        for (Map.Entry<String, Set<String>> e : watchedMixins(WATCHED_LIGHT).entrySet()) {
+            String mod = e.getKey();
+            if (mod.equals("mcrs_accel") || config.lightTrustedMods.contains(mod)) continue;
+            if (!untrusted.isEmpty()) untrusted.append("; ");
+            untrusted.append(mod).append(" -> ").append(String.join(", ", e.getValue()));
+        }
+        if (!untrusted.isEmpty()) {
+            return "mods modify vanilla light-engine code (" + untrusted
+                    + "); add their ids to \"lightTrustedMods\" in config/mcrs-accel.json if they keep vanilla behaviour";
         }
         return null;
     }
