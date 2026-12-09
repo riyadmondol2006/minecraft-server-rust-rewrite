@@ -2163,6 +2163,53 @@ a plugin that verifies every hook was injected). Details and numbers: `fabric-mo
   (only Linux std targets installed; the new code is plain Rust without OS APIs, CI builds them);
   the remaining light-thread time is vanilla bookkeeping, faster propagation needs `mc-light` work.
 
+### Fabric mod phase 3 — faster terrain, native biomes, features (experimental)
+Scripts/logs: `run/fabric2/` (gitignored; `gen.sh`, `campaignA.sh` steps `verify`/`nofeat`/`fullB`/
+`c2me`, `series2.sh` + `bench_plain.sh`, `verify.sh`, `results_*.txt`, `bench.log`; profiler crate
+`run/fabric2/prof/` = SIGPROF frame-pointer sampler + per-node volume timing, since `perf`/`samply`
+need `perf_event_paranoid <= 1`). Native ABI 4.
+- ✅ Terrain speed (mc-worldgen, bit-exact by construction + equivalence tests): Perlin/Smeared
+  volume rows hoisted and run-vectorized; slab-tiled full-resolution volume sampling
+  (`Program::sample_volume_tiled`, doFill + ore-vein prefill); aquifer 12-point neighbourhood cached
+  per grid cell; surface rules as a flat pre-order program; column copies in two volume paths.
+  256 overworld chunks: 7.6 → 5.1 ms single-threaded, 16.3 → 11.3 ms/chunk/thread at 16 threads;
+  in-server native call 18.4 → ~12 ms.
+- ✅ Biomes (`"biomes": true`, default): `ChunkGenerator.createBiomes` wrapped; `doCreateBiomes`
+  natively (climate volume + R-tree), stored via vanilla `fillBiomesFromNoise`. Vanilla seeds each
+  R-tree search with the thread's previous result (ties); the native side needs a unique nearest
+  leaf for the chunk's first quart and replays vanilla's seeded chain for the rest
+  (`fill_chunk_seeded`); otherwise that chunk stays vanilla (4 in 20,904). Verified like terrain
+  (first 8 + every 256th chunk vs vanilla on a scratch copy, vanilla's own fill loop).
+- 🔬 Exactness (in process, every chunk both ways): terrain 12,150/12,150 (2 seeds × 3 dims ×
+  2,025), datapack 2,025, Lithium+C2ME+FerriteCore 3 × 961, Terralith+Lithostitched (trusted)
+  2 × 961 — identical; biomes 20,904 identical. Region files with a no-features datapack, ON vs
+  OFF: 0 differing blocks/biomes/heightmaps/BEs/starts/refs/post-processing in 729 full chunks
+  × 3 dims × 2 seeds (+2,401 any-status chunks), structures off and on; OFF vs OFF2 identical too.
+  Standalone server unchanged: `run/fabric2/verify.sh` (fmt, workspace clippy, unit tests, server
+  tests, block difftest 387/387, `vanilla_pipeline_diff` 1,182/1,182 + 1,132/1,132, determinism)
+  and `cargo test --release -p mc-worldgen` (all oracle diffs) pass.
+- 🔬 Speed (Ryzen 7 5800H, shared, Chunky 2,601 chunks seed 12345, interleaved, medians): plain
+  Fabric OFF 94.0 chunks/s, 64.2 CPU-ms/chunk → terrain+biomes **104.8 chunks/s (+11.5 %), 43.7
+  ms (−32.0 %)** (n=4); with features 98.7, 45.9. Lithium+C2ME+FerriteCore OFF 205.2 chunks/s,
+  58.3 ms → **223.4 (+8.9 %), 53.9 ms (−7.5 %)** (n=3); with features 223.5, 54.7. Peak RSS within
+  ±5 %. Phase 1's jar in the same session: −17 % CPU. Target −40 % not reached: what remains in
+  Java is features (~47 % of Java samples), light, saving, the chunk scheduler.
+- 🧪 Features (`"features": false` default, experimental): `applyBiomeDecoration` wrapped; 3x3
+  snapshot (sections palette+storage, heightmaps, biomes, BE positions, ticks, post-processing) →
+  `mc-worldgen` decoration with write log + side log (ore `BulkSectionAccess` writes, direct
+  post-processing marks) → replayed in order through vanilla's `WorldGenRegion.setBlock` /
+  `scheduleTick` / section writes / `markPosForPostProcessing`, then loot tables/spawners/bees.
+  Structure-referenced chunks, far reads, unported behaviour, entities and other BE data stay
+  vanilla. Verification records vanilla's `setBlock` sequence (mixin) and compares the native final
+  state of all nine chunks with vanilla's: 1,950/1,950 identical (3 dims). Full worlds ON vs OFF
+  within the OFF-vs-OFF2 range in 5 of 6 dimension pairs; seed 987654321 nether 124,900 differing
+  blocks vs 57,465 for two vanilla runs (exact chunks 534 vs 567). A first version missed the ore
+  section writes (1.6 M differing blocks; found by the full-world comparison, fixed, verification
+  extended to whole-state comparison). Off by default: no speed gain (snapshot transfer ≈ vanilla's
+  decoration cost; 67 % of overworld chunks are structure-referenced).
+- ❌ Not done: native features that pay off (native chunk mirror, per-step structure interleave);
+  NeoForge; integrated-server testing; Windows/macOS/aarch64 natives only built by CI.
+
 ## Cross-team requests
 (append-only: `- [from area → to area] request`)
 - [coordinator → server, panel] Built-in skin restoring (docs/skins.md): integrate `mc-skins` into mc-server (login hook, /skin, refresh sequence, `mcrs:skins/*` RPC) and add the panel "Skins" page with on/off switch. Scheduled as a follow-up once the current server and panel tasks finish.
@@ -2356,6 +2403,8 @@ a plugin that verifies every hook was injected). Details and numbers: `fabric-mo
 - [perf → bench] (1) The walking-bot workload at HEAD measured players that never received new chunks (movement bug above, fixed in the working tree): HEAD's 10/25-player tick numbers understate the real load. (2) mcrs now accepts `[skins] enabled = "auto"` (default; inactive with online-mode=true, active offline) — the bench's `enabled = false` stays valid.
 - [feature audit B (panel worlds) → server/gameplay] Done at the coordinator's request in `mc-server/src/item/resources.rs`: world data packs are now selected from level.dat `DataPacks {Enabled, Disabled}` (vanilla `configurePackRepository` via `PackStack::from_world`) instead of auto-loading every pack; verified by e2e (`function` from a disabled pack is unknown). Still missing in mcrs, which the panel reports as 501/409: `/datapack`, `/worldborder` and the world border itself (`world_border.dat` is not read), `/setworldspawn`, data-pack registries/tags, and FileFixerUpper for pre-26.1 layouts.
 - [fabric → worldgen] FYI: `crates/mc-jni` (Fabric mod) uses `NoiseChunkGenerator::from_dimension` and the new `mcrs:multi_noise_quantized` biome source; I also made two behaviour-preserving performance changes in `mc-worldgen` (per-thread scratch-buffer pool reuse in `density/context.rs`, `state::has_fluid` table used in terrain/material/carver/proto); the full oracle suite passes; please review. The mod's speedup is bounded by mc-worldgen terrain speed (profile in "Fabric mod (mcrs-accel)").
+- [fabric phase 3 → server/gameplay] `place_feature_live` (used by mc-server's `/place feature`, `block/tree.rs::replay`) only returns `WorldGenRegion::write_log`; vanilla `OreFeature` writes through `BulkSectionAccess` (direct section writes, no `setBlock`) and some features call `markPosForPostProcessing` directly, so a live `/place feature minecraft:ore_*` places nothing. mc-worldgen now records both in the new `WorldGenRegion::side_log` (`region::SideWrite`, with the write-log position they belong before); live placement should enable it and replay the section writes as direct section writes (no neighbour updates). The `mcrs-accel` features path does this.
+- [fabric phase 3 → worldgen] FYI, behaviour-preserving mc-worldgen changes for the mod's speed (each checked by the full oracle suite, verify.sh and new equivalence tests): Perlin/Smeared volume rows hoisted (`noise.rs`), `Program::sample_volume_tiled` (slab-tiled full-resolution volumes, `density/sampler.rs`, used by `terrain.rs` doFill and the ore-vein prefill), aquifer neighbourhood cache, flat surface-rule program (`material.rs`), column copies in two volume paths. Additive APIs: `BiomeSource::fill_chunk_seeded`, `ParameterList::find_seeded/find_unique_leaf/leaf_value`, `ProtoChunk::from_snapshot`, `feature::unimplemented_events`, `WorldGenRegion::side_log`. Details: mc-worldgen README "Performance".
 
 ## Known issues
 - ~~[review-storage, critical] mc-anvil `PlayerData` reads/writes `playerdata/<uuid>.dat`~~ **Resolved** (storage fix): `players/data/<uuid>.dat`, see storage-review.md C1.

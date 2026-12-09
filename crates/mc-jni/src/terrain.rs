@@ -133,6 +133,18 @@ impl NativeGenerator {
         Ok(self.encode(&center))
     }
 
+    /// vanilla `ChunkGenerator.doCreateBiomes` for chunk `(cx, cz)` (empty blender): the generator's
+    /// biome index of every quart (`(qy * 4 + qz) * 4 + qx`), or `None` when the chunk's first
+    /// R-tree lookup is a tie (vanilla resolves it with its thread's previous result).
+    pub fn build_biomes(&self, cx: i32, cz: i32) -> Option<Vec<i32>> {
+        let core = &*self.generator.core;
+        let mut p = ProtoChunk::biome_only(ChunkPos::new(cx, cz), core.dim_min_y, core.dim_height, vec![0; self.quarts]);
+        if !core.biome_source.fill_chunk_seeded(&core.state, &mut p) {
+            return None;
+        }
+        Some(p.biomes.iter().map(|&b| b as i32).collect())
+    }
+
     /// `[MAGIC, sections, (section)*, WORLD_SURFACE_WG[256], OCEAN_FLOOR_WG[256], n, (post)*n]`;
     /// a section is `p, ids[p], bits, longs[..]` (palette in first-occurrence order, storage in
     /// the vanilla `SimpleBitStorage` layout) or `RAW_SECTION, longs[1024]` (4 ids per long).

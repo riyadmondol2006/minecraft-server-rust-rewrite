@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 import org.slf4j.Logger;
@@ -28,6 +29,10 @@ public final class McrsAccel implements ModInitializer {
     static volatile String globalDisabled = "not initialized";
     /** Why terrain is not accelerated on this server (null = may run). */
     static volatile String terrainDisabled;
+    /** Why the biomes step is not accelerated on this server (null = may run). */
+    static volatile String biomesDisabled;
+    /** Why the features step is not accelerated on this server (null = may run). */
+    static volatile String featuresDisabled;
     /** Run native terrain on the requesting thread (see {@link AccelConfig#terrainExecutor}). */
     static volatile boolean terrainInline;
     static volatile MinecraftServer server;
@@ -77,21 +82,44 @@ public final class McrsAccel implements ModInitializer {
     private static void serverStarting(MinecraftServer server) {
         sharedBlob = null;
         terrainDisabled = null;
+        biomesDisabled = null;
+        featuresDisabled = null;
         loadConfigAndNative();
         String lightReason = globalDisabled != null ? globalDisabled
                 : !config.light ? "not enabled (opt in with \"light\": true in config/mcrs-accel.json)"
                 : Compat.lightBlocker(config);
         LightAccel.configure(lightReason);
         if (globalDisabled != null) return;
+        String blocker = Compat.terrainBlocker(config);
         if (!config.terrain) {
             terrainDisabled = "terrain disabled in config/mcrs-accel.json";
         } else if (!McrsHooked.class.isAssignableFrom(NoiseBasedChunkGenerator.class)) {
             terrainDisabled = "the buildTerrain hook was not applied (mixin conflict)";
         } else {
-            terrainDisabled = Compat.terrainBlocker(config);
+            terrainDisabled = blocker;
+        }
+        if (!config.biomes) {
+            biomesDisabled = "biomes disabled in config/mcrs-accel.json";
+        } else if (!McrsBiomesHooked.class.isAssignableFrom(ChunkGenerator.class)) {
+            biomesDisabled = "the createBiomes hook was not applied (mixin conflict)";
+        } else {
+            biomesDisabled = blocker != null ? blocker : Compat.biomeBlocker(config);
+        }
+        if (!config.features) {
+            featuresDisabled = "not enabled (opt in with \"features\": true in config/mcrs-accel.json)";
+        } else if (!McrsBiomesHooked.class.isAssignableFrom(ChunkGenerator.class)) {
+            featuresDisabled = "the applyBiomeDecoration hook was not applied (mixin conflict)";
+        } else {
+            featuresDisabled = blocker != null ? blocker : Compat.featureBlocker(config);
         }
         if (terrainDisabled != null) {
             LOG.warn("[mcrs-accel] terrain acceleration disabled: {}", terrainDisabled);
+        }
+        if (featuresDisabled != null && config.features) {
+            LOG.warn("[mcrs-accel] feature acceleration disabled: {}", featuresDisabled);
+        }
+        if (biomesDisabled != null) {
+            LOG.warn("[mcrs-accel] biome acceleration disabled: {}", biomesDisabled);
         }
         McrsAccel.server = server;
         terrainInline = switch (config.terrainExecutor) {
@@ -100,14 +128,14 @@ public final class McrsAccel implements ModInitializer {
             // C2ME's chunk system runs vanilla's terrain task inline (executor Runnable::run)
             default -> FabricLoader.getInstance().isModLoaded("c2me-rewrites-chunk-system");
         };
-        if (terrainDisabled == null && terrainInline) {
+        if ((terrainDisabled == null || biomesDisabled == null || featuresDisabled == null) && terrainInline) {
             LOG.info("[mcrs-accel] native terrain runs on the requesting chunk worker thread (terrainExecutor={})", config.terrainExecutor);
         }
     }
 
     private static synchronized void levelLoad(MinecraftServer server, ServerLevel level) {
         String dim = level.dimension().identifier().toString();
-        if (globalDisabled != null || terrainDisabled != null) {
+        if (globalDisabled != null || (terrainDisabled != null && biomesDisabled != null && featuresDisabled != null)) {
             LEVEL_STATUS.put(dim, "off: " + (globalDisabled != null ? globalDisabled : terrainDisabled));
             return;
         }
@@ -120,19 +148,20 @@ public final class McrsAccel implements ModInitializer {
                 }
             }
             if (sharedBlob == null) {
-                RegistryExport e = RegistryExport.of(server.registryAccess());
+                RegistryExport e = RegistryExport.of(server.registryAccess(), featuresDisabled == null ? server : null);
                 sharedBlob = e.blob();
                 if (!e.failures.isEmpty()) {
                     LOG.info("[mcrs-accel] {} registry entries could not be encoded (only a problem if a dimension uses them): {}", e.failures.size(),
                             e.failures.size() > 5 ? e.failures.subList(0, 5) + " ..." : e.failures);
                 }
             }
-            TerrainAccelerator acc = TerrainAccelerator.create(level, sharedBlob, states, config);
+            TerrainAccelerator acc = TerrainAccelerator.create(level, sharedBlob, states, config, featuresDisabled == null);
             TerrainAccelerator old = ACCELERATORS.put(acc.randomState, acc);
             if (old != null) old.free();
             LEVEL_STATUS.put(dim, "on");
-            LOG.info("[mcrs-accel] terrain acceleration active for {} (native generator ready in {} ms, self-check passed)", dim,
-                    (System.nanoTime() - t0) / 1_000_000);
+            LOG.info("[mcrs-accel] native generator for {} ready in {} ms, self-check passed (terrain {}, biomes {}, features {})", dim,
+                    (System.nanoTime() - t0) / 1_000_000, terrainDisabled == null ? "on" : "off", biomesDisabled == null ? "on" : "off",
+                    featuresDisabled != null ? "off" : acc.featuresActive() ? "on" : "off: " + acc.featuresDisabledReason());
         } catch (TerrainAccelerator.Unsupported e) {
             LEVEL_STATUS.put(dim, "off: " + e.getMessage());
             LOG.info("[mcrs-accel] terrain acceleration not used for {}: {}", dim, e.getMessage());
@@ -160,6 +189,11 @@ public final class McrsAccel implements ModInitializer {
             levelUnload(l);
             levelLoad(server, l);
         }
+    }
+
+    /** The block-state table shared by all levels (null before the first level loads). */
+    static BlockStateTable states() {
+        return states;
     }
 
     /** The accelerator of the level owning {@code randomState}, or null. */

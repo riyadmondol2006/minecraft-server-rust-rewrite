@@ -18,6 +18,10 @@ accessible field net/minecraft/world/level/biome/FixedBiomeSource biome Lnet/min
 # stored bits per palette size (to pack sections natively in the vanilla disk layout)
 accessible method net/minecraft/world/level/chunk/Strategy getConfigurationForPaletteSize (I)Lnet/minecraft/world/level/chunk/Configuration;
 
+# features: verification reads the loot table of suspicious blocks
+accessible field net/minecraft/world/level/block/entity/BrushableBlockEntity lootTable Lnet/minecraft/resources/ResourceKey;
+accessible field net/minecraft/world/level/block/entity/BrushableBlockEntity lootTableSeed J
+
 # --- lighting (mcrs.accel.light) ---
 # Engines and their work sets, read and drained by LightBridge on vanilla's light thread
 accessible field net/minecraft/world/level/lighting/LevelLightEngine blockEngine Lnet/minecraft/world/level/lighting/LightEngine;

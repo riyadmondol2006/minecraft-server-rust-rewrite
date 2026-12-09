@@ -194,7 +194,7 @@ fn check_dimension(dimension: &str, seed: i64, chunks: &[(i32, i32)]) {
     let loader = Loader::new(&dir);
     let dim = mc_worldgen::settings::load_dimension(&loader, "minecraft:normal", dimension).unwrap();
     let stem = stem_json(&reference, &dim.settings_name, dim.min_y, dim.height, &dim.biome_source);
-    let native = create_generator(dimension, seed, &blob_from_dir(&root), &stem, &names, &palette_bits()).unwrap();
+    let native = create_generator(dimension, seed, &blob_from_dir(&root), &stem, &names, &palette_bits(), false).unwrap();
     for &(x, z) in chunks {
         let pos = ChunkPos::new(x, z);
         let expected = reference.generate_proto(pos);
@@ -226,7 +226,7 @@ fn beardifier_inputs_reach_the_noise() {
     let loader = Loader::new(&dir);
     let dim = mc_worldgen::settings::load_dimension(&loader, "minecraft:normal", "minecraft:overworld").unwrap();
     let stem = stem_json(&reference, &dim.settings_name, dim.min_y, dim.height, &dim.biome_source);
-    let native = create_generator("minecraft:overworld", seed, &blob_from_dir(&root), &stem, &names, &palette_bits()).unwrap();
+    let native = create_generator("minecraft:overworld", seed, &blob_from_dir(&root), &stem, &names, &palette_bits(), false).unwrap();
     let pos = ChunkPos::new(0, 0);
     // one beard_box piece + one bury piece + one junction, like a village / ancient city
     let rigid1 = [2, 60, 3, 12, 70, 9, 3, 1];
@@ -290,7 +290,7 @@ fn bad_inputs_are_errors_not_panics() {
     let loader = Loader::new(&dir);
     let dim = mc_worldgen::settings::load_dimension(&loader, "minecraft:normal", "minecraft:the_end").unwrap();
     let stem = stem_json(&reference, &dim.settings_name, dim.min_y, dim.height, &dim.biome_source);
-    let native = create_generator("minecraft:the_end", 1, &blob_from_dir(&root), &stem, &names, &palette_bits()).unwrap();
+    let native = create_generator("minecraft:the_end", 1, &blob_from_dir(&root), &stem, &names, &palette_bits(), false).unwrap();
     let good = input_for(&reference, &native, ChunkPos::new(0, 0), &[0]);
     assert!(native.build_terrain(&good).is_ok());
     for cut in [0, 1, 5, good.len() / 2, good.len() - 1] {
@@ -306,11 +306,11 @@ fn bad_inputs_are_errors_not_panics() {
     bad.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0, -5]); // negative rigid count
     assert!(native.build_terrain(&bad).is_err());
     // unknown generator pieces fail cleanly
-    assert!(create_generator("x", 1, b"\x01", &stem, &names, &palette_bits()).is_err());
-    assert!(create_generator("x", 1, &[], "{}", &names, &palette_bits()).is_err());
+    assert!(create_generator("x", 1, b"\x01", &stem, &names, &palette_bits(), false).is_err());
+    assert!(create_generator("x", 1, &[], "{}", &names, &palette_bits(), false).is_err());
     let mut bits = palette_bits();
     bits[200] = 3;
-    assert!(create_generator("minecraft:the_end", 1, &blob_from_dir(&root), &stem, &names, &bits).is_err());
+    assert!(create_generator("minecraft:the_end", 1, &blob_from_dir(&root), &stem, &names, &bits, false).is_err());
 }
 
 #[test]
@@ -324,4 +324,32 @@ fn state_keys_are_canonical_and_unique() {
         assert!(seen.insert(k));
     }
     assert_eq!(state_key(mc_data::BlockState::AIR), "minecraft:air");
+}
+
+#[test]
+fn biomes_match_fill_biomes() {
+    let Some(root) = generated() else { return };
+    let dir = DirSource::new(&root);
+    let names = biome_names();
+    let ids = |n: &str| names.iter().position(|x| x == n).map(|i| i as u16);
+    for (dimension, seed, chunks) in [
+        ("minecraft:overworld", 12345i64, &[(0, 0), (-1, 3), (40, -25), (-317, 211), (6250, -6250), (100, 100)][..]),
+        ("minecraft:the_nether", 987654321, &[(0, 0), (11, -7), (-40, 22)][..]),
+        ("minecraft:the_end", 987654321, &[(0, 0), (70, 70), (-200, 13)][..]),
+    ] {
+        let reference = NoiseChunkGenerator::new(&dir, dimension, seed, ids).unwrap();
+        let loader = Loader::new(&dir);
+        let dim = mc_worldgen::settings::load_dimension(&loader, "minecraft:normal", dimension).unwrap();
+        let stem = stem_json(&reference, &dim.settings_name, dim.min_y, dim.height, &dim.biome_source);
+        let native = create_generator(dimension, seed, &blob_from_dir(&root), &stem, &names, &palette_bits(), false).unwrap();
+        let native_names: Vec<String> = native.generator.core.biomes.names().map(str::to_owned).collect();
+        for &(x, z) in chunks {
+            let expected = reference.chunk_biomes(ChunkPos::new(x, z));
+            let got = native.build_biomes(x, z).expect("no R-tree tie expected in these chunks");
+            assert_eq!(got.len(), expected.len());
+            for (i, (&g, &e)) in got.iter().zip(expected.iter()).enumerate() {
+                assert_eq!(native_names[g as usize], reference.core.biomes.name(e), "{dimension} {x},{z} quart {i}");
+            }
+        }
+    }
 }

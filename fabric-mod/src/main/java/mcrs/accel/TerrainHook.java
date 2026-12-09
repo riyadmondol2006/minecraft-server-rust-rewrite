@@ -37,7 +37,7 @@ public final class TerrainHook {
     public static CompletableFuture<ChunkAccess> buildTerrain(NoiseBasedChunkGenerator self, ChunkAccess chunk, Blender blender, RandomState randomState,
             StructureManager structureManager, BiomeManager biomeManager, WorldGenRegion region, Set<Holder<Biome>> possibleBiomes,
             Operation<CompletableFuture<ChunkAccess>> original) {
-        TerrainAccelerator acc = McrsAccel.accelerator(randomState);
+        TerrainAccelerator acc = McrsAccel.terrainDisabled == null ? McrsAccel.accelerator(randomState) : null;
         if (acc == null || acc.generator != self) {
             return original.call(chunk, blender, randomState, structureManager, biomeManager, region, possibleBiomes);
         }

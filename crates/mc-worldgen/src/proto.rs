@@ -193,6 +193,30 @@ impl ProtoChunk {
         }
     }
 
+    /// A chunk rebuilt from another server's state (the `mcrs-accel` mod's decoration input):
+    /// blocks (`(y - min_y) * 256 + z * 16 + x`), biomes, the heightmaps that exist (absolute first
+    /// available y) and whether the persisted status is `terrain` or later (final heightmaps live).
+    pub fn from_snapshot(
+        pos: ChunkPos,
+        min_y: i32,
+        height: i32,
+        blocks: Vec<u16>,
+        biomes: Vec<u16>,
+        heightmaps: [Option<Box<[i32; 256]>>; 6],
+        final_heightmaps: bool,
+    ) -> Self {
+        let mut c = ProtoChunk::new(pos, min_y, height);
+        debug_assert_eq!(blocks.len(), c.blocks.len());
+        for (sec, chunk) in blocks.chunks(4096).enumerate() {
+            c.section_non_air[sec] = chunk.iter().filter(|&&b| !is_air(BlockState(b))).count() as u16;
+        }
+        c.blocks = blocks;
+        c.biomes = biomes;
+        c.heightmaps = heightmaps;
+        c.final_heightmaps = final_heightmaps;
+        c
+    }
+
     /// A biome-only view (no block storage), used as a read-only neighbour for biome lookups.
     pub fn biome_only(pos: ChunkPos, min_y: i32, height: i32, biomes: Vec<u16>) -> Self {
         ProtoChunk {

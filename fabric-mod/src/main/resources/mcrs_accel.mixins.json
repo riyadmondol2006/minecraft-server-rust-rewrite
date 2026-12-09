@@ -4,7 +4,9 @@
   "package": "mcrs.accel.mixin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
-    "NoiseBasedChunkGeneratorMixin"
+    "ChunkGeneratorMixin",
+    "NoiseBasedChunkGeneratorMixin",
+    "WorldGenRegionMixin"
   ],
   "injectors": {
     "defaultRequire": 0

@@ -87,6 +87,108 @@ impl GradientBase {
     }
 }
 
+/// Per-row terms of a volume column: lattice cell `fy`, the fraction used by the gradients `r`
+/// and the smoothstepped fraction `a`, plus runs of consecutive rows sharing `fy`.
+#[derive(Default)]
+struct Rows {
+    fy: Vec<i32>,
+    r: Vec<f32>,
+    a: Vec<f32>,
+    run_start: Vec<u32>,
+}
+
+#[derive(Clone, Copy)]
+struct Run {
+    fy: i32,
+    start: usize,
+    end: usize,
+}
+
+thread_local! {
+    static ROWS: std::cell::RefCell<Rows> = std::cell::RefCell::new(Rows::default());
+}
+
+impl Rows {
+    /// Run `f` with this thread's (cleared) row scratch.
+    #[inline(always)]
+    fn with<R>(f: impl FnOnce(&mut Rows) -> R) -> R {
+        ROWS.with(|r| {
+            let mut r = r.borrow_mut();
+            r.fy.clear();
+            r.r.clear();
+            r.a.clear();
+            r.run_start.clear();
+            f(&mut r)
+        })
+    }
+    #[inline(always)]
+    fn push(&mut self, fy: i32, r: f32, a: f32) {
+        if self.fy.last() != Some(&fy) {
+            self.run_start.push(self.fy.len() as u32);
+        }
+        self.fy.push(fy);
+        self.r.push(r);
+        self.a.push(a);
+    }
+    #[inline(always)]
+    fn finish(&mut self) {
+        self.run_start.push(self.fy.len() as u32);
+    }
+    #[inline(always)]
+    fn runs(&self) -> impl Iterator<Item = Run> + '_ {
+        self.run_start.windows(2).map(move |w| {
+            let start = w[0] as usize;
+            Run { fy: self.fy[start], start, end: w[1] as usize }
+        })
+    }
+}
+
+/// The xz part and the y gradient component of the 8 lattice corners of a cell (corner order
+/// 000, 100, 010, 110, 001, 101, 011, 111).
+struct Corners {
+    dxz: [f32; 8],
+    gy: [f32; 8],
+}
+
+impl Corners {
+    #[inline(always)]
+    fn new(g: &[[i32; 3]; 8], dxz: &[f32; 8]) -> Self {
+        let mut gy = [0f32; 8];
+        for k in 0..8 {
+            gy[k] = g[k][1] as f32;
+        }
+        Corners { dxz: *dxz, gy }
+    }
+}
+
+/// `col[i] += amplitude * lerp3(ax, a[i], az, corners at fraction r[i])` for one run of rows —
+/// the per-point expression of vanilla's volume loop, written branch-free so it vectorizes
+/// (element-wise IEEE operations: identical results per lane).
+#[inline(always)]
+fn accumulate_run(col: &mut [f32], r: &[f32], a: &[f32], ax: f32, az: f32, c: &Corners, amplitude: f32) {
+    let n = col.len();
+    let (r, a) = (&r[..n], &a[..n]);
+    let (d, g) = (&c.dxz, &c.gy);
+    for i in 0..n {
+        let ry = r[i];
+        let ry1 = ry - 1.0;
+        let v = lerp3_f(
+            ax,
+            a[i],
+            az,
+            d[0] + g[0] * ry,
+            d[1] + g[1] * ry,
+            d[2] + g[2] * ry1,
+            d[3] + g[3] * ry1,
+            d[4] + g[4] * ry,
+            d[5] + g[5] * ry,
+            d[6] + g[6] * ry1,
+            d[7] + g[7] * ry1,
+        );
+        col[i] += amplitude * v;
+    }
+}
+
 /// vanilla: `PerlinNoise` (formerly `ImprovedNoise`), float precision.
 #[derive(Clone, Debug)]
 pub struct PerlinNoise {
@@ -141,8 +243,55 @@ impl PerlinNoise {
         lerp3_f(xa, ya, za, d000, d100, d010, d110, d001, d101, d011, d111)
     }
 
-    /// vanilla: `PerlinNoise.addToVolume`.
+    /// vanilla: `PerlinNoise.addToVolume`. The y terms (`floor`, fraction, smoothstep) depend only
+    /// on the row, so they are computed once per call; corners are set up once per run of rows in
+    /// the same lattice cell (vanilla recomputes them whenever the cell changes, same values), and
+    /// the per-row arithmetic is unchanged (same operations in the same order per point).
     pub fn add_to_volume(&self, buf: &mut [f32], vol: &DensityVolume, xz_scale: f64, y_scale: f64, amplitude: f32) {
+        Rows::with(|rows| self.add_to_volume_rows(rows, buf, vol, xz_scale, y_scale, amplitude))
+    }
+
+    #[inline(always)]
+    fn add_to_volume_rows(&self, rows: &mut Rows, buf: &mut [f32], vol: &DensityVolume, xz_scale: f64, y_scale: f64, amplitude: f32) {
+        let ny = vol.size_y as usize;
+        let b = &self.base;
+        for iy in 0..ny {
+            let y = wrap(vol.block_y(iy as i32) as f64 * y_scale) + b.offset_y;
+            let fy = floor(y);
+            let ry = (y - fy as f64) as f32;
+            rows.push(fy, ry, smoothstep_f(ry));
+        }
+        rows.finish();
+        let mut g = [[0i32; 3]; 8];
+        let mut dxz = [0f32; 8];
+        let mut index = 0usize;
+        for iz in 0..vol.size_z {
+            let z = wrap(vol.block_z(iz) as f64 * xz_scale) + b.offset_z;
+            let fz = floor(z);
+            let rz = (z - fz as f64) as f32;
+            let az = smoothstep_f(rz);
+            for ix in 0..vol.size_x {
+                let x = wrap(vol.block_x(ix) as f64 * xz_scale) + b.offset_x;
+                let fx = floor(x);
+                let rx = (x - fx as f64) as f32;
+                let x0 = b.permute(fx);
+                let x1 = b.permute(fx.wrapping_add(1));
+                let ax = smoothstep_f(rx);
+                let col = &mut buf[index..index + ny];
+                for run in rows.runs() {
+                    Self::corner_setup(b, x0, x1, run.fy, fz, rx, rz, &mut g, &mut dxz);
+                    let c = Corners::new(&g, &dxz);
+                    let (s, e) = (run.start, run.end);
+                    accumulate_run(&mut col[s..e], &rows.r[s..e], &rows.a[s..e], ax, az, &c, amplitude);
+                }
+                index += ny;
+            }
+        }
+    }
+
+    /// Reference form of `add_to_volume` (vanilla's loop structure), kept for the equivalence test.
+    #[cfg(test)]
+    fn add_to_volume_scalar(&self, buf: &mut [f32], vol: &DensityVolume, xz_scale: f64, y_scale: f64, amplitude: f32) {
         let b = &self.base;
         let mut g = [[0i32; 3]; 8];
         let mut dxz = [0f32; 8];
@@ -255,8 +404,55 @@ impl SmearedPerlinNoise {
         // PerlinNoise.get(double, double) is inherited and dispatches to the overridden 3D get.
         self.get(wrap(x), 0.0, wrap(y))
     }
-    /// vanilla: `SmearedPerlinNoise.addToVolume`.
+    /// vanilla: `SmearedPerlinNoise.addToVolume` (row terms hoisted like `PerlinNoise.add_to_volume`).
     pub fn add_to_volume(&self, buf: &mut [f32], vol: &DensityVolume, xz_scale: f64, y_scale: f64, amplitude: f32) {
+        Rows::with(|rows| self.add_to_volume_rows(rows, buf, vol, xz_scale, y_scale, amplitude))
+    }
+
+    #[inline(always)]
+    fn add_to_volume_rows(&self, rows: &mut Rows, buf: &mut [f32], vol: &DensityVolume, xz_scale: f64, y_scale: f64, amplitude: f32) {
+        let ny = vol.size_y as usize;
+        let b = &self.perlin.base;
+        for iy in 0..ny {
+            let original_y = vol.block_y(iy as i32) as f64 * y_scale;
+            let y = wrap(original_y) + b.offset_y;
+            let fy = floor(y);
+            let ry = y - fy as f64;
+            let ay = smoothstep_f(ry as f32);
+            let f = (ry - self.compute_fudge_y(original_y, ry)) as f32;
+            rows.push(fy, f, ay);
+        }
+        rows.finish();
+        let mut g = [[0i32; 3]; 8];
+        let mut dxz = [0f32; 8];
+        let mut index = 0usize;
+        for iz in 0..vol.size_z {
+            let z = wrap(vol.block_z(iz) as f64 * xz_scale) + b.offset_z;
+            let fz = floor(z);
+            let rz = (z - fz as f64) as f32;
+            let az = smoothstep_f(rz);
+            for ix in 0..vol.size_x {
+                let x = wrap(vol.block_x(ix) as f64 * xz_scale) + b.offset_x;
+                let fx = floor(x);
+                let rx = (x - fx as f64) as f32;
+                let x0 = b.permute(fx);
+                let x1 = b.permute(fx.wrapping_add(1));
+                let ax = smoothstep_f(rx);
+                let col = &mut buf[index..index + ny];
+                for run in rows.runs() {
+                    PerlinNoise::corner_setup(b, x0, x1, run.fy, fz, rx, rz, &mut g, &mut dxz);
+                    let c = Corners::new(&g, &dxz);
+                    let (s, e) = (run.start, run.end);
+                    accumulate_run(&mut col[s..e], &rows.r[s..e], &rows.a[s..e], ax, az, &c, amplitude);
+                }
+                index += ny;
+            }
+        }
+    }
+
+    /// Reference form of `add_to_volume` (vanilla's loop structure), kept for the equivalence test.
+    #[cfg(test)]
+    fn add_to_volume_scalar(&self, buf: &mut [f32], vol: &DensityVolume, xz_scale: f64, y_scale: f64, amplitude: f32) {
         let b = &self.perlin.base;
         let mut g = [[0i32; 3]; 8];
         let mut dxz = [0f32; 8];
@@ -779,4 +975,49 @@ pub fn blended_fbm_range(first_octave: i32, smear_scale_y: f64, value_factor: f6
 /// Seeded legacy simplex helper used by biome temperature noise.
 pub fn legacy_simplex(seed: i64) -> SimplexNoise {
     SimplexNoise::new_discard_offset(&mut RandomSource::Legacy(LegacyRandom::new(seed)), true)
+}
+
+#[cfg(test)]
+mod volume_tests {
+    use super::*;
+
+    /// The hoisted/vectorized volume paths equal vanilla's loop bit for bit (incl. wrap, negative
+    /// coordinates, steps, tall columns and smeared fudging).
+    #[test]
+    fn fast_volume_paths_match_reference() {
+        let mut rnd = RandomSource::new(false, 42);
+        let perlin = PerlinNoise::new(&mut rnd);
+        let smeared = SmearedPerlinNoise::new(&mut rnd, 0.0625);
+        let scales = [
+            (1.0, 1.0),
+            (0.25, 0.125),
+            (171.103, 85.5515),
+            (684.412 / 32768.0, 0.02),
+            (1.0e-6, 1.0e-6),
+            (3.0e7, 2.0e7),
+            (2.6666666666666665, 1.5),
+        ];
+        let vols = [
+            DensityVolume::new(5, 49, 5, 32, -64, -48, 4, 8, 4),
+            DensityVolume::unit(16, 384, 16, -16, -64, 1024),
+            DensityVolume::new(3, 7, 2, -1_000_000, 13, 999_999, 1, 3, 7),
+            DensityVolume::unit(1, 700, 1, 5, -2000, 5),
+            DensityVolume::new(4, 1, 4, 0, 0, 0, 4, 1, 4),
+        ];
+        for (xz, y) in scales {
+            for vol in &vols {
+                for amp in [1.0f32, 0.37] {
+                    let init: Vec<f32> = (0..vol.size()).map(|i| (i as f32 * 0.013).sin()).collect();
+                    let (mut a, mut b) = (init.clone(), init.clone());
+                    perlin.add_to_volume(&mut a, vol, xz, y, amp);
+                    perlin.add_to_volume_scalar(&mut b, vol, xz, y, amp);
+                    assert!(a.iter().zip(&b).all(|(p, q)| p.to_bits() == q.to_bits()), "perlin {xz} {y} {vol:?}");
+                    let (mut a, mut b) = (init.clone(), init);
+                    smeared.add_to_volume(&mut a, vol, xz, y, amp);
+                    smeared.add_to_volume_scalar(&mut b, vol, xz, y, amp);
+                    assert!(a.iter().zip(&b).all(|(p, q)| p.to_bits() == q.to_bits()), "smeared {xz} {y} {vol:?}");
+                }
+            }
+        }
+    }
 }

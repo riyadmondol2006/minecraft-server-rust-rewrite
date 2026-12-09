@@ -17,11 +17,16 @@ import net.minecraft.world.level.block.state.properties.Property;
  */
 public final class BlockStateTable {
     private final BlockState[] rustToJava;
+    private final it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<BlockState> javaToRust = new it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<>();
     private final int missing;
 
     private BlockStateTable(BlockState[] rustToJava, int missing) {
         this.rustToJava = rustToJava;
         this.missing = missing;
+        javaToRust.defaultReturnValue(-1);
+        for (int i = 0; i < rustToJava.length; i++) {
+            if (rustToJava[i] != null) javaToRust.put(rustToJava[i], i);
+        }
     }
 
     public static String key(BlockState state) {
@@ -54,6 +59,11 @@ public final class BlockStateTable {
             if (table[i] == null) missing++;
         }
         return new BlockStateTable(table, missing);
+    }
+
+    /** The mcrs id of a server state, or -1 (modded states have none). */
+    public int idOf(BlockState state) {
+        return javaToRust.getInt(state);
     }
 
     /** The server state for mcrs id {@code id}, or null if this server has no such state. */

@@ -43,7 +43,7 @@ public final class AccelCommand {
     static List<String> describe(TerrainAccelerator a) {
         Stats s = a.stats;
         List<String> out = new ArrayList<>();
-        String state = a.active() ? "on" : "OFF (" + a.disabledReason() + ")";
+        String state = McrsAccel.terrainDisabled != null ? "OFF (" + McrsAccel.terrainDisabled + ")" : a.active() ? "on" : "OFF (" + a.disabledReason() + ")";
         out.add(String.format(Locale.ROOT, "%s: terrain %s; %d chunks native (%d with structure terrain adaptation; %.2f ms/chunk, native call %.2f ms), %d fell back to vanilla",
                 a.dimension, state, s.accelerated.sum(), s.beardified.sum(), s.avgAcceleratedMs(), s.accelerated.sum() == 0 ? Double.NaN : s.nativeNanos.sum() / 1e6 / s.accelerated.sum(),
                 s.fallbackTotal()));
@@ -64,6 +64,26 @@ public final class AccelCommand {
         }
         for (Map.Entry<String, Long> f : s.fallbacks().entrySet()) {
             out.add("  fallback: " + f.getKey() + " x" + f.getValue());
+        }
+        Stats b = a.biomeStats;
+        String bstate = McrsAccel.biomesDisabled != null ? "OFF (" + McrsAccel.biomesDisabled + ")" : a.biomesActive() ? "on" : "OFF (" + a.biomesDisabledReason() + ")";
+        out.add(String.format(Locale.ROOT, "  biomes %s; %d chunks native (%.3f ms/chunk, native call %.3f ms), %d verified identical, %d fell back to vanilla",
+                bstate, b.accelerated.sum(), b.avgAcceleratedMs(), b.accelerated.sum() == 0 ? Double.NaN : b.nativeNanos.sum() / 1e6 / b.accelerated.sum(),
+                b.verified.sum(), b.fallbackTotal()));
+        for (Map.Entry<String, Long> f : b.fallbacks().entrySet()) {
+            out.add("  biome fallback: " + f.getKey() + " x" + f.getValue());
+        }
+        Stats f = a.featureStats;
+        String fstate = McrsAccel.featuresDisabled != null ? "OFF (" + McrsAccel.featuresDisabled + ")" : a.featuresActive() ? "on" : "OFF (" + a.featuresDisabledReason() + ")";
+        out.add(String.format(Locale.ROOT, "  features %s; %d chunks native (%.2f ms/chunk incl. replay, native call %.2f ms), %d verified identical, %d fell back to vanilla",
+                fstate, f.accelerated.sum(), f.avgAcceleratedMs(), f.accelerated.sum() == 0 ? Double.NaN : f.nativeNanos.sum() / 1e6 / f.accelerated.sum(),
+                f.verified.sum(), f.fallbackTotal()));
+        if (f.sampled.sum() >= 4) {
+            out.add(String.format(Locale.ROOT, "  features same-thread time over %d verified chunks: vanilla %.2f vs native %.2f ms/chunk",
+                    f.sampled.sum(), f.avgVanillaMs(), f.avgNativeSampleMs()));
+        }
+        for (Map.Entry<String, Long> e : f.fallbacks().entrySet()) {
+            out.add("  feature fallback: " + e.getKey() + " x" + e.getValue());
         }
         return out;
     }

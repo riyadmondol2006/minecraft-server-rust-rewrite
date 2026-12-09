@@ -41,6 +41,13 @@ public final class RegistryExport {
             Registries.MATERIAL_CONDITION,
             Registries.CARVER);
 
+    /** Additional registries the native decoration reads (only exported with features on). */
+    private static final List<ResourceKey<? extends Registry<?>>> FEATURE_REGISTRIES = List.of(
+            Registries.FEATURE,
+            Registries.PLACED_FEATURE,
+            Registries.PROCESSOR_LIST,
+            Registries.BLOCK_STATE_PROVIDER);
+
     private final ByteArrayOutputStream out = new ByteArrayOutputStream(1 << 20);
     private int entries;
     /** Entries that failed to encode ("registry/id: error"); only fatal if the generator needs them. */
@@ -54,17 +61,39 @@ public final class RegistryExport {
         return entries;
     }
 
-    public static RegistryExport of(RegistryAccess access) {
+    /** {@code featureServer} non-null: also export what the native decoration reads (features, templates). */
+    public static RegistryExport of(RegistryAccess access, net.minecraft.server.MinecraftServer featureServer) {
         RegistryExport e = new RegistryExport();
         RegistryOps<JsonElement> ops = RegistryOps.create(JsonOps.INSTANCE, access);
         for (ResourceKey<? extends Registry<?>> key : CODEC_REGISTRIES) {
             e.exportRegistry(access, ops, key);
         }
-        e.exportBiomes(access);
+        boolean features = featureServer != null;
+        if (features) {
+            for (ResourceKey<? extends Registry<?>> key : FEATURE_REGISTRIES) {
+                e.exportRegistry(access, ops, key);
+            }
+            e.exportTags(access, Registries.PLACED_FEATURE);
+            e.exportTemplates(featureServer);
+        }
+        e.exportBiomes(access, features);
         e.exportTags(access, Registries.BLOCK);
         e.exportTags(access, Registries.BIOME);
         e.exportTags(access, Registries.CARVER);
         return e;
+    }
+
+    /** Structure template files of the server's resources (fossils, wells, springs use them). */
+    private void exportTemplates(net.minecraft.server.MinecraftServer server) {
+        var resources = server.getResourceManager().listResources("structure", id -> id.getPath().endsWith(".nbt"));
+        for (var entry : resources.entrySet()) {
+            Identifier id = entry.getKey();
+            try (java.io.InputStream in = entry.getValue().open()) {
+                putBytes("data/" + id.getNamespace() + "/" + id.getPath(), in.readAllBytes());
+            } catch (java.io.IOException ex) {
+                failures.add(id + ": " + ex);
+            }
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -92,8 +121,8 @@ public final class RegistryExport {
         }
     }
 
-    /** Biomes reduced to what the terrain stage reads: climate settings and carvers. */
-    private void exportBiomes(RegistryAccess access) {
+    /** Biomes reduced to what the native steps read: climate settings, carvers (and placed features). */
+    private void exportBiomes(RegistryAccess access, boolean features) {
         Registry<Biome> biomes = access.lookupOrThrow(Registries.BIOME);
         String dir = Registries.elementsDirPath(Registries.BIOME);
         for (Map.Entry<ResourceKey<Biome>, Biome> entry : biomes.entrySet()) {
@@ -124,6 +153,16 @@ public final class RegistryExport {
                 continue;
             }
             o.add("carvers", carvers);
+            if (features) {
+                // vanilla's own codec (step lists of ids, tags or inline placed features)
+                DataResult<JsonElement> r = net.minecraft.world.level.biome.BiomeGenerationSettings.CODEC.codec()
+                        .encodeStart(RegistryOps.create(JsonOps.INSTANCE, access), b.getGenerationSettings());
+                if (r.result().isPresent() && r.result().get() instanceof JsonObject g && g.has("features")) {
+                    o.add("features", exact(g.get("features")));
+                } else {
+                    failures.add(dir + "/" + id + ": unencodable placed features");
+                }
+            }
             put("data/" + id.getNamespace() + "/" + dir + "/" + id.getPath() + ".json", o);
         }
     }
@@ -141,6 +180,16 @@ public final class RegistryExport {
             o.add("values", values);
             put("data/" + tag.getNamespace() + "/" + dir + "/" + tag.getPath() + ".json", o);
         });
+    }
+
+    /** Add a binary resource (structure templates). */
+    public void putBytes(String path, byte[] d) {
+        byte[] p = path.getBytes(StandardCharsets.UTF_8);
+        writeInt(p.length);
+        out.writeBytes(p);
+        writeInt(d.length);
+        out.writeBytes(d);
+        entries++;
     }
 
     /** Add a resource (also used for synthetic entries such as inline noise settings). */

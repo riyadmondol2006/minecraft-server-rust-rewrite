@@ -565,13 +565,14 @@ impl Program {
                     }
                 }
                 Axis::Y => {
-                    for iy in 0..vol.size_y {
-                        let v = gradient_compute(node, vol.block_y(iy));
-                        for iz in 0..vol.size_z {
-                            for ix in 0..vol.size_x {
-                                out[vol.index_unchecked(ix, iy, iz)] = v;
-                            }
-                        }
+                    // same values as vanilla's per-row loop, written column by column
+                    let ny = vol.size_y as usize;
+                    for iy in 0..ny {
+                        out[iy] = gradient_compute(node, vol.block_y(iy as i32));
+                    }
+                    let (first, rest) = out.split_at_mut(ny);
+                    for col in rest.chunks_exact_mut(ny) {
+                        col.copy_from_slice(first);
                     }
                 }
                 Axis::Z => {
@@ -731,6 +732,9 @@ impl Program {
                     self.sample_volume(ctx, input, out, vol);
                     return;
                 }
+                if ctx.tile.is_some() && self.tile_cached(ctx, id, input, out, vol) {
+                    return;
+                }
                 let cell = ctx.cell(cid);
                 if cell.volume != Some(*vol) {
                     let old = std::mem::take(&mut cell.buffer);
@@ -746,6 +750,9 @@ impl Program {
             }
             Node::BlendDensity(i) => self.sample_volume(ctx, i, out, vol),
             Node::Interpolated { input, cxz, cy, inv_xz, inv_y } => {
+                if ctx.tile.is_some() && self.tile_interpolated(ctx, id, out, vol) {
+                    return;
+                }
                 if (vol.step_x == cxz || vol.size_x == 1)
                     && (vol.step_y == cy || vol.size_y == 1)
                     && (vol.step_z == cxz || vol.size_z == 1)
@@ -841,13 +848,9 @@ impl Program {
                 let iv = DensityVolume::new(1, vol.size_y, 1, cx, vol.min_y, cz, vol.step_x, vol.step_y, vol.step_z);
                 let mut ib = ctx.acquire(iv.size());
                 self.sample_volume(ctx, i, &mut ib, &iv);
-                for iy in 0..vol.size_y {
-                    let v = ib[iv.index_unchecked(0, iy, 0)];
-                    let mut idx = vol.index_unchecked(0, iy, 0);
-                    for _ in 0..(vol.size_x * vol.size_z) {
-                        out[idx] = v;
-                        idx += vol.size_y as usize;
-                    }
+                // the single column is copied into every column (vanilla writes row by row)
+                for col in out.chunks_exact_mut(vol.size_y as usize) {
+                    col.copy_from_slice(&ib);
                 }
                 ctx.release(ib);
             }
@@ -1027,6 +1030,383 @@ impl Program {
             }
             z += 1;
         }
+    }
+}
+
+/// Rows per slab of a tiled evaluation (a multiple of every supported interpolation cell height).
+const SLAB_ROWS: i32 = 16;
+
+/// State of a tiled volume evaluation (`Program::sample_volume_tiled`), installed in the
+/// sampling context while slabs are evaluated.
+pub(crate) struct TileState {
+    /// `Interpolated` nodes of the full-resolution part: node, coarse volume, coarse buffer.
+    interp: Vec<(NodeId, DensityVolume, Vec<f32>)>,
+    /// `Caching` nodes of the full-resolution part.
+    caches: Vec<FineCache>,
+    full: DensityVolume,
+}
+
+struct FineCache {
+    node: NodeId,
+    cell: u32,
+    /// The cell already held the full volume before the evaluation (a cache hit everywhere).
+    hit: bool,
+    /// The full buffer assembled slab by slab (installed in the cell at the end, like vanilla).
+    full: Vec<f32>,
+    /// This slab's values (`stash_y` = slab `min_y`, `i32::MIN` = none).
+    stash: Vec<f32>,
+    stash_y: i32,
+}
+
+/// Visit order of `sample_volume` for the node kinds a tiled evaluation supports.
+enum Visit {
+    Interpolated(NodeId),
+    Caching(NodeId),
+}
+
+impl Program {
+    /// `sample_volume` over a unit-step volume, evaluated in slabs of `SLAB_ROWS` rows so the
+    /// full-resolution part of the graph stays in cache. Results and cache-cell states are
+    /// identical to `sample_volume`: inputs of `Interpolated` nodes are sampled over the same
+    /// coarse volumes in the same order before the slabs; every full-resolution node is
+    /// element-wise (a value depends only on its position and its inputs at that position), so
+    /// slabs compute the same values; slabs follow the interpolation cell grid, so each cell
+    /// interpolates with the same operations; `Caching` cells end with the full volume and buffer.
+    /// Graphs outside the supported subset fall back to `sample_volume`.
+    pub fn sample_volume_tiled(&self, ctx: &mut SamplerContext, root: NodeId, out: &mut [f32], vol: &DensityVolume) {
+        if !self.tiling_applies(ctx, root, vol) {
+            return self.sample_volume(ctx, root, out, vol);
+        }
+        // 1. coarse inputs, in sample_volume's visit order (repeats re-sampled like vanilla)
+        let mut visits = Vec::new();
+        let mut seen_cache = Vec::new();
+        self.tile_walk(ctx, vol, root, &mut visits, &mut seen_cache);
+        let mut state = TileState { interp: Vec::new(), caches: Vec::new(), full: *vol };
+        for v in visits {
+            match v {
+                Visit::Interpolated(id) => {
+                    let Node::Interpolated { input, cxz, cy, .. } = self.nodes[id as usize] else { unreachable!() };
+                    let cv = coarse_volume(vol, cxz, cy);
+                    let mut cb = ctx.acquire(cv.size());
+                    self.sample_volume(ctx, input, &mut cb, &cv);
+                    if let Some(e) = state.interp.iter_mut().find(|e| e.0 == id) {
+                        let old = std::mem::replace(&mut e.2, cb);
+                        ctx.release(old);
+                    } else {
+                        state.interp.push((id, cv, cb));
+                    }
+                }
+                Visit::Caching(id) => {
+                    let Node::Caching { id: cell, .. } = self.nodes[id as usize] else { unreachable!() };
+                    let hit = ctx.cell(cell).volume == Some(*vol);
+                    let full = if hit { Vec::new() } else { ctx.acquire(vol.size()) };
+                    state.caches.push(FineCache { node: id, cell, hit, full, stash: Vec::new(), stash_y: i32::MIN });
+                }
+            }
+        }
+        // 2. slabs
+        ctx.tile = Some(Box::new(state));
+        let ny = vol.size_y;
+        let mut y0 = 0;
+        while y0 < ny {
+            let h = SLAB_ROWS.min(ny - y0);
+            let sv = DensityVolume::unit(vol.size_x, h, vol.size_z, vol.min_x, vol.min_y + y0, vol.min_z);
+            let mut sb = ctx.acquire(sv.size());
+            self.sample_volume(ctx, root, &mut sb, &sv);
+            copy_slab(&sb, &sv, out, vol, y0);
+            ctx.release(sb);
+            y0 += h;
+        }
+        // 3. install the cache cells as vanilla leaves them, release scratch
+        let state = ctx.tile.take().expect("tile state");
+        let TileState { interp, caches, .. } = *state;
+        for (_, _, b) in interp {
+            ctx.release(b);
+        }
+        for fc in caches {
+            ctx.release(fc.stash);
+            if fc.hit {
+                continue;
+            }
+            let cell = ctx.cell(fc.cell);
+            let old = std::mem::replace(&mut cell.buffer, fc.full);
+            cell.volume = Some(*vol);
+            ctx.release(old);
+        }
+    }
+
+    /// Whether `sample_volume_tiled(root, vol)` takes the tiled path (tests).
+    #[doc(hidden)]
+    pub fn tiling_applies_for(&self, ctx: &SamplerContext, root: NodeId, vol: &DensityVolume) -> bool {
+        self.tiling_applies(ctx, root, vol)
+    }
+
+    /// Whether `root` over `vol` can be tiled (see `sample_volume_tiled`).
+    fn tiling_applies(&self, ctx: &SamplerContext, root: NodeId, vol: &DensityVolume) -> bool {
+        if !ctx.caches_enabled() || ctx.tile.is_some() || vol.step_x != 1 || vol.step_y != 1 || vol.step_z != 1 || vol.size_y <= SLAB_ROWS {
+            return false;
+        }
+        let mut fine = Vec::new();
+        let mut coarse_roots = Vec::new();
+        if !self.fine_supported(root, vol, &mut fine, &mut coarse_roots) {
+            return false;
+        }
+        // full-resolution cache cells must not be touched by any coarse sub-graph
+        let fine_cells: Vec<NodeId> = fine.iter().copied().filter(|&n| matches!(self.nodes[n as usize], Node::Caching { .. })).collect();
+        if fine_cells.is_empty() {
+            return true;
+        }
+        let mut stack = coarse_roots;
+        let mut seen = vec![false; self.nodes.len()];
+        while let Some(n) = stack.pop() {
+            if std::mem::replace(&mut seen[n as usize], true) {
+                continue;
+            }
+            if let Node::Caching { id, .. } = self.nodes[n as usize]
+                && fine_cells.iter().any(|&f| matches!(self.nodes[f as usize], Node::Caching { id: c, .. } if c == id))
+            {
+                return false;
+            }
+            stack.extend(children(&self.nodes[n as usize]));
+        }
+        true
+    }
+
+    /// Full-resolution part check: element-wise node kinds; `Interpolated` leaves on the cell grid;
+    /// `Slice*` inputs must be plain (no cache cells, no interpolation). Collects the fine nodes
+    /// and the inputs of the `Interpolated` leaves.
+    fn fine_supported(&self, id: NodeId, vol: &DensityVolume, fine: &mut Vec<NodeId>, coarse: &mut Vec<NodeId>) -> bool {
+        if fine.contains(&id) {
+            return true;
+        }
+        fine.push(id);
+        let node = &self.nodes[id as usize];
+        match *node {
+            Node::Interpolated { input, cxz, cy, .. } => {
+                if cxz <= 0 || cy <= 0 || SLAB_ROWS % cy != 0 || mth::floor_mod(vol.min_y, cy) != 0 || vol.size_x == 1 || vol.size_z == 1 {
+                    return false;
+                }
+                // must take the `interp_block_step` branch of `sample_volume` for the full volume
+                if mth::floor_mod(vol.min_x, cxz) == 0 && mth::floor_mod(vol.min_z, cxz) == 0 && cxz == 1 && cy == 1 {
+                    return false;
+                }
+                coarse.push(input);
+                true
+            }
+            Node::SliceX(i, _) | Node::SliceY(i, _) | Node::SliceZ(i, _) | Node::SliceXz(i, _, _) => self.plain_subgraph(i),
+            Node::Spline { .. } | Node::FindTopSurface { .. } | Node::EndIslands { .. } => false,
+            _ => children(node).into_iter().all(|c| self.fine_supported(c, vol, fine, coarse)),
+        }
+    }
+
+    /// No cache cells, interpolation, splines or surface searches below `id`.
+    fn plain_subgraph(&self, id: NodeId) -> bool {
+        match self.nodes[id as usize] {
+            Node::Caching { .. }
+            | Node::Interpolated { .. }
+            | Node::Spline { .. }
+            | Node::FindTopSurface { .. }
+            | Node::EndIslands { .. } => false,
+            ref n => children(n).into_iter().all(|c| self.plain_subgraph(c)),
+        }
+    }
+
+    /// The `Interpolated` / `Caching` visits of `sample_volume(root)` in its evaluation order (a
+    /// `Caching` node's input is evaluated on its first visit only: later visits are cache hits).
+    fn tile_walk(&self, ctx: &SamplerContext, vol: &DensityVolume, id: NodeId, out: &mut Vec<Visit>, seen_cache: &mut Vec<NodeId>) {
+        let node = &self.nodes[id as usize];
+        match *node {
+            Node::Interpolated { .. } => out.push(Visit::Interpolated(id)),
+            Node::Caching { id: cell, input } => {
+                if !seen_cache.contains(&id) {
+                    seen_cache.push(id);
+                    out.push(Visit::Caching(id));
+                    // a cell already holding this volume is a hit: its input is not evaluated
+                    if ctx.cell_volume(cell) != Some(*vol) {
+                        self.tile_walk(ctx, vol, input, out, seen_cache);
+                    }
+                }
+            }
+            Node::SliceX(..) | Node::SliceY(..) | Node::SliceZ(..) | Node::SliceXz(..) => {}
+            _ => {
+                for c in volume_order(node) {
+                    self.tile_walk(ctx, vol, c, out, seen_cache);
+                }
+            }
+        }
+    }
+
+    /// Slab of an `Interpolated` leaf from its precomputed coarse buffer (vanilla
+    /// `sampleWithBlockStep` restricted to the cells of the slab).
+    fn tile_interpolated(&self, ctx: &mut SamplerContext, id: NodeId, out: &mut [f32], vol: &DensityVolume) -> bool {
+        let Node::Interpolated { cxz, cy, inv_xz, inv_y, .. } = self.nodes[id as usize] else { return false };
+        let Some(t) = ctx.tile.as_deref() else { return false };
+        let Some((_, cv, cb)) = t.interp.iter().find(|e| e.0 == id) else { return false };
+        let full = t.full;
+        let count_x = mth::floor_div(full.max_block_x(), cxz) - mth::floor_div(full.min_x, cxz) + 1;
+        let count_z = mth::floor_div(full.max_block_z(), cxz) - mth::floor_div(full.min_z, cxz) + 1;
+        let cy0 = (vol.min_y - cv.min_y) / cy;
+        let cy1 = cy0 + (vol.size_y + cy - 1) / cy;
+        for cz in 0..count_z {
+            let nz = (cz + 1).min(cv.size_z - 1);
+            for cx in 0..count_x {
+                let nx = (cx + 1).min(cv.size_x - 1);
+                for cyi in cy0..cy1 {
+                    let ny = (cyi + 1).min(cv.size_y - 1);
+                    let v = [
+                        cb[cv.index_unchecked(cx, cyi, cz)],
+                        cb[cv.index_unchecked(nx, cyi, cz)],
+                        cb[cv.index_unchecked(cx, ny, cz)],
+                        cb[cv.index_unchecked(nx, ny, cz)],
+                        cb[cv.index_unchecked(cx, cyi, nz)],
+                        cb[cv.index_unchecked(nx, cyi, nz)],
+                        cb[cv.index_unchecked(cx, ny, nz)],
+                        cb[cv.index_unchecked(nx, ny, nz)],
+                    ];
+                    Self::fill_cell(out, vol, cv, cxz, cy, inv_xz, inv_y, cx, cyi, cz, v);
+                }
+            }
+        }
+        true
+    }
+
+    /// Slab of a full-resolution `Caching` node: computed once per slab and copied into the
+    /// cell's full buffer, or read from the cell when it already held the full volume.
+    fn tile_cached(&self, ctx: &mut SamplerContext, id: NodeId, input: NodeId, out: &mut [f32], vol: &DensityVolume) -> bool {
+        let Some(t) = ctx.tile.as_deref_mut() else { return false };
+        let full = t.full;
+        let Some(k) = t.caches.iter().position(|c| c.node == id) else { return false };
+        let fc = &mut t.caches[k];
+        if fc.stash_y == vol.min_y {
+            out.copy_from_slice(&fc.stash);
+            return true;
+        }
+        let y0 = vol.min_y - full.min_y;
+        if fc.hit {
+            let cell = fc.cell;
+            let buf = std::mem::take(&mut ctx.cell(cell).buffer);
+            copy_from_full(&buf, &full, out, vol, y0);
+            ctx.cell(cell).buffer = buf;
+        } else {
+            self.sample_volume(ctx, input, out, vol);
+            let t = ctx.tile.as_deref_mut().expect("tile state");
+            copy_slab(out, vol, &mut t.caches[k].full, &full, y0);
+        }
+        let t = ctx.tile.as_deref_mut().expect("tile state");
+        let fc = &mut t.caches[k];
+        fc.stash.clear();
+        fc.stash.extend_from_slice(out);
+        fc.stash_y = vol.min_y;
+        true
+    }
+}
+
+/// The coarse volume `sampleWithBlockStep` samples for `vol` (vanilla's cell grid sizes).
+fn coarse_volume(vol: &DensityVolume, cxz: i32, cy: i32) -> DensityVolume {
+    let min_cx = mth::floor_div(vol.min_x, cxz);
+    let min_cy = mth::floor_div(vol.min_y, cy);
+    let min_cz = mth::floor_div(vol.min_z, cxz);
+    let count_x = mth::floor_div(vol.max_block_x(), cxz) - min_cx + 1;
+    let count_y = mth::floor_div(vol.max_block_y(), cy) - min_cy + 1;
+    let count_z = mth::floor_div(vol.max_block_z(), cxz) - min_cz + 1;
+    DensityVolume::new(
+        if mth::floor_mod(vol.max_block_x(), cxz) == 0 { count_x } else { count_x + 1 },
+        if mth::floor_mod(vol.max_block_y(), cy) == 0 { count_y } else { count_y + 1 },
+        if mth::floor_mod(vol.max_block_z(), cxz) == 0 { count_z } else { count_z + 1 },
+        min_cx * cxz,
+        min_cy * cy,
+        min_cz * cxz,
+        cxz,
+        cy,
+        cxz,
+    )
+}
+
+/// Copy a slab (rows `y0..y0 + sv.size_y` of `full`) into the full-volume buffer.
+fn copy_slab(sb: &[f32], sv: &DensityVolume, out: &mut [f32], full: &DensityVolume, y0: i32) {
+    let (h, n) = (sv.size_y as usize, full.size_y as usize);
+    for (c, col) in sb.chunks_exact(h).enumerate() {
+        let s = c * n + y0 as usize;
+        out[s..s + h].copy_from_slice(col);
+    }
+}
+
+/// Copy rows `y0..y0 + sv.size_y` of a full-volume buffer into a slab buffer.
+fn copy_from_full(fb: &[f32], full: &DensityVolume, out: &mut [f32], sv: &DensityVolume, y0: i32) {
+    let (h, n) = (sv.size_y as usize, full.size_y as usize);
+    for (c, col) in out.chunks_exact_mut(h).enumerate() {
+        let s = c * n + y0 as usize;
+        col.copy_from_slice(&fb[s..s + h]);
+    }
+}
+
+/// Inputs of a node (any order).
+fn children(n: &Node) -> Vec<NodeId> {
+    volume_order(n)
+}
+
+/// Inputs in the order `sample_volume` evaluates them.
+fn volume_order(n: &Node) -> Vec<NodeId> {
+    match *n {
+        Node::NoiseXz { sx, sz, .. } => vec![sx, sz],
+        Node::NoiseXyz { sx, sy, sz, .. } => vec![sx, sy, sz],
+        Node::Abs(i)
+        | Node::Square(i)
+        | Node::Cube(i)
+        | Node::Sqrt(i)
+        | Node::LeakyRelu(i, _)
+        | Node::Reciprocal(i)
+        | Node::Negate(i)
+        | Node::Squeeze(i)
+        | Node::Log(i)
+        | Node::Sign(i)
+        | Node::ConstAdd(i, _)
+        | Node::ConstSub(_, i)
+        | Node::ConstMul(i, _)
+        | Node::ConstDiv(_, i)
+        | Node::ConstMin(i, _)
+        | Node::ConstMax(i, _)
+        | Node::PowConstBase(_, i)
+        | Node::PowConstExponent(i, _)
+        | Node::RoundInteger(_, i)
+        | Node::Clamp(i, _, _)
+        | Node::RangeChoiceConst { input: i, .. }
+        | Node::Caching { input: i, .. }
+        | Node::BlendDensity(i)
+        | Node::Interpolated { input: i, .. }
+        | Node::SliceX(i, _)
+        | Node::SliceY(i, _)
+        | Node::SliceZ(i, _)
+        | Node::SliceXz(i, _, _) => vec![i],
+        Node::Add(a, b)
+        | Node::Sub(a, b)
+        | Node::Mul(a, b)
+        | Node::Div(a, b)
+        | Node::Min(a, b, _)
+        | Node::Max(a, b, _)
+        | Node::Pow(a, b)
+        | Node::Round(_, a, b)
+        | Node::LerpConstFirst(a, _, b)
+        | Node::LerpConstSecond(a, b, _) => vec![a, b],
+        Node::Lerp(a, f, s) => vec![a, f, s],
+        Node::RangeChoice { input, in_range, out_range, .. } => vec![in_range, input, out_range],
+        Node::IntervalSelect { input, ref samplers, .. } => {
+            let mut v = vec![input];
+            v.extend_from_slice(samplers);
+            v
+        }
+        Node::IntervalSelectSingle { input, below, above, .. } => vec![input, below, above],
+        Node::Spline { ref coords, .. } => coords.clone(),
+        Node::FindTopSurface { density, upper, .. } => vec![upper, density],
+        Node::Constant(_)
+        | Node::Noise { .. }
+        | Node::ShiftB { .. }
+        | Node::EndIslands { .. }
+        | Node::DistanceToPoint { .. }
+        | Node::GradientClamped { .. }
+        | Node::GradientRepeat { .. }
+        | Node::GradientMirrored { .. }
+        | Node::ContextBound(..) => Vec::new(),
     }
 }
 

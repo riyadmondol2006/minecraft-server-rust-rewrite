@@ -9,6 +9,7 @@
 //! Java classes: `mcrs.accel.NativeBridge` (terrain) and `mcrs.accel.light.NativeLight` (lighting,
 //! module [`light`]); all methods `static native`.
 
+pub mod features;
 pub mod light;
 pub mod memsource;
 pub mod terrain;
@@ -19,14 +20,14 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use jni::JNIEnv;
-use jni::objects::{JByteArray, JClass, JIntArray, JObject, JObjectArray, JString};
+use jni::objects::{JByteArray, JClass, JIntArray, JLongArray, JObject, JObjectArray, JString};
 use jni::sys::{jfloatArray, jint, jintArray, jlong, jlongArray, jobjectArray, jstring};
 
 pub use memsource::MemSource;
 pub use terrain::{NativeGenerator, state_key};
 
 /// Bumped whenever a native signature or wire format changes; the jar checks it.
-pub const ABI_VERSION: i32 = 2;
+pub const ABI_VERSION: i32 = 4;
 
 /// Live generators by handle. Handles are never reused; a build in flight keeps its `Arc`.
 fn generators() -> &'static Mutex<HashMap<i64, Arc<NativeGenerator>>> {
@@ -52,6 +53,7 @@ pub fn release(h: i64) -> bool {
 /// Build a generator from a resource blob and a level-stem description:
 /// `{"min_y", "height", "has_skylight", "has_ceiling", "settings": id, "biome_source": {...}}`.
 /// `biome_names[i]` is the Java registry name of biome `i` (the ids the generator reports).
+/// `load_features` also loads the placed features of the biomes (the `features` step).
 pub fn create_generator(
     dimension: &str,
     seed: i64,
@@ -59,6 +61,7 @@ pub fn create_generator(
     stem_json: &str,
     biome_names: &[String],
     palette_bits: &[i32],
+    load_features: bool,
 ) -> Result<NativeGenerator, String> {
     let src = MemSource::from_blob(blob)?;
     let stem: serde_json::Value = serde_json::from_str(stem_json).map_err(|e| format!("level stem json: {e}"))?;
@@ -78,8 +81,8 @@ pub fn create_generator(
     }
     let index: HashMap<&str, u16> =
         biome_names.iter().enumerate().filter_map(|(i, n)| Some((n.as_str(), u16::try_from(i).ok()?))).collect();
-    let generator =
-        mc_worldgen::NoiseChunkGenerator::from_dimension(&src, dimension, &dim, seed, |n| index.get(n).copied(), false).map_err(|e| e.0)?;
+    let generator = mc_worldgen::NoiseChunkGenerator::from_dimension(&src, dimension, &dim, seed, |n| index.get(n).copied(), load_features)
+        .map_err(|e| e.0)?;
     NativeGenerator::new(generator, palette_bits)
 }
 
@@ -171,6 +174,7 @@ pub extern "system" fn Java_mcrs_accel_NativeBridge_createGenerator<'l>(
     stem_json: JString<'l>,
     biome_names: JObjectArray<'l>,
     palette_bits: JIntArray<'l>,
+    flags: jint,
 ) -> jlong {
     guard(&mut env, 0, |env| {
         let dimension = get_string(env, &dimension)?;
@@ -191,7 +195,7 @@ pub extern "system" fn Java_mcrs_accel_NativeBridge_createGenerator<'l>(
             env.delete_local_ref(s).map_err(jerr)?;
         }
         let bits = get_ints(env, &palette_bits, 257)?;
-        let g = create_generator(&dimension, seed, &blob, &stem, &names, &bits)?;
+        let g = create_generator(&dimension, seed, &blob, &stem, &names, &bits, flags & 1 != 0)?;
         Ok(register(g))
     })
 }
@@ -228,6 +232,83 @@ pub extern "system" fn Java_mcrs_accel_NativeBridge_buildTerrain<'l>(
         let out = g.build_terrain(&inp)?;
         let arr = env.new_long_array(out.len() as i32).map_err(jerr)?;
         env.set_long_array_region(&arr, 0, &out).map_err(jerr)?;
+        Ok(arr.into_raw())
+    })
+}
+
+/// Decoration of one chunk (vanilla `applyBiomeDecoration`) as a write log, see `features.rs`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_mcrs_accel_NativeBridge_decorate<'l>(
+    mut env: JNIEnv<'l>,
+    _c: JClass<'l>,
+    handle: jlong,
+    input: JLongArray<'l>,
+) -> jlongArray {
+    guard(&mut env, std::ptr::null_mut(), |env| {
+        let g = lookup(handle)?;
+        if input.is_null() {
+            return Err("null long[]".into());
+        }
+        let n = env.get_array_length(&input).map_err(jerr)? as usize;
+        let max = 64 + 9 * (8 + 6 * 128 + g.sections * 4200 + g.quarts / 4 + 4 * (1 << 20));
+        if n > max {
+            return Err(format!("decoration input too long ({n})"));
+        }
+        let mut inp = vec![0i64; n];
+        env.get_long_array_region(&input, 0, &mut inp).map_err(jerr)?;
+        let out = g.decorate(&inp)?;
+        let arr = env.new_long_array(out.len() as i32).map_err(jerr)?;
+        env.set_long_array_region(&arr, 0, &out).map_err(jerr)?;
+        Ok(arr.into_raw())
+    })
+}
+
+/// Verification of a decoration: native result of `before` vs vanilla's `after` (null = same).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_mcrs_accel_NativeBridge_compareDecoration<'l>(
+    mut env: JNIEnv<'l>,
+    _c: JClass<'l>,
+    handle: jlong,
+    before: JLongArray<'l>,
+    after: JLongArray<'l>,
+) -> jstring {
+    guard(&mut env, std::ptr::null_mut(), |env| {
+        let g = lookup(handle)?;
+        let max = 64 + 9 * (8 + 6 * 128 + g.sections * 4200 + g.quarts / 4 + 4 * (1 << 20));
+        let read = |a: &JLongArray| -> Result<Vec<i64>, String> {
+            if a.is_null() {
+                return Err("null long[]".into());
+            }
+            let n = env.get_array_length(a).map_err(jerr)? as usize;
+            if n > max {
+                return Err(format!("decoration input too long ({n})"));
+            }
+            let mut v = vec![0i64; n];
+            env.get_long_array_region(a, 0, &mut v).map_err(jerr)?;
+            Ok(v)
+        };
+        let (b, a) = (read(&before)?, read(&after)?);
+        match g.compare_decoration(&b, &a)? {
+            None => Ok(std::ptr::null_mut()),
+            Some(d) => Ok(env.new_string(d).map_err(jerr)?.into_raw()),
+        }
+    })
+}
+
+/// Biomes of one chunk (vanilla `doCreateBiomes`), or null when an R-tree tie needs vanilla.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_mcrs_accel_NativeBridge_buildBiomes<'l>(
+    mut env: JNIEnv<'l>,
+    _c: JClass<'l>,
+    handle: jlong,
+    chunk_x: jint,
+    chunk_z: jint,
+) -> jintArray {
+    guard(&mut env, std::ptr::null_mut(), |env| {
+        let g = lookup(handle)?;
+        let Some(out) = g.build_biomes(chunk_x, chunk_z) else { return Ok(std::ptr::null_mut()) };
+        let arr = env.new_int_array(out.len() as i32).map_err(jerr)?;
+        env.set_int_array_region(&arr, 0, &out).map_err(jerr)?;
         Ok(arr.into_raw())
     })
 }

@@ -18,6 +18,17 @@ public final class AccelConfig {
     /** Run the {@code terrain} chunk status (noise + surface + carvers) natively. */
     public boolean terrain = true;
     /**
+     * Run the {@code biomes} chunk status (climate sampling + biome lookup) natively; exact R-tree
+     * ties between biomes, which vanilla decides with a per-thread "last result", stay vanilla.
+     */
+    public boolean biomes = true;
+    /**
+     * Run the {@code features} chunk status (placed features: ores, trees, vegetation, ...)
+     * natively; the native write log is replayed through vanilla's region. Chunks referenced by
+     * structures and anything the native path cannot reproduce stay vanilla. Off by default.
+     */
+    public boolean features = false;
+    /**
      * Per dimension, also run the vanilla Java path on a scratch copy of the first N accelerated
      * chunks and compare everything terrain writes; any difference disables acceleration for that
      * dimension. 0 = off, -1 = every chunk (diagnostics; doubles the terrain cost).

@@ -53,6 +53,7 @@ fn err<T>(m: impl Into<String>) -> PResult<T> {
 
 /// Log a missing piece of behaviour once per process (no fake behaviour is substituted).
 pub fn unimplemented_once(what: &'static str) {
+    UNIMPLEMENTED_EVENTS.with(|c| c.set(c.get() + 1));
     static SEEN: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
     let mut s = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if !s.contains(&what) {
@@ -63,12 +64,23 @@ pub fn unimplemented_once(what: &'static str) {
 
 /// [`unimplemented_once`] for a dynamic subject (`what: detail`), logged once per pair.
 pub fn unimplemented_dyn(what: &'static str, detail: &'static str) {
+    UNIMPLEMENTED_EVENTS.with(|c| c.set(c.get() + 1));
     static SEEN: std::sync::Mutex<Vec<(&'static str, &'static str)>> = std::sync::Mutex::new(Vec::new());
     let mut s = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if !s.contains(&(what, detail)) {
         s.push((what, detail));
         eprintln!("mc-worldgen: unimplemented: {what} {detail}");
     }
+}
+
+thread_local! {
+    static UNIMPLEMENTED_EVENTS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Number of unimplemented behaviours (`unimplemented_dyn`) hit on this thread so far; callers
+/// that must not accept a possibly divergent result compare it before and after a run.
+pub fn unimplemented_events() -> u64 {
+    UNIMPLEMENTED_EVENTS.with(|c| c.get())
 }
 
 /// A configured feature (vanilla `Feature`, 26.3 merges type + configuration).

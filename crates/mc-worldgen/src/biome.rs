@@ -353,6 +353,55 @@ impl BiomeSource {
         }
     }
 
+    /// `fill_chunk` for a server that keeps its own R-tree state (the `mcrs-accel` mod). Vanilla
+    /// looks quarts up in `fillBiomesFromNoise` order on one thread, each search seeded with the
+    /// previous result (`RTree.lastResult`), so only the first lookup depends on the thread's
+    /// history: it must have a unique nearest leaf (then every seed gives it), and the rest of the
+    /// chain is replayed with vanilla's seeds. Returns `false` (chunk unspecified) otherwise.
+    pub fn fill_chunk_seeded(&self, state: &NoiseState, chunk: &mut ProtoChunk) -> bool {
+        let BiomeSource::MultiNoise(list) = self else {
+            self.fill_chunk(state, chunk);
+            return true;
+        };
+        let mut ctx = SamplerContext::new_cached();
+        let qmin_x = mth::quart_from_block(chunk.pos.x * 16);
+        let qmin_z = mth::quart_from_block(chunk.pos.z * 16);
+        let qmin_y = mth::quart_from_block(chunk.min_y);
+        let qsize_y = mth::quart_from_block(chunk.height);
+        let sections = chunk.height >> 4;
+        let vol = DensityVolume::new(4, qsize_y, 4, qmin_x << 2, qmin_y << 2, qmin_z << 2, 4, 4, 4);
+        let r = &state.router;
+        let p = &*state.program;
+        let mut bufs: Vec<Vec<f32>> = Vec::with_capacity(6);
+        for n in [r.temperature, r.vegetation, r.continents, r.erosion, r.depth, r.ridges] {
+            let mut b = vec![0f32; vol.size()];
+            p.sample_volume(&mut ctx, n, &mut b, &vol);
+            bufs.push(b);
+        }
+        let mut seed: Option<u32> = None;
+        for s in 0..sections {
+            for x in 0..4 {
+                for y in 0..4 {
+                    for z in 0..4 {
+                        let qy = s * 4 + y;
+                        let i = vol.index_unchecked(x, qy, z);
+                        let t = target(bufs[0][i], bufs[1][i], bufs[2][i], bufs[3][i], bufs[4][i], bufs[5][i]);
+                        let leaf = match seed {
+                            Some(_) => list.find_seeded(&t, seed).0,
+                            None => match list.find_unique_leaf(&t) {
+                                Some(l) => l,
+                                None => return false,
+                            },
+                        };
+                        seed = Some(leaf);
+                        chunk.biomes[((qy * 4 + z) * 4 + x) as usize] = list.leaf_value(leaf);
+                    }
+                }
+            }
+        }
+        true
+    }
+
     /// vanilla: `createUncachedResolver(...).getNoiseBiome(qx, qy, qz)`.
     pub fn biome_at(&self, state: &NoiseState, qx: i32, qy: i32, qz: i32) -> u16 {
         let mut ctx = SamplerContext::new_uncached();

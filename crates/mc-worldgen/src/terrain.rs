@@ -61,7 +61,7 @@ impl NoiseChunk {
         let vol = self.volume;
         let prog = &*state.program;
         let mut density = self.ctx.acquire(vol.size());
-        prog.sample_volume(&mut self.ctx, state.router.final_density, &mut density, &vol);
+        prog.sample_volume_tiled(&mut self.ctx, state.router.final_density, &mut density, &vol);
         for z in 0..vol.size_z {
             let bz = vol.block_z(z);
             for x in 0..vol.size_x {

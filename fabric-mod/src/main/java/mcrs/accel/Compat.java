@@ -57,6 +57,23 @@ public final class Compat {
             "net.minecraft.world.level.biome.BiomeManager",
             "net.minecraft.world.level.chunk.CarvingMask");
 
+    /** Biome-step code the native biome path replaces in addition to {@link #WATCHED} (affects biomes only). */
+    private static final List<String> WATCHED_BIOMES = List.of(
+            "net.minecraft.world.level.chunk.ChunkGenerator",
+            "net.minecraft.world.level.biome.BiomeSource");
+
+    /** Decoration code the native feature path replaces (affects features only). */
+    private static final List<String> WATCHED_FEATURES = List.of(
+            "net.minecraft.world.level.chunk.ChunkGenerator",
+            "net.minecraft.server.level.WorldGenRegion",
+            "net.minecraft.world.level.levelgen.feature.",
+            "net.minecraft.world.level.levelgen.placement.",
+            "net.minecraft.world.level.levelgen.structure.templatesystem.",
+            "net.minecraft.world.level.block.",
+            "net.minecraft.world.level.levelgen.blockpredicates.",
+            "net.minecraft.world.level.levelgen.heightproviders.",
+            "net.minecraft.world.level.biome.Biome");
+
     /** Light-engine code whose propagation the native light path replaces (affects lighting only). */
     private static final List<String> WATCHED_LIGHT = List.of(
             "net.minecraft.world.level.lighting.",
@@ -191,6 +208,38 @@ public final class Compat {
         }
         if (!untrusted.isEmpty()) {
             return "mods modify vanilla terrain code the native path replaces (" + untrusted
+                    + "); add their ids to \"trustedMods\" in config/mcrs-accel.json if they keep vanilla output";
+        }
+        return null;
+    }
+
+    /** Null if the biome step may run natively (beyond {@link #terrainBlocker}), else the reason it must not. */
+    public static String biomeBlocker(AccelConfig config) {
+        StringBuilder untrusted = new StringBuilder();
+        for (Map.Entry<String, Set<String>> e : watchedMixins(WATCHED_BIOMES).entrySet()) {
+            String mod = e.getKey();
+            if (knownParity(mod.toLowerCase(Locale.ROOT)) || config.trustedMods.contains(mod)) continue;
+            if (!untrusted.isEmpty()) untrusted.append("; ");
+            untrusted.append(mod).append(" -> ").append(String.join(", ", e.getValue()));
+        }
+        if (!untrusted.isEmpty()) {
+            return "mods modify vanilla biome-step code the native path replaces (" + untrusted
+                    + "); add their ids to \"trustedMods\" in config/mcrs-accel.json if they keep vanilla output";
+        }
+        return null;
+    }
+
+    /** Null if decoration may run natively (beyond {@link #terrainBlocker}), else the reason it must not. */
+    public static String featureBlocker(AccelConfig config) {
+        StringBuilder untrusted = new StringBuilder();
+        for (Map.Entry<String, Set<String>> e : watchedMixins(WATCHED_FEATURES).entrySet()) {
+            String mod = e.getKey();
+            if (knownParity(mod.toLowerCase(Locale.ROOT)) || config.trustedMods.contains(mod)) continue;
+            if (!untrusted.isEmpty()) untrusted.append("; ");
+            untrusted.append(mod).append(" -> ").append(String.join(", ", e.getValue()));
+        }
+        if (!untrusted.isEmpty()) {
+            return "mods modify vanilla decoration or block code the native path replaces (" + untrusted
                     + "); add their ids to \"trustedMods\" in config/mcrs-accel.json if they keep vanilla output";
         }
         return null;

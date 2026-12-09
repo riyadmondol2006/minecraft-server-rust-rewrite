@@ -264,6 +264,35 @@ impl ParameterList {
         self.nodes[leaf as usize].value as u16
     }
 
+    /// vanilla `RTree.search` with an explicit seed instead of the thread's last result: returns the
+    /// leaf (pass it as the next seed, like vanilla's `lastResult`) and its value.
+    pub fn find_seeded(&self, t: &Target, seed: Option<u32>) -> (u32, u16) {
+        let leaf = self.search_node(self.root, t, seed).expect("non-empty tree");
+        (leaf, self.nodes[leaf as usize].value as u16)
+    }
+
+    /// The value of a leaf returned by `find_seeded` / `find_unique_leaf`.
+    pub fn leaf_value(&self, leaf: u32) -> u16 {
+        self.nodes[leaf as usize].value as u16
+    }
+
+    /// The nearest leaf when it is the only one at that distance (then any seed yields it), else
+    /// `None` (vanilla's answer would depend on the seed).
+    pub fn find_unique_leaf(&self, t: &Target) -> Option<u32> {
+        let leaf = self.search_node(self.root, t, None)?;
+        let d = self.distance(leaf, t);
+        if self.other_leaf_at(self.root, t, d, leaf) { None } else { Some(leaf) }
+    }
+
+    /// Whether a leaf other than `leaf` lies at distance `d` (the minimum) below `node`.
+    fn other_leaf_at(&self, node: u32, t: &Target, d: i64, leaf: u32) -> bool {
+        let n = &self.nodes[node as usize];
+        if n.value != u32::MAX {
+            return node != leaf && self.distance(node, t) == d;
+        }
+        n.children.iter().any(|&c| self.distance(c, t) <= d && self.other_leaf_at(c, t, d, leaf))
+    }
+
     /// Reset this thread's last-result seeds (vanilla starts a fresh thread with none).
     pub fn reset_thread_state() {
         LAST_RESULT.with(|l| l.borrow_mut().clear());

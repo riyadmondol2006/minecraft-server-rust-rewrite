@@ -41,16 +41,18 @@ pub struct SamplerContext {
     pool: Vec<Vec<f32>>,
     /// vanilla `Beardifier.CONTEXT_KEY` field; `None` = `Beardifier.EMPTY` (the node's fallback).
     pub beardifier: Option<std::sync::Arc<dyn ContextSampler>>,
+    /// Set while `Program::sample_volume_tiled` evaluates one slab (see there).
+    pub(crate) tile: Option<Box<super::sampler::TileState>>,
 }
 
 impl SamplerContext {
     /// `SamplerContext.builder().enableCaches().build()`.
     pub fn new_cached() -> Self {
-        SamplerContext { cells: Some(Vec::new()), pool: take_thread_pool(), beardifier: None }
+        SamplerContext { cells: Some(Vec::new()), pool: take_thread_pool(), beardifier: None, tile: None }
     }
     /// `SamplerContext.EMPTY_UNCACHED`.
     pub fn new_uncached() -> Self {
-        SamplerContext { cells: None, pool: take_thread_pool(), beardifier: None }
+        SamplerContext { cells: None, pool: take_thread_pool(), beardifier: None, tile: None }
     }
 
     /// Acquire a scratch buffer of exactly `size` elements (contents unspecified but initialized).
@@ -95,6 +97,22 @@ impl SamplerContext {
             cells.resize_with(new_len, CacheCell::new);
         }
         &mut cells[id]
+    }
+
+    /// Every cache cell's volume and buffer bits (tests compare evaluation paths with it).
+    #[doc(hidden)]
+    pub fn cache_fingerprint(&self) -> Vec<(Option<DensityVolume>, Vec<u32>)> {
+        self.cells
+            .iter()
+            .flatten()
+            .map(|c| (c.volume, if c.volume.is_some() { c.buffer.iter().map(|v| v.to_bits()).collect() } else { Vec::new() }))
+            .collect()
+    }
+
+    /// The volume a cache cell currently holds.
+    #[inline]
+    pub(crate) fn cell_volume(&self, id: u32) -> Option<DensityVolume> {
+        self.cells.as_ref().and_then(|c| c.get(id as usize)).and_then(|c| c.volume)
     }
 
     /// Point lookup part of `sampleValueCached`: `Ok(value)` on hit, `Err(key)` on miss.

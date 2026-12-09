@@ -436,6 +436,40 @@ Per overworld chunk: noise 7.7 ms (final density volume 4.5 ms, aquifer 1.5 ms),
 noise+surface 17.4 ms. `examples/profile_stages.rs` and `examples/profile_noise.rs` break this
 down. The compiled graph is an enum arena with pooled buffers (no per-sample allocation).
 
+Terrain step after the `mcrs-accel` phase-3 work (`noise + surface + carvers` per chunk, seed 12345,
+256 overworld chunks around the origin, `cargo run --release -p mc-jni --example bench_terrain --
+minecraft:overworld 12345 8 <threads>`, shared 8C/16T machine): 7.6 → **5.1 ms** single-threaded
+(noise 4.4 → 2.7, surface 2.9 → 2.1), 16.3 → **11.3 ms** per chunk per thread at 16 threads (1,395
+chunks/s). Changes, each bit-identical by construction and checked by the oracle tests plus a
+dedicated equivalence test:
+
+* `PerlinNoise` / `SmearedPerlinNoise` `add_to_volume`: the row terms (`floor`, fraction,
+  smoothstep, smeared fudge) depend only on the row, so they are computed once per call instead of
+  per point; corners are set up once per run of rows in the same lattice cell, and the per-point
+  arithmetic is a branch-free loop over the run that the compiler vectorizes (same IEEE
+  operations per lane, no FMA). Unit test `noise::volume_tests` compares against vanilla's loop.
+* `Program::sample_volume_tiled` (used for `final_density` in `doFill` and the ore-vein prefill
+  of the surface rules): the full-resolution part of the graph (everything above the
+  `Interpolated` nodes) is evaluated in 16-row slabs that stay in L1/L2 instead of ~20 passes over
+  384 KB buffers; coarse inputs are sampled over the same coarse volumes in the same order first,
+  slabs follow the interpolation cell grid, `Caching` cells end in the same state.
+  `tests/tiled_volume.rs` compares output bits and every cache cell for every node of all three
+  dimensions' graphs (2,684 tiled evaluations).
+* `Aquifer.computeSubstance`: the 12 grid points of the searched cell (with their memoized random
+  locations) are kept for consecutive blocks of the cell instead of re-derived per block.
+* Surface rules: the compiled rule tree is a flat pre-order program evaluated by one loop (a failed
+  condition jumps to the end of its subtree); the prefilled-density index is computed once per
+  block. Same tests, same order, same short-circuits as vanilla's nested evaluation.
+* Strided writes in the `Y` gradient and `SliceXz` volume paths became column copies.
+
+Other additive API for the mod: `BiomeSource::fill_chunk_seeded` + `ParameterList::find_seeded` /
+`find_unique_leaf` (biomes without thread-local R-tree state, see `crates/mc-jni/README.md`),
+`ProtoChunk::from_snapshot`, `feature::unimplemented_events` (per-thread count of unimplemented
+behaviour hit, so a caller can refuse a possibly divergent decoration), `WorldGenRegion::side_log`
+(`region::SideWrite`: the writes that bypass `set_block` — `OreFeature`'s direct section writes and
+direct `markPosForPostProcessing` calls — with their position in the write log, so a replay of
+`write_log` on another server can reproduce the whole decoration).
+
 ## Not implemented
 
 * Flat worlds: only terrain. Vanilla `FlatLevelSource` also decorates when `features: true`

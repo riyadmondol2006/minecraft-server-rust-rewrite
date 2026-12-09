@@ -382,6 +382,7 @@ fn do_place_ore(
                                 if let Some(ch) = r.chunk_mut(x, z) {
                                     ch.set_raw(x & 15, y, z & 15, t.state);
                                 }
+                                r.log_side(crate::region::SideWrite::Section { pos: (x, y, z), state: t.state });
                                 placed += 1;
                                 break;
                             }

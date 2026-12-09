@@ -82,6 +82,18 @@ public final class TerrainAccelerator {
     final IdentityHashMap<BiomeGenerationSettings, Integer> carverIndex = new IdentityHashMap<>();
     final int minY, height, sections, quarts;
     public final Stats stats = new Stats();
+    /** Counters of the native {@code features} step. */
+    public final Stats featureStats = new Stats();
+    private volatile String featuresDisabled;
+    private final AtomicInteger featureVerifyLeft;
+    private final java.util.concurrent.atomic.AtomicLong featureCounter = new java.util.concurrent.atomic.AtomicLong();
+    /** Counters of the native {@code biomes} step. */
+    public final Stats biomeStats = new Stats();
+    /** Server biome holder of each native biome index. */
+    Holder<Biome>[] biomeHolders;
+    private volatile String biomesDisabled;
+    private final AtomicInteger biomeVerifyLeft;
+    private final java.util.concurrent.atomic.AtomicLong biomeCounter = new java.util.concurrent.atomic.AtomicLong();
     private final AtomicInteger verifyLeft;
     private final java.util.concurrent.atomic.AtomicLong chunkCounter = new java.util.concurrent.atomic.AtomicLong();
     private final int sampleEvery;
@@ -104,6 +116,8 @@ public final class TerrainAccelerator {
         this.sections = height >> 4;
         this.quarts = (height >> 2) * 16;
         this.verifyLeft = new AtomicInteger(Math.max(0, config.verifyChunksPerDimension));
+        this.biomeVerifyLeft = new AtomicInteger(Math.max(0, config.verifyChunksPerDimension));
+        this.featureVerifyLeft = new AtomicInteger(Math.max(0, config.verifyChunksPerDimension));
         this.verifyAll = config.verifyChunksPerDimension < 0;
         this.sampleEvery = config.sampleEveryChunks;
         this.disableOnMismatch = config.disableOnMismatch;
@@ -126,6 +140,61 @@ public final class TerrainAccelerator {
         }
     }
 
+    public boolean featuresActive() {
+        return featuresDisabled == null;
+    }
+
+    public String featuresDisabledReason() {
+        return featuresDisabled;
+    }
+
+    public void disableFeatures(String reason) {
+        if (featuresDisabled == null) {
+            featuresDisabled = reason;
+            McrsAccel.LOG.warn("[mcrs-accel] feature acceleration disabled for {}: {} (vanilla generation continues)", dimension, reason);
+        }
+    }
+
+    /** Like {@link #takeVerification()} for the features step. */
+    int takeFeatureVerification() {
+        if (verifyAll) return VERIFY_INITIAL;
+        if (featureVerifyLeft.get() > 0 && featureVerifyLeft.getAndDecrement() > 0) return VERIFY_INITIAL;
+        if (sampleEvery > 0 && featureCounter.incrementAndGet() % sampleEvery == 0) return VERIFY_SAMPLE;
+        return NO_VERIFY;
+    }
+
+    public boolean biomesActive() {
+        return biomesDisabled == null;
+    }
+
+    public String biomesDisabledReason() {
+        return biomesDisabled;
+    }
+
+    public void disableBiomes(String reason) {
+        if (biomesDisabled == null) {
+            biomesDisabled = reason;
+            McrsAccel.LOG.warn("[mcrs-accel] biome acceleration disabled for {}: {} (vanilla generation continues)", dimension, reason);
+        }
+    }
+
+    /** Cheap checks for the biomes step; null = the native path applies to this chunk. */
+    String biomePrecheck(ChunkAccess chunk, Blender blender) {
+        if (!(chunk instanceof ProtoChunk proto) || chunk.getClass() != ProtoChunk.class) return "not a plain ProtoChunk";
+        if (chunk.isUpgrading() || proto.getBelowZeroRetrogen() != null) return "upgrading old chunk";
+        if (blender != Blender.empty()) return "blending with old chunks";
+        if (chunk.getMinY() != minY || chunk.getHeight() != height) return "chunk height differs from level";
+        return null;
+    }
+
+    /** Like {@link #takeVerification()} for the biomes step. */
+    int takeBiomeVerification() {
+        if (verifyAll) return VERIFY_INITIAL;
+        if (biomeVerifyLeft.get() > 0 && biomeVerifyLeft.getAndDecrement() > 0) return VERIFY_INITIAL;
+        if (sampleEvery > 0 && biomeCounter.incrementAndGet() % sampleEvery == 0) return VERIFY_SAMPLE;
+        return NO_VERIFY;
+    }
+
     public int verifyRemaining() {
         return verifyAll ? Integer.MAX_VALUE : Math.max(0, verifyLeft.get());
     }
@@ -145,7 +214,7 @@ public final class TerrainAccelerator {
     }
 
     /** Build the native generator for {@code level}; throws {@link Unsupported} with the reason. */
-    static TerrainAccelerator create(ServerLevel level, byte[] sharedBlob, BlockStateTable states, AccelConfig config) throws Unsupported {
+    static TerrainAccelerator create(ServerLevel level, byte[] sharedBlob, BlockStateTable states, AccelConfig config, boolean features) throws Unsupported {
         if (!(level.getChunkSource().getGenerator() instanceof NoiseBasedChunkGenerator gen) || gen.getClass() != NoiseBasedChunkGenerator.class) {
             throw new Unsupported("generator " + level.getChunkSource().getGenerator().getClass().getName() + " is not the vanilla noise generator");
         }
@@ -188,12 +257,23 @@ public final class TerrainAccelerator {
             System.arraycopy(extra.toByteArray(), 0, blob, sharedBlob.length, extra.size());
         }
         long handle;
+        String featureProblem = features ? null : "not enabled";
         try {
-            handle = NativeBridge.createGenerator(level.dimension().identifier().toString(), level.getSeed(), blob, stem.toString(), javaBiomes, bits);
+            if (features) {
+                try {
+                    handle = NativeBridge.createGenerator(level.dimension().identifier().toString(), level.getSeed(), blob, stem.toString(), javaBiomes, bits, 1);
+                } catch (RuntimeException e) {
+                    featureProblem = "native generator could not load this dimension's placed features: " + e.getMessage();
+                    handle = NativeBridge.createGenerator(level.dimension().identifier().toString(), level.getSeed(), blob, stem.toString(), javaBiomes, bits, 0);
+                }
+            } else {
+                handle = NativeBridge.createGenerator(level.dimension().identifier().toString(), level.getSeed(), blob, stem.toString(), javaBiomes, bits, 0);
+            }
         } catch (RuntimeException e) {
             throw new Unsupported("native generator rejected this dimension's worldgen: " + e.getMessage());
         }
         TerrainAccelerator acc = new TerrainAccelerator(level, gen, handle, states, config);
+        if (featureProblem != null) acc.featuresDisabled = featureProblem;
         try {
             acc.mapBiomes(biomes);
             acc.selfCheck(gen);
@@ -269,11 +349,15 @@ public final class TerrainAccelerator {
     @SuppressWarnings("deprecation") // vanilla's own generateCarvers uses the same calls
     private void mapBiomes(Registry<Biome> biomes) throws Unsupported {
         String[] names = NativeBridge.biomeNames(handle);
+        @SuppressWarnings("unchecked")
+        Holder<Biome>[] holders = new Holder[names.length];
+        biomeHolders = holders;
         for (int i = 0; i < names.length; i++) {
             Identifier id = Identifier.tryParse(names[i]);
             Optional<Holder.Reference<Biome>> h = id == null ? Optional.empty() : biomes.get(ResourceKey.create(Registries.BIOME, id));
             if (h.isEmpty()) throw new Unsupported("biome " + names[i] + " missing from the server registry");
             biomeIndex.put(h.get(), i);
+            holders[i] = h.get();
             // vanilla maps the source chunk's biome to its generation settings (default getter)
             carverIndex.putIfAbsent(generator.getBiomeGenerationSettings(h.get()), i);
         }

@@ -16,7 +16,7 @@ import java.util.Locale;
  */
 public final class NativeBridge {
     /** Must equal {@code mc_jni::ABI_VERSION}. */
-    public static final int ABI_VERSION = 2;
+    public static final int ABI_VERSION = 4;
 
     private static volatile boolean loaded;
     private static volatile String loadError = "not loaded";
@@ -29,13 +29,23 @@ public final class NativeBridge {
 
     public static native String[] blockStateKeys();
 
-    public static native long createGenerator(String dimension, long seed, byte[] resources, String levelStemJson, String[] biomeNames, int[] paletteBits);
+    /** {@code flags} bit 0: also load the placed features of the biomes (needed by {@link #decorate}). */
+    public static native long createGenerator(String dimension, long seed, byte[] resources, String levelStemJson, String[] biomeNames, int[] paletteBits, int flags);
+
+    /** Decoration of a chunk as a write log (format: {@code crates/mc-jni/src/features.rs}). */
+    public static native long[] decorate(long handle, long[] snapshot);
+
+    /** Verification: native decoration of {@code before} vs vanilla's result {@code after}; null = identical. */
+    public static native String compareDecoration(long handle, long[] before, long[] after);
 
     public static native void freeGenerator(long handle);
 
     public static native String[] biomeNames(long handle);
 
     public static native long[] buildTerrain(long handle, int[] input);
+
+    /** Biome index of every quart of the chunk ({@code (qy * 4 + qz) * 4 + qx}), or null when vanilla must decide (R-tree tie). */
+    public static native int[] buildBiomes(long handle, int chunkX, int chunkZ);
 
     public static native int[] sampleBiomes(long handle, int[] quartXyz);
 

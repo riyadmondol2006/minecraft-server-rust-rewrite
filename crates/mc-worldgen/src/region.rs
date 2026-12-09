@@ -56,6 +56,15 @@ pub enum RegionWrite {
     },
 }
 
+/// A change a feature makes without `WorldGenRegion.setBlock` (vanilla `BulkSectionAccess` section
+/// writes of ores, direct `markPosForPostProcessing` calls), recorded in
+/// [`WorldGenRegion::side_log`] with the number of `write_log` entries before it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SideWrite {
+    Section { pos: (i32, i32, i32), state: BlockState },
+    PostProcess { pos: (i32, i32, i32) },
+}
+
 pub struct WorldGenRegion<'a> {
     pub core: &'a GeneratorCore,
     chunks: [&'a mut ProtoChunk; 9],
@@ -71,6 +80,9 @@ pub struct WorldGenRegion<'a> {
     pub current_feature: Option<String>,
     /// Record every write (live-level placement); `None` during world generation.
     pub write_log: Option<Vec<RegionWrite>>,
+    /// Record the writes that bypass `set_block` (see [`SideWrite`]), each with the `write_log`
+    /// length at that moment; `None` = off.
+    pub side_log: Option<Vec<(usize, SideWrite)>>,
     /// Live-level semantics: blocks with a block entity get a real one (vanilla `ServerLevel`)
     /// instead of the `DUMMY` placeholder of proto chunks.
     pub live: bool,
@@ -111,6 +123,7 @@ impl<'a> WorldGenRegion<'a> {
             template_features: 0,
             current_feature: None,
             write_log: None,
+            side_log: None,
             live: false,
         }
     }
@@ -274,16 +287,27 @@ impl<'a> WorldGenRegion<'a> {
         }
         if flags & UPDATE_KNOWN_SHAPE == 0
             && let Some(p) = crate::feature::survive::post_process_pos(self, s, x, y, z)
+            && let Some(c) = self.chunk_mut(p.0, p.2)
         {
-            self.mark_post_processing(p.0, p.1, p.2);
+            c.mark_post_processing(p.0, p.1, p.2);
         }
         true
     }
 
-    /// vanilla `ChunkAccess.markPosForPostProcessing` of the chunk containing the position.
+    /// vanilla `ChunkAccess.markPosForPostProcessing` of the chunk containing the position (a
+    /// direct call by a feature; `set_block`'s own marks are not side writes).
     pub fn mark_post_processing(&mut self, x: i32, y: i32, z: i32) {
+        self.log_side(SideWrite::PostProcess { pos: (x, y, z) });
         if let Some(c) = self.chunk_mut(x, z) {
             c.mark_post_processing(x, y, z);
+        }
+    }
+
+    /// Record a write that bypasses `set_block` (when [`Self::side_log`] is on).
+    pub fn log_side(&mut self, w: SideWrite) {
+        if let Some(l) = self.side_log.as_mut() {
+            let seq = self.write_log.as_ref().map_or(0, |w| w.len());
+            l.push((seq, w));
         }
     }
 

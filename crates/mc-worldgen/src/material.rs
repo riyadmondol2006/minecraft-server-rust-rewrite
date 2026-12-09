@@ -482,6 +482,7 @@ impl MaterialSystem {
             water_height: 0,
             stone_below: 0,
             stone_above: 0,
+            expected_index: None,
             noise2d: Vec::new(),
             noise3d: Vec::new(),
         };
@@ -605,6 +606,7 @@ impl MaterialSystem {
             water_height: 0,
             stone_below: 0,
             stone_above: 0,
+            expected_index: None,
             noise2d: Vec::new(),
             noise3d: Vec::new(),
         };
@@ -827,6 +829,8 @@ struct RuleCtx<'a> {
     water_height: i32,
     stone_below: i32,
     stone_above: i32,
+    /// `expected.index_of_block(block_x, block_y, block_z)`, computed once per block.
+    expected_index: Option<usize>,
     /// (noise id, last update, value)
     noise2d: Vec<(u32, i64, f64)>,
     noise3d: Vec<(u32, i64, f64)>,
@@ -849,6 +853,7 @@ impl RuleCtx<'_> {
         self.water_height = water_height;
         self.stone_below = stone_below;
         self.stone_above = stone_above;
+        self.expected_index = self.expected.index_of_block(self.block_x, y, self.block_z);
     }
     fn surface_secondary(&mut self) -> f64 {
         if self.last_secondary != self.last_xz {
@@ -910,7 +915,7 @@ enum Getter {
 impl Getter {
     fn get(&self, ctx: &mut RuleCtx) -> f32 {
         match self {
-            Getter::Prefilled { buf, node } => match ctx.expected.index_of_block(ctx.block_x, ctx.block_y, ctx.block_z) {
+            Getter::Prefilled { buf, node } => match ctx.expected_index {
                 Some(i) => buf[i],
                 None => ctx.prog.sample_value(ctx.sc, *node, ctx.block_x, ctx.block_y, ctx.block_z),
             },
@@ -923,28 +928,42 @@ fn densities_in_chunk(ctx: &mut RuleCtx, node: NodeId, prefill: bool) -> Getter 
     if prefill {
         let mut buf = vec![0f32; ctx.expected.size()];
         let vol = ctx.expected;
-        ctx.prog.sample_volume(ctx.sc, node, &mut buf, &vol);
+        ctx.prog.sample_volume_tiled(ctx.sc, node, &mut buf, &vol);
         Getter::Prefilled { buf, node }
     } else {
         Getter::Point(node)
     }
 }
 
-enum Rule {
+/// A compiled material rule as a flat pre-order program: `If` skips to the end of its subtree when
+/// its condition fails (the next sibling of the enclosing sequence), `Seq` enters its children,
+/// a block ends the evaluation. Same tests in the same order with the same short-circuits as
+/// vanilla's nested `SequenceRule` / `TestRule` evaluation, without recursion.
+struct Rule {
+    ops: Vec<Op>,
+    conds: Vec<Cond>,
+    veins: Vec<OreVein>,
+}
+
+#[derive(Clone, Copy)]
+enum Op {
     Block(BlockState),
     Bandlands,
-    Sequence(Vec<Rule>),
-    Condition(Cond, Box<Rule>),
-    OreVein {
-        density: Getter,
-        richness: Getter,
-        gap: Getter,
-        random: PositionalRandomFactory,
-        ore: BlockState,
-        raw_ore: BlockState,
-        filler: BlockState,
-        chance: f32,
-    },
+    Seq,
+    If { cond: u32, end: u32 },
+    Vein(u32),
+}
+
+/// vanilla: `MaterialRules.OreVeinRule`.
+struct OreVein {
+    density: Getter,
+    richness: Getter,
+    gap: Getter,
+    random: PositionalRandomFactory,
+    ore: BlockState,
+    raw_ore: BlockState,
+    filler: BlockState,
+    chance: f32,
 }
 
 enum LazyKind {
@@ -967,27 +986,50 @@ enum Cond {
 }
 
 fn compile_rule(r: &RuleDef, ctx: &mut RuleCtx, possible: Option<&[bool]>) -> Rule {
+    let mut rule = Rule { ops: Vec::new(), conds: Vec::new(), veins: Vec::new() };
+    flatten_rule(r, ctx, possible, &mut rule);
+    rule
+}
+
+/// Pre-order compilation (conditions before their bodies, ore-vein densities prefilled in rule
+/// order, like vanilla's recursive `apply`).
+fn flatten_rule(r: &RuleDef, ctx: &mut RuleCtx, possible: Option<&[bool]>, out: &mut Rule) {
     match r {
-        RuleDef::Block(s) => Rule::Block(*s),
-        RuleDef::Bandlands => Rule::Bandlands,
+        RuleDef::Block(s) => out.ops.push(Op::Block(*s)),
+        RuleDef::Bandlands => out.ops.push(Op::Bandlands),
         RuleDef::Sequence(v) => {
-            if v.len() == 1 {
-                compile_rule(&v[0], ctx, possible)
-            } else {
-                Rule::Sequence(v.iter().map(|x| compile_rule(x, ctx, possible)).collect())
+            if v.len() != 1 {
+                out.ops.push(Op::Seq);
+            }
+            for x in v {
+                flatten_rule(x, ctx, possible, out);
             }
         }
         RuleDef::Condition(c, then) => {
-            let c = compile_cond(c, ctx, possible);
-            let t = compile_rule(then, ctx, possible);
-            Rule::Condition(c, Box::new(t))
+            let cond = out.conds.len() as u32;
+            out.conds.push(compile_cond(c, ctx, possible));
+            let at = out.ops.len();
+            out.ops.push(Op::If { cond, end: 0 });
+            flatten_rule(then, ctx, possible, out);
+            let end = out.ops.len() as u32;
+            out.ops[at] = Op::If { cond, end };
         }
         RuleDef::OreVein { ore, raw_ore, filler, raw_ore_chance, nodes, .. } => {
             let density = densities_in_chunk(ctx, nodes[0], true);
             let richness = densities_in_chunk(ctx, nodes[1], true);
             let gap = densities_in_chunk(ctx, nodes[2], false);
             let random = ctx.sys.noise_random.from_hash_of("minecraft:ore").fork_positional();
-            Rule::OreVein { density, richness, gap, random, ore: *ore, raw_ore: *raw_ore, filler: *filler, chance: *raw_ore_chance }
+            out.ops.push(Op::Vein(out.veins.len() as u32));
+            out.veins.push(OreVein {
+                density,
+                richness,
+                gap,
+                random,
+                ore: *ore,
+                raw_ore: *raw_ore,
+                filler: *filler,
+                chance: *raw_ore_chance,
+            });
         }
     }
 }
@@ -1110,40 +1152,46 @@ fn compute_lazy(kind: &LazyKind, ctx: &mut RuleCtx) -> bool {
 
 impl Rule {
     fn try_apply(&mut self, ctx: &mut RuleCtx, x: i32, y: i32, z: i32) -> Option<BlockState> {
-        match self {
-            Rule::Block(s) => Some(*s),
-            Rule::Bandlands => Some(ctx.sys.band(ctx.prog, x, y, z)),
-            Rule::Sequence(v) => {
-                for r in v.iter_mut() {
-                    if let Some(s) = r.try_apply(ctx, x, y, z) {
-                        return Some(s);
+        let mut pc = 0usize;
+        let n = self.ops.len();
+        while pc < n {
+            match self.ops[pc] {
+                Op::Block(s) => return Some(s),
+                Op::Bandlands => return Some(ctx.sys.band(ctx.prog, x, y, z)),
+                Op::Seq => pc += 1,
+                Op::If { cond, end } => {
+                    if self.conds[cond as usize].test(ctx) {
+                        pc += 1;
+                    } else {
+                        pc = end as usize;
                     }
                 }
-                None
+                Op::Vein(v) => match self.veins[v as usize].apply(ctx, x, y, z) {
+                    Some(s) => return Some(s),
+                    None => pc += 1,
+                },
             }
-            Rule::Condition(c, then) => {
-                if !c.test(ctx) {
-                    None
-                } else {
-                    then.try_apply(ctx, x, y, z)
-                }
-            }
-            Rule::OreVein { density, richness, gap, random, ore, raw_ore, filler, chance } => {
-                let d = density.get(ctx);
-                if d <= 0.0 {
-                    return None;
-                }
-                let mut r = random.at(x, y, z);
-                if r.next_float() > d {
-                    return None;
-                }
-                let rich = richness.get(ctx);
-                if r.next_float() < rich && gap.get(ctx) < 0.0 {
-                    Some(if r.next_float() < *chance { *raw_ore } else { *ore })
-                } else {
-                    Some(*filler)
-                }
-            }
+        }
+        None
+    }
+}
+
+impl OreVein {
+    #[inline]
+    fn apply(&self, ctx: &mut RuleCtx, x: i32, y: i32, z: i32) -> Option<BlockState> {
+        let d = self.density.get(ctx);
+        if d <= 0.0 {
+            return None;
+        }
+        let mut r = self.random.at(x, y, z);
+        if r.next_float() > d {
+            return None;
+        }
+        let rich = self.richness.get(ctx);
+        if r.next_float() < rich && self.gap.get(ctx) < 0.0 {
+            Some(if r.next_float() < self.chance { self.raw_ore } else { self.ore })
+        } else {
+            Some(self.filler)
         }
     }
 }

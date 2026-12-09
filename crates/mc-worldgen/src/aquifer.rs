@@ -119,6 +119,11 @@ pub struct NoiseAquifer {
     grid_size_x: i32,
     grid_size_z: i32,
     surface_level_cache: HashMap<i64, i32>,
+    /// The 12 grid points around the last grid cell searched (`nb_key`), in vanilla's visit order:
+    /// block position and cache index. Consecutive blocks of a column share the cell.
+    nb_key: (i32, i32, i32),
+    nb_pos: [[i32; 3]; 12],
+    nb_idx: [usize; 12],
 }
 
 #[inline(always)]
@@ -185,6 +190,9 @@ impl NoiseAquifer {
             grid_size_x,
             grid_size_z,
             surface_level_cache: HashMap::new(),
+            nb_key: (i32::MIN, i32::MIN, i32::MIN),
+            nb_pos: [[0; 3]; 12],
+            nb_idx: [0; 12],
         };
         let max_surface = a.max_surface_level(
             prog,
@@ -278,57 +286,42 @@ impl NoiseAquifer {
         let xa = grid_x(x - 5);
         let ya = grid_y(y + 1);
         let za = grid_x(z - 5);
+        if self.nb_key != (xa, ya, za) {
+            self.load_neighbourhood(xa, ya, za);
+        }
         let (mut d1, mut d2, mut d3, mut d4) = (i32::MAX, i32::MAX, i32::MAX, i32::MAX);
         let (mut i1, mut i2, mut i3, mut i4) = (0usize, 0usize, 0usize, 0usize);
-        for x1 in 0..=1 {
-            for y1 in -1..=1 {
-                for z1 in 0..=1 {
-                    let gx = xa + x1;
-                    let gy = ya + y1;
-                    let gz = za + z1;
-                    let index = self.index(gx, gy, gz);
-                    let existing = self.location_cache[index];
-                    let location = if existing != i64::MAX {
-                        existing
-                    } else {
-                        let mut r = self.random.at(gx, gy, gz);
-                        let lx = from_grid_x(gx, r.next_int_bound(10));
-                        let ly = from_grid_y(gy, r.next_int_bound(9));
-                        let lz = from_grid_x(gz, r.next_int_bound(10));
-                        let l = block_pos_as_long(lx, ly, lz);
-                        self.location_cache[index] = l;
-                        l
-                    };
-                    let dx = block_pos_x(location) - x;
-                    let dy = block_pos_y(location) - y;
-                    let dz = block_pos_z(location) - z;
-                    let nd = dx * dx + dy * dy + dz * dz;
-                    if d1 >= nd {
-                        i4 = i3;
-                        i3 = i2;
-                        i2 = i1;
-                        i1 = index;
-                        d4 = d3;
-                        d3 = d2;
-                        d2 = d1;
-                        d1 = nd;
-                    } else if d2 >= nd {
-                        i4 = i3;
-                        i3 = i2;
-                        i2 = index;
-                        d4 = d3;
-                        d3 = d2;
-                        d2 = nd;
-                    } else if d3 >= nd {
-                        i4 = i3;
-                        i3 = index;
-                        d4 = d3;
-                        d3 = nd;
-                    } else if d4 >= nd {
-                        i4 = index;
-                        d4 = nd;
-                    }
-                }
+        for k in 0..12 {
+            let [lx, ly, lz] = self.nb_pos[k];
+            let index = self.nb_idx[k];
+            let dx = lx - x;
+            let dy = ly - y;
+            let dz = lz - z;
+            let nd = dx * dx + dy * dy + dz * dz;
+            if d1 >= nd {
+                i4 = i3;
+                i3 = i2;
+                i2 = i1;
+                i1 = index;
+                d4 = d3;
+                d3 = d2;
+                d2 = d1;
+                d1 = nd;
+            } else if d2 >= nd {
+                i4 = i3;
+                i3 = i2;
+                i2 = index;
+                d4 = d3;
+                d3 = d2;
+                d2 = nd;
+            } else if d3 >= nd {
+                i4 = i3;
+                i3 = index;
+                d4 = d3;
+                d3 = nd;
+            } else if d4 >= nd {
+                i4 = index;
+                d4 = nd;
             }
         }
         let s1 = self.status(prog, ctx, i1);
@@ -381,6 +374,38 @@ impl NoiseAquifer {
             self.should_schedule_fluid_update = true;
         }
         Some(fluid_state)
+    }
+
+    /// The 12 grid points vanilla's search visits for grid cell `(xa, ya, za)` (x, then y, then z
+    /// offsets), with their random locations (memoized in `location_cache` like vanilla).
+    fn load_neighbourhood(&mut self, xa: i32, ya: i32, za: i32) {
+        let mut k = 0;
+        for x1 in 0..=1 {
+            for y1 in -1..=1 {
+                for z1 in 0..=1 {
+                    let gx = xa + x1;
+                    let gy = ya + y1;
+                    let gz = za + z1;
+                    let index = self.index(gx, gy, gz);
+                    let existing = self.location_cache[index];
+                    let location = if existing != i64::MAX {
+                        existing
+                    } else {
+                        let mut r = self.random.at(gx, gy, gz);
+                        let lx = from_grid_x(gx, r.next_int_bound(10));
+                        let ly = from_grid_y(gy, r.next_int_bound(9));
+                        let lz = from_grid_x(gz, r.next_int_bound(10));
+                        let l = block_pos_as_long(lx, ly, lz);
+                        self.location_cache[index] = l;
+                        l
+                    };
+                    self.nb_pos[k] = [block_pos_x(location), block_pos_y(location), block_pos_z(location)];
+                    self.nb_idx[k] = index;
+                    k += 1;
+                }
+            }
+        }
+        self.nb_key = (xa, ya, za);
     }
 
     #[allow(clippy::too_many_arguments)]
